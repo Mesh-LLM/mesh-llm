@@ -42,8 +42,11 @@ qwen-model-bench story-128, 3 output tokens, 1 repetition, GPU0 exclusive.
 | synccheck | exit 0, 0 errors |
 | racecheck (32G cap) | OOM-killed after 71 s, exit 143, empty report |
 | racecheck (52G cap) | OOM-killed after about 2 min, exit 143, empty report |
+| racecheck (56G cap, 8-token prompt, 2 outputs), trial c | OOM-killed after 70 s, exit 143, empty report |
+| trial d | invalid filter syntax (`regex:`), exit 1, not a run |
+| racecheck (56G, 8 tokens, 2 outputs, `--kernel-name regex=attention_split\|fp8_a16\|gdn_recurrent_ninfer`, memcpy-async off), trial e | OOM-killed after about 70 s, exit 143, empty report |
 
-Racecheck on the whole model does not fit in the 62 GiB host. It needs per-kernel racecheck of the new kernels (fp8_a16_decode, gdn_recurrent_ninfer, split-decode attention) through operator checks. That has not been done.
+Peak host memory does not depend on prompt length or on which kernels are instrumented, so the cost comes from racecheck tracking the whole model's device allocations (about 24 GB of weights plus arena). Racecheck on the whole model does not fit in the 62 GiB host. It needs per-kernel racecheck of the new kernels (fp8_a16_decode, gdn_recurrent_ninfer, split-decode attention) through operator checks. That has not been done.
 
 ## Hashes
 
