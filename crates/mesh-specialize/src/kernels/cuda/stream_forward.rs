@@ -209,6 +209,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "kv_fp8_encode_launches": self.kv_fp8.as_ref().map_or(0, KvFp8::encode_launches),
             "kv_fp8_decode_launches": self.kv_fp8.as_ref().map_or(0, KvFp8::decode_launches),
             "gdn_prefill_schedule": self.kernels.gdn_prefill_schedule.name(),
+            "gdn_decode_schedule": self.kernels.gdn_decode_schedule.name(),
             "gdn_chunked": self.kernels.gdn_chunked.as_ref().map(|_| gdn_chunked::report(&self.shapes)),
             "ab_schedule": self.ab_schedule.name(),
             "ab_decode": self.ab_schedule.report(1, self.shapes.gdn_value_heads, self.shapes.hidden),

@@ -13,7 +13,8 @@ use super::{
     weights::{AttentionWeights, GdnWeights, MlpWeights, ModelWeights},
 };
 use crate::kernels::cuda::resident_state::ResidentState;
-use anyhow::Result;
+use crate::kernels::gdn_decode_schedule;
+use anyhow::{Context as _, Result};
 
 /// Per-forward position data. RoPE addresses already point at row `past`.
 pub(super) struct Step {
@@ -152,12 +153,26 @@ pub(super) fn gdn(
             .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])
             .ptr(recurrent)
             .ptrs(&g.recurrent);
-        e.launch(
-            &k.gdn_recurrent,
-            [to_u32(vh)?, 1, 1],
-            [to_u32(width)?, 1, 1],
-            dims(recurrence)?,
-        )?;
+        if k.gdn_decode_schedule.uses_ninfer(rows, width) {
+            let ninfer = k
+                .gdn_recurrent_ninfer
+                .as_ref()
+                .context("gdn_recurrent_ninfer handle was not resolved")?;
+            let tiles = to_u32(width / gdn_decode_schedule::NINFER_BLOCK_DV)?;
+            e.launch(
+                ninfer,
+                [to_u32(vh)?, 1, tiles],
+                gdn_decode_schedule::NINFER_BLOCK,
+                dims(recurrence)?,
+            )?;
+        } else {
+            e.launch(
+                &k.gdn_recurrent,
+                [to_u32(vh)?, 1, 1],
+                [to_u32(width)?, 1, 1],
+                dims(recurrence)?,
+            )?;
+        }
     }
     let groups = to_u32(rows * vh)?;
     let gated = Args::new()

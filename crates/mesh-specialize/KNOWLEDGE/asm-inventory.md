@@ -31,6 +31,7 @@ failed attempts in a findings/dead-ends entry before promoting these rows.
 | `kernels/nvptx/causal_conv4.rs` | CTA/thread coordinates, rounded FP32 multiply/add; SiLU now uses shared Rust FP64 polynomial | SM120a | Independent f64 convolution/SiLU and raw-state reference; whole/chunk/single-token equivalence | Prior activation passed component tolerances; full-model boundary diagnostic found rounding divergence; correction pending qualification in [resident model](findings/resident-model.md) |
 | `kernels/nvptx/gdn_prepare.rs` | CTA/thread coordinates, two shared norm reductions/barriers, rounded arithmetic/sqrt, approximate exp2/log2 with subnormal support | SM120a | Independent f64 norm/exp/log1p reference; head/zero/extreme/underflow fixtures | 73,728 real Q/K and 2,592 gate values pass; all three sanitizers clean; see [preparation](findings/gdn-preparation.md) |
 | `kernels/nvptx/gdn_recurrent.rs` | CTA/thread coordinates and explicit rounded FP32 multiply/add/subtract | SM120a | Independent logical scalar recurrence with hand-computed fixtures and separate f64 reduction diagnostics | 110,592 real outputs and state match scalar exactly; chunk state exact and sanitizers clean; see [recurrence](findings/gdn-recurrence.md) |
+| `kernels/nvptx/gdn_recurrent_ninfer.rs` | CTA x/z and thread x/y coordinates, `ld.global.v4.f32` Q/K/state loads, `st.global.v4.f32` state stores, full-mask `shfl.sync.bfly.b32` warp sums and `shfl.sync.idx.b32` value broadcast, explicit FP32 `fma.rn`/`mul.rn`/`add.rn`, BF16 RNE | SM120a | Pinned Ninfer e31bc99b `recurrent_batch_update_kernel` schedule (register-resident 4x4 state tile, warp per 4 value columns); compare against `gdn_recurrent` and an independent scalar recurrence with tolerance, since warp reduction reassociates sums | Unbuilt and unqualified; opt-in decode only via `MESH_SPECIALIZE_GDN_DECODE_SCHEDULE=ninfer` (rows 1, width 128) |
 | `kernels/nvptx/gated_rms_norm.rs` | CTA/thread coordinates, shared square reduction/barriers, rounded arithmetic/sqrt; shared Rust FP64 SiLU | SM120a | Independent f64 gated norm reference with explicit BF16 boundaries and shared direct gamma | Prior activation qualified in [GDN output](findings/gdn-output.md); shared SiLU correction pending qualification in [resident model](findings/resident-model.md) |
 | `kernels/nvptx/residual_norm.rs` | CTA/thread coordinates, shared square reduction/barriers, rounded FP32 add/multiply/divide/sqrt | SM120a | Independent scalar BF16 residual sum and f64 RMSNorm with zero-centered gamma | 92,160 real values pass; sanitizers clean; see [post-attention](findings/post-attention.md) |
 | `kernels/nvptx/nvfp4_quantize.rs` | CTA/lane coordinates, full-mask butterfly shuffles, rounded FP32 multiply/divide | SM120a | Independent logical per-group nearest-value encoders and hand-computed ties/packing | 184,320 quantized values and scales match exactly; sanitizers clean; see [post-attention](findings/post-attention.md) |
@@ -157,10 +158,30 @@ output. Independent FP8 fixtures cover every finite code pair, signed M/N/K tail
 maximum K and cancellation. GPU qualification and resource results are pending in
 [the MTP continuation](optimizations/mtp.md).
 
-F01 experimental `fp8_a16_decode.rs` adds packed global loads, FP32 FMA and
-warp-shuffle reduction for BF16 activations/E4M3 weights. Independent host oracle
-and ABI are in `optimizations/feature-f01-decode.md`; resident dispatch stays
-unchanged pending GPU and model qualification.
+F01 experimental `fp8_a16_decode.rs` is a Rust port of the NInfer FP8 A16
+GEMV schedule `Fp8A16GemvSchedule<8, 2, 8, 4, Default, 2, 2>` (Apache-2.0,
+pin e31bc99b, `src/ops/linear/fp8/fp8_a16_gemv.cuh`). Launch: 256 threads, 16
+output rows per CTA (8 warps x 2 rows), `k % 256 == 0`, tail rows clamped for
+loads and guarded for stores. ABI unchanged. PTX families:
+- `mov.u32` from `%tid.x` and `%ctaid.x`: coordinates.
+- `ld.global.nc.v2.u32`: 8-byte non-coherent E4M3 code pack per row per
+  256-value phase (NInfer's `__ldg` `uint2` code load).
+- `ld.global.v4.u32`: eight BF16 activations as four BF16x2 words.
+- `ld.global.nc.u16`: BF16 row scale (NInfer `__ldg(row_scales + row)`).
+- `cvt.u16.u32`, `cvt.rn.f16x2.e4m3x2`, `mov.b32 {lo, hi}`, `cvt.f32.f16`:
+  exact FP8x2 to FP32x2 decode (NInfer `static_cast<float2>(__nv_fp8x2_e4m3)`).
+  Requires SM89+ and PTX ISA 7.8+.
+- `fma.rn.f32`: four chains per row; pair `p` feeds `(2p) & 3` and `(2p + 1) & 3`.
+- `add.rn.f32`: chain sum 0..3 in order, then reduction adds.
+- `shfl.sync.down.b32` with offsets 16, 8, 4, 2, 1 and a full mask: NInfer's
+  `warp_reduce_sum` (lane 0 result).
+- `mul.rn.f32`: one BF16 row-scale multiply after reduction.
+- `cvt.rn.bf16.f32`: BF16 RN output. The FP32 product goes to `unrounded`.
+Host launchers use grid `ceil(n / 16)`, block 256. Stream admission
+(`select_a16`) requires `k % 256 == 0`. The stream launcher also requires a
+16-byte-aligned activation and 8-byte-aligned codes before it takes this path.
+The independent host oracle is in `optimizations/feature-f01-decode.md`. The
+port needs GPU and model requalification. The earlier 4-warp results do not carry over.
 
 F02 experimental `fp8_native_prefill.rs` adds native SM120a FP8 MMA, shared
 loads/stores and `cp.async` staging with explicit waits/barriers. The independent

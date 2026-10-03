@@ -39,6 +39,7 @@ mod gdn_chunked;
 mod gdn_gates_f32_params;
 mod gdn_prepare;
 mod gdn_recurrent;
+mod gdn_recurrent_ninfer;
 mod graph_position;
 mod greedy_bf16;
 mod kv_fp8;

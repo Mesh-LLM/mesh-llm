@@ -5,7 +5,7 @@ use super::gdn_chunked;
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
-    fp8_quantize_schedule, gdn_prefill_schedule, kv_dtype, nvfp4_swiglu_schedule,
+    fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype, nvfp4_swiglu_schedule,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::cell::Cell;
@@ -38,6 +38,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) gdn_gates_f32_params: Function<'m, 'ctx>,
     pub(super) gdn_gates: Function<'m, 'ctx>,
     pub(super) gdn_recurrent: Function<'m, 'ctx>,
+    pub(super) gdn_recurrent_ninfer: Option<Function<'m, 'ctx>>,
+    pub(super) gdn_decode_schedule: gdn_decode_schedule::Schedule,
     pub(super) gdn_prefill_schedule: gdn_prefill_schedule::Schedule,
     pub(super) gdn_chunked: Option<gdn_chunked::Kernels<'m, 'ctx>>,
     pub(super) gdn_gated_rms_norm: Function<'m, 'ctx>,
@@ -199,6 +201,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let kv_fp8_decode = kv_fp8
             .then(|| get(kv_dtype::DECODE_KERNEL))
             .transpose()?;
+        let gdn_decode_schedule = gdn_decode_schedule::current()?;
+        let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
+            .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
+            .transpose()?;
         let gdn_prefill_schedule = gdn_prefill_schedule::current()?;
         let gdn_chunked = gdn_prefill_schedule
             .is_chunked()
@@ -233,6 +239,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             gdn_gates_f32_params: get("gdn_gates_f32_params")?,
             gdn_gates: get("gdn_gates")?,
             gdn_recurrent: get("gdn_recurrent")?,
+            gdn_recurrent_ninfer,
+            gdn_decode_schedule,
             gdn_prefill_schedule,
             gdn_chunked,
             gdn_gated_rms_norm: get("gdn_gated_rms_norm")?,
