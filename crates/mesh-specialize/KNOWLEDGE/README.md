@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Opt-in stream wirings 2026-10-03](findings/opt-in-stream-wirings-20261003.md) | Wired and timed, not scored or promoted: FP8 A16 decode +0.9%, NVFP4 SwiGLU A16 -35%, FP8 KV stage 1 +2.3% at 512, chunked GDN prefill +7%; wide NVFP4 prefill not wired into stream |
 | [Native MTP independent stem diagnostic](findings/native-mtp-stem-diagnostic.md) | Implemented; bounded pre-FC and conditional inputnorm checks pass normal/memcheck/synccheck; racecheck times out; complete checker retains N5 K-state failure; FC unresolved and admission CLOSED |
 | [Target batch versus ordinary decode](findings/target-batch-decode-qualification.md) | All 20 bounded N1..5 normal/memcheck/racecheck/synccheck cells pass exact all-layer/full-logit/state/cursor/continuation checks, combining 16 B passes and four C retries; prior timeouts retained; native draft arbitrary activations, real native MTP depths1/4, full-state rejection/EOS, quality, and matched timings remain open; no native MTP or throughput admission |
 | [Native MTP Q8 FC resident qualification](findings/native-mtp-q8-fc-resident.md) | Real packed FC passes eight sparse/bounded dense C4/T1 and C8/T5 cases, exact all-row BF16 with two poisons, normal and all three sanitizers; arbitrary activations, complete native MTP and whole-model parity remain open |
