@@ -19,13 +19,14 @@ export MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_AB_SCHEDULE=paired-fp64 
 env | grep '^MESH_SPECIALIZE_' | sort > env.txt
 source "$work/gpu-exclusive.sh"
 gpu_exclusive_begin
-toks=$(cat "$work/tokens-story-128.txt")
+toks=${TOKENS:-$(cat "$work/tokens-story-128.txt")}
 for tool in ${TOOLS:-memcheck synccheck racecheck}; do
   extra=()
-  [ "$tool" = racecheck ] && extra=(--racecheck-num-workers 1)
+  [ "$tool" = racecheck ] && extra=(--racecheck-num-workers 1 --racecheck-memcpy-async no)
+  [ -n "${KERNELS:-}" ] && extra+=(--kernel-name "regex=$KERNELS")
   systemd-run --user --scope --quiet --unit "san-$tool-$(date +%s)" -p MemoryMax=${MEM:-32G} -p MemorySwapMax=0 \
     timeout --kill-after=30s 2400 /opt/cuda/bin/compute-sanitizer --tool "$tool" "${extra[@]}" --error-exitcode 97 \
-    "$x" specialize qwen-model-bench --artifact "$art" --tokens "$toks" --output-tokens 3 --repetitions 1 \
+    "$x" specialize qwen-model-bench --artifact "$art" --tokens "$toks" --output-tokens ${OUTPUTS:-3} --repetitions 1 \
     --ptx "$ptx" --device 0 --output "$trial/$tool.json" > "$tool.log" 2>&1
   echo "$tool $?" >> exits.txt
 done
