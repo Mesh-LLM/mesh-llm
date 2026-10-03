@@ -1,0 +1,12 @@
+portsall-story-128-r1 exit=0
+portssplit-story-128-r1 exit=0
+portskv-story-128-r1 exit=0
+portskv-story-128-r2 exit=0
+portssplit-story-128-r2 exit=0
+portsall-story-128-r2 exit=0
+portsall-pg19-512-r1 exit=0
+portssplit-pg19-512-r1 exit=0
+portskv-pg19-512-r1 exit=0
+portskv-pg19-512-r2 exit=0
+portssplit-pg19-512-r2 exit=0
+portsall-pg19-512-r2 exit=0

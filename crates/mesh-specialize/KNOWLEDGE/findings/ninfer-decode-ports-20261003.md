@@ -39,6 +39,25 @@ control.
 Each schedule is worth about 10%; together +24% at 106 and +21% at 512.
 Repetitions are token-equal within each candidate. Prefill is unchanged.
 
+## Follow-up trials f and g
+
+Same recipe. Trial f used PTX `04e839bb...`; trial g used PTX `6e709076...`,
+which adds a port of Ninfer's NVFP4 A16 GEMV with the SwiGLU pair epilogue
+(`kernels/nvptx/nvfp4_swiglu_a16.rs`, direct scales, 8 warps, one channel's
+gate and up rows per warp). "both" is FP8 a16 plus GDN ninfer.
+
+| Candidate | 106 inputs | 512 inputs |
+|---|---|---|
+| control (g) | 45.08 / 307 / - | 40.51 / 328 / - |
+| both + KV fp8 stage 1 (f) | 56.11 / 306 | 50.56 / 328 |
+| both + split-decode attention (g) | 59.71 / 306 / 29 | 59.53 / 328 / 14 |
+| above + ported SwiGLU A16 (g) | 58.69 / 306 / 8 | 58.56 / 327.5 / 135 |
+
+Split-decode attention is the largest single gain at 512 inputs (+21% over
+"both"). Decode is now +32% at 106 and +47% at 512 over control. The ported
+SwiGLU kernel no longer regresses 35% like the earlier prototype, but it is
+still 1.7% slower than separate gate/up plus SiLU, so it stays opt-in.
+
 ## Not run
 
 Quality scoring, memcheck/racecheck/synccheck, the feature-projection GPU probe
