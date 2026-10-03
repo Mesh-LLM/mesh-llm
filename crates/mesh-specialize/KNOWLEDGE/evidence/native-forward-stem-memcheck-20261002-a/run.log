@@ -1,0 +1,8 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-stem-20261002/target/specialize/native-forward-stem-memcheck-20261002-a/report.json"
+}
+error: native forward check failed; inspect saved report
+========= Target application returned an error
+========= ERROR SUMMARY: 0 errors

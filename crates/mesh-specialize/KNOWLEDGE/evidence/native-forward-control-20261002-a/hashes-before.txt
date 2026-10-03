@@ -1,0 +1,5 @@
+74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82  /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
+c5a18c194df1cde101455a3b0167097962c8c81c76e6502593c79e4044f7806f  /home/ndizazzo/dev/mesh/issue1393-q4-snapshot-20260930/target-batch-fixture-20260930.json
+01935c6e3f7c7049f21c373b393effeea44613a5ac607a37e0bdd36d1d47a925  /home/ndizazzo/dev/mesh/worktrees/ninfer-stem-20261002/target/release/xtask
+87e6f16e4096c1a2e130b75a07af25fc1e0ab1cd3bf23cfdd44d08fffab5c848  /home/ndizazzo/dev/mesh/worktrees/ninfer-stem-20261002/target/specialize/probes.ptx
+4af20ea92318cbe873ebdc691d285b50755a859b3a8d8d9e4fb9c164edca985a  /home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/gpu-exclusive.sh

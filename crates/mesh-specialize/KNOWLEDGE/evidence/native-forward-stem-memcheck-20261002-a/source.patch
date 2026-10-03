@@ -1,0 +1,220 @@
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
+index aaf593174..de7a7c9db 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
+@@ -7,10 +7,10 @@ use crate::packages::qwen3_8_27b::native_mtp_views::Q8MatrixView;
+ use anyhow::{Context as _, Result, ensure};
+ use std::ffi::c_void;
+ 
+-pub(in crate::kernels::cuda) struct DeviceInputRequest<'request, 'ctx> {
+-    pub(in crate::kernels::cuda) context: &'request Context,
+-    pub(in crate::kernels::cuda) module: &'request Module<'ctx>,
+-    pub(in crate::kernels::cuda) resident: &'request ResidentNativeMtp<'ctx>,
++pub(in crate::kernels::cuda) struct DeviceInputRequest<'request, 'ctx, 'owner> {
++    pub(in crate::kernels::cuda) context: &'ctx Context,
++    pub(in crate::kernels::cuda) module: &'request Module<'owner>,
++    pub(in crate::kernels::cuda) resident: &'request ResidentNativeMtp<'owner>,
+     pub(in crate::kernels::cuda) view: &'request Q8MatrixView,
+     pub(in crate::kernels::cuda) input: &'request Buffer<'ctx>,
+     pub(in crate::kernels::cuda) tokens: usize,
+@@ -210,9 +210,9 @@ pub(super) fn run_bound(request: BoundRequest<'_, '_, '_>) -> Result<BoundOutput
+     })
+ }
+ 
+-pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx>(
+-    request: DeviceInputRequest<'request, 'ctx>,
+-) -> Result<Buffer<'request>> {
++pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
++    request: DeviceInputRequest<'request, 'ctx, 'owner>,
++) -> Result<Buffer<'ctx>> {
+     ensure!(
+         matches!(request.tokens, 1 | 5),
+         "Q8 FC supports one or five device input rows"
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+index cb3ae287a..ff208c05a 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+@@ -4,6 +4,9 @@ mod attention_ops;
+ mod checks;
+ mod execution;
+ mod selection;
++#[path = "../../../reference/native_mtp_stem.rs"]
++pub(super) mod stem_reference;
++pub(super) use execution::StemCase;
+ #[cfg(test)]
+ mod tests;
+ 
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/attention.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/attention.rs
+index 583e0f47d..ce145a919 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/attention.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/attention.rs
+@@ -16,18 +16,17 @@ pub(super) fn run<'a>(
+     model: &Model<'_, '_>,
+     context: &'a Context,
+     module: &Module<'_>,
+-    hidden: &Buffer<'_>,
++    stem: &super::execution::StemOutput<'_>,
+     state: &mut ResidentState<'_>,
+     rows: usize,
+     past: usize,
+ ) -> Result<BlockOutput<'a>> {
+-    let normalized = model.input_norm.run(context, module, hidden, rows)?;
+     let qkv = native_mtp_q8_projection::project_resident_q8_device(DeviceProjectionRequest {
+         context,
+         module,
+         resident: model.native,
+         carrier_view: &model.native.views().query_gate,
+-        input: &normalized,
++        input: &stem.input_normalized,
+         kind: ProjectionKind::QueryKeyValue,
+         tokens: rows,
+     })?;
+@@ -65,7 +64,7 @@ pub(super) fn run<'a>(
+         })?;
+     let post = model
+         .post_attention_norm
+-        .add(context, module, hidden, &projected, rows)?;
++        .add(context, module, &stem.fc, &projected, rows)?;
+     Ok(BlockOutput {
+         residual: post.residual,
+         normalized: post.normalized,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
+index 4faf5f2a5..840485e28 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
+@@ -2,6 +2,12 @@ mod attention_block;
+ mod feed_forward;
+ mod proposal;
+ mod rows;
++mod stem;
++mod stem_diagnostic;
++mod stem_weights;
++
++pub(super) use stem::Output as StemOutput;
++pub(in crate::kernels::cuda) use stem_diagnostic::Case as StemCase;
+ 
+ use super::{Model, Output, Session};
+ use crate::kernels::cuda::{
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
+index 0052013aa..060612430 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
+@@ -1,12 +1,9 @@
+-use super::super::{HIDDEN, Model};
+-use crate::kernels::cuda::native_mtp_q8_fc_operator::launch::{
+-    self as fc_launch, DeviceInputRequest as FcDeviceInput,
+-};
++use super::super::Model;
+ use crate::kernels::cuda::{
+     driver::{Buffer, Context, Module},
+     resident_state::ResidentState,
+ };
+-use anyhow::{Context as _, Result};
++use anyhow::Result;
+ 
+ pub(super) fn run<'a>(
+     model: &Model<'_, '_>,
+@@ -17,60 +14,6 @@ pub(super) fn run<'a>(
+     state: &mut ResidentState<'_>,
+     past: usize,
+ ) -> Result<super::super::attention::BlockOutput<'a>> {
+-    let rows = tokens.len();
+-    let embedding = model.embedding.run(context, module, tokens)?;
+-    let hidden = model
+-        .hidden_norm
+-        .run(context, module, target_hidden, rows)?;
+-    let fc_input = concatenate(context, &embedding.normalized, &hidden, rows, HIDDEN)?;
+-    let fc = fc_launch::run_device_input(FcDeviceInput {
+-        context,
+-        module,
+-        resident: model.native,
+-        view: &model.native.views().fc,
+-        input: &fc_input,
+-        tokens: rows,
+-    })?;
+-    super::super::attention::run(model, context, module, &fc, state, rows, past)
+-}
+-
+-fn concatenate<'a>(
+-    context: &'a Context,
+-    embedding: &Buffer<'_>,
+-    hidden: &Buffer<'_>,
+-    rows: usize,
+-    width: usize,
+-) -> Result<Buffer<'a>> {
+-    let row_bytes = width
+-        .checked_mul(2)
+-        .context("native MTP FC row extent overflow")?;
+-    let input_bytes = rows
+-        .checked_mul(row_bytes)
+-        .context("native MTP input extent overflow")?;
+-    anyhow::ensure!(
+-        embedding.belongs_to(context)
+-            && hidden.belongs_to(context)
+-            && embedding.len() == input_bytes
+-            && hidden.len() == input_bytes,
+-        "native MTP embedding or hidden extent mismatch"
+-    );
+-    let output_row_bytes = row_bytes
+-        .checked_mul(2)
+-        .context("native MTP FC row extent overflow")?;
+-    let output = Buffer::new(
+-        context,
+-        rows.checked_mul(output_row_bytes)
+-            .context("native MTP FC input extent overflow")?,
+-    )?;
+-    for row in 0..rows {
+-        let source = row
+-            .checked_mul(row_bytes)
+-            .context("native MTP input source offset overflow")?;
+-        let destination = row
+-            .checked_mul(output_row_bytes)
+-            .context("native MTP input destination offset overflow")?;
+-        output.copy_from_at(destination, embedding, source, row_bytes)?;
+-        output.copy_from_at(destination + row_bytes, hidden, source, row_bytes)?;
+-    }
+-    Ok(output)
++    let stem = super::stem::run(model, context, module, tokens, target_hidden)?;
++    super::super::attention::run(model, context, module, &stem, state, tokens.len(), past)
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_entry.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_entry.rs
+index 4f34fb039..148456aba 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_entry.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_entry.rs
+@@ -2,6 +2,7 @@
+ 
+ mod inputs;
+ mod preflight;
++mod stem;
+ 
+ use super::{
+     driver::{Context, Module},
+@@ -89,6 +90,13 @@ fn execute(request: &mut Request<'_>) -> Result<Value> {
+         config: request.config,
+     };
+     let prepared = engines.prepare(request.fixture)?;
++    let stem_report = stem::Execution {
++        model: &draft,
++        context: &context,
++        module: &module,
++        embedding_table: &request.config.embedding_table,
++    }
++    .run(&prepared);
+     let mut report =
+         resident_native_mtp_forward_trial::run(resident_native_mtp_forward_trial::Request {
+             model: &draft,
+@@ -101,7 +109,13 @@ fn execute(request: &mut Request<'_>) -> Result<Value> {
+             continuation_token: request.fixture.continuation[1],
+             normalized_continuation_hidden: &prepared.continuation_hidden,
+             proposal_tokens: &native.views().proposal_tokens,
+-        })?;
++        })
++        .unwrap_or_else(|error| json!({"all_passed": false, "error": format!("{error:#}")}));
++    report["consistency_all_passed"] = report["all_passed"].clone();
++    report["all_passed"] = json!(report["all_passed"] == true && stem_report["all_passed"] == true);
++    report["complete_independent_arithmetic"] = json!(false);
++    report["independent_arithmetic_qualified"] = json!(false);
++    report["stem_diagnostic"] = stem_report;
+     report["device"] = json!(info);
+     report["native_parent_verification"] = json!(native.layout().regions.iter().map(|region| {
+         let parent = native.parent(&region.name)?;

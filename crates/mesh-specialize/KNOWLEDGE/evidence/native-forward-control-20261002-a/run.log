@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-stem-20261002/target/specialize/native-forward-control-20261002-a/report.json"
+}
+error: native forward check failed; inspect saved report
