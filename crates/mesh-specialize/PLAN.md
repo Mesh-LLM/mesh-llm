@@ -231,7 +231,7 @@ that control's rates directly to MTP4 as an isolated speedup across different in
 | Native MTP residency and Q4 head | Packed parents resident; real 131,072-row Q4 head passes bounded inputs and three sanitizers | `findings/native-mtp-residency.md`, `findings/native-q4-operator-qualification.md` |
 | Native MTP Q8 FC and projections | Resident FC and 16 projection cases pass normal and sanitizers on bounded inputs | `findings/native-mtp-q8-fc-resident.md`, `findings/native-mtp-q8-projections.md` |
 | Target batch verification | 20 N=1..5 normal/sanitizer cells pass; no throughput claim | `KNOWLEDGE/findings/target-batch-decode-qualification.md` |
-| FP8 quantize reuse, NVFP4 A16 SwiGLU | Implemented opt-in; GPU qualification not run | `findings/fp8-quantize-reuse.md`, `findings/nvfp4-a16-swiglu.md` |
+| FP8 quantize reuse, NVFP4 A16 SwiGLU | Opt-in reuse passes operator checks/three sanitizers and short combined model checks; A16 SwiGLU remains unqualified | [Combined short qualification](KNOWLEDGE/findings/exact-candidates-model-qualification.md), [long-context token-only evidence](KNOWLEDGE/findings/combined-long-context-qualification.md), `findings/nvfp4-a16-swiglu.md` |
 | Native MTP admission | Closed: whole native MTP forward, acceptance and quality not qualified | `findings/ninfer-source-faithful-port.md` |
 
 Validation belongs to the parent: serial focused Rust tests/check/Clippy, formatting,
@@ -523,18 +523,36 @@ on the same codex/issue-1393-feasibility branch. The primary checkout was not
 modified. Carrack retained the tested commit and raw qualification evidence.
 Use this new local path; the managed ninfer-performance path is now stale.
 
-## Current state and next steps, October 1
+## Current state and next steps, October 2
 
 This section replaces the root `HANDOFF_NINFER_*.md` notes, which were removed.
 Local checkout: `/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime`, branch
-`codex/issue-1393-feasibility`. Work is uncommitted until the parent commits it.
+`codex/issue-1393-feasibility`. Before this documentation correction, the local
+checkout was clean at committed HEAD `8ae2b06388482686c460812b1081d4614586989a`.
 
-Gap: the Rust direct-file eager stream measures 306.41/26.48 tokens/s
+Earlier baseline: the Rust direct-file eager stream measures 306.41/26.48 tokens/s
 prefill/decode at 106 inputs and 327.62/18.16 at 512. Ninfer MTP0 with BF16 KV
 measures 3,378/76.3 and 8,563/76.3; MTP4 with FP8 KV decodes at 141.2/213.5. The
-user's target is roughly 10x decode. Graph replay, GPU greedy selection and the
+user's target is roughly 10x decode. These are not synchronized matched Ninfer
+serving comparisons; pinned Ninfer source/service-binary correspondence remains
+unverified. Graph replay, GPU greedy selection and the
 MLP workspace each gave at most a few percent, so the next gains must come from
 native MTP and shape-specific decode kernels.
+
+Retained combined prefix-parallel-v2 attention and FP8 quantization reuse decode
+medians are 45.10/40.53 tokens/s at 106/512 inputs. Short checks match saved logits,
+token IDs and all checked state exactly; all 256 generated tokens match across
+modes and repetitions. See [short qualification](KNOWLEDGE/findings/exact-candidates-model-qualification.md).
+At 2048/8192 inputs, combined medians are 29.8945/14.0600 tokens/s with 512-row
+prefill chunks and 32 outputs. Those checks establish cross-mode token equality
+only; full-logit/state comparisons and partition checks were NOT RUN. The original
+post-run comparison failure remains retained; the separate offline report check
+passed. See [long-context evidence](KNOWLEDGE/findings/combined-long-context-qualification.md).
+These rates do not establish matched Ninfer serving parity.
+
+Native MTP admission remains CLOSED. All 20 bounded target-batch N=1..5
+normal/sanitizer cells have passing evidence, but do not admit native MTP.
+See [target-batch qualification](KNOWLEDGE/findings/target-batch-decode-qualification.md).
 
 Next, in order:
 
@@ -542,11 +560,22 @@ Next, in order:
    Q4 head and residency pieces, with target batch verification. Batched
    verification arithmetic is row-dependent; qualify against ordinary decode.
    Proposal vocabulary is 131,072 rows versus the 248,320-token target head.
-2. GPU-qualify FP8 quantize reuse and NVFP4 A16 SwiGLU, then measure paired decode.
+2. The shared native stem diagnostic passes all 20 bounded stage comparisons in
+   normal, memcheck and synccheck runs. Inputnorm evidence is conditional on
+   captured FC words, not end-to-end arithmetic. Racecheck timed out at 2,400
+   seconds with an empty report and no sanitizer summary and is NOT PASS. FC arithmetic remains
+   unresolved without a quantitative internal MMA error bound. The complete
+   checker retains the pre-increment N5 partition failure on one K state byte,
+   despite matching hidden words and shortlist. Isolate that divergence and
+   complete sanitizer coverage next. See the retained
+   [stem diagnostic and control failure](KNOWLEDGE/findings/native-mtp-stem-diagnostic.md).
+   These results do not qualify full native MTP or NVFP4 A16 SwiGLU.
 3. Full-corpus quality with the decode scorer against `findings/quality-gates.md`
-   (NLL ≤0.5%, domain ≤1%, top1 ≥98%, mean KL ≤0.02, p99.9 KL ≤1, determinism;
-   KL is a top-64 lower bound).
-4. Long context, concurrency and ABI/serving integration remain after that.
+   (NLL ≤0.5%, domain ≤1%, top1 ≥98%, mean KL ≤0.02, p99.9 KL ≤1, full-logit
+   determinism). Top-64 common-partition KL is only a lower bound and cannot
+   establish these full-distribution KL gates.
+4. Long-context full-logit/state and quality qualification, matched Ninfer timings,
+   concurrency and ABI/serving integration remain open.
 
 Retained negative results: graph replay is not a material win; GPU event sums
 cannot be subtracted from wall time; native FP8 prefill and online attention fail
@@ -555,7 +584,9 @@ top-1 (~94%); split decode fails quality. Paused: offline `ninfer_bundle`
 
 Operations:
 
-- Carrack `carrack.patio51.com`, checkout `/home/ndizazzo/dev/mesh/mesh-llm`;
+- Carrack `carrack.patio51.com`; October 2 trials use isolated detached checkout
+  `/home/ndizazzo/dev/mesh/worktrees/ninfer-stem-20261002`. The older checkout
+  `/home/ndizazzo/dev/mesh/mesh-llm` has divergent history and is preserved;
   run as `ssh -tt carrack.patio51.com '/bin/zsh -ilc ...'`, build with
   `just specialize-tools-build`. `/usr/bin/time` is absent there.
 - GPU0 RTX 5090 (SM120, driver 615.71.09,
