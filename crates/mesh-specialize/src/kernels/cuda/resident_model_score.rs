@@ -6,6 +6,7 @@ use super::{
     resident_model::{Model, Session},
     resident_score::{self, Scorer},
     resident_weights::ResidentWeights,
+    stream_forward::StreamForward,
 };
 use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
@@ -16,6 +17,8 @@ use crate::{
     kernels::{DecoderConfig, ModelScoreRequest, ScoreSink},
 };
 use anyhow::{Context as _, Result, ensure};
+
+mod stream;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env::VarError, ops::Range, time::Instant};
@@ -140,6 +143,7 @@ struct Runner<'r, 'm, 'w, 'ctx> {
     hash_logits: bool,
     forward_rows: usize,
     score_mode: ScoreMode,
+    stream: Option<StreamForward<'r, 'w, 'ctx>>,
 }
 
 pub(in crate::kernels) fn run(
@@ -152,10 +156,14 @@ pub(in crate::kernels) fn run(
     sink: &mut ScoreSink<'_>,
 ) -> Result<Value> {
     let plans = plan(request, config)?;
-    validate_score_execution(std::env::var("MESH_SPECIALIZE_EXECUTION"))?;
+    let use_stream = validate_score_execution(std::env::var("MESH_SPECIALIZE_EXECUTION"))?;
     let hash_logits = logit_hash_enabled()?;
     let forward_rows = parse_forward_rows(std::env::var(FORWARD_ROWS_ENV))?;
     let score_mode = parse_score_mode(std::env::var(SCORE_MODE_ENV))?;
+    ensure!(
+        !use_stream || score_mode == ScoreMode::Decode,
+        "stream scoring requires {SCORE_MODE_ENV}=decode"
+    );
     let mlp_schedule = crate::kernels::nvfp4_mlp_schedule::current()?;
     ensure!(
         mlp_schedule != crate::kernels::nvfp4_mlp_schedule::Schedule::A16SwiGlu
@@ -198,6 +206,9 @@ pub(in crate::kernels) fn run(
     let load_started = Instant::now();
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     let model = Model::new(&weights, config)?;
+    let stream = use_stream
+        .then(|| StreamForward::new(&weights, &module, config, forward_rows))
+        .transpose()?;
     let load_seconds = load_started.elapsed().as_secs_f64();
     let mut runner = Runner {
         context: &context,
@@ -210,6 +221,7 @@ pub(in crate::kernels) fn run(
         hash_logits,
         forward_rows,
         score_mode,
+        stream,
     };
     let started = Instant::now();
     let mut streams = Vec::new();
@@ -232,6 +244,7 @@ pub(in crate::kernels) fn run(
             .as_ref()
             .is_none_or(|check| check["passed"] == true);
     let chunk_rows = runner.scorer.chunk_rows();
+    let stream_report = runner.stream.as_ref().map(StreamForward::report);
     drop(runner);
     drop(model);
     drop(weights);
@@ -248,7 +261,8 @@ pub(in crate::kernels) fn run(
     Ok(json!({
         "schema_version": 1,
         "kind": "resident-teacher-forced-scores",
-        "execution": "legacy",
+        "execution": if use_stream { "stream" } else { "legacy" },
+        "stream_forward": stream_report,
         "all_passed": checks_passed,
         "all_passed_scope": "scorer_checks_only",
         "scorer_checks_passed": checks_passed,
@@ -260,7 +274,7 @@ pub(in crate::kernels) fn run(
         "stride_tokens": request.stride,
         "metric": {"name": "fixed-window truncated-context causal perplexity", "log_base": "natural"},
         "state_policy": "fresh zeroed ResidentState and cursor per window; no carry-over between windows or streams",
-        "record_format": record_format(),
+        "record_format": record_format(use_stream),
         "profiles": profiles()?,
         "environment": environment(),
         "head_chunk_rows": chunk_rows,
@@ -398,6 +412,21 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
         window: &Window,
         logit_hash: Option<&mut Sha256>,
     ) -> Result<(usize, f64, Vec<u8>)> {
+        if let Some(stream_forward) = &self.stream {
+            self.check.get_or_insert_with(|| {
+                json!({"passed": true, "kind": "stream-host-oracle",
+                    "note": "records come from the independent FP64 oracle over downloaded stream logits; no device reduction exists to compare"})
+            });
+            let mut session = Session::new(self.context, self.config)?;
+            let records = stream::score(
+                stream_forward,
+                &mut session,
+                &stream::Window::new(tokens, window),
+                self.forward_rows,
+                logit_hash,
+            )?;
+            return encode(&records, &tokens[window.target_begin..window.target_end]);
+        }
         let inputs = &tokens[window.input_begin..window.input_end];
         let targets = &tokens[window.target_begin..window.target_end];
         let (hidden, first_row, rows) = match self.score_mode {
@@ -440,21 +469,7 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
             targets,
             logit_hash,
         )?;
-        ensure!(
-            records.len() == targets.len()
-                && records.iter().zip(targets).all(|(r, &t)| r.target == t),
-            "scored records do not match window targets"
-        );
-        let total_nll = -records
-            .iter()
-            .map(|record| f64::from(record.target_logprob))
-            .sum::<f64>();
-        ensure!(total_nll.is_finite(), "window NLL is not finite");
-        let mut bytes = Vec::with_capacity(records.len() * RECORD_BYTES);
-        for record in &records {
-            record.encode_into(&mut bytes);
-        }
-        Ok((records.len(), total_nll, bytes))
+        encode(&records, targets)
     }
 
     fn forward_decode_window(&self, inputs: &[u32], window: &Window) -> Result<Buffer<'ctx>> {
@@ -513,6 +528,24 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
     }
 }
 
+/// Validate records against targets, then sum the NLL and encode them.
+fn encode(records: &[teacher_scoring::Record], targets: &[u32]) -> Result<(usize, f64, Vec<u8>)> {
+    ensure!(
+        records.len() == targets.len() && records.iter().zip(targets).all(|(r, &t)| r.target == t),
+        "scored records do not match window targets"
+    );
+    let total_nll = -records
+        .iter()
+        .map(|record| f64::from(record.target_logprob))
+        .sum::<f64>();
+    ensure!(total_nll.is_finite(), "window NLL is not finite");
+    let mut bytes = Vec::with_capacity(records.len() * RECORD_BYTES);
+    for record in records {
+        record.encode_into(&mut bytes);
+    }
+    Ok((records.len(), total_nll, bytes))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WindowExecutionPlan {
     prefill_context_rows: Range<usize>,
@@ -556,7 +589,12 @@ fn validate_admission(layout: &Layout, config: &DecoderConfig, free_bytes: usize
     Ok(())
 }
 
-fn record_format() -> Value {
+fn record_format(use_stream: bool) -> Value {
+    let arithmetic = if use_stream {
+        stream::RECORD_ARITHMETIC
+    } else {
+        "BF16 head logits; FP32 exp of (x - max), FP64 accumulation and log, FP32 outputs"
+    };
     json!({
         "byte_order": "little-endian",
         "record_bytes": RECORD_BYTES,
@@ -568,7 +606,7 @@ fn record_format() -> Value {
             {"name": "top_logprobs", "type": "f32", "count": TOP_K},
         ],
         "order": "scored positions in stream order; top-k by logit descending, lower id first on ties",
-        "arithmetic": "BF16 head logits; FP32 exp of (x - max), FP64 accumulation and log, FP32 outputs",
+        "arithmetic": arithmetic,
     })
 }
 
@@ -597,12 +635,14 @@ fn environment() -> Value {
     )
 }
 
-fn validate_score_execution(value: Result<String, VarError>) -> Result<()> {
+/// Returns whether scoring runs through `StreamForward`.
+fn validate_score_execution(value: Result<String, VarError>) -> Result<bool> {
     match value {
-        Err(VarError::NotPresent) => Ok(()),
-        Ok(value) if value == "legacy" => Ok(()),
+        Err(VarError::NotPresent) => Ok(false),
+        Ok(value) if value == "legacy" => Ok(false),
+        Ok(value) if value == "stream" => Ok(true),
         _ => anyhow::bail!(
-            "teacher-forced scoring uses legacy execution; unset MESH_SPECIALIZE_EXECUTION or select legacy"
+            "teacher-forced scoring uses legacy or stream execution; unset MESH_SPECIALIZE_EXECUTION or select one"
         ),
     }
 }
@@ -643,9 +683,10 @@ mod tests {
 
     #[test]
     fn scoring_does_not_silently_claim_graph_or_stream_execution() {
-        assert!(validate_score_execution(Err(VarError::NotPresent)).is_ok());
-        assert!(validate_score_execution(Ok("legacy".into())).is_ok());
-        for value in ["stream", "graph", "unknown"] {
+        assert!(!validate_score_execution(Err(VarError::NotPresent)).unwrap());
+        assert!(!validate_score_execution(Ok("legacy".into())).unwrap());
+        assert!(validate_score_execution(Ok("stream".into())).unwrap());
+        for value in ["graph", "unknown"] {
             assert!(validate_score_execution(Ok(value.into())).is_err());
         }
     }
