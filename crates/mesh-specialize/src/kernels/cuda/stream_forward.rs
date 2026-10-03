@@ -19,12 +19,16 @@ mod ab_schedule;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
+mod fp8_a16;
 mod functions;
+mod gdn_chunked;
 mod graph_check;
 pub(super) mod graph_decode;
 mod graph_drain;
 mod graph_position;
+mod kv_fp8;
 mod layers;
+mod nvfp4_swiglu_a16;
 mod ops;
 mod plan;
 mod program;
@@ -45,16 +49,18 @@ use crate::kernels::attention_staged_plan::CoefficientSchedule;
 use crate::{
     engine::rope::TextRope,
     kernels::{
-        DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, nvfp4_profile,
+        DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, kv_dtype,
+        nvfp4_profile,
     },
 };
 use ab_schedule::PairedAb;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use functions::Functions;
+use kv_fp8::KvFp8;
 use layers::Step;
 use ops::Enqueue;
 use plan::ArenaPlan;
-use program::{MAX_ROWS, Shapes, Slots, forward_program};
+use program::{MAX_ROWS, Shapes, Slots, forward_program_with};
 use serde_json::{Value, json};
 use split_attention::SplitAttention;
 use staged_attention::StagedAttention;
@@ -70,6 +76,8 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     attention_profile: attention_profile::Profile,
     split_attention: Option<SplitAttention<'m, 'ctx>>,
     staged_attention: Option<StagedAttention<'m, 'ctx>>,
+    kv_dtype: kv_dtype::KvDtype,
+    kv_fp8: Option<KvFp8<'ctx>>,
     ab_schedule: ab_profile::Schedule,
     paired_ab: Option<PairedAb<'m, 'ctx>>,
     stream: Stream<'ctx>,
@@ -130,12 +138,18 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 })
             })
             .transpose()?;
+        let kv_dtype = kv_dtype::current()?;
+        let kv_fp8 = (kv_dtype == kv_dtype::KvDtype::Fp8)
+            .then(|| KvFp8::new(context, &shapes, config.capacity))
+            .transpose()?;
         let bound = ModelWeights::bind(weights, config)?;
-        let mut specs = forward_program(
+        let mut specs = forward_program_with(
             &shapes,
             max_rows,
             crate::kernels::fp8_quantize_schedule::current()?.reuses_inputs(),
+            crate::kernels::gdn_prefill_schedule::current()?,
         )?;
+        nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
         if let Some(paired) = &paired_ab {
@@ -158,6 +172,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             attention_profile,
             split_attention,
             staged_attention,
+            kv_dtype,
+            kv_fp8,
             ab_schedule,
             paired_ab,
             stream,
@@ -183,10 +199,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "attention_unrolled_fp64_handle_resolved": self.kernels.causal_attention_unrolled.is_some(),
             "fp8_decode_schedule": self.kernels.fp8_decode_report(),
             "fp8_quantize_schedule": self.kernels.fp8_quantize_schedule.name(),
+            "nvfp4_swiglu_schedule": self.kernels.nvfp4_swiglu_report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)
                 + self.staged_attention.as_ref().map_or(0, StagedAttention::workspace_bytes),
             "split_attention": self.split_attention.as_ref().map(SplitAttention::report),
             "staged_attention": self.staged_attention.as_ref().map(StagedAttention::report),
+            "kv_dtype": self.kv_dtype.name(),
+            "kv_fp8": self.kv_fp8.as_ref().map(KvFp8::report),
+            "kv_fp8_encode_launches": self.kv_fp8.as_ref().map_or(0, KvFp8::encode_launches),
+            "kv_fp8_decode_launches": self.kv_fp8.as_ref().map_or(0, KvFp8::decode_launches),
+            "gdn_prefill_schedule": self.kernels.gdn_prefill_schedule.name(),
+            "gdn_chunked": self.kernels.gdn_chunked.as_ref().map(|_| gdn_chunked::report(&self.shapes)),
             "ab_schedule": self.ab_schedule.name(),
             "ab_decode": self.ab_schedule.report(1, self.shapes.gdn_value_heads, self.shapes.hidden),
             "ab_max_rows": self.ab_schedule.report(self.max_rows, self.shapes.gdn_value_heads, self.shapes.hidden),
@@ -252,6 +275,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(staged) = self.staged_attention.as_ref().filter(|_| step.rows == 1) {
             staged.plan(&step)?;
         }
+        if let Some(kv) = &self.kv_fp8 {
+            for w in self.attention_weights() {
+                kv.bind(&session.state, w, &step)?;
+            }
+        }
         let active = self.stream.enter()?;
         let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step);
         let synchronized = active.synchronize();
@@ -263,6 +291,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             (Err(error), Err(sync)) => {
                 return Err(error.context(format!("stream synchronize also failed: {sync:#}")));
             }
+        }
+        if let Some(kv) = &self.kv_fp8 {
+            kv.check_encode_status(&session.state, self.attention_weights(), &step)?;
         }
         let token = self.read_selection()?;
         let logits = return_logits.then(|| self.download_logits()).transpose()?;
@@ -328,6 +359,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                         layers::AttentionSchedules {
                             split: self.split_attention.as_ref(),
                             staged: self.staged_attention.as_ref(),
+                            kv_fp8: self.kv_fp8.as_ref(),
                         },
                     )?;
                 }
@@ -335,6 +367,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             layers::mlp(&e, &layer.mlp, slots, shapes, step.rows)?;
         }
         layers::head(&e, &self.bound, slots, shapes, step.rows)
+    }
+
+    fn attention_weights(&self) -> impl Iterator<Item = &weights::AttentionWeights> {
+        self.bound.layers.iter().filter_map(|layer| match &layer.block {
+            Block::Attention(w) => Some(&**w),
+            Block::Gdn(_) => None,
+        })
     }
 
     /// Validate the device greedy record exactly as `resident_greedy::Selector` does.

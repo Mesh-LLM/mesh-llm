@@ -3,6 +3,7 @@
 use crate::{
     artifact::schema::{Directory, Object, ObjectKind},
     engine::layout::Layout,
+    kernels::kv_dtype::KvDtype,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -11,6 +12,11 @@ const LAYER_COUNT: usize = 64;
 const GDN_HISTORY_BYTES: u64 = 3 * 10_240 * 2;
 const GDN_RECURRENT_BYTES: u64 = 48 * 128 * 128 * 4;
 const KV_BYTES_PER_TOKEN: u64 = 4 * 256 * 2;
+/// FP8 storage per token: one E4M3FN code per value, and per (token, head) row one
+/// FP16 scale and one u32 encode status.
+const KV_FP8_CODE_BYTES_PER_TOKEN: u64 = 4 * 256;
+const KV_FP8_SCALE_BYTES_PER_TOKEN: u64 = 4 * 2;
+const KV_FP8_STATUS_BYTES_PER_TOKEN: u64 = 4 * 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -41,7 +47,15 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    /// BF16 KV storage, the default layout.
     pub fn new(capacity: usize) -> Result<Self> {
+        Self::with_kv_dtype(capacity, KvDtype::Bf16)
+    }
+
+    /// `Bf16` is exactly `new`. `Fp8` replaces each full-attention layer's BF16
+    /// `attention.k`/`.v` with code planes of the same names plus
+    /// `attention.{k,v}_scale` and `attention.{k,v}_status` planes.
+    pub fn with_kv_dtype(capacity: usize, kv_dtype: KvDtype) -> Result<Self> {
         ensure!(
             (1..=262_144).contains(&capacity),
             "Qwen context capacity must be in 1..=262144"
@@ -65,7 +79,7 @@ impl Schedule {
                 attention,
                 mlp,
             });
-            append_layer_state(&mut regions, index, attention, capacity_u64)?;
+            append_layer_state(&mut regions, index, attention, (capacity_u64, kv_dtype))?;
         }
         Ok(Self {
             layers,
@@ -79,7 +93,7 @@ fn append_layer_state(
     regions: &mut Vec<(String, u64)>,
     index: usize,
     attention: AttentionKind,
-    capacity: u64,
+    (capacity, kv_dtype): (u64, KvDtype),
 ) -> Result<()> {
     match attention {
         AttentionKind::Gdn => {
@@ -90,11 +104,32 @@ fn append_layer_state(
             ));
         }
         AttentionKind::Full => {
-            let cache_bytes = capacity
-                .checked_mul(KV_BYTES_PER_TOKEN)
-                .context("Qwen KV cache extent overflows u64")?;
-            regions.push((format!("layers.{index:02}.attention.k"), cache_bytes));
-            regions.push((format!("layers.{index:02}.attention.v"), cache_bytes));
+            let extent = |per_token: u64| {
+                capacity
+                    .checked_mul(per_token)
+                    .context("Qwen KV cache extent overflows u64")
+            };
+            match kv_dtype {
+                KvDtype::Bf16 => {
+                    let cache_bytes = extent(KV_BYTES_PER_TOKEN)?;
+                    regions.push((format!("layers.{index:02}.attention.k"), cache_bytes));
+                    regions.push((format!("layers.{index:02}.attention.v"), cache_bytes));
+                }
+                KvDtype::Fp8 => {
+                    for cache in ["k", "v"] {
+                        let name = format!("layers.{index:02}.attention.{cache}");
+                        regions.push((
+                            format!("{name}_scale"),
+                            extent(KV_FP8_SCALE_BYTES_PER_TOKEN)?,
+                        ));
+                        regions.push((
+                            format!("{name}_status"),
+                            extent(KV_FP8_STATUS_BYTES_PER_TOKEN)?,
+                        ));
+                        regions.push((name, extent(KV_FP8_CODE_BYTES_PER_TOKEN)?));
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -137,8 +172,9 @@ pub fn text_objects(directory: &Directory) -> Result<Vec<Object>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AttentionKind, GDN_HISTORY_BYTES, GDN_RECURRENT_BYTES, KV_BYTES_PER_TOKEN, Layer, MlpKind,
-        Schedule,
+        AttentionKind, GDN_HISTORY_BYTES, GDN_RECURRENT_BYTES, KV_BYTES_PER_TOKEN,
+        KV_FP8_CODE_BYTES_PER_TOKEN, KV_FP8_SCALE_BYTES_PER_TOKEN, KV_FP8_STATUS_BYTES_PER_TOKEN,
+        KvDtype, Layer, MlpKind, Schedule,
     };
     use std::collections::HashSet;
 
@@ -240,8 +276,52 @@ mod tests {
     }
 
     #[test]
+    fn explicit_bf16_kv_dtype_is_the_default_layout() {
+        for capacity in [1, 131_072] {
+            let default = Schedule::new(capacity).unwrap();
+            let explicit = Schedule::with_kv_dtype(capacity, KvDtype::Bf16).unwrap();
+            assert_eq!(default.states, explicit.states);
+        }
+    }
+
+    #[test]
+    fn fp8_kv_regions_replace_bf16_rows_with_codes_scales_and_status() {
+        for capacity in [1, 4096, 262_144] {
+            let schedule = Schedule::with_kv_dtype(capacity, KvDtype::Fp8).unwrap();
+            let bf16 = Schedule::new(capacity).unwrap();
+            let capacity = u64::try_from(capacity).unwrap();
+            let mut counts = [0_usize; 5];
+            for region in &schedule.states.regions {
+                assert_eq!(region.offset % 256, 0, "{}", region.name);
+                let (slot, length) = if region.name.ends_with(".gdn.history") {
+                    (0, GDN_HISTORY_BYTES)
+                } else if region.name.ends_with(".gdn.recurrent") {
+                    (0, GDN_RECURRENT_BYTES)
+                } else if region.name.ends_with(".attention.k")
+                    || region.name.ends_with(".attention.v")
+                {
+                    (1, capacity * KV_FP8_CODE_BYTES_PER_TOKEN)
+                } else if region.name.ends_with("_scale") {
+                    (2, capacity * KV_FP8_SCALE_BYTES_PER_TOKEN)
+                } else if region.name.ends_with("_status") {
+                    (3, capacity * KV_FP8_STATUS_BYTES_PER_TOKEN)
+                } else {
+                    panic!("unexpected state region: {}", region.name);
+                };
+                assert_eq!(region.length, length, "{}", region.name);
+                counts[slot] += 1;
+                counts[4] += 1;
+            }
+            assert_eq!(counts, [96, 32, 32, 32, 192]);
+            assert!(schedule.states.bytes < bf16.states.bytes);
+        }
+    }
+
+    #[test]
     fn context_capacity_is_bounded() {
         assert!(Schedule::new(0).is_err());
         assert!(Schedule::new(262_145).is_err());
+        assert!(Schedule::with_kv_dtype(0, KvDtype::Fp8).is_err());
+        assert!(Schedule::with_kv_dtype(262_145, KvDtype::Fp8).is_err());
     }
 }

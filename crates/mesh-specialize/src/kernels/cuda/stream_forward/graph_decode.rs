@@ -59,6 +59,11 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
     ) -> Result<Self> {
         ensure_exact(forward.attention_profile)?;
         ensure_baseline_ab(forward.ab_schedule)?;
+        ensure!(
+            forward.kv_fp8.is_none(),
+            "graph execution requires {}=bf16; FP8 KV storage has no graph capture/replay variant",
+            crate::kernels::kv_dtype::ENV
+        );
         ensure!(!session.cursor.is_poisoned(), "graph session is poisoned");
         ensure!(
             session.cursor.past() > 0,

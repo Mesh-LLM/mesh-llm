@@ -10,9 +10,11 @@
 //! executor in `layers.rs` must issue operations in this order and touch only
 //! the named buffers declared here.
 
+use super::gdn_chunked;
 use super::plan::{ArenaPlan, BufferSpec, Program};
 use crate::kernels::DecoderConfig;
 use crate::kernels::fp8_quantize_schedule::{Schedule as Fp8QuantizeSchedule, SharedInputGroup};
+use crate::kernels::gdn_prefill_schedule::Schedule as GdnPrefillSchedule;
 use anyhow::{Context as _, Result, ensure};
 
 pub(super) const MAX_ROWS: usize = 512;
@@ -73,11 +75,22 @@ impl Shapes {
     }
 }
 
-/// Build buffer lifetimes for a forward of `rows` rows.
+/// Build buffer lifetimes for a forward of `rows` rows with the serial GDN recurrence.
+#[cfg(test)]
 pub(super) fn forward_program(
     shapes: &Shapes,
     rows: usize,
     reuse_fp8_input: bool,
+) -> Result<Vec<BufferSpec>> {
+    forward_program_with(shapes, rows, reuse_fp8_input, GdnPrefillSchedule::Recurrent)
+}
+
+/// As `forward_program`, adding chunked-GDN scratch when `gdn_prefill` admits `rows`.
+pub(super) fn forward_program_with(
+    shapes: &Shapes,
+    rows: usize,
+    reuse_fp8_input: bool,
+    gdn_prefill: GdnPrefillSchedule,
 ) -> Result<Vec<BufferSpec>> {
     ensure!(
         (1..=MAX_ROWS).contains(&rows),
@@ -101,7 +114,12 @@ pub(super) fn forward_program(
     } else {
         Fp8QuantizeSchedule::Baseline
     };
-    gdn_section(&mut p, shapes, rows, quantize_schedule)?;
+    let chunk_scratch = if gdn_prefill.select(rows).is_chunked() {
+        gdn_chunked::buffers(shapes)?.to_vec()
+    } else {
+        Vec::new()
+    };
+    gdn_section(&mut p, shapes, rows, quantize_schedule, &chunk_scratch)?;
     attention_section(&mut p, shapes, rows, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp8", false, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp4", true, quantize_schedule)?;
@@ -163,8 +181,17 @@ fn projection(
         )?;
     }
     let codes = shared_quantized.unwrap_or(name);
+    let codes_name = format!("{codes}.codes");
+    let scales_name = format!("{codes}.scales");
+    // FP8 A16 decode reads the BF16 input directly in this op, so the input
+    // must stay live and cannot alias the outputs.
+    let reads: &[&str] = if nvfp4 {
+        &[&codes_name, &scales_name]
+    } else {
+        &[&codes_name, &scales_name, input]
+    };
     p.op(
-        &[&format!("{codes}.codes"), &format!("{codes}.scales")],
+        reads,
         &[
             (&n("values"), rows * channels * 2),
             (&n("raw"), rows * channels * 4),
@@ -193,6 +220,7 @@ fn gdn_section(
     s: &Shapes,
     m: usize,
     quantize_schedule: Fp8QuantizeSchedule,
+    chunk_scratch: &[(&str, usize)],
 ) -> Result<()> {
     let (h, qkv, inner, vh) = (s.hidden, s.gdn_qkv(), s.gdn_inner(), s.gdn_value_heads);
     let qk = m * s.gdn_key_heads * s.gdn_head_width * 4;
@@ -227,12 +255,16 @@ fn gdn_section(
             ("gdn.decay", m * vh * 4),
         ],
     )?;
+    // The chunked schedule's per-chunk launches share this one template step,
+    // so its scratch is live exactly while the recurrence outputs are written.
+    let mut recurrence = vec![
+        ("gdn.rec.values", m * inner * 2),
+        ("gdn.rec.raw", m * inner * 4),
+    ];
+    recurrence.extend_from_slice(chunk_scratch);
     p.op(
         &["gdn.q", "gdn.k", "gdn.conv.values", "gdn.beta", "gdn.decay"],
-        &[
-            ("gdn.rec.values", m * inner * 2),
-            ("gdn.rec.raw", m * inner * 4),
-        ],
+        &recurrence,
     )?;
     p.op(
         &["gdn.rec.values", "gdn.z.values"],
@@ -442,6 +474,8 @@ pub(super) struct Slots {
     pub(super) head: ProjectionSlots,
     pub(super) partials: u64,
     pub(super) result: u64,
+    /// Chunked-GDN prefill scratch; `None` unless the plan includes it.
+    pub(super) gdn_chunk: Option<gdn_chunked::Scratch>,
     /// Arena byte offsets for host readback.
     pub(super) logits_offset: usize,
     pub(super) result_offset: usize,
@@ -557,6 +591,7 @@ impl Slots {
             head: r.projection("head")?,
             partials: r.at("greedy.partials")?,
             result: r.at("greedy.result")?,
+            gdn_chunk: gdn_chunked::resolve(plan, base)?,
             logits_offset: plan.get("head.values")?.offset,
             result_offset: plan.get("greedy.result")?.offset,
             row_ids_offset: plan.get("row_ids")?.offset,

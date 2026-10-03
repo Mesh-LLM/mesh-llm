@@ -242,7 +242,7 @@ pub(super) fn region_hashes(state: &ResidentState<'_>) -> Result<Vec<(String, St
 }
 
 fn region_kind(name: &str) -> &'static str {
-    if name.ends_with(".attention.k") || name.ends_with(".attention.v") {
+    if crate::kernels::kv_dtype::is_kv_region(name) {
         "kv"
     } else if name.ends_with(".gdn.history") {
         "conv"
@@ -295,6 +295,8 @@ mod tests {
     fn classifies_state_regions() {
         assert_eq!(region_kind("layers.03.attention.k"), "kv");
         assert_eq!(region_kind("layers.03.attention.v"), "kv");
+        assert_eq!(region_kind("layers.03.attention.k_scale"), "kv");
+        assert_eq!(region_kind("layers.03.attention.v_status"), "kv");
         assert_eq!(region_kind("layers.00.gdn.history"), "conv");
         assert_eq!(region_kind("layers.00.gdn.recurrent"), "recurrent");
         let kinds = kinds_equal(&["layers.00.gdn.history"]);

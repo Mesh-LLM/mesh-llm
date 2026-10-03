@@ -66,6 +66,7 @@ impl<'ctx> Session<'ctx> {
 
 impl<'w, 'ctx> Model<'w, 'ctx> {
     pub(super) fn new(owner: &'w ResidentWeights<'ctx>, config: &DecoderConfig) -> Result<Self> {
+        crate::kernels::kv_dtype::ensure_bf16("the resident MTP model")?;
         validate_model_config(config)?;
         let state_layout = mtp_state_layout(config)?;
         let hidden = config.hidden;

@@ -5,11 +5,14 @@ pub mod attention_profile;
 pub mod fp8_decode_schedule;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
+pub mod gdn_prefill_schedule;
+pub mod kv_dtype;
 mod native_mtp_checks;
 mod native_mtp_q8_projection_cases;
 pub mod nvfp4_decode_schedule;
 pub mod nvfp4_mlp_schedule;
 pub mod nvfp4_profile;
+pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
 

@@ -446,6 +446,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             device_selection,
             decode,
         } = options;
+        crate::kernels::kv_dtype::ensure_bf16("the legacy resident model forward")?;
         let mut recovery = Vec::new();
         ensure!(
             tokens.iter().all(|&id| (id as usize) < self.vocabulary),

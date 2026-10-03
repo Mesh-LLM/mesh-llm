@@ -3,7 +3,9 @@
 
 use super::{
     ab_schedule::PairedAb,
+    gdn_chunked,
     graph_position::past_argument,
+    kv_fp8::KvFp8,
     ops::{Args, EPSILON, Enqueue, to_u32},
     program::{NormSlots, Shapes, Slots},
     split_attention::SplitAttention,
@@ -26,6 +28,7 @@ pub(super) struct Step {
 pub(super) struct AttentionSchedules<'a, 'm, 'ctx> {
     pub(super) split: Option<&'a SplitAttention<'m, 'ctx>>,
     pub(super) staged: Option<&'a StagedAttention<'m, 'ctx>>,
+    pub(super) kv_fp8: Option<&'a KvFp8<'ctx>>,
 }
 
 /// Embedding gather plus first norm; the residual output becomes `hidden`.
@@ -137,16 +140,25 @@ pub(super) fn gdn(
         [256, 1, 1],
         gates,
     )?;
-    let recurrence = Args::new()
-        .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])
-        .ptr(recurrent)
-        .ptrs(&g.recurrent);
-    e.launch(
-        &k.gdn_recurrent,
-        [to_u32(vh)?, 1, 1],
-        [to_u32(width)?, 1, 1],
-        dims(recurrence)?,
-    )?;
+    if k.gdn_prefill_schedule.select(rows).is_chunked() {
+        let io = gdn_chunked::Io {
+            slots: s,
+            state: recurrent,
+            rows,
+        };
+        gdn_chunked::enqueue(e, shapes, &io)?;
+    } else {
+        let recurrence = Args::new()
+            .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])
+            .ptr(recurrent)
+            .ptrs(&g.recurrent);
+        e.launch(
+            &k.gdn_recurrent,
+            [to_u32(vh)?, 1, 1],
+            [to_u32(width)?, 1, 1],
+            dims(recurrence)?,
+        )?;
+    }
     let groups = to_u32(rows * vh)?;
     let gated = Args::new()
         .ptrs(&[g.recurrent[0], g.z.values, w.gated_norm])
@@ -212,9 +224,23 @@ pub(super) fn attention(
             to_u32(step.capacity)?,
         ])?;
     }
-    let cache_bytes = step.capacity * kvh * aw * 2;
-    let key_state = state.pointer(&w.key_state, cache_bytes)?;
-    let value_state = state.pointer(&w.value_state, cache_bytes)?;
+    anyhow::ensure!(
+        schedules.kv_fp8.is_none() || e.position.is_none(),
+        "FP8 KV storage has no qualified graph position variant"
+    );
+    let kv_fp8 = schedules
+        .kv_fp8
+        .map(|kv| kv.bind(state, w, step))
+        .transpose()?;
+    let (key_state, value_state) = if let Some(binding) = &kv_fp8 {
+        (binding.key_scratch(), binding.value_scratch())
+    } else {
+        let cache_bytes = step.capacity * kvh * aw * 2;
+        (
+            state.pointer(&w.key_state, cache_bytes)?,
+            state.pointer(&w.value_state, cache_bytes)?,
+        )
+    };
     e.embedding_norm([s.hidden, s.row_ids, w.norm], &a.norm, rows, h)?;
     let shared_fp8 = e.prepare_projection_input(&w.q, a.norm.out, &a.q, rows)?;
     e.projection_with_input(&w.q, a.norm.out, &a.q, rows, shared_fp8)?;
@@ -257,6 +283,9 @@ pub(super) fn attention(
         [256, 1, 1],
         append,
     )?;
+    if let Some(binding) = &kv_fp8 {
+        e.kv_fp8_store(binding, step)?;
+    }
     if let Some(staged) = staged {
         staged.enqueue(
             e,
@@ -339,6 +368,10 @@ pub(super) fn mlp(
     rows: usize,
 ) -> Result<()> {
     let m = if w.nvfp4 { &s.mlp_nvfp4 } else { &s.mlp_fp8 };
+    if w.nvfp4 && e.nvfp4_swiglu_a16(w, s.post_x, m, rows)? {
+        e.projection(&w.down, m.activation[0], &m.down, rows)?;
+        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+    }
     let shared_fp8 = e.prepare_projection_input(&w.gate, s.post_x, &m.gate, rows)?;
     e.projection_with_input(&w.gate, s.post_x, &m.gate, rows, shared_fp8)?;
     e.projection_with_input(&w.up, s.post_x, &m.up, rows, shared_fp8)?;

@@ -369,6 +369,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<()> {
+        if self.fp8_a16_projection(w, input, s, rows)? {
+            return Ok(());
+        }
         let (codes, scales) = if let Some([codes, scales]) = quantized {
             (codes, scales)
         } else {

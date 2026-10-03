@@ -67,6 +67,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         native: &'w ResidentNativeMtp<'ctx>,
         config: &DecoderConfig,
     ) -> Result<Self> {
+        crate::kernels::kv_dtype::ensure_bf16("the native MTP forward")?;
         checks::validate_model_config(config)?;
         ensure!(
             target_owner.belongs_to(native.context()),

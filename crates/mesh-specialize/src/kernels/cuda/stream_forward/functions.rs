@@ -1,12 +1,14 @@
 //! Kernel handles resolved once per executor, never per launch.
 
 use super::super::driver::{Function, Module};
+use super::gdn_chunked;
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
-    fp8_quantize_schedule,
+    fp8_quantize_schedule, gdn_prefill_schedule, kv_dtype, nvfp4_swiglu_schedule,
 };
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
+use std::cell::Cell;
 
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
@@ -18,6 +20,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_quantize_schedule: fp8_quantize_schedule::Schedule,
     pub(super) fp8_linear_exact: Function<'m, 'ctx>,
     fp8_linear_exact_vector16: Option<Function<'m, 'ctx>>,
+    fp8_a16_decode: Option<Function<'m, 'ctx>>,
     fp8_decode_schedule: Schedule,
     fp8_decode_decisions: Decisions,
     pub(super) fp8_linear_exact4: Function<'m, 'ctx>,
@@ -25,6 +28,9 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_prefill_exact: Function<'m, 'ctx>,
     pub(super) nvfp4_quantize: Function<'m, 'ctx>,
     pub(super) nvfp4_decode_exact: Function<'m, 'ctx>,
+    nvfp4_swiglu_a16: Option<Function<'m, 'ctx>>,
+    nvfp4_swiglu_schedule: nvfp4_swiglu_schedule::Schedule,
+    nvfp4_swiglu_a16_selected: Cell<usize>,
     pub(super) nvfp4_linear: Function<'m, 'ctx>,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
@@ -32,9 +38,13 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) gdn_gates_f32_params: Function<'m, 'ctx>,
     pub(super) gdn_gates: Function<'m, 'ctx>,
     pub(super) gdn_recurrent: Function<'m, 'ctx>,
+    pub(super) gdn_prefill_schedule: gdn_prefill_schedule::Schedule,
+    pub(super) gdn_chunked: Option<gdn_chunked::Kernels<'m, 'ctx>>,
     pub(super) gdn_gated_rms_norm: Function<'m, 'ctx>,
     pub(super) attention_qk_prepare: Function<'m, 'ctx>,
     pub(super) attention_kv_append: Function<'m, 'ctx>,
+    pub(super) kv_fp8_encode: Option<Function<'m, 'ctx>>,
+    pub(super) kv_fp8_decode: Option<Function<'m, 'ctx>>,
     pub(super) causal_attention: Function<'m, 'ctx>,
     pub(super) causal_attention_warp: Option<Function<'m, 'ctx>>,
     pub(super) causal_attention_unrolled: Option<Function<'m, 'ctx>>,
@@ -95,9 +105,60 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         }
     }
 
+    /// The A16 kernel when the opt-in schedule admits this projection; only
+    /// admitted launches are recorded, so fallbacks are counted once by `fp8_decode`.
+    pub(super) fn fp8_a16(
+        &self,
+        rows: usize,
+        width: usize,
+        channels: usize,
+    ) -> Result<Option<&Function<'m, 'ctx>>> {
+        let selection = self.fp8_decode_schedule.select_a16(rows, width, channels);
+        if selection != Selection::A16 {
+            return Ok(None);
+        }
+        self.fp8_decode_decisions.record(selection);
+        self.fp8_a16_decode
+            .as_ref()
+            .map(Some)
+            .context("a16 handle was not resolved")
+    }
+
+    /// The fused A16 SwiGLU kernel when the opt-in schedule admits this decode MLP.
+    /// Only admitted launches are counted; fallbacks run the separate path.
+    pub(super) fn nvfp4_swiglu_a16(
+        &self,
+        rows: usize,
+        width: usize,
+        channels: usize,
+    ) -> Result<Option<&Function<'m, 'ctx>>> {
+        if !self.nvfp4_swiglu_schedule.admits(rows, width, channels) {
+            return Ok(None);
+        }
+        self.nvfp4_swiglu_a16_selected
+            .set(self.nvfp4_swiglu_a16_selected.get().saturating_add(1));
+        self.nvfp4_swiglu_a16
+            .as_ref()
+            .map(Some)
+            .context("nvfp4 a16 swiglu handle was not resolved")
+    }
+
+    pub(super) fn nvfp4_swiglu_report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested": self.nvfp4_swiglu_schedule.name(),
+            "env": nvfp4_swiglu_schedule::ENV,
+            "kernel": nvfp4_swiglu_schedule::A16_KERNEL,
+            "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_a16": self.nvfp4_swiglu_a16_selected.get(),
+            "a16_handle_resolved": self.nvfp4_swiglu_a16.is_some(),
+        })
+    }
+
     pub(super) fn fp8_decode_report(&self) -> serde_json::Value {
         let mut report = self.fp8_decode_decisions.report(self.fp8_decode_schedule);
         report["vector16_handle_resolved"] = self.fp8_linear_exact_vector16.is_some().into();
+        report["a16_handle_resolved"] = self.fp8_a16_decode.is_some().into();
         report
     }
 
@@ -109,9 +170,20 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         };
         let fp8_decode_schedule = fp8_decode_schedule::current()?;
         let fp8_quantize_schedule = fp8_quantize_schedule::current()?;
+        let nvfp4_swiglu_schedule = nvfp4_swiglu_schedule::current()?;
+        let nvfp4_swiglu_a16 = (nvfp4_swiglu_schedule == nvfp4_swiglu_schedule::Schedule::A16)
+            .then(|| get(nvfp4_swiglu_schedule::A16_KERNEL))
+            .transpose()?;
         let fp8_linear_exact_vector16 = (fp8_decode_schedule == Schedule::Vector16)
             .then(|| get(fp8_decode_schedule::VECTOR16_KERNEL))
             .transpose()?;
+        let fp8_a16_decode = (fp8_decode_schedule == Schedule::A16)
+            .then(|| get(fp8_decode_schedule::A16_KERNEL))
+            .transpose()?;
+        ensure!(
+            !(fp8_decode_schedule == Schedule::A16 && fp8_quantize_schedule.reuses_inputs()),
+            "MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input does not support MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16"
+        );
         let causal_attention_warp = crate::kernels::attention_profile::current()?
             .uses_warp(1)
             .then(|| get(crate::kernels::attention_warp_plan::KERNEL))
@@ -120,10 +192,23 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             == crate::kernels::attention_profile::Profile::UnrolledFp64)
             .then(|| get("causal_attention_unrolled_fp64"))
             .transpose()?;
+        let kv_fp8 = kv_dtype::current()? == kv_dtype::KvDtype::Fp8;
+        let kv_fp8_encode = kv_fp8
+            .then(|| get(kv_dtype::ENCODE_KERNEL))
+            .transpose()?;
+        let kv_fp8_decode = kv_fp8
+            .then(|| get(kv_dtype::DECODE_KERNEL))
+            .transpose()?;
+        let gdn_prefill_schedule = gdn_prefill_schedule::current()?;
+        let gdn_chunked = gdn_prefill_schedule
+            .is_chunked()
+            .then(|| gdn_chunked::Kernels::resolve(module))
+            .transpose()?;
         Ok(Self {
             causal_attention_unrolled,
             causal_attention_warp,
             fp8_linear_exact_vector16,
+            fp8_a16_decode,
             fp8_decode_schedule,
             fp8_quantize_schedule,
             fp8_decode_decisions: Decisions::default(),
@@ -138,6 +223,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_prefill_exact: get("fp8_prefill_exact")?,
             nvfp4_quantize: get("nvfp4_quantize_bf16")?,
             nvfp4_decode_exact: get(crate::kernels::nvfp4_decode_schedule::current()?.kernel())?,
+            nvfp4_swiglu_a16,
+            nvfp4_swiglu_schedule,
+            nvfp4_swiglu_a16_selected: Cell::new(0),
             nvfp4_linear: get("nvfp4_linear")?,
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get("causal_conv4_bf16")?,
@@ -145,9 +233,13 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             gdn_gates_f32_params: get("gdn_gates_f32_params")?,
             gdn_gates: get("gdn_gates")?,
             gdn_recurrent: get("gdn_recurrent")?,
+            gdn_prefill_schedule,
+            gdn_chunked,
             gdn_gated_rms_norm: get("gdn_gated_rms_norm")?,
             attention_qk_prepare: get("attention_qk_prepare")?,
             attention_kv_append: get("attention_kv_append")?,
+            kv_fp8_encode,
+            kv_fp8_decode,
             causal_attention: get("causal_attention_bf16")?,
             attention_gate: get("attention_gate_bf16")?,
             mlp_silu_product: get("mlp_silu_product")?,

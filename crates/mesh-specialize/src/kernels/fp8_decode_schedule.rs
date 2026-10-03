@@ -9,11 +9,13 @@ use std::sync::OnceLock;
 
 pub const BASELINE_KERNEL: &str = "fp8_linear_exact";
 pub const VECTOR16_KERNEL: &str = "fp8_linear_exact_vector16";
+pub const A16_KERNEL: &str = "fp8_a16_decode";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Schedule {
     Baseline,
     Vector16,
+    A16,
 }
 
 /// Why a call actually selected (or did not select) the vector schedule.
@@ -21,6 +23,7 @@ pub enum Schedule {
 pub enum Selection {
     Baseline,
     Vector16,
+    A16,
     OtherProfile,
     OtherRows,
     UnsupportedWidth,
@@ -29,19 +32,24 @@ pub enum Selection {
 
 impl Selection {
     pub fn kernel(self) -> &'static str {
-        if self == Self::Vector16 {
-            VECTOR16_KERNEL
-        } else {
-            BASELINE_KERNEL
+        match self {
+            Self::Vector16 => VECTOR16_KERNEL,
+            Self::A16 => A16_KERNEL,
+            Self::Baseline
+            | Self::OtherProfile
+            | Self::OtherRows
+            | Self::UnsupportedWidth
+            | Self::Unaligned => BASELINE_KERNEL,
         }
     }
     pub fn reason(self) -> &'static str {
         match self {
             Self::Baseline => "baseline requested",
             Self::Vector16 => "exact M=1, K multiple of 16, aligned A/W",
+            Self::A16 => "M=1, BF16 activation, K and N within the A16 kernel bounds",
             Self::OtherProfile => "arithmetic profile is not exact",
             Self::OtherRows => "M is not 1",
-            Self::UnsupportedWidth => "K is not a multiple of 16 in 16..=32768",
+            Self::UnsupportedWidth => "K (or N for a16) is outside the kernel's supported range",
             Self::Unaligned => "A or W is not 16-byte aligned",
         }
     }
@@ -52,7 +60,23 @@ impl Schedule {
         match self {
             Self::Baseline => "baseline",
             Self::Vector16 => "vector16",
+            Self::A16 => "a16",
         }
+    }
+
+    /// Stream-path A16 admission; `select` never returns `A16`, so the resident
+    /// path keeps its baseline kernel. The kernel handles misalignment and K tails.
+    pub fn select_a16(self, rows: usize, width: usize, channels: usize) -> Selection {
+        if self != Self::A16 {
+            return Selection::Baseline;
+        }
+        if rows != 1 {
+            return Selection::OtherRows;
+        }
+        if !(1..=32768).contains(&width) || !(1..=262_144).contains(&channels) {
+            return Selection::UnsupportedWidth;
+        }
+        Selection::A16
     }
 
     /// This checks schedule admission only. Callers still own finite-code,
@@ -64,7 +88,7 @@ impl Schedule {
         width: usize,
         addresses: [u64; 2],
     ) -> Selection {
-        if self == Self::Baseline {
+        if matches!(self, Self::Baseline | Self::A16) {
             return Selection::Baseline;
         }
         if profile != Profile::Exact {
@@ -87,7 +111,8 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
         None | Some("baseline") => Ok(Schedule::Baseline),
         Some("vector16") => Ok(Schedule::Vector16),
-        _ => bail!("MESH_SPECIALIZE_FP8_DECODE_SCHEDULE must be baseline or vector16"),
+        Some("a16") => Ok(Schedule::A16),
+        _ => bail!("MESH_SPECIALIZE_FP8_DECODE_SCHEDULE must be baseline, vector16, or a16"),
     }
 }
 
@@ -112,6 +137,7 @@ pub fn current() -> Result<Schedule> {
 pub(crate) struct Decisions {
     baseline: Cell<usize>,
     vector16: Cell<usize>,
+    a16: Cell<usize>,
     width_fallback: Cell<usize>,
     alignment_fallback: Cell<usize>,
     other: Cell<usize>,
@@ -123,6 +149,7 @@ impl Decisions {
         let count = match selection {
             Selection::Baseline => &self.baseline,
             Selection::Vector16 => &self.vector16,
+            Selection::A16 => &self.a16,
             Selection::UnsupportedWidth => &self.width_fallback,
             Selection::Unaligned => &self.alignment_fallback,
             Selection::OtherProfile | Selection::OtherRows => &self.other,
@@ -136,6 +163,8 @@ impl Decisions {
             "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_vector16": self.vector16.get(),
+            "selected_a16": self.a16.get(),
+            "a16_kernel": A16_KERNEL,
             "selected_baseline": self.baseline.get() + self.width_fallback.get() + self.alignment_fallback.get() + self.other.get(),
             "fallback_width": self.width_fallback.get(),
             "fallback_alignment": self.alignment_fallback.get(),
@@ -154,6 +183,9 @@ mod tests {
         assert_eq!(parse(None).unwrap(), Schedule::Baseline);
         assert_eq!(parse(Some("baseline")).unwrap(), Schedule::Baseline);
         assert_eq!(parse(Some("vector16")).unwrap(), Schedule::Vector16);
+        assert_eq!(parse(Some("a16")).unwrap(), Schedule::A16);
+        assert_eq!(Schedule::A16.name(), "a16");
+        assert_eq!(parse(Some(Schedule::A16.name())).unwrap(), Schedule::A16);
         assert!(parse(Some("auto")).is_err());
         let pick = |profile, rows, width, pointers| {
             Schedule::Vector16.select(profile, rows, width, pointers)
@@ -191,6 +223,35 @@ mod tests {
     }
 
     #[test]
+    fn a16_is_opt_in_single_row_and_never_selected_by_the_resident_path() {
+        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+        for (rows, width, channels, expected) in [
+            (1, 5120, 6144, Selection::A16),
+            (1, 1, 1, Selection::A16),
+            (1, 17, 5, Selection::A16),
+            (1, 32768, 262_144, Selection::A16),
+            (1, 0, 4, Selection::UnsupportedWidth),
+            (1, 32769, 4, Selection::UnsupportedWidth),
+            (1, 16, 0, Selection::UnsupportedWidth),
+            (1, 16, 262_145, Selection::UnsupportedWidth),
+            (0, 16, 4, Selection::OtherRows),
+            (2, 16, 4, Selection::OtherRows),
+            (8, 5120, 6144, Selection::OtherRows),
+        ] {
+            assert_eq!(Schedule::A16.select_a16(rows, width, channels), expected);
+        }
+        for schedule in [Schedule::Baseline, Schedule::Vector16] {
+            assert_eq!(schedule.select_a16(1, 5120, 6144), Selection::Baseline);
+        }
+        assert_eq!(
+            Schedule::A16.select(Profile::Exact, 1, 5120, [16, 256]),
+            Selection::Baseline
+        );
+        assert_eq!(Selection::A16.kernel(), A16_KERNEL);
+        assert_eq!(A16_KERNEL, "fp8_a16_decode");
+    }
+
+    #[test]
     fn vectors_cover_each_k_once_without_overread_and_integer_bound_is_exact() {
         for k in [16, 32, 128, 496, 512, 528, 5120, 6144, 17408, 32768] {
             let mut seen = vec![0; k];
@@ -214,7 +275,12 @@ mod tests {
         counts.record(Selection::Vector16);
         counts.record(Selection::UnsupportedWidth);
         counts.record(Selection::Unaligned);
-        let report = counts.report(Schedule::Vector16);
+        counts.record(Selection::A16);
+        counts.record(Selection::A16);
+        let report = counts.report(Schedule::A16);
+        assert_eq!(report["requested"], "a16");
+        assert_eq!(report["selected_a16"], 2);
+        assert_eq!(report["a16_kernel"], A16_KERNEL);
         assert_eq!(report["selected_vector16"], 1);
         assert_eq!(report["selected_baseline"], 2);
         assert_eq!(report["fallback_width"], 1);

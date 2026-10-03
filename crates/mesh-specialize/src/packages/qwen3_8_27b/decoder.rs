@@ -6,7 +6,7 @@ use crate::kernels::{
 use anyhow::Result;
 
 pub fn config(capacity: usize) -> Result<DecoderConfig> {
-    let schedule = Schedule::new(capacity)?;
+    let schedule = Schedule::with_kv_dtype(capacity, crate::kernels::kv_dtype::current()?)?;
     Ok(DecoderConfig {
         layers: schedule
             .layers

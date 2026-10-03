@@ -223,10 +223,11 @@ fn canonical_state_bytes(config: &DecoderConfig) -> Result<u64> {
 
 fn arena_bytes(config: &DecoderConfig, rows: usize) -> Result<u64> {
     let shapes = program::Shapes::from_config(config)?;
-    let plan = ArenaPlan::place(&program::forward_program(
+    let plan = ArenaPlan::place(&program::forward_program_with(
         &shapes,
         rows,
         crate::kernels::fp8_quantize_schedule::current()?.reuses_inputs(),
+        crate::kernels::gdn_prefill_schedule::current()?,
     )?)?;
     Ok(u64::try_from(plan.total_bytes)?)
 }
@@ -519,21 +520,20 @@ fn state_hashes(session: &Session<'_>) -> Result<BTreeMap<String, RegionHash>> {
         let length = usize::try_from(region.length)?;
         let mut bytes = vec![0; length];
         session.state.read_region(&region.name, &mut bytes)?;
-        let initialized =
-            if region.name.ends_with(".attention.k") || region.name.ends_with(".attention.v") {
-                let capacity = session.cursor.capacity();
-                ensure!(
-                    capacity > 0 && length % capacity == 0,
-                    "KV region not divisible by capacity"
-                );
-                session
-                    .cursor
-                    .past()
-                    .checked_mul(length / capacity)
-                    .context("initialized KV extent overflow")?
-            } else {
-                length
-            };
+        let initialized = if crate::kernels::kv_dtype::is_kv_region(&region.name) {
+            let capacity = session.cursor.capacity();
+            ensure!(
+                capacity > 0 && length % capacity == 0,
+                "KV region not divisible by capacity"
+            );
+            session
+                .cursor
+                .past()
+                .checked_mul(length / capacity)
+                .context("initialized KV extent overflow")?
+        } else {
+            length
+        };
         ensure!(initialized <= length, "initialized state exceeds region");
         hashes.insert(
             region.name.clone(),

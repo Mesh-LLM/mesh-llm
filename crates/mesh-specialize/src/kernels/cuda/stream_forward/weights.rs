@@ -19,7 +19,12 @@ use anyhow::{Result, ensure};
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Arithmetic {
     Fp8,
-    Nvfp4 { input_scale: f32, factor: f32 },
+    Nvfp4 {
+        input_scale: f32,
+        factor: f32,
+        /// Reciprocal weight global scale consumed by the A16 SwiGLU kernel.
+        inverse_weight_divisor: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +37,8 @@ pub(super) struct ProjectionWeights {
 }
 
 impl ProjectionWeights {
-    fn from_binding(binding: &Binding<'_, '_>) -> Self {
+    /// `inverse_weight_divisor` is read only by NVFP4 bindings; FP8 callers pass 1.0.
+    fn from_binding(binding: &Binding<'_, '_>, inverse_weight_divisor: f32) -> Self {
         Self {
             weight: binding.weights[0],
             scale: binding.weights[1],
@@ -46,6 +52,7 @@ impl ProjectionWeights {
                 } => Arithmetic::Nvfp4 {
                     input_scale,
                     factor,
+                    inverse_weight_divisor,
                 },
             },
         }
@@ -58,7 +65,7 @@ impl ProjectionWeights {
         channels: usize,
     ) -> Result<Self> {
         let projection = resident_fp8::Projection::new(owner, prefix, width, channels)?;
-        Ok(Self::from_binding(&projection.workspace_binding()?))
+        Ok(Self::from_binding(&projection.workspace_binding()?, 1.0))
     }
 
     fn nvfp4(
@@ -68,7 +75,10 @@ impl ProjectionWeights {
         channels: usize,
     ) -> Result<Self> {
         let projection = resident_nvfp4::Projection::new(owner, prefix, width, channels)?;
-        Ok(Self::from_binding(&projection.workspace_binding()))
+        Ok(Self::from_binding(
+            &projection.workspace_binding(),
+            projection.inverse_weight_divisor,
+        ))
     }
 }
 
