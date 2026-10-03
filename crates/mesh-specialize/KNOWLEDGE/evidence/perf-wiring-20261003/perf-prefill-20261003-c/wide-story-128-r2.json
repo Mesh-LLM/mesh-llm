@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "stream execution requires MESH_SPECIALIZE_NVFP4_PROFILE=baseline (found nvfp4-tiled128-prefill-integer-decode-v1)",
+  "harness_elapsed_seconds": 44.25173613,
+  "ptx_sha256": "87e6f16e4096c1a2e130b75a07af25fc1e0ab1cd3bf23cfdd44d08fffab5c848"
+}

@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/perf-prefill-20261003-c/wide-pg19-512-r2.json"
+}
+error: model benchmark failed; inspect saved report

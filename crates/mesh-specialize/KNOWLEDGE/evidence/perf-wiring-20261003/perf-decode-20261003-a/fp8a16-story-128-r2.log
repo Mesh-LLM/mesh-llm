@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/perf-decode-20261003-a/fp8a16-story-128-r2.json"
+}
+error: model benchmark failed; inspect saved report

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Paired decode bench: combined control vs new opt-in decode paths.
+set -uo pipefail
+R=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003
+work=/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927
+trial="$R/target/specialize/$1"
+artifact=/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
+xtask="$R/target/release/xtask"
+ptx="$R/target/specialize/probes.ptx"
+umask 077
+mkdir "$trial" || exit 2
+cd "$trial" || exit 2
+sha256sum "$xtask" "$ptx" "$work/tokens-story-128.txt" "$work/tokens-pg19-512.txt" "$0" > hashes-before.txt
+nvidia-smi --query-gpu=uuid,name,driver_version,clocks.sm,clocks.mem --format=csv > gpu.txt
+for v in $(env | grep -o '^MESH_SPECIALIZE_[A-Z0-9_]*'); do unset "$v"; done
+source "$work/gpu-exclusive.sh"
+gpu_exclusive_begin
+
+base=(MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_AB_SCHEDULE=paired-fp64
+  MESH_SPECIALIZE_NVFP4_DECODE_SCHEDULE=prmt MESH_SPECIALIZE_ATTENTION_PROFILE=staged-fp64
+  MESH_SPECIALIZE_STAGED_FP64_SCHEDULE=prefix-parallel-v2)
+declare -A cand
+cand[control]="MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=vector16 MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input"
+cand[fp8a16]="MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16"
+cand[swiglu]="MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=vector16 MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE=a16"
+cand[both]="MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16 MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE=a16"
+ctl="${cand[control]}"
+cand[wide]="$ctl MESH_SPECIALIZE_NVFP4_PROFILE=wide-prefill"
+cand[gdnchunk]="$ctl MESH_SPECIALIZE_GDN_PREFILL_SCHEDULE=chunked"
+cand[kvfp8]="$ctl MESH_SPECIALIZE_KV_DTYPE=fp8"
+order=(${ORDER:-control fp8a16 swiglu both})
+
+run_one() { # name prompt round
+  local name="$1-$2-r$3"
+  # shellcheck disable=SC2086
+  env "${base[@]}" ${cand[$1]} systemd-run --user --scope --quiet --unit "bench-$name-$(date +%s)" \
+    -p MemoryMax=8G -p MemorySwapMax=0 timeout --kill-after=30s 1200 \
+    "$xtask" specialize qwen-model-bench --artifact "$artifact" \
+    --tokens "$(cat "$work/tokens-$2.txt")" --output-tokens 256 --repetitions 2 \
+    --ptx "$ptx" --device 0 --output "$trial/$name.json" > "$trial/$name.log" 2>&1
+  echo "$name exit=$?" >> "$trial/exits.txt"
+}
+for prompt in story-128 pg19-512; do
+  for c in "${order[@]}"; do run_one "$c" "$prompt" 1; done
+  for ((i=${#order[@]}-1; i>=0; i--)); do run_one "${order[$i]}" "$prompt" 2; done
+done
+sha256sum "$xtask" "$ptx" "$work/tokens-story-128.txt" "$work/tokens-pg19-512.txt" "$0" > hashes-after.txt
+echo done > finished.txt

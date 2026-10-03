@@ -1,0 +1,16 @@
+control-story-128-r1 exit=0
+wide-story-128-r1 exit=1
+gdnchunk-story-128-r1 exit=0
+kvfp8-story-128-r1 exit=0
+kvfp8-story-128-r2 exit=0
+gdnchunk-story-128-r2 exit=0
+wide-story-128-r2 exit=1
+control-story-128-r2 exit=0
+control-pg19-512-r1 exit=0
+wide-pg19-512-r1 exit=1
+gdnchunk-pg19-512-r1 exit=0
+kvfp8-pg19-512-r1 exit=0
+kvfp8-pg19-512-r2 exit=0
+gdnchunk-pg19-512-r2 exit=0
+wide-pg19-512-r2 exit=1
+control-pg19-512-r2 exit=0
