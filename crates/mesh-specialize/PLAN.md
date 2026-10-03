@@ -571,9 +571,12 @@ Next, in order:
    [stem diagnostic and control failure](KNOWLEDGE/findings/native-mtp-stem-diagnostic.md).
    These results do not qualify full native MTP or NVFP4 A16 SwiGLU.
 3. Full-corpus quality with the decode scorer against `findings/quality-gates.md`
-   (NLL ≤0.5%, domain ≤1%, top1 ≥98%, mean KL ≤0.02, p99.9 KL ≤1, full-logit
-   determinism). Top-64 common-partition KL is only a lower bound and cannot
-   establish these full-distribution KL gates.
+   October 2 gate: NLL ≤0.5% overall and ≤1% per domain, fewer than 0.1% of
+   targets losing more than 2 nats, full-logit determinism and no degeneration.
+   Top-1 agreement and common-partition KL are now reported, not gated, because
+   they measured closeness to one rounding schedule rather than prediction
+   quality. Earlier candidates (native FP8 prefill, online attention, A16 FP8
+   decode) must be rescored against the new rows before promotion.
 4. Long-context full-logit/state and quality qualification, matched Ninfer timings,
    concurrency and ABI/serving integration remain open.
 

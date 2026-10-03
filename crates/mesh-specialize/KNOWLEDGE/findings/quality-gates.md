@@ -1,7 +1,8 @@
 # Quality gates for non-exact execution profiles
 
 Status: policy fixed on 2026-09-27, before any fast-profile scoring result
-exists. Thresholds below must not be loosened after seeing results. A change
+existed. The internal gate was replaced on 2026-10-02; see the dated section
+below. Thresholds below must not be loosened after seeing results. A change
 that fails keeps its evidence and stays opt-in; a new gate needs a new dated
 entry that explains why the old one was wrong, without citing the failing run
 as the reason.
@@ -40,7 +41,10 @@ of its existing bitwise checks.
   also reports an estimate that assigns absent union ids
   `min(p64, tail/(n+1))`; that estimate is informational, not gated.
 
-## Internal gate: fast profile against the exact control, same weights
+## Superseded internal gate (2026-09-27 to 2026-10-02)
+
+Replaced by the October 2 gate below. Kept for the record; prior scoring runs
+were judged against it.
 
 All must hold, overall and per domain unless stated.
 
@@ -57,6 +61,63 @@ These are project screening thresholds, not literature-backed universal
 tolerances. The earlier justification about typical FP8/NVFP4 quality damage
 was unsupported and is withdrawn; the numeric thresholds are unchanged.
 A lower NLL than the control passes the NLL rows but not the distribution rows.
+
+## Gate as of 2026-10-02: quality anchored to targets, not to one rounding schedule
+
+### Why the September 27 gate was wrong
+
+The project goal is Ninfer-level throughput at Ninfer-level quality. The old
+gate measured something else: closeness to our own FP64-exact control.
+
+- This file already states that native tensor-core accumulation, online
+  softmax and chunked recurrence cannot reproduce the exact bits, and that
+  Ninfer does not either. The top-1 and KL rows still required near-identity
+  with that one schedule. A profile using Ninfer's own arithmetic could fail
+  them while predicting the text as well or better.
+- Ninfer's own perplexity tool, on the same windows with BF16 KV, scored mean
+  NLL 1.620777 against our exact control's 1.62150638. The reference we are
+  trying to match predicts held-out text slightly better than the control the
+  old gate treated as ground truth. Nothing in that comparison involves a fast
+  candidate of ours.
+- Top-1 agreement counts every argmax flip equally. Near-tie positions flip
+  under any change in summation order, with no change in how well the model
+  predicts the actual next token.
+- The gated KL was a common-partition lower bound (September 28 limits), so
+  its fixed 0.02 nat ceiling was never a measured property of full logits.
+
+Disclosure: this rewrite was requested on 2026-10-02 after earlier opt-in
+candidates had been scored against the old gate. Those results are not the
+reason above, and none of them is grandfathered. Every candidate, including
+earlier ones, must be rescored against all rows below before promotion.
+
+### Required rows
+
+Same corpus, windows and records as above. P is the exact control on the same
+artifact. All rows hold overall and for each of the four domains.
+
+| Metric | Threshold |
+| --- | --- |
+| Mean NLL increase against the exact control | at most 0.5% overall, 1.0% per domain |
+| Per-target log-probability drop | fewer than 0.1% of scored targets lose more than 2 nats against the control |
+| Same-profile determinism | identical inputs give identical full logits (full-logit hash, not top-64 records) |
+| Generation | no degeneration absent from the control on the matched prompts |
+
+The NLL row is unchanged. The log-probability-drop row replaces the
+distribution rows as the damage detector: it fails a candidate that wrecks
+specific predictions even when the mean hides it, and it is measured on the
+real next token, so near-tie argmax flips do not count against it. Thresholds
+are fixed screening choices made before any run is scored against them; they
+must not be loosened after seeing results.
+
+### Reported, not gated
+
+- Top-1 agreement and common-partition KL (mean and 99.9th percentile)
+  against the exact control, overall and per domain.
+- Candidate NLL against Ninfer's NLL on the same windows and KV type, with the
+  confounds listed in the next section.
+
+A candidate whose reported top-1 or KL is far worse than other passing
+candidates gets a written explanation in its finding before promotion.
 
 ## External comparison: Ninfer on the same text
 
