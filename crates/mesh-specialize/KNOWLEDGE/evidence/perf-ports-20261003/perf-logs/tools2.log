@@ -1,0 +1,14 @@
+just with-lld cargo build --release -p xtask
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/crates/mesh-specialize)
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 58.47s

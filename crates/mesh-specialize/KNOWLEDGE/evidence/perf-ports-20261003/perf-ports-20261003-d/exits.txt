@@ -1,0 +1,6 @@
+control-story-128-r1 exit=0
+fp8a16-story-128-r1 exit=0
+gdnninfer-story-128-r1 exit=0
+gdnninfer-story-128-r2 exit=0
+fp8a16-story-128-r2 exit=0
+control-story-128-r2 exit=0

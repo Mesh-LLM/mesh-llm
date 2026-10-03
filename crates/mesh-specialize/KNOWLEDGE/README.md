@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Ninfer decode ports 2026-10-03](findings/ninfer-decode-ports-20261003.md) | Opt-in, timed, not scored: Ninfer FP8 A16 GEMV and register GDN recurrence each ~+10%; together 55.99/49.15 decode tok/s vs control 45.08/40.52 at 106/512 inputs |
 | [Opt-in stream wirings 2026-10-03](findings/opt-in-stream-wirings-20261003.md) | Wired and timed, not scored or promoted: FP8 A16 decode +0.9%, NVFP4 SwiGLU A16 -35%, FP8 KV stage 1 +2.3% at 512, chunked GDN prefill +7%; wide NVFP4 prefill not wired into stream |
 | [Native MTP independent stem diagnostic](findings/native-mtp-stem-diagnostic.md) | Implemented; bounded pre-FC and conditional inputnorm checks pass normal/memcheck/synccheck; racecheck times out; complete checker retains N5 K-state failure; FC unresolved and admission CLOSED |
 | [Target batch versus ordinary decode](findings/target-batch-decode-qualification.md) | All 20 bounded N1..5 normal/memcheck/racecheck/synccheck cells pass exact all-layer/full-logit/state/cursor/continuation checks, combining 16 B passes and four C retries; prior timeouts retained; native draft arbitrary activations, real native MTP depths1/4, full-state rejection/EOS, quality, and matched timings remain open; no native MTP or throughput admission |

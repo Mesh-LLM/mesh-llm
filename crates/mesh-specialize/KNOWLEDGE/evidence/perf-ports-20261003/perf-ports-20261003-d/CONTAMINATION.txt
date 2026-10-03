@@ -1,0 +1,1 @@
+probes.ptx replaced at 2026-10-03T13:11 EDT by fp8_a16 register fix (04e839bb); runs started after this use new PTX; pg19-512 results here are mixed

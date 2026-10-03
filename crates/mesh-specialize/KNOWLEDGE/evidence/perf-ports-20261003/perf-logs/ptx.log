@@ -1,0 +1,7 @@
+mkdir -p target/specialize
+RUSTC="$(rustup which --toolchain nightly-2026-09-25 rustc)" RUSTC_WRAPPER= RUSTFLAGS='-Ctarget-cpu=sm_120a' rustup run nightly-2026-09-25 cargo build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release --target-dir target/specialize/nvptx
+   Compiling compiler_builtins v0.1.160 (/home/ndizazzo/dev/mesh/issue1393-q4-snapshot-20260930/target/q8-rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/home/ndizazzo/dev/mesh/issue1393-q4-snapshot-20260930/target/q8-rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling mesh-specialize-nvptx v0.1.0 (/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/crates/mesh-specialize/kernels/nvptx)
+    Finished `release` profile [optimized] target(s) in 11.66s
+cp target/specialize/nvptx/nvptx64-nvidia-cuda/release/mesh_specialize_nvptx.ptx target/specialize/probes.ptx
