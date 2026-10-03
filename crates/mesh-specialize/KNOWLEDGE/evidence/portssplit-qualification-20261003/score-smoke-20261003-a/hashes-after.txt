@@ -1,0 +1,3 @@
+f6533403692f396e107eba3b52bd6adbeb43365d424d88d1eb7baf011832fafb  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+6e709076c75b1c07cfb1f470d0edb24b729004fefd6b38728db7f803cbc31663  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+a24b292eb4cb21f37a979b74944d27aaae7c8d0253fa4f38f50b0f7e784fb51a  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/smoke-streams.json

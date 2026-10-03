@@ -1,0 +1,14 @@
+401f2cc0751786bd1915aa745661c0f00ea54fa61e0b7521a68fc237e6cf3ea1  ./score-decode-20261003-a/a/portssplit2/ninfer-00.scores.bin
+7c17525df37300aff20a7c13181e92c12bad2e221ec4c4786d1920564f23d9b5  ./score-decode-20261003-a/a/portssplit2/zhwiki-00.scores.bin
+804e006d616959f66a8da30ff3b8f7d42edd359adb87f155d89444542ee6f2ca  ./score-decode-20261003-a/a/portssplit2/wikitext-00.scores.bin
+67363bc598503ca4eaf361dffcf65ff25e481c6d06fcb28ef37c9ecfe89991d0  ./score-decode-20261003-a/a/portssplit2/pg19-00.scores.bin
+401f2cc0751786bd1915aa745661c0f00ea54fa61e0b7521a68fc237e6cf3ea1  ./score-decode-20261003-a/a/portssplit/ninfer-00.scores.bin
+7c17525df37300aff20a7c13181e92c12bad2e221ec4c4786d1920564f23d9b5  ./score-decode-20261003-a/a/portssplit/zhwiki-00.scores.bin
+804e006d616959f66a8da30ff3b8f7d42edd359adb87f155d89444542ee6f2ca  ./score-decode-20261003-a/a/portssplit/wikitext-00.scores.bin
+67363bc598503ca4eaf361dffcf65ff25e481c6d06fcb28ef37c9ecfe89991d0  ./score-decode-20261003-a/a/portssplit/pg19-00.scores.bin
+05e344c471c427ed827e4ef6bd3930ffe45ad4f245c0a9b37d6ffb3a743673c1  ./score-decode-20261003-a/a/control/ninfer-00.scores.bin
+1e664da8115cbec4a0d7cf3756a04e02b1eb2bb7a46607e0e4b43080f7517c3f  ./score-decode-20261003-a/a/control/zhwiki-00.scores.bin
+235e329c9ba41a0a200f00d2dd87f2aca7bbdf52e67dfe26051a626725298ca0  ./score-decode-20261003-a/a/control/wikitext-00.scores.bin
+bc757b9b87c640712ae21cef3a08f1cb4a790e377a16c0276a04c6a0c097b3f0  ./score-decode-20261003-a/a/control/pg19-00.scores.bin
+f18c0484763c23172336f8155824cbd5806b3ad834343fe91a43a8c1befb3cb4  ./score-smoke-20261003-a/portssplit/wikitext-00.scores.bin
+c465b46c7e6b20c19f7798c4d9b74c420a6ac995d5754641d6aff9f3ceab8704  ./score-smoke-20261003-a/control/wikitext-00.scores.bin

@@ -1,0 +1,3 @@
+uuid, name, driver_version, memory.total [MiB], memory.free [MiB], pstate, clocks.current.graphics [MHz], clocks.current.memory [MHz], power.draw [W], power.limit [W]
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, NVIDIA GeForce RTX 5090, 615.71.09, 32607 MiB, 31741 MiB, P1, 1170 MHz, 13801 MHz, 13.23 W, 600.00 W
+GPU-6b7fe24c-5f15-4ac5-88d6-c8934135a4ea, NVIDIA GeForce RTX 3080, 615.71.09, 10240 MiB, 9912 MiB, P8, 210 MHz, 405 MHz, 21.19 W, 300.00 W

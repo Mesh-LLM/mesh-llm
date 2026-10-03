@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/san-portssplit-20261003-a/synccheck.json"
+}
+========= ERROR SUMMARY: 0 errors
