@@ -15,12 +15,18 @@ pub(super) fn run<'a>(
 ) -> Result<Output<'a>> {
     let [channels, width] = shape;
     ensure!(
-        (1..=262_144).contains(&channels) && (1..=32_768).contains(&width),
-        "A16 resident projection dimensions exceed kernel bounds"
+        (1..=262_144).contains(&channels)
+            && (1..=32_768).contains(&width)
+            && width.is_multiple_of(256),
+        "A16 resident projection dimensions exceed kernel bounds or K is not a multiple of 256"
     );
     ensure!(
         input.len() == width * 2 && input.belongs_to(ctx) && module.belongs_to(ctx),
         "A16 resident activation extent or context mismatch"
+    );
+    ensure!(
+        input.pointer().is_multiple_of(16) && weights[0].is_multiple_of(8),
+        "A16 resident activation must be 16-byte and weight codes 8-byte aligned"
     );
     let values = Buffer::new(ctx, channels * 2)?;
     let unrounded = Buffer::new(ctx, channels * 4)?;
@@ -39,11 +45,12 @@ pub(super) fn run<'a>(
     args.extend(dims.iter_mut().map(|d| (d as *mut u32).cast()));
     // SAFETY: The resident projection caller validates weight/scale extents and ownership.
     // One BF16 activation row and both disjoint outputs are checked above; every allocation
-    // remains alive through synchronization. Four warps each own one output channel.
+    // remains alive through synchronization. Eight warps each own two output channels;
+    // K % 256 and the vector-load alignments are checked above.
     let launch = unsafe {
         module.function("fp8_a16_decode")?.launch(
-            [u32::try_from(channels.div_ceil(4))?, 1, 1],
-            [128, 1, 1],
+            [u32::try_from(channels.div_ceil(16))?, 1, 1],
+            [256, 1, 1],
             0,
             &mut args,
         )

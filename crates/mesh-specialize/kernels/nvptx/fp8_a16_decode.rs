@@ -1,95 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer contributors' FP8 A16 GEMV at
+// e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d, src/ops/linear/fp8/fp8_a16_gemv.cuh.
+// Modification notice: Rust NVPTX port of Fp8A16GemvSchedule<8, 2, 8, 4, Default, 2, 2>
+// with dynamic K (K % 256 == 0), guarded tail rows, explicit PTX conversion and
+// reduction, and an extra FP32 pre-rounding output.
 use core::arch::asm;
 
-const WARP_SIZE: usize = 32;
-const WARPS_PER_BLOCK: usize = 4;
-const VALUES_PER_LANE: usize = 4;
-const K_STRIDE: usize = WARP_SIZE * VALUES_PER_LANE;
+const WARP_SIZE: u32 = 32;
+const ROWS_PER_WARP: usize = 2;
+const ROWS_PER_CTA: usize = 8 * ROWS_PER_WARP;
+const VALUES_PER_LANE: usize = 8;
+const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
+const ACCUMULATOR_CHAINS: usize = 4;
+
+type Accumulators = [[f32; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
 
 #[inline(always)]
-fn coordinates() -> (usize, usize, usize) {
-    let lane: u32;
+fn coordinates() -> (u32, u32) {
     let thread: u32;
-    let tile: u32;
-    // SAFETY: These special registers identify the calling thread and CTA.
+    let block: u32;
+    // SAFETY: Register-only reads of the thread and CTA identifiers.
     unsafe {
         asm!(
-            "mov.u32 {lane}, %laneid;",
             "mov.u32 {thread}, %tid.x;",
-            "mov.u32 {tile}, %ctaid.x;",
-            lane = out(reg32) lane,
+            "mov.u32 {block}, %ctaid.x;",
             thread = out(reg32) thread,
-            tile = out(reg32) tile,
-            options(nomem, nostack),
+            block = out(reg32) block,
+            options(pure, nomem, nostack),
         )
     };
-    (lane as usize, (thread as usize) / WARP_SIZE, tile as usize)
+    (thread, block)
+}
+
+/// One naturally aligned 8-byte E4M3 code pack (`Fp8CodePack<8>`).
+#[inline(always)]
+unsafe fn load_codes(pointer: *const u8) -> [u32; 2] {
+    let low: u32;
+    let high: u32;
+    // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
+    unsafe {
+        asm!(
+            "ld.global.nc.v2.u32 {{{low}, {high}}}, [{pointer}];",
+            low = out(reg32) low,
+            high = out(reg32) high,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
+        )
+    };
+    [low, high]
+}
+
+/// Eight BF16 activations as four BF16x2 words (`activation_pairs[0..4]`).
+#[inline(always)]
+unsafe fn load_activation_pairs(pointer: *const u16) -> [u32; 4] {
+    let (x, y, z, w): (u32, u32, u32, u32);
+    // SAFETY: The caller supplies a 16-byte aligned, readable span of eight BF16 values.
+    unsafe {
+        asm!(
+            "ld.global.v4.u32 {{{x}, {y}, {z}, {w}}}, [{pointer}];",
+            x = out(reg32) x,
+            y = out(reg32) y,
+            z = out(reg32) z,
+            w = out(reg32) w,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
+        )
+    };
+    [x, y, z, w]
 }
 
 #[inline(always)]
-unsafe fn load_packed_e4m3x4(pointer: *const u8) -> (u8, u8, u8, u8) {
-    let packed: u32;
-    // SAFETY: The caller checks four readable bytes and four-byte alignment.
+unsafe fn load_scale(pointer: *const u16) -> f32 {
+    let bits: u32;
+    // SAFETY: The caller supplies one aligned, readable BF16 row scale.
     unsafe {
         asm!(
-            "ld.global.u32 {packed}, [{pointer}];",
-            packed = out(reg32) packed,
+            "ld.global.nc.u16 {bits}, [{pointer}];",
+            bits = out(reg32) bits,
             pointer = in(reg64) pointer as u64,
-            options(nostack),
+            options(pure, readonly, nostack),
         )
     };
+    f32::from_bits(bits << 16)
+}
+
+/// `bf16x2_bits_to_float2`: low half is `.x`, high half is `.y`.
+#[inline(always)]
+fn bf16x2_to_f32x2(bits: u32) -> (f32, f32) {
     (
-        packed as u8,
-        (packed >> 8) as u8,
-        (packed >> 16) as u8,
-        (packed >> 24) as u8,
+        f32::from_bits(bits << 16),
+        f32::from_bits(bits & 0xffff_0000),
     )
 }
 
+/// `decode_fp8_e4m3x2`: the low byte of `bits` is `.x`, the next byte is `.y`.
+/// Every finite E4M3 value is exact in FP16 and therefore in FP32.
 #[inline(always)]
-unsafe fn load_packed_bf16x4(pointer: *const u16) -> (u16, u16, u16, u16) {
-    let packed: u64;
-    // SAFETY: The caller checks four readable BF16 values and eight-byte alignment.
+fn e4m3x2_to_f32x2(bits: u32) -> (f32, f32) {
+    let x: f32;
+    let y: f32;
+    // SAFETY: Register-only conversions; SM89+ provides the FP8x2 to FP16x2 form.
     unsafe {
         asm!(
-            "ld.global.u64 {packed}, [{pointer}];",
-            packed = out(reg64) packed,
-            pointer = in(reg64) pointer as u64,
-            options(nostack),
+            "{{ .reg .b16 codes, low, high; .reg .b32 halves;",
+            "cvt.u16.u32 codes, {bits};",
+            "cvt.rn.f16x2.e4m3x2 halves, codes;",
+            "mov.b32 {{low, high}}, halves;",
+            "cvt.f32.f16 {x}, low;",
+            "cvt.f32.f16 {y}, high; }}",
+            bits = in(reg32) bits,
+            x = out(reg32) x,
+            y = out(reg32) y,
+            options(pure, nomem, nostack),
         )
     };
-    (
-        packed as u16,
-        (packed >> 16) as u16,
-        (packed >> 32) as u16,
-        (packed >> 48) as u16,
-    )
+    (x, y)
 }
 
 #[inline(always)]
-fn decode_e4m3fn(code: u8) -> f32 {
-    let magnitude = u32::from(code & 0x7f);
-    if magnitude == 0x7f {
-        return f32::NAN;
-    }
-    let exponent = magnitude >> 3;
-    let fraction = magnitude & 7;
-    let bits = if exponent == 0 {
-        (fraction as f32 * f32::from_bits(0x3b00_0000)).to_bits()
-    } else {
-        ((exponent + 120) << 23) | (fraction << 20)
-    };
-    f32::from_bits(bits | (u32::from(code & 0x80) << 24))
-}
-
-#[inline(always)]
-fn decode_bf16(bits: u16) -> f32 {
-    f32::from_bits(u32::from(bits) << 16)
-}
-
-#[inline(always)]
-fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
+fn fma_rn(left: f32, right: f32, accumulator: f32) -> f32 {
     let result: f32;
-    // SAFETY: Scalar fused multiply-add has no memory or stack effects.
+    // SAFETY: Register-only round-to-nearest fused multiply-add.
     unsafe {
         asm!(
             "fma.rn.f32 {result}, {left}, {right}, {accumulator};",
@@ -97,7 +128,7 @@ fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
             left = in(reg32) left,
             right = in(reg32) right,
             accumulator = in(reg32) accumulator,
-            options(nomem, nostack),
+            options(pure, nomem, nostack),
         )
     };
     result
@@ -106,127 +137,151 @@ fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
 #[inline(always)]
 fn add_rn(left: f32, right: f32) -> f32 {
     let result: f32;
-    // SAFETY: Scalar addition has no memory or stack effects.
+    // SAFETY: Register-only round-to-nearest addition.
     unsafe {
         asm!(
             "add.rn.f32 {result}, {left}, {right};",
             result = out(reg32) result,
             left = in(reg32) left,
             right = in(reg32) right,
-            options(nomem, nostack),
+            options(pure, nomem, nostack),
         )
     };
     result
 }
 
 #[inline(always)]
-fn warp_sum_f32(value: f32) -> f32 {
+fn mul_rn(left: f32, right: f32) -> f32 {
+    let result: f32;
+    // SAFETY: Register-only round-to-nearest multiplication.
+    unsafe {
+        asm!(
+            "mul.rn.f32 {result}, {left}, {right};",
+            result = out(reg32) result,
+            left = in(reg32) left,
+            right = in(reg32) right,
+            options(pure, nomem, nostack),
+        )
+    };
+    result
+}
+
+#[inline(always)]
+fn bf16_rn(value: f32) -> u16 {
+    let bits: u16;
+    // SAFETY: Register-only BF16 round-to-nearest-even conversion.
+    unsafe {
+        asm!(
+            "cvt.rn.bf16.f32 {bits}, {value};",
+            bits = out(reg16) bits,
+            value = in(reg32) value,
+            options(pure, nomem, nostack),
+        )
+    };
+    bits
+}
+
+/// `warp_reduce_sum`: `x += __shfl_down_sync(full, x, offset)` for 16, 8, 4, 2, 1.
+/// Lane 0 holds the reduced value.
+#[inline(always)]
+fn warp_reduce_sum(value: f32) -> f32 {
     let mut sum = value;
     let mut offset = WARP_SIZE / 2;
     while offset > 0 {
-        let partner_bits: u32;
-        // SAFETY: Every lane in each warp executes each full-mask XOR shuffle.
+        let partner: u32;
+        // SAFETY: All 32 lanes of the warp execute every full-mask shuffle uniformly.
+        // Not `pure`: the convergent shuffle must stay in warp-uniform control flow.
         unsafe {
             asm!(
-                "shfl.sync.bfly.b32 {partner}, {value}, {offset}, 0x1f, 0xffffffff;",
-                partner = out(reg32) partner_bits,
+                "shfl.sync.down.b32 {partner}, {value}, {offset}, 0x1f, 0xffffffff;",
+                partner = out(reg32) partner,
                 value = in(reg32) sum.to_bits(),
-                offset = in(reg32) offset as u32,
+                offset = in(reg32) offset,
                 options(nomem, nostack),
             )
         };
-        sum = add_rn(sum, f32::from_bits(partner_bits));
+        sum = add_rn(sum, f32::from_bits(partner));
         offset >>= 1;
     }
     sum
 }
 
 #[inline(always)]
-unsafe fn row_partial(
-    input: *const u16,
-    weight: *const u8,
-    column: usize,
-    k: usize,
-    lane: usize,
-) -> f32 {
-    let row_start = column * k;
-    // One 32-bit FP32 FMA chain is kept for each of the four adjacent values.
-    let (mut acc0, mut acc1, mut acc2, mut acc3) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-    let input_vector_aligned = (input as usize & 7) == 0;
-    // K-row starts may be unaligned even when the allocation base is aligned.
-    let weight_vector_aligned = ((weight as usize + row_start) & 3) == 0;
-    let vector_loads = input_vector_aligned && weight_vector_aligned;
-    let mut base = lane * VALUES_PER_LANE;
+fn accumulate_pair(chains: (f32, f32), word: u32, values: (f32, f32)) -> (f32, f32) {
+    let (weight_x, weight_y) = e4m3x2_to_f32x2(word);
+    (
+        fma_rn(weight_x, values.0, chains.0),
+        fma_rn(weight_y, values.1, chains.1),
+    )
+}
 
-    while base < k {
-        if vector_loads && base + VALUES_PER_LANE <= k {
-            // SAFETY: This iteration has four in-range values; the addresses meet
-            // the alignment requirements established above.
-            let (x0_bits, x1_bits, x2_bits, x3_bits, w0, w1, w2, w3) = unsafe {
-                let xs = load_packed_bf16x4(input.add(base));
-                let ws = load_packed_e4m3x4(weight.add(row_start + base));
-                (xs.0, xs.1, xs.2, xs.3, ws.0, ws.1, ws.2, ws.3)
-            };
-            acc0 = fma_rn(acc0, decode_bf16(x0_bits), decode_e4m3fn(w0));
-            acc1 = fma_rn(acc1, decode_bf16(x1_bits), decode_e4m3fn(w1));
-            acc2 = fma_rn(acc2, decode_bf16(x2_bits), decode_e4m3fn(w2));
-            acc3 = fma_rn(acc3, decode_bf16(x3_bits), decode_e4m3fn(w3));
-        } else {
-            if base < k {
-                // SAFETY: base is below K and this lane owns the current row.
-                let (x, w) = unsafe { (*input.add(base), *weight.add(row_start + base)) };
-                acc0 = fma_rn(acc0, decode_bf16(x), decode_e4m3fn(w));
-            }
-            if base + 1 < k {
-                // SAFETY: base + 1 is below K and this lane owns the current row.
-                let (x, w) = unsafe { (*input.add(base + 1), *weight.add(row_start + base + 1)) };
-                acc1 = fma_rn(acc1, decode_bf16(x), decode_e4m3fn(w));
-            }
-            if base + 2 < k {
-                // SAFETY: base + 2 is below K and this lane owns the current row.
-                let (x, w) = unsafe { (*input.add(base + 2), *weight.add(row_start + base + 2)) };
-                acc2 = fma_rn(acc2, decode_bf16(x), decode_e4m3fn(w));
-            }
-            if base + 3 < k {
-                // SAFETY: base + 3 is below K and this lane owns the current row.
-                let (x, w) = unsafe { (*input.add(base + 3), *weight.add(row_start + base + 3)) };
-                acc3 = fma_rn(acc3, decode_bf16(x), decode_e4m3fn(w));
-            }
-        }
-        base += K_STRIDE;
-    }
-
-    add_rn(add_rn(add_rn(acc0, acc1), acc2), acc3)
+/// `accumulate_rows` for one row: pair `p` feeds chains `(2p) & 3` and `(2p + 1) & 3`.
+/// Written with constant indices only so the chains stay in registers.
+#[inline(always)]
+fn accumulate_row(
+    acc: [f32; ACCUMULATOR_CHAINS],
+    codes: [u32; 2],
+    values: &[(f32, f32); 4],
+) -> [f32; ACCUMULATOR_CHAINS] {
+    let (c0, c1) = accumulate_pair((acc[0], acc[1]), codes[0], values[0]);
+    let (c2, c3) = accumulate_pair((acc[2], acc[3]), codes[0] >> 16, values[1]);
+    let (c0, c1) = accumulate_pair((c0, c1), codes[1], values[2]);
+    let (c2, c3) = accumulate_pair((c2, c3), codes[1] >> 16, values[3]);
+    [c0, c1, c2, c3]
 }
 
 #[inline(always)]
-fn encode_bf16_rne(value: f32) -> u16 {
-    let bits = value.to_bits();
-    let exponent = bits & 0x7f80_0000;
-    let mantissa = bits & 0x007f_ffff;
-    if exponent == 0x7f80_0000 && mantissa != 0 {
-        return 0x7fc0;
-    }
-    ((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16
+fn accumulate_rows(
+    codes: [[u32; 2]; ROWS_PER_WARP],
+    pairs: [u32; 4],
+    acc: Accumulators,
+) -> Accumulators {
+    let values = [
+        bf16x2_to_f32x2(pairs[0]),
+        bf16x2_to_f32x2(pairs[1]),
+        bf16x2_to_f32x2(pairs[2]),
+        bf16x2_to_f32x2(pairs[3]),
+    ];
+    [
+        accumulate_row(acc[0], codes[0], &values),
+        accumulate_row(acc[1], codes[1], &values),
+    ]
 }
 
-/// Compute one-row-A16 by row-major-E4M3 weights and BF16 per-output scales.
+/// One K phase of 256 values: both row code packs, then the shared activation pairs.
+#[inline(always)]
+unsafe fn phase(
+    sources: [*const u8; ROWS_PER_WARP],
+    activations: *const u16,
+    offset: usize,
+    acc: Accumulators,
+) -> Accumulators {
+    // SAFETY: The caller keeps `offset + 8` within K for every lane-relative pointer.
+    let (codes, pairs) = unsafe {
+        let codes = [
+            load_codes(sources[0].add(offset)),
+            load_codes(sources[1].add(offset)),
+        ];
+        (codes, load_activation_pairs(activations.add(offset)))
+    };
+    accumulate_rows(codes, pairs, acc)
+}
+
+/// One-row A16 GEMV over row-major E4M3 weights with BF16 per-output-row scales.
 ///
-/// The kernel reads one BF16 activation row without activation quantization. Four
-/// warps form one CTA, with each warp producing one output row. Each lane holds
-/// four independent FP32 FMA chains; aligned code and activation groups use wide
-/// loads, while misaligned rows and K tails use guarded scalar loads. The final
-/// FP32 dot is multiplied by the represented BF16 row scale and rounded to BF16.
-/// This arithmetic profile differs from the existing A8 decode path.
+/// Ninfer's T=1 decode schedule: eight warps per CTA, two contiguous output rows per
+/// warp, eight values per lane per 256-value K phase, four FP32 FMA chains per row,
+/// phases unrolled by two. Chains are summed 0..3, warp-reduced with down shuffles,
+/// multiplied by the BF16 row scale, stored as FP32 (`unrounded`) and BF16 RN (`out`).
 ///
 /// # Safety
-/// Launch `grid = [ceil(n / 4), 1, 1]`, `block = [128, 1, 1]`, with nonzero `n`
-/// and `k`. `input` must cover `k` readable BF16 values, `weight` must cover
-/// `n * k` readable finite E4M3FN bytes in row-major order, and `weight_scale`
-/// must cover `n` readable finite BF16 values. `out` and `unrounded` must each
-/// cover `n` writable BF16 and FP32 values. All pointers must be correctly aligned
+/// Launch `grid = [ceil(n / 16), 1, 1]`, `block = [256, 1, 1]`, with nonzero `n`,
+/// nonzero `k`, and `k % 256 == 0`. `input` must cover `k` readable BF16 values and
+/// be 16-byte aligned. `weight` must cover `n * k` readable finite E4M3FN bytes in
+/// row-major order, be 8-byte aligned, and stay unmodified during the launch.
+/// `weight_scale` must cover `n` readable finite BF16 values. `out` and `unrounded`
+/// must each cover `n` writable BF16 and FP32 values. All pointers must be aligned
 /// for their element types, pairwise disjoint, and live until kernel completion.
-/// The host must check shape products, launch dimensions, and finite outputs.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
     input: *const u16,
@@ -237,39 +292,58 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
     n: u32,
     k: u32,
 ) {
-    let (lane, warp, tile) = coordinates();
-    let column = tile * WARPS_PER_BLOCK + warp;
+    let (thread, block) = coordinates();
+    let lane = (thread % WARP_SIZE) as usize;
+    let warp = (thread / WARP_SIZE) as usize;
     let n = n as usize;
     let k = k as usize;
-    let partial = if column < n {
-        // SAFETY: The launch contract guarantees complete input and weight rows.
-        unsafe { row_partial(input, weight, column, k, lane) }
-    } else {
-        0.0
+    let row_begin = block as usize * ROWS_PER_CTA + warp * ROWS_PER_WARP;
+    if row_begin >= n {
+        // Warp-uniform exit: no later instruction needs this warp's lanes.
+        return;
+    }
+    let rows = [row_begin, row_begin + 1];
+    // Tail rows reuse the last valid row so every load stays in bounds; stores are guarded.
+    let last = n - 1;
+    let lane_value = lane * VALUES_PER_LANE;
+    // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
+    let (sources, activations) = unsafe {
+        (
+            rows.map(|row| weight.add(row.min(last) * k + lane_value)),
+            input.add(lane_value),
+        )
     };
-    let dot = warp_sum_f32(partial);
+    let phases = k / VALUES_PER_PHASE;
+    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
 
-    if lane == 0 && column < n {
-        // SAFETY: Lane zero exclusively owns the in-range output column.
-        let scale = unsafe { decode_bf16(*weight_scale.add(column)) };
-        let scaled = {
-            let result: f32;
-            // SAFETY: Scalar multiplication has no memory or stack effects.
-            unsafe {
-                asm!(
-                    "mul.rn.f32 {result}, {dot}, {scale};",
-                    result = out(reg32) result,
-                    dot = in(reg32) dot,
-                    scale = in(reg32) scale,
-                    options(nomem, nostack),
-                )
-            };
-            result
-        };
-        // SAFETY: Lane zero owns the unique in-range result elements.
+    // `#pragma unroll 2` over phases.
+    let mut current = 0;
+    while current + 2 <= phases {
+        // SAFETY: Both phases end at or below K because `current + 2 <= K / 256`.
         unsafe {
-            unrounded.add(column).write(scaled);
-            out.add(column).write(encode_bf16_rne(scaled));
+            acc = phase(sources, activations, current * VALUES_PER_PHASE, acc);
+            acc = phase(sources, activations, (current + 1) * VALUES_PER_PHASE, acc);
+        }
+        current += 2;
+    }
+    if current < phases {
+        // SAFETY: The final odd phase ends at K.
+        acc = unsafe { phase(sources, activations, current * VALUES_PER_PHASE, acc) };
+    }
+
+    for (row, chains) in rows.into_iter().zip(acc) {
+        let total = add_rn(
+            add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
+            chains[3],
+        );
+        let total = warp_reduce_sum(total);
+        if lane == 0 && row < n {
+            // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
+            unsafe {
+                let scaled = mul_rn(total, load_scale(weight_scale.add(row)));
+                unrounded.add(row).write(scaled);
+                out.add(row).write(bf16_rn(scaled));
+            }
         }
     }
 }

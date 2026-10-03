@@ -17,8 +17,9 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     );
     let module = Module::load(&ctx, ptx)?;
     let mut cases = Vec::new();
-    for k in [1, 17, 128, 129, 5120] {
-        cases.push(decode(&ctx, &module, 5, k)?);
+    // The Ninfer-schedule kernel consumes 256-value phases; cover the tail CTA too.
+    for [n, k] in [[5, 256], [17, 512], [33, 5120]] {
+        cases.push(decode(&ctx, &module, n, k)?);
     }
     for shape in [
         [1, 5, 1],
@@ -98,8 +99,8 @@ fn decode(ctx: &Context, module: &Module<'_>, n: usize, k: usize) -> Result<Valu
     // SAFETY: All five buffers have their independently checked ABI extents and live through sync.
     unsafe {
         module.function("fp8_a16_decode")?.launch(
-            [u32::try_from(n.div_ceil(4))?, 1, 1],
-            [128, 1, 1],
+            [u32::try_from(n.div_ceil(16))?, 1, 1],
+            [256, 1, 1],
             0,
             &mut args,
         )?;

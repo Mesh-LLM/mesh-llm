@@ -46,7 +46,7 @@ impl Selection {
         match self {
             Self::Baseline => "baseline requested",
             Self::Vector16 => "exact M=1, K multiple of 16, aligned A/W",
-            Self::A16 => "M=1, BF16 activation, K and N within the A16 kernel bounds",
+            Self::A16 => "M=1, BF16 activation, K % 256 == 0, K and N within A16 kernel bounds",
             Self::OtherProfile => "arithmetic profile is not exact",
             Self::OtherRows => "M is not 1",
             Self::UnsupportedWidth => "K (or N for a16) is outside the kernel's supported range",
@@ -65,7 +65,8 @@ impl Schedule {
     }
 
     /// Stream-path A16 admission; `select` never returns `A16`, so the resident
-    /// path keeps its baseline kernel. The kernel handles misalignment and K tails.
+    /// path keeps its baseline kernel. The kernel consumes K in whole 256-value
+    /// phases and has no K tail; N tails are guarded in the kernel.
     pub fn select_a16(self, rows: usize, width: usize, channels: usize) -> Selection {
         if self != Self::A16 {
             return Selection::Baseline;
@@ -73,7 +74,10 @@ impl Schedule {
         if rows != 1 {
             return Selection::OtherRows;
         }
-        if !(1..=32768).contains(&width) || !(1..=262_144).contains(&channels) {
+        if !(1..=32768).contains(&width)
+            || !width.is_multiple_of(256)
+            || !(1..=262_144).contains(&channels)
+        {
             return Selection::UnsupportedWidth;
         }
         Selection::A16
@@ -227,15 +231,25 @@ mod tests {
         assert_eq!(parse(None).unwrap(), Schedule::Baseline);
         for (rows, width, channels, expected) in [
             (1, 5120, 6144, Selection::A16),
-            (1, 1, 1, Selection::A16),
-            (1, 17, 5, Selection::A16),
+            (1, 5120, 248_320, Selection::A16),
+            (1, 6144, 5120, Selection::A16),
+            (1, 17408, 5120, Selection::A16),
+            (1, 256, 1, Selection::A16),
+            (1, 256, 17, Selection::A16),
             (1, 32768, 262_144, Selection::A16),
             (1, 0, 4, Selection::UnsupportedWidth),
+            (1, 1, 1, Selection::UnsupportedWidth),
+            (1, 17, 5, Selection::UnsupportedWidth),
+            (1, 128, 4, Selection::UnsupportedWidth),
+            (1, 255, 4, Selection::UnsupportedWidth),
+            (1, 257, 4, Selection::UnsupportedWidth),
+            (1, 5376 + 128, 4, Selection::UnsupportedWidth),
             (1, 32769, 4, Selection::UnsupportedWidth),
-            (1, 16, 0, Selection::UnsupportedWidth),
-            (1, 16, 262_145, Selection::UnsupportedWidth),
-            (0, 16, 4, Selection::OtherRows),
-            (2, 16, 4, Selection::OtherRows),
+            (1, 33024, 4, Selection::UnsupportedWidth),
+            (1, 256, 0, Selection::UnsupportedWidth),
+            (1, 256, 262_145, Selection::UnsupportedWidth),
+            (0, 256, 4, Selection::OtherRows),
+            (2, 256, 4, Selection::OtherRows),
             (8, 5120, 6144, Selection::OtherRows),
         ] {
             assert_eq!(Schedule::A16.select_a16(rows, width, channels), expected);
