@@ -390,12 +390,44 @@ qualification is pending. Default remains baseline.
 
 ## NVFP4 A16 fused SwiGLU candidate
 
-`kernels/nvptx/nvfp4_swiglu_a16.rs::nvfp4_swiglu_a16` reads lane/thread/CTA
-coordinates, performs FP32 `fma.rn`, `mul.rn`, and `add.rn`, reduces each warp
-with full-mask `shfl.sync.down.b32`, calls the shared Rust SiLU arithmetic, and
-writes separate gate/up BF16 and raw FP32 values plus the FP32 SwiGLU product
-and BF16 activation. It directly reads BF16 activations, E2M1 packed weights,
-and E4M3 K16 scales. The independent logical FP64 dot/SwiGLU oracle is
+`kernels/nvptx/nvfp4_swiglu_a16.rs::nvfp4_swiglu_a16` is a Rust port of the
+NInfer NVFP4 A16 GEMV decode schedule
+`Nvfp4A16GemvSchedule<8, 2, 16, 4, Direct, Default, 2>` with the paired
+`Nvfp4SwiGluRows<1>` policy and `Nvfp4SwiGluEpilogue::apply_pair` (Apache-2.0,
+pin e31bc99b, `src/ops/linear/nvfp4/nvfp4_a16_gemv.cuh`,
+`src/ops/linear_swiglu/nvfp4/`). The pinned decode instance uses `Direct`
+scales, not `StagedRaw`, and its seventh parameter is `MinBlocksPerSm`, not a
+phase unroll. Each warp owns one channel: its gate row and its up row. Launch:
+grid `ceil(channels / 8)`, block 256, no shared memory, `width % 16 == 0`.
+Full 512-value phases are unrolled by two. A partial tail phase is lane-guarded,
+and tail channels exit warp-uniformly. NInfer uses one fused `[2I, K]` matrix
+with one alpha, M128x4-swizzled scales, and a permuted row order. Here, gate and
+up are two row-major matrices, each with its own inverse divisor, and the
+scales are already unswizzled by the native view. The ABI is unchanged. PTX
+families:
+- `mov.u32` from `%tid.x` and `%ctaid.x`: coordinates.
+- `ld.global.nc.v2.u32`: one 8-byte pack of 16 E2M1 codes per row per phase
+  (`load_nvfp4_codes<Default, 16>`).
+- `ld.global.nc.u8`: one direct E4M3 K16 scale per lane per row per phase.
+- `ld.global.v4.u32` (x2, `+16`): sixteen BF16 activations as eight BF16x2 words.
+- `cvt.u16.u32`, `cvt.rn.f16x2.e4m3x2`, `mov.b32 {lo, hi}`, `cvt.f32.f16`:
+  exact E4M3 scale decode (`decode_nvfp4_e4m3`). Requires SM89+.
+- `mov.b32 {b0, b1, b2, b3}`, `cvt.rn.f16x2.e2m1x2`, `mov.b32 {lo, hi}`,
+  `cvt.f32.f16`: exact E2M1x2 decode (`decode_nvfp4_e2m1x2`). The low nibble
+  goes to `.x`. Requires SM100a/SM120a and PTX ISA 8.6+.
+- `mul.rn.f32`: `coefficient = e4m3(scale) * inverse_divisor`, `code * coefficient`,
+  and the final `silu(gate) * up`.
+- `fma.rn.f32`: four chains per row; pair `p` feeds `(2p) & 3` and `(2p + 1) & 3`.
+- `add.rn.f32`: chain sum 0..3 in order, then reduction adds.
+- `shfl.sync.down.b32` with offsets 16, 8, 4, 2, 1 and a full mask:
+  `warp_reduce_sum` (lane 0 result).
+- `cvt.rn.bf16.f32`: BF16 RN gate, up, and activation outputs.
+Accumulators use constant indices only. Any `st.local`/`ld.local` or nonzero
+`.local` depot in the emitted PTX is a regression. SiLU keeps the shared Rust
+arithmetic, not NInfer's `x / (1 + expf(-x))`. Gate/up BF16 and raw outputs are
+still written because the legacy resident path returns them. The earlier
+prototype (one row per warp, scalar byte loads, 35% slower than separate kernels)
+does not carry over. The independent logical FP64 dot/SwiGLU oracle is
 `reference/nvfp4_swiglu_a16.rs`; the real/synthetic harness is
 `src/kernels/cuda/nvfp4_swiglu_a16_operator/`. The explicit
 `MESH_SPECIALIZE_NVFP4_MLP_SCHEDULE=a16-swiglu` dispatch is legacy-only, one

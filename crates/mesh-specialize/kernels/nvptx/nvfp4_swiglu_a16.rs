@@ -1,84 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer contributors' NVFP4 A16 GEMV and SwiGLU decode at
+// e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d: src/ops/linear/nvfp4/nvfp4_a16_gemv.cuh,
+// src/ops/linear/nvfp4/nvfp4_codec.cuh, and
+// src/ops/linear_swiglu/nvfp4/{nvfp4_linear_swiglu_decode.cu,nvfp4_linear_swiglu_epilogue.cuh}.
+// Modification notice: Rust NVPTX port of
+// Nvfp4A16GemvSchedule<8, 2, 16, 4, Direct, Default, 2> with the paired
+// Nvfp4SwiGluRows<1> policy, rewritten for two separate row-major gate/up matrices
+// with row-major K16 scales (no M128x4 scale swizzle or row permutation), one
+// reciprocal weight global scale per matrix, dynamic K (K % 16 == 0) unrolled by two
+// phases with a lane-guarded partial tail phase, guarded tail channels, explicit PTX
+// conversion and reduction, the repository SiLU arithmetic, and extra BF16/FP32
+// gate, up, and raw-product outputs.
 use core::arch::asm;
 
-const WARP_LANES: usize = 32;
-const WARPS_PER_BLOCK: usize = 8;
+const WARP_SIZE: u32 = 32;
+/// Gate/up pairs per CTA: eight warps, each owning the two paired rows of one channel.
+const CHANNELS_PER_CTA: usize = 8;
 const VALUES_PER_LANE: usize = 16;
+const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
+const CODE_BYTES_PER_LANE: usize = VALUES_PER_LANE / 2;
+const ACCUMULATOR_CHAINS: usize = 4;
+
+type Chains = [f32; ACCUMULATOR_CHAINS];
+/// `accumulators[kRowsPerWarp][kAccumulatorChains]`: index 0 is gate, 1 is up.
+type Accumulators = [Chains; 2];
+/// Sixteen BF16 activations as eight `(x, y)` pairs.
+type Values = [(f32, f32); 8];
+
+/// Per-row lane-relative sources: packed codes, the lane's K16 scale byte, and the
+/// reciprocal weight global scale (`alpha`).
+#[derive(Clone, Copy)]
+struct Row {
+    codes: *const u8,
+    scale: *const u8,
+    inverse_divisor: f32,
+}
 
 #[inline(always)]
-fn coordinates() -> (usize, usize, usize) {
-    let lane: u32;
+fn coordinates() -> (u32, u32) {
     let thread: u32;
-    let tile: u32;
-    // SAFETY: Reads the calling thread's lane, thread, and CTA coordinates only.
+    let block: u32;
+    // SAFETY: Register-only reads of the thread and CTA identifiers.
     unsafe {
         asm!(
-            "mov.u32 {lane}, %laneid;",
             "mov.u32 {thread}, %tid.x;",
-            "mov.u32 {tile}, %ctaid.x;",
-            lane = out(reg32) lane,
+            "mov.u32 {block}, %ctaid.x;",
             thread = out(reg32) thread,
-            tile = out(reg32) tile,
-            options(nomem, nostack),
+            block = out(reg32) block,
+            options(pure, nomem, nostack),
         )
     };
-    (lane as usize, thread as usize / WARP_LANES, tile as usize)
+    (thread, block)
 }
 
+/// `load_nvfp4_codes<Default, 16>`: one naturally aligned 8-byte pack of 16 E2M1 codes.
 #[inline(always)]
-fn decode_bf16(bits: u16) -> f32 {
-    f32::from_bits(u32::from(bits) << 16)
-}
-
-#[inline(always)]
-fn decode_e2m1(code: u8) -> f32 {
-    let magnitude = match code & 0x07 {
-        0 => 0.0,
-        1 => 0.5,
-        2 => 1.0,
-        3 => 1.5,
-        4 => 2.0,
-        5 => 3.0,
-        6 => 4.0,
-        _ => 6.0,
-    };
-    if code & 0x08 == 0 {
-        magnitude
-    } else {
-        -magnitude
-    }
-}
-
-#[inline(always)]
-fn decode_e4m3(code: u8) -> f32 {
-    let exponent = u32::from(code >> 3);
-    let fraction = u32::from(code & 0x07);
-    if exponent == 0 {
-        fraction as f32 * (1.0_f32 / 512.0_f32)
-    } else {
-        f32::from_bits(((exponent + 120) << 23) | (fraction << 20))
-    }
-}
-
-#[inline(always)]
-fn multiply_rn(left: f32, right: f32) -> f32 {
-    let result: f32;
-    // SAFETY: Scalar FP32 multiply has no memory or stack effects.
+unsafe fn load_codes(pointer: *const u8) -> [u32; 2] {
+    let low: u32;
+    let high: u32;
+    // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
     unsafe {
         asm!(
-            "mul.rn.f32 {result}, {left}, {right};",
-            result = out(reg32) result,
-            left = in(reg32) left,
-            right = in(reg32) right,
-            options(nomem, nostack),
+            "ld.global.nc.v2.u32 {{{low}, {high}}}, [{pointer}];",
+            low = out(reg32) low,
+            high = out(reg32) high,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
         )
     };
-    result
+    [low, high]
+}
+
+/// `Nvfp4ScaleAccess::Direct`: one E4M3 K16 scale byte, zero-extended.
+#[inline(always)]
+unsafe fn load_scale(pointer: *const u8) -> u32 {
+    let bits: u32;
+    // SAFETY: The caller supplies one readable, immutable scale byte.
+    unsafe {
+        asm!(
+            "ld.global.nc.u8 {bits}, [{pointer}];",
+            bits = out(reg32) bits,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
+        )
+    };
+    bits
+}
+
+/// Sixteen BF16 activations as eight BF16x2 words (`activation_pairs[0..8]`).
+#[inline(always)]
+unsafe fn load_activation_pairs(pointer: *const u16) -> [u32; 8] {
+    let (a, b, c, d, e, f, g, h): (u32, u32, u32, u32, u32, u32, u32, u32);
+    // SAFETY: The caller supplies a 16-byte aligned, readable span of sixteen BF16 values.
+    unsafe {
+        asm!(
+            "ld.global.v4.u32 {{{a}, {b}, {c}, {d}}}, [{pointer}];",
+            "ld.global.v4.u32 {{{e}, {f}, {g}, {h}}}, [{pointer}+16];",
+            a = out(reg32) a,
+            b = out(reg32) b,
+            c = out(reg32) c,
+            d = out(reg32) d,
+            e = out(reg32) e,
+            f = out(reg32) f,
+            g = out(reg32) g,
+            h = out(reg32) h,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
+        )
+    };
+    [a, b, c, d, e, f, g, h]
+}
+
+/// `bf16x2_bits_to_float2`: low half is `.x`, high half is `.y`.
+#[inline(always)]
+fn bf16x2_to_f32x2(bits: u32) -> (f32, f32) {
+    (
+        f32::from_bits(bits << 16),
+        f32::from_bits(bits & 0xffff_0000),
+    )
+}
+
+/// `decode_nvfp4_e4m3`: the low byte of `bits` is one E4M3 scale. Finite E4M3 is
+/// exact in FP16 and therefore in FP32.
+#[inline(always)]
+fn e4m3_to_f32(bits: u32) -> f32 {
+    let value: f32;
+    // SAFETY: Register-only conversions; SM89+ provides the FP8x2 to FP16x2 form.
+    unsafe {
+        asm!(
+            "{{ .reg .b16 code, low, high; .reg .b32 halves;",
+            "cvt.u16.u32 code, {bits};",
+            "cvt.rn.f16x2.e4m3x2 halves, code;",
+            "mov.b32 {{low, high}}, halves;",
+            "cvt.f32.f16 {value}, low; }}",
+            bits = in(reg32) bits,
+            value = out(reg32) value,
+            options(pure, nomem, nostack),
+        )
+    };
+    value
+}
+
+/// `decode_nvfp4_e2m1x2` over one code word: byte `b` holds pair `b`, and each
+/// byte's low nibble is `.x`. Every E2M1 value is exact in FP16 and FP32.
+#[inline(always)]
+fn e2m1x8_to_f32(word: u32) -> [(f32, f32); 4] {
+    let (x0, y0, x1, y1, x2, y2, x3, y3): (f32, f32, f32, f32, f32, f32, f32, f32);
+    // SAFETY: Register-only conversions; SM100a/SM120a provide the FP4x2 to FP16x2 form.
+    unsafe {
+        asm!(
+            "{{ .reg .b8 q0, q1, q2, q3; .reg .b32 h0, h1, h2, h3;",
+            ".reg .b16 l0, u0, l1, u1, l2, u2, l3, u3;",
+            "mov.b32 {{q0, q1, q2, q3}}, {word};",
+            "cvt.rn.f16x2.e2m1x2 h0, q0;",
+            "cvt.rn.f16x2.e2m1x2 h1, q1;",
+            "cvt.rn.f16x2.e2m1x2 h2, q2;",
+            "cvt.rn.f16x2.e2m1x2 h3, q3;",
+            "mov.b32 {{l0, u0}}, h0;",
+            "mov.b32 {{l1, u1}}, h1;",
+            "mov.b32 {{l2, u2}}, h2;",
+            "mov.b32 {{l3, u3}}, h3;",
+            "cvt.f32.f16 {x0}, l0;",
+            "cvt.f32.f16 {y0}, u0;",
+            "cvt.f32.f16 {x1}, l1;",
+            "cvt.f32.f16 {y1}, u1;",
+            "cvt.f32.f16 {x2}, l2;",
+            "cvt.f32.f16 {y2}, u2;",
+            "cvt.f32.f16 {x3}, l3;",
+            "cvt.f32.f16 {y3}, u3; }}",
+            word = in(reg32) word,
+            x0 = out(reg32) x0,
+            y0 = out(reg32) y0,
+            x1 = out(reg32) x1,
+            y1 = out(reg32) y1,
+            x2 = out(reg32) x2,
+            y2 = out(reg32) y2,
+            x3 = out(reg32) x3,
+            y3 = out(reg32) y3,
+            options(pure, nomem, nostack),
+        )
+    };
+    [(x0, y0), (x1, y1), (x2, y2), (x3, y3)]
 }
 
 #[inline(always)]
-fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
+fn fma_rn(left: f32, right: f32, accumulator: f32) -> f32 {
     let result: f32;
-    // SAFETY: Scalar FP32 fused multiply-add has no memory or stack effects.
+    // SAFETY: Register-only round-to-nearest fused multiply-add.
     unsafe {
         asm!(
             "fma.rn.f32 {result}, {left}, {right}, {accumulator};",
@@ -86,7 +194,7 @@ fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
             left = in(reg32) left,
             right = in(reg32) right,
             accumulator = in(reg32) accumulator,
-            options(nomem, nostack),
+            options(pure, nomem, nostack),
         )
     };
     result
@@ -95,110 +203,185 @@ fn fma_rn(accumulator: f32, left: f32, right: f32) -> f32 {
 #[inline(always)]
 fn add_rn(left: f32, right: f32) -> f32 {
     let result: f32;
-    // SAFETY: Scalar FP32 addition has no memory or stack effects.
+    // SAFETY: Register-only round-to-nearest addition.
     unsafe {
         asm!(
             "add.rn.f32 {result}, {left}, {right};",
             result = out(reg32) result,
             left = in(reg32) left,
             right = in(reg32) right,
-            options(nomem, nostack),
+            options(pure, nomem, nostack),
         )
     };
     result
 }
 
 #[inline(always)]
-fn warp_reduce_down(value: f32, lane: usize) -> f32 {
+fn mul_rn(left: f32, right: f32) -> f32 {
+    let result: f32;
+    // SAFETY: Register-only round-to-nearest multiplication.
+    unsafe {
+        asm!(
+            "mul.rn.f32 {result}, {left}, {right};",
+            result = out(reg32) result,
+            left = in(reg32) left,
+            right = in(reg32) right,
+            options(pure, nomem, nostack),
+        )
+    };
+    result
+}
+
+#[inline(always)]
+fn bf16_rn(value: f32) -> u16 {
+    let bits: u16;
+    // SAFETY: Register-only BF16 round-to-nearest-even conversion.
+    unsafe {
+        asm!(
+            "cvt.rn.bf16.f32 {bits}, {value};",
+            bits = out(reg16) bits,
+            value = in(reg32) value,
+            options(pure, nomem, nostack),
+        )
+    };
+    bits
+}
+
+/// `warp_reduce_sum`: `x += __shfl_down_sync(full, x, offset)` for 16, 8, 4, 2, 1.
+/// Lane 0 holds the reduced value.
+#[inline(always)]
+fn warp_reduce_sum(value: f32) -> f32 {
     let mut sum = value;
-    let mut offset = WARP_LANES / 2;
+    let mut offset = WARP_SIZE / 2;
     while offset > 0 {
         let partner: u32;
-        // SAFETY: All 32 warp lanes execute each full-mask down-shuffle.
+        // SAFETY: All 32 lanes of the warp execute every full-mask shuffle uniformly.
+        // Not `pure`: the convergent shuffle must stay in warp-uniform control flow.
         unsafe {
             asm!(
                 "shfl.sync.down.b32 {partner}, {value}, {offset}, 0x1f, 0xffffffff;",
                 partner = out(reg32) partner,
                 value = in(reg32) sum.to_bits(),
-                offset = in(reg32) offset as u32,
+                offset = in(reg32) offset,
                 options(nomem, nostack),
             )
         };
-        if lane + offset < WARP_LANES {
-            sum = add_rn(sum, f32::from_bits(partner));
-        }
-        offset /= 2;
+        sum = add_rn(sum, f32::from_bits(partner));
+        offset >>= 1;
     }
     sum
 }
 
+/// One pair: `fmaf(code.x * coefficient, activation.x, chain)` and the `.y` twin.
 #[inline(always)]
-unsafe fn dot_row(
-    input: *const u16,
-    codes: *const u8,
-    scales: *const u8,
-    row: usize,
-    lane: usize,
-    width: usize,
-    inverse_weight_divisor: f32,
-) -> f32 {
-    let mut accumulators = [0.0_f32; 4];
-    let groups_per_row = width / VALUES_PER_LANE;
-    let phases = groups_per_row.div_ceil(WARP_LANES);
-    for phase in 0..phases {
-        let group = phase * WARP_LANES + lane;
-        if group < groups_per_row {
-            // SAFETY: The in-range group owns 16 BF16 activations, 8 packed bytes, and one scale.
-            let scale_code = unsafe { *scales.add(row * groups_per_row + group) };
-            let coefficient = multiply_rn(decode_e4m3(scale_code), inverse_weight_divisor);
-            let first = group * VALUES_PER_LANE;
-            for value_index in 0..VALUES_PER_LANE {
-                let position = first + value_index;
-                // SAFETY: Group bounds provide the full 16-value input/code segment.
-                let (activation, packed) = unsafe {
-                    (
-                        decode_bf16(*input.add(position)),
-                        *codes.add(row * (width / 2) + position / 2),
-                    )
-                };
-                let nibble = (packed >> ((position % 2) * 4)) & 0x0f;
-                let weight = multiply_rn(decode_e2m1(nibble), coefficient);
-                let chain = value_index & 3;
-                accumulators[chain] = fma_rn(accumulators[chain], weight, activation);
-            }
-        }
-    }
-    let chains = add_rn(add_rn(add_rn(accumulators[0], accumulators[1]), accumulators[2]), accumulators[3]);
-    warp_reduce_down(chains, lane)
+fn accumulate_pair(
+    chains: (f32, f32),
+    code: (f32, f32),
+    coefficient: f32,
+    values: (f32, f32),
+) -> (f32, f32) {
+    (
+        fma_rn(mul_rn(code.0, coefficient), values.0, chains.0),
+        fma_rn(mul_rn(code.1, coefficient), values.1, chains.1),
+    )
 }
 
+/// One row of the pair loop: pair `p` feeds chains `(2p) & 3` and `(2p + 1) & 3`.
+/// Sixteen values span one K16 group, so a single coefficient covers the lane.
+/// Written with constant indices only so the chains stay in registers.
 #[inline(always)]
-fn encode_bf16_rne(value: f32) -> u16 {
-    let bits = value.to_bits();
-    let exponent = bits & 0x7f80_0000;
-    let mantissa = bits & 0x007f_ffff;
-    if exponent == 0x7f80_0000 && mantissa != 0 {
-        return 0x7fc0;
-    }
-    ((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16
+fn accumulate_row(acc: Chains, codes: [u32; 2], coefficient: f32, values: &Values) -> Chains {
+    let low = e2m1x8_to_f32(codes[0]);
+    let high = e2m1x8_to_f32(codes[1]);
+    let (c0, c1) = accumulate_pair((acc[0], acc[1]), low[0], coefficient, values[0]);
+    let (c2, c3) = accumulate_pair((acc[2], acc[3]), low[1], coefficient, values[1]);
+    let (c0, c1) = accumulate_pair((c0, c1), low[2], coefficient, values[2]);
+    let (c2, c3) = accumulate_pair((c2, c3), low[3], coefficient, values[3]);
+    let (c0, c1) = accumulate_pair((c0, c1), high[0], coefficient, values[4]);
+    let (c2, c3) = accumulate_pair((c2, c3), high[1], coefficient, values[5]);
+    let (c0, c1) = accumulate_pair((c0, c1), high[2], coefficient, values[6]);
+    let (c2, c3) = accumulate_pair((c2, c3), high[3], coefficient, values[7]);
+    [c0, c1, c2, c3]
 }
 
-/// Fuse direct BF16 NVFP4 gate/up GEMVs with one raw-FP32 SwiGLU product.
+/// One 512-value K phase (`compute_nvfp4_rows` body): per row, the coefficient and
+/// code pack; then the shared activation pairs feed both rows.
+#[inline(always)]
+unsafe fn phase(
+    rows: [Row; 2],
+    activations: *const u16,
+    index: usize,
+    acc: Accumulators,
+) -> Accumulators {
+    let code_offset = index * (VALUES_PER_PHASE / 2);
+    let scale_offset = index * (VALUES_PER_PHASE / 16);
+    // SAFETY: The caller keeps this lane's 16-value slice of phase `index` within K, so
+    // the code pack, scale byte, and activation span are in bounds for both rows.
+    let (scales, codes, pairs) = unsafe {
+        let scales = [
+            load_scale(rows[0].scale.wrapping_add(scale_offset)),
+            load_scale(rows[1].scale.wrapping_add(scale_offset)),
+        ];
+        let codes = [
+            load_codes(rows[0].codes.wrapping_add(code_offset)),
+            load_codes(rows[1].codes.wrapping_add(code_offset)),
+        ];
+        let activations = activations.wrapping_add(index * VALUES_PER_PHASE);
+        (scales, codes, load_activation_pairs(activations))
+    };
+    let coefficients = [
+        mul_rn(e4m3_to_f32(scales[0]), rows[0].inverse_divisor),
+        mul_rn(e4m3_to_f32(scales[1]), rows[1].inverse_divisor),
+    ];
+    let values = [
+        bf16x2_to_f32x2(pairs[0]),
+        bf16x2_to_f32x2(pairs[1]),
+        bf16x2_to_f32x2(pairs[2]),
+        bf16x2_to_f32x2(pairs[3]),
+        bf16x2_to_f32x2(pairs[4]),
+        bf16x2_to_f32x2(pairs[5]),
+        bf16x2_to_f32x2(pairs[6]),
+        bf16x2_to_f32x2(pairs[7]),
+    ];
+    [
+        accumulate_row(acc[0], codes[0], coefficients[0], &values),
+        accumulate_row(acc[1], codes[1], coefficients[1], &values),
+    ]
+}
+
+/// `sum = 0; sum += chain[c]` for c = 0..3, then the down-shuffle warp reduction.
+#[inline(always)]
+fn row_total(chains: Chains) -> f32 {
+    let sum = add_rn(
+        add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
+        chains[3],
+    );
+    warp_reduce_sum(sum)
+}
+
+/// Fused one-row A16 NVFP4 gate/up GEMV with the paired SwiGLU epilogue.
 ///
-/// Weights use canonical row-major low-nibble-first E2M1 and one E4M3 scale per
-/// K16 group. Eight warps process eight gate/up pairs per CTA. This is an A16
-/// arithmetic profile, not the baseline activation-quantized integer profile.
+/// Ninfer's T=1 decode schedule: eight warps per CTA, two paired rows per warp
+/// (the gate row and the up row of one channel), sixteen values per lane per
+/// 512-value K phase, one K16 scale read directly per lane and row, four FP32
+/// FMA chains per row, and phases unrolled by two. Chains are summed 0..3 and
+/// warp-reduced with down shuffles; lane 0 applies `silu(gate) * up`.
+///
+/// Weights use canonical row-major low-nibble-first E2M1 and one row-major E4M3
+/// scale per K16 group; each coefficient is `e4m3(scale) * inverse_divisor`.
 ///
 /// # Safety
-/// Launch `grid = [ceil(channels / 8), 1, 1]`, `block = [256, 1, 1]`. Require
-/// `1 <= channels <= 32768` and `width` a multiple of 16 in `16..=32768`. `input`
-/// covers `width` BF16 elements; each packed matrix covers `channels * width / 2`
-/// bytes and each scale plane covers `channels * width / 16` bytes. Both inverse
-/// weight divisors are finite and positive. The two BF16 outputs cover `channels`
-/// elements, both raw outputs cover `channels` FP32 elements, and activation covers
-/// `channels` BF16 elements. All buffers are aligned, pairwise disjoint, and remain
-/// live through launch completion. The host validates finite inputs/weights and
-/// outputs before accepting the report.
+/// Launch `grid = [ceil(channels / 8), 1, 1]`, `block = [256, 1, 1]`, with no
+/// dynamic shared memory. Require `1 <= channels <= 32768` and `width` a multiple
+/// of 16 in `16..=32768`. `input` covers `width` BF16 elements and is 16-byte
+/// aligned. Each packed matrix covers `channels * width / 2` bytes and is 8-byte
+/// aligned; each scale plane covers `channels * width / 16` bytes. Weights stay
+/// unmodified during the launch. Both inverse weight divisors are finite and
+/// positive. The two BF16 outputs cover `channels` elements, both raw outputs cover
+/// `channels` FP32 elements, the raw product covers `channels` FP32 elements, and
+/// activation covers `channels` BF16 elements. All buffers are aligned for their
+/// element types, pairwise disjoint, and live through launch completion. The host
+/// validates finite inputs/weights and outputs before accepting the report.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16(
     input: *const u16,
@@ -217,34 +400,71 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16(
     gate_inverse_divisor: f32,
     up_inverse_divisor: f32,
 ) {
-    let (lane, warp, tile) = coordinates();
-    let channel = tile * WARPS_PER_BLOCK + warp;
-    let channels = channels as usize;
+    let (thread, block) = coordinates();
+    let lane = (thread % WARP_SIZE) as usize;
+    let warp = (thread / WARP_SIZE) as usize;
+    let channel = block as usize * CHANNELS_PER_CTA + warp;
+    if channel >= channels as usize {
+        // Warp-uniform exit: the whole warp owns this one channel, and no barrier follows.
+        return;
+    }
     let width = width as usize;
-    let valid = channel < channels;
-    let gate_dot = if valid {
-        // SAFETY: Host launch contract validates the one-row BF16 input and gate planes.
-        unsafe { dot_row(input, gate_codes, gate_scales, channel, lane, width, gate_inverse_divisor) }
-    } else {
-        0.0
-    };
-    let up_dot = if valid {
-        // SAFETY: Host launch contract validates the one-row BF16 input and up planes.
-        unsafe { dot_row(input, up_codes, up_scales, channel, lane, width, up_inverse_divisor) }
-    } else {
-        0.0
-    };
-    if lane == 0 && valid {
-        let silu = super::silu::silu(gate_dot);
-        let product = multiply_rn(silu, up_dot);
-        // SAFETY: Lane zero owns one channel in every disjoint output allocation.
+    let code_row = channel * (width / 2) + lane * CODE_BYTES_PER_LANE;
+    let scale_row = channel * (width / 16) + lane;
+    // Lane-relative bases may lie past the allocation for lanes with no slice when
+    // K < 512; `wrapping_add` forms them without an in-bounds claim, and only slices
+    // proven below K are dereferenced.
+    let rows = [
+        Row {
+            codes: gate_codes.wrapping_add(code_row),
+            scale: gate_scales.wrapping_add(scale_row),
+            inverse_divisor: gate_inverse_divisor,
+        },
+        Row {
+            codes: up_codes.wrapping_add(code_row),
+            scale: up_scales.wrapping_add(scale_row),
+            inverse_divisor: up_inverse_divisor,
+        },
+    ];
+    let activations = input.wrapping_add(lane * VALUES_PER_LANE);
+    let phases = width / VALUES_PER_PHASE;
+    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; 2];
+
+    // Ninfer unrolls its static-K phase loop; dynamic K unrolls by two.
+    let mut current = 0;
+    while current + 2 <= phases {
+        // SAFETY: Both full phases end at or below K because `current + 2 <= K / 512`.
         unsafe {
-            gate_raw.add(channel).write(gate_dot);
-            gate_output.add(channel).write(encode_bf16_rne(gate_dot));
-            up_raw.add(channel).write(up_dot);
-            up_output.add(channel).write(encode_bf16_rne(up_dot));
+            acc = phase(rows, activations, current, acc);
+            acc = phase(rows, activations, current + 1, acc);
+        }
+        current += 2;
+    }
+    if current < phases {
+        // SAFETY: The final odd full phase ends at `phases * 512 <= K`.
+        acc = unsafe { phase(rows, activations, current, acc) };
+    }
+    // K % 16 == 0, so each lane's 16-value slice of a partial phase is wholly in or out.
+    // Divergence here reconverges before the full-mask reductions below.
+    if lane * VALUES_PER_LANE < width - phases * VALUES_PER_PHASE {
+        // SAFETY: This lane's slice of the partial phase ends at or below K.
+        acc = unsafe { phase(rows, activations, phases, acc) };
+    }
+
+    let gate = row_total(acc[0]);
+    let up = row_total(acc[1]);
+    if lane == 0 {
+        // `Nvfp4SwiGluEpilogue::apply_pair` with the repository SiLU arithmetic.
+        let product = mul_rn(super::silu::silu(gate), up);
+        // SAFETY: Lane 0 of this warp exclusively owns in-range channel `channel` in
+        // every disjoint output allocation.
+        unsafe {
+            gate_raw.add(channel).write(gate);
+            gate_output.add(channel).write(bf16_rn(gate));
+            up_raw.add(channel).write(up);
+            up_output.add(channel).write(bf16_rn(up));
             activation_raw.add(channel).write(product);
-            activation.add(channel).write(encode_bf16_rne(product));
+            activation.add(channel).write(bf16_rn(product));
         }
     }
 }
