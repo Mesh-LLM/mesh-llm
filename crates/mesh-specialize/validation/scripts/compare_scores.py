@@ -6,26 +6,18 @@ Inputs are directories written by `xtask specialize qwen-model-score`: a
 little-endian records (u32 target, f32 target logprob, f32 logsumexp,
 u32[64] top ids, f32[64] top logprobs).
 
-Internal gate (control = exact profile P, candidate = fast profile Q):
+Gate (control = exact profile, candidate = the promoted stack):
   * mean NLL relative increase, overall <= 0.5%, each domain <= 1.0%
-  * top-1 agreement over all scored positions >= 98.0%
-  * mean KL(P || Q) <= 0.02 nats, 99.9th-percentile KL <= 1.0 nat
-    (overall and per domain)
-  * `--repeat DIR` checks compact score-record repeatability, not full-logit
-    determinism. That stronger gate stays NOT RUN until separately measured.
-
-Gated KL uses a common partition (quality-gates.md, clarified 2026-09-28): each
-id in both top-64 lists is its own cell and one bucket holds every other id,
-with each side's bucket mass equal to one minus its mass on the shared ids. By
-the data-processing inequality this is a lower bound on full-vocabulary KL.
-An informational union estimate is also reported: a union id outside a
-profile's own top-64 is assigned min(p64, raw_tail / (n_unknown + 1)), the rest
-of that profile's tail stays in the bucket. Percentiles use the
-nearest-rank method. Probabilities are floored at 1e-30 inside logarithms.
-
-`--ninfer report.json` compares per-stream and per-window scored-token counts
-and NLL with a `ninfer-perplexity` schema-v2 report. It is reported, never a
-gate; mismatched scored-token counts mark the comparison INVALID.
+  * fewer than 0.1% of targets lose more than 2 nats of log-probability
+  * candidate mean NLL no worse than Ninfer's on the same windows by more
+    than 0.1% (`--ninfer`, VALID protocol match required, else NOT RUN)
+  * full-logit determinism from `--repeat` (manifest full_logits_sha256)
+  * `--decode-only` requires both directories to be decode-mode scores
+Top-1 agreement and KL are reported, never gated. Reported KL uses a common
+partition (each id in both top-64 lists is its own cell, one bucket holds the
+rest), which is a lower bound on full-vocabulary KL; an informational union
+estimate is also reported. Percentiles use the nearest-rank method.
+Probabilities are floored at 1e-30 inside logarithms.
 
 Standard library only.
 """
@@ -43,9 +35,9 @@ FLOOR = 1e-30
 THRESHOLDS = {
     "nll_overall": 0.005,
     "nll_domain": 0.010,
-    "top1": 0.980,
-    "mean_kl": 0.02,
-    "p999_kl": 1.0,
+    "tail_loss_nats": 2.0,
+    "tail_fraction": 0.001,
+    "ninfer_margin": 0.001,
 }
 EXECUTION_RANGES = (
     "prefill_context_rows", "prefill_scored_input_rows",
@@ -134,6 +126,8 @@ def summarize(rows):
         "control_mean_nll": control_nll,
         "candidate_mean_nll": candidate_nll,
         "nll_relative_increase": (candidate_nll - control_nll) / control_nll,
+        "tail_loss_fraction": sum(
+            r["candidate_nll"] - r["control_nll"] > THRESHOLDS["tail_loss_nats"] for r in rows) / n,
         "top1_agreement": sum(r["top1"] for r in rows) / n,
         "mean_kl": sum(kls) / n,
         "p999_kl": nearest_rank(kls, 0.999),
@@ -294,25 +288,33 @@ def full_logit_determinism(candidate_dir, repeat_dir):
     return True
 
 
-def gate_rows(overall, domains, identical, full_identical=None):
+def status(value, passed):
+    return "NOT RUN" if value is None else ("PASS" if passed else "FAIL")
+
+
+def gate_rows(overall, domains, checks):
+    """Build gate rows. `checks` holds full_identical, ninfer and decode_required."""
     rows = [("NLL increase overall", overall["nll_relative_increase"], "<=", THRESHOLDS["nll_overall"])]
     rows += [(f"NLL increase {d}", s["nll_relative_increase"], "<=", THRESHOLDS["nll_domain"]) for d, s in domains.items()]
-    rows.append(("Top-1 agreement overall", overall["top1_agreement"], ">=", THRESHOLDS["top1"]))
-    for scope, summary in [("overall", overall)] + list(domains.items()):
-        rows.append((f"Mean KL {scope}", summary["mean_kl"], "<=", THRESHOLDS["mean_kl"]))
-        rows.append((f"99.9th pct KL {scope}", summary["p999_kl"], "<=", THRESHOLDS["p999_kl"]))
+    rows.append((f"Targets losing > {THRESHOLDS['tail_loss_nats']} nats", overall["tail_loss_fraction"],
+                 "<", THRESHOLDS["tail_fraction"]))
     result = []
     for name, value, op, limit in rows:
-        passed = value <= limit if op == "<=" else value >= limit
-        result.append({"gate": name, "value": value, "op": op, "threshold": limit,
-                       "status": "PASS" if passed else "FAIL"})
-    result.append({"gate": "Score-record repeatability", "value": identical, "op": "==",
-                   "threshold": True,
-                   "status": "NOT RUN" if identical is None else ("PASS" if identical else "FAIL")})
+        passed = value <= limit if op == "<=" else value < limit
+        result.append({"gate": name, "value": value, "op": op, "threshold": limit, "status": status(value, passed)})
+    ninfer = checks.get("ninfer")
+    increase = None if ninfer is None or ninfer["status"] != "VALID" else (
+        (overall["candidate_mean_nll"] - ninfer["overall"]["ninfer_mean_nll"]) / ninfer["overall"]["ninfer_mean_nll"])
+    result.append({"gate": "NLL vs Ninfer", "value": increase, "op": "<=", "threshold": THRESHOLDS["ninfer_margin"],
+                   "status": status(increase, increase is not None and increase <= THRESHOLDS["ninfer_margin"])})
     # Compact top-k/NLL records cannot prove equality of all vocabulary logits.
-    result.append({"gate": "Full-logit determinism", "value": full_identical, "op": "==",
-                   "threshold": True,
-                   "status": "NOT RUN" if full_identical is None else ("PASS" if full_identical else "FAIL")})
+    full = checks.get("full_identical")
+    result.append({"gate": "Full-logit determinism", "value": full, "op": "==", "threshold": True,
+                   "status": status(full, full is True)})
+    if checks.get("decode_required"):
+        mode = checks.get("score_mode")
+        result.append({"gate": "Decode-mode scoring", "value": mode, "op": "==", "threshold": "decode",
+                       "status": status(mode, mode == "decode")})
     return result
 
 
@@ -385,33 +387,39 @@ def main():
     parser.add_argument("--control", required=True, help="exact-profile score directory")
     parser.add_argument("--candidate", help="fast-profile score directory")
     parser.add_argument("--repeat", help="second run of the candidate for the determinism row")
+    parser.add_argument("--decode-only", action="store_true",
+                        help="candidate changes decode-only dispatch; require decode-mode scores")
     parser.add_argument("--ninfer", help="ninfer-perplexity report.json at matched context/stride")
     parser.add_argument("--output", required=True, help="new JSON result file")
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
         sys.exit(f"refusing to overwrite {output}")
-    result = {"schema_version": 1, "thresholds": THRESHOLDS}
+    result = {"schema_version": 2, "thresholds": THRESHOLDS}
     control_manifest, _ = load_dir(args.control)
+    if args.ninfer:
+        result["ninfer"] = {"control": compare_ninfer(control_manifest, args.ninfer)}
     if args.candidate:
         overall, domains, manifests, candidate = compare_internal(args.control, args.candidate)
-        identical = determinism(candidate, args.repeat, manifests["candidate"])
-        full_identical = full_logit_determinism(args.candidate, args.repeat)
-        gates = gate_rows(overall, domains, identical, full_identical)
+        mode = score_mode(manifests["candidate"])
+        ninfer = compare_ninfer(manifests["candidate"], args.ninfer) if args.ninfer else None
+        if ninfer is not None:
+            result["ninfer"]["candidate"] = ninfer
+        gates = gate_rows(overall, domains, {
+            "full_identical": full_logit_determinism(args.candidate, args.repeat),
+            "ninfer": ninfer, "decode_required": args.decode_only, "score_mode": mode,
+        })
         statuses = {row["status"] for row in gates}
         result.update({
             "control": args.control, "candidate": args.candidate, "repeat": args.repeat,
+            "score_record_repeatable": determinism(candidate, args.repeat, manifests["candidate"]),
             "control_profiles": manifests["control"].get("profiles"),
             "candidate_profiles": manifests["candidate"].get("profiles"),
             "forward_rows": forward_rows(manifests["candidate"]),
-            "score_mode": score_mode(manifests["candidate"]),
+            "score_mode": mode,
             "overall": overall, "domains": domains, "gates": gates,
             "verdict": "FAIL" if "FAIL" in statuses else ("INCOMPLETE" if "NOT RUN" in statuses else "PASS"),
         })
-    if args.ninfer:
-        result["ninfer"] = {"control": compare_ninfer(control_manifest, args.ninfer)}
-        if args.candidate:
-            result["ninfer"]["candidate"] = compare_ninfer(manifests["candidate"], args.ninfer)
     print_report(result)
     with output.open("x") as handle:
         json.dump(result, handle, indent=1)

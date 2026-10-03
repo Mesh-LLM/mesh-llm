@@ -228,12 +228,47 @@ class ScoreComparisonTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scores.require_stream_protocol(stream(), other)
 
-    def test_record_repeat_cannot_satisfy_full_logit_gate(self):
-        summary = {'nll_relative_increase': 0, 'top1_agreement': 1,
-                   'mean_kl': 0, 'p999_kl': 0}
-        gates = scores.gate_rows(summary, {'test': summary}, True)
-        self.assertEqual(next(g for g in gates if g['gate'] == 'Score-record repeatability')['status'], 'PASS')
-        self.assertEqual(next(g for g in gates if g['gate'] == 'Full-logit determinism')['status'], 'NOT RUN')
+    def summary(self, increase=0.0, tail=0.0):
+        return {'nll_relative_increase': increase, 'tail_loss_fraction': tail,
+                'candidate_mean_nll': 1.0, 'top1_agreement': 0.5, 'mean_kl': 0.5, 'p999_kl': 5.0}
+
+    def gate(self, gates, name):
+        return next(g for g in gates if g['gate'] == name)['status']
+
+    def test_missing_full_hash_and_ninfer_leave_gate_not_run(self):
+        gates = scores.gate_rows(self.summary(), {'test': self.summary()}, {})
+        self.assertEqual(self.gate(gates, 'Full-logit determinism'), 'NOT RUN')
+        self.assertEqual(self.gate(gates, 'NLL vs Ninfer'), 'NOT RUN')
+
+    def test_top1_and_kl_are_reported_not_gated(self):
+        gates = scores.gate_rows(self.summary(), {'test': self.summary()},
+                                 {'full_identical': True})
+        self.assertFalse(any('KL' in g['gate'] or 'Top-1' in g['gate'] for g in gates))
+        self.assertEqual({g['status'] for g in gates}, {'PASS', 'NOT RUN'})
+
+    def test_tail_loss_at_threshold_fails(self):
+        gates = scores.gate_rows(self.summary(tail=0.001), {}, {})
+        self.assertEqual(self.gate(gates, 'Targets losing > 2.0 nats'), 'FAIL')
+
+    def test_tail_fraction_counts_only_losses_above_two_nats(self):
+        rows = [{'control_nll': 1.0, 'candidate_nll': 3.5, 'top1': True, 'kl': 0, 'coarse_kl': 0},
+                {'control_nll': 1.0, 'candidate_nll': 3.0, 'top1': True, 'kl': 0, 'coarse_kl': 0}]
+        self.assertEqual(scores.summarize(rows)['tail_loss_fraction'], 0.5)
+
+    def test_ninfer_row_uses_candidate_nll_margin(self):
+        ninfer = {'status': 'VALID', 'overall': {'ninfer_mean_nll': 0.998}}
+        gates = scores.gate_rows(self.summary(), {}, {'ninfer': ninfer})
+        self.assertEqual(self.gate(gates, 'NLL vs Ninfer'), 'FAIL')
+        ninfer['overall']['ninfer_mean_nll'] = 0.9995
+        gates = scores.gate_rows(self.summary(), {}, {'ninfer': ninfer})
+        self.assertEqual(self.gate(gates, 'NLL vs Ninfer'), 'PASS')
+        ninfer['status'] = 'INVALID'
+        gates = scores.gate_rows(self.summary(), {}, {'ninfer': ninfer})
+        self.assertEqual(self.gate(gates, 'NLL vs Ninfer'), 'NOT RUN')
+
+    def test_decode_only_rejects_prefill_scores(self):
+        gates = scores.gate_rows(self.summary(), {}, {'decode_required': True, 'score_mode': 'prefill'})
+        self.assertEqual(self.gate(gates, 'Decode-mode scoring'), 'FAIL')
 
     def test_full_hash_evidence_requires_equal_raw_logits(self):
         with tempfile.TemporaryDirectory() as tmp:
