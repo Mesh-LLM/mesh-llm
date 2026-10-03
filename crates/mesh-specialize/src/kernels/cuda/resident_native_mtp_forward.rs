@@ -4,6 +4,9 @@ mod attention_ops;
 mod checks;
 mod execution;
 mod selection;
+#[path = "../../../reference/native_mtp_stem.rs"]
+pub(super) mod stem_reference;
+pub(super) use execution::StemCase;
 #[cfg(test)]
 mod tests;
 

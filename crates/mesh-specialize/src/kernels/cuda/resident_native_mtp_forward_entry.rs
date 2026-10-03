@@ -2,6 +2,7 @@
 
 mod inputs;
 mod preflight;
+mod stem;
 
 use super::{
     driver::{Context, Module},
@@ -89,6 +90,13 @@ fn execute(request: &mut Request<'_>) -> Result<Value> {
         config: request.config,
     };
     let prepared = engines.prepare(request.fixture)?;
+    let stem_report = stem::Execution {
+        model: &draft,
+        context: &context,
+        module: &module,
+        embedding_table: &request.config.embedding_table,
+    }
+    .run(&prepared);
     let mut report =
         resident_native_mtp_forward_trial::run(resident_native_mtp_forward_trial::Request {
             model: &draft,
@@ -101,7 +109,13 @@ fn execute(request: &mut Request<'_>) -> Result<Value> {
             continuation_token: request.fixture.continuation[1],
             normalized_continuation_hidden: &prepared.continuation_hidden,
             proposal_tokens: &native.views().proposal_tokens,
-        })?;
+        })
+        .unwrap_or_else(|error| json!({"all_passed": false, "error": format!("{error:#}")}));
+    report["consistency_all_passed"] = report["all_passed"].clone();
+    report["all_passed"] = json!(report["all_passed"] == true && stem_report["all_passed"] == true);
+    report["complete_independent_arithmetic"] = json!(false);
+    report["independent_arithmetic_qualified"] = json!(false);
+    report["stem_diagnostic"] = stem_report;
     report["device"] = json!(info);
     report["native_parent_verification"] = json!(native.layout().regions.iter().map(|region| {
         let parent = native.parent(&region.name)?;

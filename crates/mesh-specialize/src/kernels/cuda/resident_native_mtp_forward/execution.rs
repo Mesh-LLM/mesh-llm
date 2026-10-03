@@ -2,6 +2,12 @@ mod attention_block;
 mod feed_forward;
 mod proposal;
 mod rows;
+mod stem;
+mod stem_diagnostic;
+mod stem_weights;
+
+pub(super) use stem::Output as StemOutput;
+pub(in crate::kernels::cuda) use stem_diagnostic::Case as StemCase;
 
 use super::{Model, Output, Session};
 use crate::kernels::cuda::{

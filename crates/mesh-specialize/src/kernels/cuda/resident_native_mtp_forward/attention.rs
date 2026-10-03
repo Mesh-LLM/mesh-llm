@@ -16,18 +16,17 @@ pub(super) fn run<'a>(
     model: &Model<'_, '_>,
     context: &'a Context,
     module: &Module<'_>,
-    hidden: &Buffer<'_>,
+    stem: &super::execution::StemOutput<'_>,
     state: &mut ResidentState<'_>,
     rows: usize,
     past: usize,
 ) -> Result<BlockOutput<'a>> {
-    let normalized = model.input_norm.run(context, module, hidden, rows)?;
     let qkv = native_mtp_q8_projection::project_resident_q8_device(DeviceProjectionRequest {
         context,
         module,
         resident: model.native,
         carrier_view: &model.native.views().query_gate,
-        input: &normalized,
+        input: &stem.input_normalized,
         kind: ProjectionKind::QueryKeyValue,
         tokens: rows,
     })?;
@@ -65,7 +64,7 @@ pub(super) fn run<'a>(
         })?;
     let post = model
         .post_attention_norm
-        .add(context, module, hidden, &projected, rows)?;
+        .add(context, module, &stem.fc, &projected, rows)?;
     Ok(BlockOutput {
         residual: post.residual,
         normalized: post.normalized,
