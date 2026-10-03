@@ -7,10 +7,10 @@ use crate::packages::qwen3_8_27b::native_mtp_views::Q8MatrixView;
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::c_void;
 
-pub(in crate::kernels::cuda) struct DeviceInputRequest<'request, 'ctx> {
-    pub(in crate::kernels::cuda) context: &'request Context,
-    pub(in crate::kernels::cuda) module: &'request Module<'ctx>,
-    pub(in crate::kernels::cuda) resident: &'request ResidentNativeMtp<'ctx>,
+pub(in crate::kernels::cuda) struct DeviceInputRequest<'request, 'ctx, 'owner> {
+    pub(in crate::kernels::cuda) context: &'ctx Context,
+    pub(in crate::kernels::cuda) module: &'request Module<'owner>,
+    pub(in crate::kernels::cuda) resident: &'request ResidentNativeMtp<'owner>,
     pub(in crate::kernels::cuda) view: &'request Q8MatrixView,
     pub(in crate::kernels::cuda) input: &'request Buffer<'ctx>,
     pub(in crate::kernels::cuda) tokens: usize,
@@ -210,9 +210,9 @@ pub(super) fn run_bound(request: BoundRequest<'_, '_, '_>) -> Result<BoundOutput
     })
 }
 
-pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx>(
-    request: DeviceInputRequest<'request, 'ctx>,
-) -> Result<Buffer<'request>> {
+pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
+    request: DeviceInputRequest<'request, 'ctx, 'owner>,
+) -> Result<Buffer<'ctx>> {
     ensure!(
         matches!(request.tokens, 1 | 5),
         "Q8 FC supports one or five device input rows"
