@@ -137,15 +137,15 @@ gates.
 ## Comparator
 
 `compare_scores.py --control EXACT_DIR --candidate FAST_DIR [--repeat FAST_DIR2]
-[--ninfer report.json] --output NEW.json` (stdlib only) evaluates every
-internal gate row: NLL relative increase overall (0.5%) and per domain (1.0%),
-top-1 agreement overall (98.0%), mean KL (0.02) and nearest-rank 99.9th
-percentile KL (1.0) overall and per domain, and byte-identical `--repeat`
-records for score repeatability (NOT RUN without it). Full-logit determinism
-requires separate full-vocabulary hashes; compact-record equality is not enough. The
-comparison against Ninfer checks context/stride, per-stream scored counts and
-per-window bounds (INVALID on mismatch) and reports NLL differences; it is not
-a gate.
+[--ninfer report.json] [--decode-only] --output NEW.json` (stdlib only)
+evaluates the rows of [the current gate](../findings/quality-gates.md): NLL
+relative increase overall (0.5%) and per domain (1.0%), the fraction of
+targets losing more than 2 nats (below 0.1%), mean NLL at most 0.1% above a
+valid Ninfer comparison, full-logit determinism from full-vocabulary hashes,
+and decode-mode scoring with `--decode-only`. Top-1 agreement, KL and
+compact-record repeatability are reported only. The Ninfer comparison checks
+context/stride, per-stream scored counts and per-window bounds (INVALID on
+mismatch, which leaves the Ninfer row NOT RUN).
 
 The gated KL is the common top-64 intersection plus one remaining-mass bucket,
 a lower bound on full-vocabulary KL. The union-with-imputed-missing-mass estimate
