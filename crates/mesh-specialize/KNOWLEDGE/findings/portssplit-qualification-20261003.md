@@ -1,6 +1,10 @@
 # Portssplit decode stack qualification, 2026-10-03
 
-Status: quality gate PASS, whole-model memcheck and synccheck clean, whole-model racecheck OOM (NOT RUN), per-kernel memcheck/synccheck/racecheck of the three new kernels clean. Not promoted to default.
+Status: quality gate PASS, whole-model memcheck and synccheck clean, whole-model racecheck OOM (NOT RUN), per-kernel memcheck/synccheck/racecheck of the three new kernels clean. Promoted to default on 2026-10-03 (see "Default" below).
+
+## Default
+
+With no `MESH_SPECIALIZE_*` variables set, the stream bench now selects stream execution, A16 FP8 decode, Ninfer GDN decode, split-decode attention, paired-FP64 A/B and PRMT NVFP4 decode. Teacher-forced scoring still runs legacy unless `MESH_SPECIALIZE_EXECUTION=stream` is set. Trial `perf-defaults-20261003-h` (evidence dir, script `perf-bench-20261003-h.sh`, xtask `88f4e1ba...`, PTX `6e709076...`) ran defaults against explicit portssplit, forward/reverse: decode 59.71/59.53 tok/s for both, prefill 306/328, and all 256 generated tokens identical at 106 and 512 inputs. Gates on the flip: macOS tests 461, host and Linux-target Clippy, no-console-print, Carrack native tests 746+26.
 
 ## Stack
 
