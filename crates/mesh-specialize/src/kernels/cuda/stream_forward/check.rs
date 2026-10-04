@@ -105,10 +105,10 @@ pub(in crate::kernels) fn run(
 }
 
 fn validate_request(config: &DecoderConfig, request: &StreamCheckRequest<'_>) -> Result<()> {
+    let limit = super::max_rows::current()?;
     ensure!(
-        (1..=super::program::MAX_ROWS).contains(&request.tokens.len()),
-        "stream check prompt must contain 1..={} tokens",
-        super::program::MAX_ROWS
+        (1..=limit).contains(&request.tokens.len()),
+        "stream check prompt must contain 1..={limit} tokens"
     );
     ensure!(
         request.decode_steps <= 512,

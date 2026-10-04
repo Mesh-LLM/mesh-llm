@@ -23,12 +23,15 @@ mod fp8_a16;
 mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
+mod gdn_fusion;
+mod gdn_fusion_schedule;
 mod graph_check;
 pub(super) mod graph_decode;
 mod graph_drain;
 mod graph_position;
 mod kv_fp8;
 mod layers;
+mod max_rows;
 mod nvfp4_swiglu_a16;
 mod ops;
 mod plan;
@@ -63,7 +66,7 @@ use kv_fp8::KvFp8;
 use layers::Step;
 use ops::Enqueue;
 use plan::ArenaPlan;
-use program::{MAX_ROWS, Shapes, Slots, forward_program_with};
+use program::{Shapes, Slots, forward_program_with};
 use serde_json::{Value, json};
 use split_attention::SplitAttention;
 use staged_attention::StagedAttention;
@@ -91,6 +94,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     bound: ModelWeights,
     shapes: Shapes,
     max_rows: usize,
+    stream_max_rows: usize,
     arena_bytes: usize,
     peak_live_bytes: usize,
 }
@@ -125,9 +129,19 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             module.belongs_to(context),
             "stream forward module belongs to another context"
         );
+        // Row-limit decisions for every launch above 512 rows (all other kernels
+        // are admitted at 2048 by their device contracts; see ops.rs/layers.rs):
+        // split/staged/warp attention and paired A/B run only at rows <= 8 and
+        // rows == 1, so larger forwards never reach them; the wide NVFP4 prefill
+        // is widened through `nvfp4_profile::schedule_wide`; FP8 native prefill,
+        // prompt attention, exact attention, conv, GDN recurrence and quantizers
+        // all admit 2048; chunked GDN already loops over 16-row blocks.
+        let stream_max_rows = max_rows::current()?;
         ensure!(
-            (1..=MAX_ROWS).contains(&max_rows),
-            "stream forward max rows must be in 1..={MAX_ROWS}"
+            (1..=stream_max_rows).contains(&max_rows),
+            "stream forward max rows must be in 1..={stream_max_rows} ({} raises the ceiling up to {})",
+            max_rows::ENV,
+            max_rows::LIMIT
         );
         let shapes = Shapes::from_config(config)?;
         // Default construction neither resolves split handles nor allocates scratch.
@@ -156,6 +170,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
+        gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
         if let Some(paired) = &paired_ab {
@@ -190,6 +205,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             bound,
             shapes,
             max_rows,
+            stream_max_rows,
             arena_bytes: plan.total_bytes,
             peak_live_bytes: plan.peak_live_bytes,
         })
@@ -198,6 +214,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({
             "max_rows": self.max_rows,
+            "stream_max_rows": self.stream_max_rows,
             "weight_representations": self.bound.representation_report(),
             "arena_bytes": self.arena_bytes,
             "arena_peak_live_bytes": self.peak_live_bytes,
@@ -208,6 +225,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "fp8_quantize_schedule": self.kernels.fp8_quantize_schedule.name(),
             "nvfp4_swiglu_schedule": self.kernels.nvfp4_swiglu_report(),
             "fp8_residual_schedule": self.kernels.fp8_residual_report(),
+            "gdn_fusion_schedule": self.kernels.gdn_fusion_report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)
                 + self.staged_attention.as_ref().map_or(0, StagedAttention::workspace_bytes),
             "split_attention": self.split_attention.as_ref().map(SplitAttention::report),

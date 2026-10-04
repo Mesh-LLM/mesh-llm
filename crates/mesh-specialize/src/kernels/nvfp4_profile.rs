@@ -9,6 +9,9 @@ pub enum Profile {
     WidePrefill,
 }
 
+const TILED_MAX_ROWS: usize = 512;
+pub const WIDE_MAX_ROWS: usize = 2048;
+
 pub struct Schedule {
     pub kernel: &'static str,
     pub tile_rows: usize,
@@ -25,11 +28,31 @@ impl Profile {
         }
     }
 
+    /// Default admission: tiled and wide prefill both stop at 512 rows.
     pub fn schedule(self, rows: usize, columns: usize, width: usize) -> Schedule {
+        self.select(rows, columns, width, TILED_MAX_ROWS)
+    }
+
+    /// As `schedule`, but WidePrefill also admits up to `WIDE_MAX_ROWS` rows.
+    /// `nvfp4_prefill_wide` has no row-dependent code: M only bounds the
+    /// ceil(M/32) grid and guards each tail store (`row < m`), and its shared
+    /// stage buffers are fixed-size. Its documented 512 is a qualification bound,
+    /// so only the opt-in 2048-row stream path calls this; legacy callers keep
+    /// `schedule`. Tiled prefill keeps 512.
+    pub fn schedule_wide(self, rows: usize, columns: usize, width: usize) -> Schedule {
+        self.select(rows, columns, width, WIDE_MAX_ROWS)
+    }
+
+    fn select(self, rows: usize, columns: usize, width: usize, wide_max_rows: usize) -> Schedule {
+        let max_rows = if self == Self::WidePrefill {
+            wide_max_rows
+        } else {
+            TILED_MAX_ROWS
+        };
         let (kernel, tile_rows, tile_columns, threads) = if rows == 1 {
             ("nvfp4_decode_exact", 1, 4, 128)
         } else if self != Self::Baseline
-            && (16..=512).contains(&rows)
+            && (16..=max_rows).contains(&rows)
             && (8..=32768).contains(&columns)
             && columns.is_multiple_of(8)
             && (64..=32768).contains(&width)

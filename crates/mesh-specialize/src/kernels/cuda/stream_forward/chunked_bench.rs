@@ -38,11 +38,14 @@ pub(in crate::kernels) fn run(
         report.is_object(),
         "chunked benchmark report must be an object"
     );
-    let plan = Plan::new(
+    let stream_max_rows = super::max_rows::current()?;
+    let plan = Plan::with_chunk_limit(
         request.tokens.len(),
         request.chunk_size,
         request.output_tokens,
+        stream_max_rows,
     )?;
+    report["stream_max_rows"] = json!(stream_max_rows);
     ensure!(
         (1..=5).contains(&request.repetitions),
         "repetitions must be 1..=5"
@@ -79,7 +82,7 @@ pub(in crate::kernels) fn run(
     let objects = schedule::text_objects(artifact.directory())?;
     // The diagnostic always executes two decode forwards, even when the timed
     // request has only two outputs. Its separate capacity never alters the bench.
-    let diagnostic = if request.tokens.len() <= 512 {
+    let diagnostic = if request.tokens.len() <= stream_max_rows {
         Some(decoder::config(checked_end(
             request.tokens.len(),
             2,
@@ -120,7 +123,7 @@ pub(in crate::kernels) fn run(
     } else {
         report["partition_check"] = json!({
             "status": "not_run", "passed": null,
-            "reason": "one-shot StreamForward is bounded to 512 prompt rows; long prompt partition equivalence is untested",
+            "reason": format!("one-shot StreamForward is bounded to {stream_max_rows} prompt rows (MESH_SPECIALIZE_STREAM_MAX_ROWS); long prompt partition equivalence is untested"),
         });
     }
     report["phase"] = json!("complete");

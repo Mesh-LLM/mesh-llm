@@ -5,6 +5,7 @@ use serde::Serialize;
 
 pub const MAX_PROMPT_TOKENS: usize = 32_768;
 pub const MAX_CHUNK_ROWS: usize = 512;
+pub const OPT_IN_MAX_CHUNK_ROWS: usize = 2048;
 
 /// Half-open prompt row range. Past is always `start`, never reset per chunk.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -32,13 +33,27 @@ pub struct Plan {
 impl Plan {
     /// First output comes from final prefill; remaining outputs each consume one row.
     pub fn new(prompt_tokens: usize, chunk_size: usize, output_tokens: usize) -> Result<Self> {
+        Self::with_chunk_limit(prompt_tokens, chunk_size, output_tokens, MAX_CHUNK_ROWS)
+    }
+
+    /// As `new`, admitting chunks up to `max_chunk_rows` (at most the opt-in 2048).
+    pub fn with_chunk_limit(
+        prompt_tokens: usize,
+        chunk_size: usize,
+        output_tokens: usize,
+        max_chunk_rows: usize,
+    ) -> Result<Self> {
         ensure!(
             (1..=MAX_PROMPT_TOKENS).contains(&prompt_tokens),
             "prompt length must be 1..=32768"
         );
         ensure!(
-            (1..=MAX_CHUNK_ROWS).contains(&chunk_size),
-            "chunk size must be 1..=512"
+            (1..=OPT_IN_MAX_CHUNK_ROWS).contains(&max_chunk_rows),
+            "chunk limit must be 1..={OPT_IN_MAX_CHUNK_ROWS}"
+        );
+        ensure!(
+            (1..=max_chunk_rows).contains(&chunk_size),
+            "chunk size must be 1..={max_chunk_rows}"
         );
         ensure!(
             (2..=512).contains(&output_tokens),
@@ -123,6 +138,19 @@ mod tests {
         assert!(plan.validate_capacity(33_279).is_ok());
         assert!(plan.validate_capacity(33_278).is_err());
         assert!(plan.validate_capacity(33_280).is_err());
+    }
+
+    #[test]
+    fn chunk_limit_is_opt_in_and_bounded_by_2048() {
+        assert!(Plan::new(2048, 513, 2).is_err());
+        let plan = Plan::with_chunk_limit(5000, 2048, 2, 2048).unwrap();
+        assert_eq!(plan.max_rows, 2048);
+        assert_eq!(plan.chunks.len(), 3);
+        assert_eq!(plan.chunks[2].rows(), 5000 - 2 * 2048);
+        assert!(Plan::with_chunk_limit(5000, 2049, 2, 2048).is_err());
+        assert!(Plan::with_chunk_limit(5000, 1024, 2, 1023).is_err());
+        assert!(Plan::with_chunk_limit(5000, 1, 2, 2049).is_err());
+        assert!(Plan::with_chunk_limit(5000, 1, 2, 0).is_err());
     }
 
     #[test]

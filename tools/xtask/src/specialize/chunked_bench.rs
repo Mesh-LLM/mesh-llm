@@ -2,7 +2,7 @@
 
 use crate::command::{DynResult, print_json};
 use mesh_specialize::{
-    engine::prefill_chunks::Plan,
+    engine::prefill_chunks::{OPT_IN_MAX_CHUNK_ROWS, Plan},
     kernels::{ChunkedBenchRequest, qwen_chunked_benchmark},
 };
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use std::{
     time::Instant,
 };
 
-const USAGE: &str = "usage: xtask specialize qwen-chunked-bench --artifact PATH --tokens-file PATH --chunk-size 1..512 --output-tokens 2..512 --repetitions 1..5 --ptx PATH --device ORDINAL --output NEW_FILE";
+const USAGE: &str = "usage: xtask specialize qwen-chunked-bench --artifact PATH --tokens-file PATH --chunk-size 1..512 (up to 2048 with MESH_SPECIALIZE_STREAM_MAX_ROWS) --output-tokens 2..512 --repetitions 1..5 --ptx PATH --device ORDINAL --output NEW_FILE";
 const MAX_TOKEN_FILE_BYTES: u64 = 1024 * 1024;
 const PROFILE_ENV: [&str; 9] = [
     "MESH_SPECIALIZE_EXECUTION",
@@ -177,7 +177,13 @@ fn execute(args: &Args<'_>, report: &mut Value) -> DynResult<()> {
     report["prompt_tokens"] = json!(tokens.len());
     report["input_tokens_sha256"] = json!(token_hash(&tokens));
     report["input_hash_encoding"] = json!("concatenated little-endian u32 token IDs");
-    let plan = Plan::new(tokens.len(), chunk_size, output_tokens)?;
+    // Shape check only; the library re-checks against MESH_SPECIALIZE_STREAM_MAX_ROWS.
+    let plan = Plan::with_chunk_limit(
+        tokens.len(),
+        chunk_size,
+        output_tokens,
+        OPT_IN_MAX_CHUNK_ROWS,
+    )?;
     report["plan"] = json!(plan);
     report["requested_repetitions"] = json!(repetitions);
     report["output_tokens"] = json!(output_tokens);

@@ -457,11 +457,16 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         } else {
             &self.kernels.nvfp4_linear
         };
+        // Rows 513..=2048: wide prefill has no row cap in its device code, so the
+        // stream path admits it through `schedule_wide`; tiled prefill keeps 512 and
+        // falls back to `nvfp4_linear` (m<=2048). FP8 quantize, NVFP4 quantize,
+        // native/exact FP8 prefill, and every elementwise or norm launch below take
+        // m<=2048 from their device contracts; grid y = ceil(rows/tile) <= 128.
         if let Some(prefill) = &self.kernels.nvfp4_prefill {
             let selected = self
                 .kernels
                 .nvfp4_profile
-                .schedule(rows, w.channels, w.width);
+                .schedule_wide(rows, w.channels, w.width);
             if !decode && selected.kernel != "nvfp4_linear" {
                 (function, tile_rows, tile_columns, threads) = (
                     prefill,
@@ -532,6 +537,19 @@ mod tests {
         assert_eq!(nvfp4_schedule(1), (true, 1, 4, 128));
         assert_eq!(nvfp4_schedule(2), (false, 16, 8, 32));
         assert_eq!(nvfp4_schedule(512), (false, 16, 8, 32));
+        assert_eq!(nvfp4_schedule(2048), (false, 16, 8, 32));
+    }
+
+    #[test]
+    fn wide_nvfp4_prefill_is_admitted_to_2048_rows_only_through_schedule_wide() {
+        use crate::kernels::nvfp4_profile::Profile;
+        let wide = Profile::WidePrefill;
+        assert_eq!(wide.schedule_wide(2048, 17408, 5120).kernel, "nvfp4_prefill_wide");
+        assert_eq!(wide.schedule_wide(513, 5120, 17408).kernel, "nvfp4_prefill_wide");
+        assert_eq!(wide.schedule_wide(2049, 17408, 5120).kernel, "nvfp4_linear");
+        assert_eq!(wide.schedule(513, 17408, 5120).kernel, "nvfp4_linear");
+        let tiled = Profile::TiledPrefill;
+        assert_eq!(tiled.schedule_wide(513, 17408, 5120).kernel, "nvfp4_linear");
     }
 
     #[test]

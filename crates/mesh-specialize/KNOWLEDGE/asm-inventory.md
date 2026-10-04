@@ -491,6 +491,22 @@ NInfer's `tests/ops/linear_add/linear_add_test_common.cpp`. That oracle is not
 written yet. PTX compilation, GPU cases, sanitizers, quality, and timing are
 pending. See [FP8 decode linear-add](findings/fp8-a16-linear-add.md).
 
+## NInfer GDN decode fusions (unqualified, opt-in)
+
+Opt-in only via `MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=ninfer` (default `separate`),
+stream decode with one row. Ports of Apache-2.0 NInfer e31bc99b. No PTX compilation,
+GPU case, sanitizer, quality, or timing evidence exists yet. Accumulators use
+constant indices only; any `st.local`/`ld.local` or nonzero `.local` depot in the
+emitted PTX is a regression.
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `kernels/nvptx/gdn_norm_gating_ninfer.rs::gdn_norm_gating_ninfer` | `%tid.x`/`%ctaid.x`/`%nctaid.x` reads; `.shared` 196-byte scratch with `st.shared.f32`/`ld.shared.f32` and `bar.sync 0`; `ld.global.nc.v4.u32` (A row, B row, norm weight) and coherent `ld.global.v4.u32` (activation); `fma.rn.f32` dot and square accumulation and `a * inv + bias`; `mul.rn.f32`, `add.rn.f32`, `div.rn.f32`; `rsqrt.approx.f32`; full-mask `shfl.sync.down.b32` warp sums (shared with `fp8_a16_decode`); `cvt.rn.bf16.f32`; shared `gate_values` ex2/lg2 sites | SM120a | Pinned `bf16_gdn_norm_gating_proj_27.cu` (Tile 1, 512 threads); compare against `embedding_norm_bf16` + `bf16_linear_decode` + `gdn_gates*` and a logical FP64 reference with tolerance, since dots are FP32 and reassociated | Unbuilt, unqualified. Launch grid `[value_heads]`, block 512 |
+| `kernels/nvptx/fp8_a16_gdn_conv.rs::fp8_a16_gdn_conv_decode` | Inherits the `fp8_a16_decode` mainloop, chain sum, and warp reduction unchanged; adds `mul.rn.f32` row scale, four chained `fma.rn.f32` convolution taps, `cvt.rn.bf16.f32` output and history stores, plain global BF16 loads/stores of the three-row history, shared FP64 Rust SiLU | SM120a | Pinned `fp8_gdn_conv_fused.cu` (`launch_snapshot_decode`) and `gdn_conv.cuh`; compare against `fp8_a16_decode` + `causal_conv4_bf16` | Unbuilt, unqualified. Launch grid `[ceil(n / 16)]`, block 256, QKV rows only (Z stays separate) |
+
+See `stream_forward/gdn_fusion.rs` for the replaced stream ops and planner lifetime
+changes. kb: no findings file yet; this inventory row is the only record.
+
 ## Native packed MTP continuation
 
 The earlier synthetic-only FC and Q4 entries are historical. Real packed FC

@@ -87,32 +87,43 @@ pub(super) fn gdn(
     let history = state.pointer(&w.history, qkv * 6)?;
     let recurrent = state.pointer(&w.recurrent, vh * width * width * 4)?;
     let rows_u32 = to_u32(rows)?;
-    e.embedding_norm([s.hidden, s.row_ids, w.norm], &g.norm, rows, h)?;
+    let ninfer = rows == 1 && k.gdn_fusion_schedule().is_ninfer();
+    let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes)?;
+    if !fused_gating {
+        e.embedding_norm([s.hidden, s.row_ids, w.norm], &g.norm, rows, h)?;
+    }
     let shared_fp8 = e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?;
-    e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, shared_fp8)?;
+    let fused_conv = ninfer && e.gdn_conv_projection(w, g, history)?;
+    if !fused_conv {
+        e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, shared_fp8)?;
+    }
     e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
-    if let Some(paired) = paired_ab.filter(|_| rows == 1) {
-        paired.enqueue(
+    match (fused_gating, paired_ab.filter(|_| rows == 1)) {
+        (true, _) => {}
+        (false, Some(paired)) => paired.enqueue(
             e,
             [g.norm.out, w.a, w.b, g.a[0], g.b[0], g.a[1], g.b[1]],
             rows,
-        )?;
-    } else {
-        e.bf16_linear([g.norm.out, w.a], g.a, rows, [vh, h])?;
-        e.bf16_linear([g.norm.out, w.b], g.b, rows, [vh, h])?;
+        )?,
+        (false, None) => {
+            e.bf16_linear([g.norm.out, w.a], g.a, rows, [vh, h])?;
+            e.bf16_linear([g.norm.out, w.b], g.b, rows, [vh, h])?;
+        }
     }
-    let conv = Args::new()
-        .ptrs(&[g.qkv.values, w.conv, history])
-        .ptrs(&g.conv)
-        .u32(rows_u32)
-        .u32(to_u32(qkv)?);
-    e.launch(
-        &k.causal_conv4,
-        [to_u32((rows * qkv).div_ceil(256))?, 1, 1],
-        [256, 1, 1],
-        conv,
-    )?;
-    e.copy(history, g.conv[0], qkv * 6)?;
+    if !fused_conv {
+        let conv = Args::new()
+            .ptrs(&[g.qkv.values, w.conv, history])
+            .ptrs(&g.conv)
+            .u32(rows_u32)
+            .u32(to_u32(qkv)?);
+        e.launch(
+            &k.causal_conv4,
+            [to_u32((rows * qkv).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            conv,
+        )?;
+        e.copy(history, g.conv[0], qkv * 6)?;
+    }
     let dims = |args: Args| {
         Ok::<_, anyhow::Error>(
             args.u32(rows_u32)
@@ -127,21 +138,23 @@ pub(super) fn gdn(
         [256, 1, 1],
         dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
     )?;
-    let gates = Args::new()
-        .ptrs(&[g.a[0], g.b[0], w.a_log, w.dt_bias])
-        .ptrs(&g.gates)
-        .u32(rows_u32)
-        .u32(to_u32(vh)?);
-    e.launch(
-        if w.f32_params {
-            &k.gdn_gates_f32_params
-        } else {
-            &k.gdn_gates
-        },
-        [to_u32((rows * vh).div_ceil(256))?, 1, 1],
-        [256, 1, 1],
-        gates,
-    )?;
+    if !fused_gating {
+        let gates = Args::new()
+            .ptrs(&[g.a[0], g.b[0], w.a_log, w.dt_bias])
+            .ptrs(&g.gates)
+            .u32(rows_u32)
+            .u32(to_u32(vh)?);
+        e.launch(
+            if w.f32_params {
+                &k.gdn_gates_f32_params
+            } else {
+                &k.gdn_gates
+            },
+            [to_u32((rows * vh).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            gates,
+        )?;
+    }
     if k.gdn_prefill_schedule.select(rows).is_chunked() {
         let io = gdn_chunked::Io {
             slots: s,

@@ -17,7 +17,8 @@ use crate::kernels::fp8_quantize_schedule::{Schedule as Fp8QuantizeSchedule, Sha
 use crate::kernels::gdn_prefill_schedule::Schedule as GdnPrefillSchedule;
 use anyhow::{Context as _, Result, ensure};
 
-pub(super) const MAX_ROWS: usize = 512;
+/// Planner ceiling: the runtime ceiling (`max_rows`) is chosen per process.
+pub(super) const MAX_ROWS: usize = super::max_rows::LIMIT;
 
 /// Model extents that determine every arena buffer size.
 #[derive(Clone, Copy, Debug)]
@@ -625,7 +626,7 @@ mod tests {
 
     #[test]
     fn qwen_program_places_and_resolves_every_slot() {
-        for rows in [1, 2, 4, 15, 16, 17, 128, MAX_ROWS] {
+        for rows in [1, 2, 4, 15, 16, 17, 128, 512, MAX_ROWS] {
             let specs = forward_program(&qwen(), rows, false).unwrap();
             let plan = ArenaPlan::place(&specs).unwrap();
             plan.validate(&specs).unwrap();
@@ -672,8 +673,8 @@ mod tests {
     #[test]
     fn peak_live_bound_matches_the_widest_step() {
         let specs = forward_program(&qwen(), MAX_ROWS, false).unwrap();
-        // The MLP SiLU product at 512 rows keeps gate, up, and four outputs live.
-        let activation = 512 * 17408 * (2 + 2 + 2 + 4 + 2 + 4);
+        // The MLP SiLU product keeps gate, up, and four outputs live.
+        let activation = MAX_ROWS * 17408 * (2 + 2 + 2 + 4 + 2 + 4);
         assert!(peak_live_bytes(&specs) >= activation);
         assert!(forward_program(&qwen(), 0, false).is_err());
         assert!(forward_program(&qwen(), MAX_ROWS + 1, false).is_err());

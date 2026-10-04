@@ -1,7 +1,7 @@
 //! Kernel handles resolved once per executor, never per launch.
 
 use super::super::driver::{Function, Module};
-use super::{fp8_residual_schedule, gdn_chunked};
+use super::{fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule};
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
@@ -25,6 +25,11 @@ pub(super) struct Functions<'m, 'ctx> {
     fp8_linear_add: Option<Function<'m, 'ctx>>,
     fp8_residual_schedule: fp8_residual_schedule::Schedule,
     fp8_linear_add_selected: Cell<usize>,
+    gdn_norm_gating: Option<Function<'m, 'ctx>>,
+    gdn_conv: Option<Function<'m, 'ctx>>,
+    gdn_fusion_schedule: gdn_fusion_schedule::Schedule,
+    gdn_norm_gating_selected: Cell<usize>,
+    gdn_conv_selected: Cell<usize>,
     fp8_decode_schedule: Schedule,
     fp8_decode_decisions: Decisions,
     pub(super) fp8_linear_exact4: Function<'m, 'ctx>,
@@ -155,6 +160,55 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("fp8 linear-add handle was not resolved")
     }
 
+    pub(super) fn gdn_fusion_schedule(&self) -> gdn_fusion_schedule::Schedule {
+        self.gdn_fusion_schedule
+    }
+
+    /// The fused norm + A/B + gating kernel for single-row decode under the `ninfer`
+    /// schedule. Only admitted launches are counted.
+    pub(super) fn gdn_norm_gating(&self, rows: usize) -> Option<&Function<'m, 'ctx>> {
+        if rows != 1 {
+            return None;
+        }
+        let function = self.gdn_norm_gating.as_ref()?;
+        self.gdn_norm_gating_selected
+            .set(self.gdn_norm_gating_selected.get().saturating_add(1));
+        Some(function)
+    }
+
+    /// The fused QKV A16 + convolution kernel for single-row decode under the `ninfer`
+    /// schedule when the A16 decode schedule admits the QKV projection.
+    pub(super) fn gdn_conv(
+        &self,
+        rows: usize,
+        width: usize,
+        channels: usize,
+    ) -> Option<&Function<'m, 'ctx>> {
+        let function = self.gdn_conv.as_ref()?;
+        if rows != 1
+            || self.fp8_decode_schedule.select_a16(rows, width, channels) != Selection::A16
+        {
+            return None;
+        }
+        self.gdn_conv_selected
+            .set(self.gdn_conv_selected.get().saturating_add(1));
+        Some(function)
+    }
+
+    pub(super) fn gdn_fusion_report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested": self.gdn_fusion_schedule.name(),
+            "env": gdn_fusion_schedule::ENV,
+            "kernels": [gdn_fusion_schedule::NORM_GATING_KERNEL, gdn_fusion_schedule::CONV_KERNEL],
+            "scope": "stream GDN decode, M=1 only; conv fusion additionally needs the a16 decode admission; Z stays a separate projection",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_norm_gating": self.gdn_norm_gating_selected.get(),
+            "selected_conv": self.gdn_conv_selected.get(),
+            "norm_gating_handle_resolved": self.gdn_norm_gating.is_some(),
+            "conv_handle_resolved": self.gdn_conv.is_some(),
+        })
+    }
+
     pub(super) fn fp8_residual_report(&self) -> serde_json::Value {
         serde_json::json!({
             "requested": self.fp8_residual_schedule.name(),
@@ -228,6 +282,15 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .is_fused()
             .then(|| get(fp8_residual_schedule::KERNEL))
             .transpose()?;
+        let gdn_fusion_schedule = gdn_fusion_schedule::current()?;
+        let gdn_norm_gating = gdn_fusion_schedule
+            .is_ninfer()
+            .then(|| get(gdn_fusion_schedule::NORM_GATING_KERNEL))
+            .transpose()?;
+        let gdn_conv = gdn_fusion_schedule
+            .is_ninfer()
+            .then(|| get(gdn_fusion_schedule::CONV_KERNEL))
+            .transpose()?;
         ensure!(
             !(fp8_decode_schedule == Schedule::A16 && fp8_quantize_schedule.reuses_inputs()),
             "MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input does not support MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16"
@@ -269,6 +332,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_linear_add,
             fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
+            gdn_norm_gating,
+            gdn_conv,
+            gdn_fusion_schedule,
+            gdn_norm_gating_selected: Cell::new(0),
+            gdn_conv_selected: Cell::new(0),
             fp8_decode_schedule,
             fp8_quantize_schedule,
             fp8_decode_decisions: Decisions::default(),
