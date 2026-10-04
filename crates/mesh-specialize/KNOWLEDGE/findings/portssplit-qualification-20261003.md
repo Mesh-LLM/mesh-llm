@@ -1,6 +1,6 @@
 # Portssplit decode stack qualification, 2026-10-03
 
-Status: quality gate PASS, memcheck and synccheck clean, racecheck NOT RUN to completion (OOM). Not promoted to default.
+Status: quality gate PASS, whole-model memcheck and synccheck clean, whole-model racecheck OOM (NOT RUN), per-kernel memcheck/synccheck/racecheck of the three new kernels clean. Not promoted to default.
 
 ## Stack
 
@@ -46,7 +46,19 @@ qwen-model-bench story-128, 3 output tokens, 1 repetition, GPU0 exclusive.
 | trial d | invalid filter syntax (`regex:`), exit 1, not a run |
 | racecheck (56G, 8 tokens, 2 outputs, `--kernel-name regex=attention_split\|fp8_a16\|gdn_recurrent_ninfer`, memcpy-async off), trial e | OOM-killed after about 70 s, exit 143, empty report |
 
-Peak host memory does not depend on prompt length or on which kernels are instrumented, so the cost comes from racecheck tracking the whole model's device allocations (about 24 GB of weights plus arena). Racecheck on the whole model does not fit in the 62 GiB host. It needs per-kernel racecheck of the new kernels (fp8_a16_decode, gdn_recurrent_ninfer, split-decode attention) through operator checks. That has not been done.
+Peak host memory does not depend on prompt length or on which kernels are instrumented, so the cost comes from racecheck tracking the whole model's device allocations (about 24 GB of weights plus arena). Racecheck on the whole model does not fit in the 62 GiB host, so the new kernels were checked one at a time on small synthetic inputs instead.
+
+### Per-kernel checks (trial `san-kernels-20261003-a`)
+
+Script `san-kernels.sh`, GPU0 exclusive, services restored active and Ninfer health 200 afterward. Each check ran normally and under memcheck, synccheck and racecheck (one worker, memcpy-async off), with `--kernel-name` limited to the kernel under test. All 12 runs exited 0 and every report has `all_passed: true`.
+
+| Check | Kernel filter | Cases | Sanitizers |
+|---|---|---|---|
+| `feature-gdn-ninfer-check` (new) | `gdn_recurrent_ninfer` | rows 1, width 128, heads 1/1 and 2/4; output, unrounded and state vs FP64 `gdn_recurrent_reference`, repeat launch identical | 0 errors, 0 hazards |
+| `feature-projection-check` | `fp8_a16` | fp8_a16_decode [n,k] 5x256, 17x512, 33x5120 vs FP64 reference | 0 errors, 0 hazards |
+| `attention-v2-check` | `attention_split` | split decode/prefill/reduce, rows 1-8, past 0 to 32767 | 0 errors, 0 hazards |
+
+These cover the kernels' own memory access and synchronization at these shapes. They do not race-check the full model schedule (inter-kernel ordering in the stream arena), which still has no racecheck. xtask 14ad4c5f6f4b37db3bd11c2a628572c4943497652db01864f6b8e53b7b298e59, PTX 6e709076c75b1c07cfb1f470d0edb24b729004fefd6b38728db7f803cbc31663.
 
 ## Hashes
 
