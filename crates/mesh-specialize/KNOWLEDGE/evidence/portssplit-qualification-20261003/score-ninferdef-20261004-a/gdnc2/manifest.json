@@ -1,0 +1,6143 @@
+{
+  "all_passed": true,
+  "all_passed_scope": "scorer_checks_only",
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "artifact_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "check": {
+    "kind": "stream-host-oracle",
+    "note": "records come from the independent FP64 oracle over downloaded stream logits; no device reduction exists to compare",
+    "passed": true
+  },
+  "context_tokens": 512,
+  "corpus_id": "ninfer-ppl-1m-v1-slice12k",
+  "decode_check": null,
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "domains": [
+    {
+      "domain": "chinese_reference",
+      "mean_nll": 1.9406077051864195,
+      "scored_tokens": 12287,
+      "total_nll": 23844.246873625536
+    },
+    {
+      "domain": "english_long_form",
+      "mean_nll": 1.932382479868761,
+      "scored_tokens": 12287,
+      "total_nll": 23743.183530147468
+    },
+    {
+      "domain": "english_reference",
+      "mean_nll": 1.8887430390562234,
+      "scored_tokens": 12287,
+      "total_nll": 23206.98572088382
+    },
+    {
+      "domain": "ninfer_code",
+      "mean_nll": 0.7053033525405782,
+      "scored_tokens": 12287,
+      "total_nll": 8666.062292666084
+    }
+  ],
+  "environment": {
+    "MESH_SPECIALIZE_AB_SCHEDULE": "paired-fp64",
+    "MESH_SPECIALIZE_ATTENTION_PROFILE": "split-decode",
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_FP8_DECODE_SCHEDULE": "a16",
+    "MESH_SPECIALIZE_FP8_PROFILE": "native-prefill",
+    "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE": "fused",
+    "MESH_SPECIALIZE_GDN_DECODE_SCHEDULE": "ninfer",
+    "MESH_SPECIALIZE_GDN_PREFILL_SCHEDULE": "chunked",
+    "MESH_SPECIALIZE_NVFP4_DECODE_SCHEDULE": "prmt",
+    "MESH_SPECIALIZE_PROMPT_ATTENTION": "ninfer",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on",
+    "MESH_SPECIALIZE_SCORE_MODE": "decode",
+    "MESH_SPECIALIZE_STAGED_FP64_SCHEDULE": "prefix-parallel-v2"
+  },
+  "execution": "stream",
+  "forward_rows": 512,
+  "full_logit_hash": {
+    "enabled": true,
+    "scope": "SHA-256 of every little-endian BF16 vocabulary value at scored positions, in window order"
+  },
+  "head_chunk_rows": 15,
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "kind": "resident-teacher-forced-scores",
+  "metric": {
+    "log_base": "natural",
+    "name": "fixed-window truncated-context causal perplexity"
+  },
+  "model_quality_passed": null,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 31.288733675,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "overall": {
+    "mean_nll": 1.6167591441629956,
+    "scored_tokens": 49148,
+    "total_nll": 79460.47841732291
+  },
+  "profiles": {
+    "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+    "fp8": "native-fp8-prefill-v1",
+    "fp8_split_k": null,
+    "mlp_workspace": false,
+    "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+    "nvfp4_decode_schedule": "prmt",
+    "nvfp4_mlp_profile": "baseline"
+  },
+  "ptx_sha256": "85f17cce7287d1330f762d74badcdffd7426f65343cbb1d16efa5dc479cdbfe4",
+  "quality_gate_note": "Fixed model-quality gates require comparison of control and candidate score records",
+  "quality_gate_status": "NOT RUN",
+  "record_format": {
+    "arithmetic": "stream BF16 head logits; host FP64 exp, sum and log, FP32 outputs",
+    "byte_order": "little-endian",
+    "fields": [
+      {
+        "count": 1,
+        "name": "target_id",
+        "type": "u32"
+      },
+      {
+        "count": 1,
+        "name": "target_logprob",
+        "type": "f32"
+      },
+      {
+        "count": 1,
+        "name": "logsumexp",
+        "type": "f32"
+      },
+      {
+        "count": 64,
+        "name": "top_ids",
+        "type": "u32"
+      },
+      {
+        "count": 64,
+        "name": "top_logprobs",
+        "type": "f32"
+      }
+    ],
+    "order": "scored positions in stream order; top-k by logit descending, lower id first on ties",
+    "record_bytes": 524
+  },
+  "schema_version": 1,
+  "scope": "Teacher-forced scoring of fixed token streams; score timing includes the forward, head, statistics and host transfers and is not a prefill benchmark.",
+  "score_mode": "decode",
+  "scorer_checks_passed": true,
+  "state_policy": "fresh zeroed ResidentState and cursor per window; no carry-over between windows or streams",
+  "stream_forward": {
+    "ab_decode": {
+      "kernel": "bf16_ab_decode_fp64",
+      "launches_per_gdn_layer": 1,
+      "requested": "paired-fp64",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "paired-fp64",
+      "shape": [
+        1,
+        48,
+        5120
+      ]
+    },
+    "ab_max_rows": {
+      "kernel": "bf16_linear_decode",
+      "launches_per_gdn_layer": 2,
+      "requested": "paired-fp64",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "baseline",
+      "shape": [
+        512,
+        48,
+        5120
+      ]
+    },
+    "ab_schedule": "paired-fp64",
+    "arena_bytes": 229642240,
+    "arena_peak_live_bytes": 229642240,
+    "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+    "attention_unrolled_fp64_handle_resolved": false,
+    "attention_warp_fp64_handle_resolved": false,
+    "attention_workspace_bytes": 1585152,
+    "decode_graph": {
+      "captures": 1,
+      "instantiations": 1,
+      "launches": 48964,
+      "mode": "on",
+      "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+      "replays": 48963,
+      "replays_are": "launches that reused the executable without capture",
+      "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+      "update_fallback_instantiations": 0,
+      "updates": 0
+    },
+    "fp8_decode_schedule": {
+      "a16_handle_resolved": true,
+      "a16_kernel": "fp8_a16_decode",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "fallback_alignment": 0,
+      "fallback_width": 0,
+      "ineligible_profile_or_rows": 0,
+      "requested": "a16",
+      "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+      "selected_a16": 112,
+      "selected_baseline": 0,
+      "selected_vector16": 0,
+      "vector16_handle_resolved": false,
+      "vector16_kernel": "fp8_linear_exact_vector16"
+    },
+    "fp8_quantize_schedule": "baseline",
+    "fp8_residual_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_linear_add_decode",
+      "requested": "fused",
+      "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+      "selected_fused": 72
+    },
+    "gdn_chunked": {
+      "applies_to": "forward rows > 1; rows == 1 decode keeps gdn_recurrent",
+      "arithmetic": "matrix-form reassociation; not bit-identical to gdn_recurrent",
+      "chunk_rows": 16,
+      "kernels": [
+        "gdn_chunk_prepare",
+        "gdn_chunk_solve",
+        "gdn_chunk_finish"
+      ],
+      "scratch_bytes": 4033536,
+      "state": "ping-pong between the persistent recurrent slot and arena scratch; last chunk writes the slot"
+    },
+    "gdn_decode_schedule": "ninfer",
+    "gdn_fusion_schedule": {
+      "conv_handle_resolved": true,
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+      "kernels": [
+        "gdn_norm_gating_ninfer",
+        "fp8_a16_gdn_conv_decode"
+      ],
+      "norm_gating_handle_resolved": true,
+      "requested": "ninfer",
+      "scope": "stream GDN decode, M=1 only; conv fusion additionally needs the a16 decode admission; Z stays a separate projection",
+      "selected_conv": 48,
+      "selected_norm_gating": 48
+    },
+    "gdn_prefill_schedule": "chunked",
+    "head_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_head_mma",
+      "requested": "mma",
+      "scope": "stream output head, M=1, N248320/K5120 FP8 with 16-byte aligned input and weight; otherwise the ordinary FP8 projection",
+      "selected_mma": 185
+    },
+    "kernels": [
+      "fp8_embedding_gather",
+      "embedding_norm_bf16",
+      "residual_norm_bf16",
+      "residual_add_bf16",
+      "fp8_quantize_bf16",
+      "fp8_linear_exact",
+      "fp8_linear_exact4",
+      "fp8_verify_exact",
+      "fp8_prefill_exact",
+      "nvfp4_quantize_bf16",
+      "nvfp4_decode_exact",
+      "nvfp4_linear",
+      "bf16_linear_decode",
+      "causal_conv4_bf16",
+      "gdn_qk_norm",
+      "gdn_gates",
+      "gdn_gates_f32_params",
+      "gdn_recurrent",
+      "gdn_gated_rms_norm",
+      "attention_qk_prepare",
+      "attention_kv_append",
+      "causal_attention_bf16",
+      "attention_gate_bf16",
+      "mlp_silu_product",
+      "greedy_bf16_tiles",
+      "greedy_bf16_finish"
+    ],
+    "kv_dtype": "bf16",
+    "kv_fp8": null,
+    "kv_fp8_decode_launches": 0,
+    "kv_fp8_encode_launches": 0,
+    "max_rows": 512,
+    "nvfp4_swiglu_schedule": {
+      "a16_handle_resolved": true,
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+      "kernel": "nvfp4_swiglu_a16",
+      "requested": "a16",
+      "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+      "selected_a16": 56
+    },
+    "paired_ab": {
+      "additional_buffers": 0,
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "graph_capture": "admitted: fixed pointers and dimensions at M=1",
+      "grid": [
+        48,
+        2,
+        1
+      ],
+      "kernel": "bf16_ab_decode_fp64",
+      "liveness": "four A/B outputs overlap both original A/B op steps; normalized input covers both",
+      "merged_template_steps": [
+        7,
+        8
+      ],
+      "other_rows": "unchanged two bf16_linear_decode launches",
+      "shape": [
+        1,
+        48,
+        5120
+      ],
+      "static_shared_bytes": 32
+    },
+    "per_forward_host_transfers": [
+      "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
+      "selection: 16-byte DtoH after one stream synchronize",
+      "logits: optional diagnostic DtoH of vocabulary*2 bytes"
+    ],
+    "prompt_attention": {
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "dynamic_shared_bytes": 98304,
+      "env": "MESH_SPECIALIZE_PROMPT_ATTENTION",
+      "kernel": "attention_prompt_bf16",
+      "min_rows": 9,
+      "schedule": "ninfer",
+      "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
+      "status": "unqualified opt-in"
+    },
+    "rope_positions": 512,
+    "rope_table_bytes": 65536,
+    "split_attention": {
+      "capacity": 512,
+      "kernels": [
+        "attention_split_decode_bf16",
+        "attention_split_bf16",
+        "attention_split_reduce_bf16"
+      ],
+      "max_rows": 8,
+      "position_abi": "by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode",
+      "prefill_kernel": "causal_attention_bf16",
+      "prefill_min_rows": 9,
+      "split_slots": 8,
+      "status": "unqualified model opt-in",
+      "workspace_bytes": 1585152
+    },
+    "staged_attention": null,
+    "stream_max_rows": 512,
+    "weight_representations": {
+      "dispatch": "verified logical tensor dtype, independent of source container",
+      "embedding": "fp8_e4m3 + bf16 row scale",
+      "embedding_norm_input": "bf16",
+      "full_ninfer_arithmetic_parity": false,
+      "gdn_parameters": [
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 0
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 1
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 2
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 4
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 5
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 6
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 8
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 9
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 10
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 12
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 13
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 14
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 16
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 17
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 18
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 20
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 21
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 22
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 24
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 25
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 26
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 28
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 29
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 30
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 32
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 33
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 34
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 36
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 37
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 38
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 40
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 41
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 42
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 44
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 45
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 46
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 48
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 49
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 50
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 52
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 53
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 54
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 56
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 57
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 58
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 60
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 61
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 62
+        }
+      ]
+    }
+  },
+  "streams": [
+    {
+      "domain": "english_reference",
+      "full_logits_sha256": "080f2944c57f83670c90278284d62cf319f76605e5f70bf2da46ac9690a8ab23",
+      "id": "wikitext-00",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "06276cdf972fd597b2ea3380e0b8cfabb722eaf477838f14daf542da9520ee06",
+      "mean_nll": 1.8887430390562234,
+      "record_count": 12287,
+      "records": "wikitext-00.scores.bin",
+      "score_mode": "decode",
+      "scored_tokens": 12287,
+      "seconds": 376.823421727,
+      "total_nll": 23206.98572088382,
+      "unscored_tokens": 1,
+      "windows": [
+        {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 512,
+          "mean_nll": 1.758187126983455,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 511,
+          "seconds": 15.114675232,
+          "target_begin": 1,
+          "target_end": 512,
+          "total_nll": 898.4336218885455
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 1,
+          "input_begin": 256,
+          "input_end": 768,
+          "mean_nll": 2.145729624803714,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.852377708,
+          "target_begin": 512,
+          "target_end": 768,
+          "total_nll": 549.3067839497508
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 2,
+          "input_begin": 512,
+          "input_end": 1024,
+          "mean_nll": 2.142296017374484,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.843771208,
+          "target_begin": 768,
+          "target_end": 1024,
+          "total_nll": 548.4277804478679
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 3,
+          "input_begin": 768,
+          "input_end": 1280,
+          "mean_nll": 2.2410801064415935,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.854334196,
+          "target_begin": 1024,
+          "target_end": 1280,
+          "total_nll": 573.7165072490479
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 4,
+          "input_begin": 1024,
+          "input_end": 1536,
+          "mean_nll": 1.7012181396791668,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.882280906,
+          "target_begin": 1280,
+          "target_end": 1536,
+          "total_nll": 435.5118437578667
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 5,
+          "input_begin": 1280,
+          "input_end": 1792,
+          "mean_nll": 2.2539160221427643,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.925964328,
+          "target_begin": 1536,
+          "target_end": 1792,
+          "total_nll": 577.0025016685477
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 6,
+          "input_begin": 1536,
+          "input_end": 2048,
+          "mean_nll": 1.7419045159765219,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.905756871,
+          "target_begin": 1792,
+          "target_end": 2048,
+          "total_nll": 445.9275560899896
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 7,
+          "input_begin": 1792,
+          "input_end": 2304,
+          "mean_nll": 1.9491688465937216,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.928638742,
+          "target_begin": 2048,
+          "target_end": 2304,
+          "total_nll": 498.9872247279927
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 8,
+          "input_begin": 2048,
+          "input_end": 2560,
+          "mean_nll": 1.7707667853740645,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.917670973,
+          "target_begin": 2304,
+          "target_end": 2560,
+          "total_nll": 453.3162970557605
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 9,
+          "input_begin": 2304,
+          "input_end": 2816,
+          "mean_nll": 2.2220976656632843,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.911122869,
+          "target_begin": 2560,
+          "target_end": 2816,
+          "total_nll": 568.8570024098008
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 10,
+          "input_begin": 2560,
+          "input_end": 3072,
+          "mean_nll": 2.0338396191448282,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.913958915,
+          "target_begin": 2816,
+          "target_end": 3072,
+          "total_nll": 520.662942501076
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 11,
+          "input_begin": 2816,
+          "input_end": 3328,
+          "mean_nll": 2.188081392392334,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.898510959,
+          "target_begin": 3072,
+          "target_end": 3328,
+          "total_nll": 560.1488364524375
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 12,
+          "input_begin": 3072,
+          "input_end": 3584,
+          "mean_nll": 1.9516949271958524,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.924420679,
+          "target_begin": 3328,
+          "target_end": 3584,
+          "total_nll": 499.6339013621382
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 13,
+          "input_begin": 3328,
+          "input_end": 3840,
+          "mean_nll": 2.022213453614995,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.912416001,
+          "target_begin": 3584,
+          "target_end": 3840,
+          "total_nll": 517.6866441254388
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 14,
+          "input_begin": 3584,
+          "input_end": 4096,
+          "mean_nll": 2.4308901977282034,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.925914163,
+          "target_begin": 3840,
+          "target_end": 4096,
+          "total_nll": 622.3078906184201
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 15,
+          "input_begin": 3840,
+          "input_end": 4352,
+          "mean_nll": 2.384044552517473,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.9025992160000005,
+          "target_begin": 4096,
+          "target_end": 4352,
+          "total_nll": 610.3154054444731
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 16,
+          "input_begin": 4096,
+          "input_end": 4608,
+          "mean_nll": 2.3959542934410365,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.886578947,
+          "target_begin": 4352,
+          "target_end": 4608,
+          "total_nll": 613.3642991209053
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 17,
+          "input_begin": 4352,
+          "input_end": 4864,
+          "mean_nll": 2.367167280852101,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.900559445,
+          "target_begin": 4608,
+          "target_end": 4864,
+          "total_nll": 605.9948238981378
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 18,
+          "input_begin": 4608,
+          "input_end": 5120,
+          "mean_nll": 2.441305287966749,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.916925763,
+          "target_begin": 4864,
+          "target_end": 5120,
+          "total_nll": 624.9741537194877
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 19,
+          "input_begin": 4864,
+          "input_end": 5376,
+          "mean_nll": 2.0325284668311383,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.914195944,
+          "target_begin": 5120,
+          "target_end": 5376,
+          "total_nll": 520.3272875087714
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 20,
+          "input_begin": 5120,
+          "input_end": 5632,
+          "mean_nll": 1.8979938165507093,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.909394876,
+          "target_begin": 5376,
+          "target_end": 5632,
+          "total_nll": 485.8864170369816
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 21,
+          "input_begin": 5376,
+          "input_end": 5888,
+          "mean_nll": 1.9561546151230402,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.902373734,
+          "target_begin": 5632,
+          "target_end": 5888,
+          "total_nll": 500.7755814714983
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 22,
+          "input_begin": 5632,
+          "input_end": 6144,
+          "mean_nll": 2.088786323724406,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.915102518,
+          "target_begin": 5888,
+          "target_end": 6144,
+          "total_nll": 534.729298873448
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 23,
+          "input_begin": 5888,
+          "input_end": 6400,
+          "mean_nll": 2.346326389679234,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.888938498,
+          "target_begin": 6144,
+          "target_end": 6400,
+          "total_nll": 600.6595557578839
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 24,
+          "input_begin": 6144,
+          "input_end": 6656,
+          "mean_nll": 2.492226971549144,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.910038149,
+          "target_begin": 6400,
+          "target_end": 6656,
+          "total_nll": 638.0101047165808
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 25,
+          "input_begin": 6400,
+          "input_end": 6912,
+          "mean_nll": 2.0167841149878107,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.878819181,
+          "target_begin": 6656,
+          "target_end": 6912,
+          "total_nll": 516.2967334368795
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 26,
+          "input_begin": 6656,
+          "input_end": 7168,
+          "mean_nll": 1.3118390824806605,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.881326002,
+          "target_begin": 6912,
+          "target_end": 7168,
+          "total_nll": 335.8308051150491
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 27,
+          "input_begin": 6912,
+          "input_end": 7424,
+          "mean_nll": 1.7827092530580728,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.867311158,
+          "target_begin": 7168,
+          "target_end": 7424,
+          "total_nll": 456.37356878286664
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 28,
+          "input_begin": 7168,
+          "input_end": 7680,
+          "mean_nll": 1.9248319579436561,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.884843384,
+          "target_begin": 7424,
+          "target_end": 7680,
+          "total_nll": 492.75698123357597
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 29,
+          "input_begin": 7424,
+          "input_end": 7936,
+          "mean_nll": 2.197197408275116,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.882014844,
+          "target_begin": 7680,
+          "target_end": 7936,
+          "total_nll": 562.4825365184297
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 30,
+          "input_begin": 7680,
+          "input_end": 8192,
+          "mean_nll": 2.1468768220399745,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.874619743,
+          "target_begin": 7936,
+          "target_end": 8192,
+          "total_nll": 549.6004664422335
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 31,
+          "input_begin": 7936,
+          "input_end": 8448,
+          "mean_nll": 1.0960558729852456,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.85010275,
+          "target_begin": 8192,
+          "target_end": 8448,
+          "total_nll": 280.5903034842229
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 32,
+          "input_begin": 8192,
+          "input_end": 8704,
+          "mean_nll": 1.080195785363948,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.851395383,
+          "target_begin": 8448,
+          "target_end": 8704,
+          "total_nll": 276.53012105317066
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 33,
+          "input_begin": 8448,
+          "input_end": 8960,
+          "mean_nll": 2.0112450900138796,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862469606,
+          "target_begin": 8704,
+          "target_end": 8960,
+          "total_nll": 514.8787430435532
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 34,
+          "input_begin": 8704,
+          "input_end": 9216,
+          "mean_nll": 2.197845894451021,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.83852492,
+          "target_begin": 8960,
+          "target_end": 9216,
+          "total_nll": 562.6485489794613
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 35,
+          "input_begin": 8960,
+          "input_end": 9472,
+          "mean_nll": 2.5216148575606283,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.789078064,
+          "target_begin": 9216,
+          "target_end": 9472,
+          "total_nll": 645.5334035355208
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 36,
+          "input_begin": 9216,
+          "input_end": 9728,
+          "mean_nll": 1.7526982640231807,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.7461061749999995,
+          "target_begin": 9472,
+          "target_end": 9728,
+          "total_nll": 448.69075558993427
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 37,
+          "input_begin": 9472,
+          "input_end": 9984,
+          "mean_nll": 1.5516006428114544,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.785827394,
+          "target_begin": 9728,
+          "target_end": 9984,
+          "total_nll": 397.2097645597323
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 38,
+          "input_begin": 9728,
+          "input_end": 10240,
+          "mean_nll": 1.8017933500844094,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.834921315,
+          "target_begin": 9984,
+          "target_end": 10240,
+          "total_nll": 461.2590976216088
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 39,
+          "input_begin": 9984,
+          "input_end": 10496,
+          "mean_nll": 1.6893687972634517,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.831646783,
+          "target_begin": 10240,
+          "target_end": 10496,
+          "total_nll": 432.47841209944363
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 40,
+          "input_begin": 10240,
+          "input_end": 10752,
+          "mean_nll": 1.2046911098653084,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.777994908,
+          "target_begin": 10496,
+          "target_end": 10752,
+          "total_nll": 308.40092412551894
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 41,
+          "input_begin": 10496,
+          "input_end": 11008,
+          "mean_nll": 1.8912006106728825,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.809387662,
+          "target_begin": 10752,
+          "target_end": 11008,
+          "total_nll": 484.1473563322579
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 42,
+          "input_begin": 10752,
+          "input_end": 11264,
+          "mean_nll": 1.6357338403466466,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.808720075,
+          "target_begin": 11008,
+          "target_end": 11264,
+          "total_nll": 418.7478631287415
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 43,
+          "input_begin": 11008,
+          "input_end": 11520,
+          "mean_nll": 1.2311269492407746,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.769863724,
+          "target_begin": 11264,
+          "target_end": 11520,
+          "total_nll": 315.1684990056383
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 44,
+          "input_begin": 11264,
+          "input_end": 11776,
+          "mean_nll": 1.1373771518080815,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.746637293,
+          "target_begin": 11520,
+          "target_end": 11776,
+          "total_nll": 291.16855086286887
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 45,
+          "input_begin": 11520,
+          "input_end": 12032,
+          "mean_nll": 1.0152654968755623,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.753936308,
+          "target_begin": 11776,
+          "target_end": 12032,
+          "total_nll": 259.90796720014396
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 46,
+          "input_begin": 11776,
+          "input_end": 12288,
+          "mean_nll": 0.7473439721879522,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.739304629,
+          "target_begin": 12032,
+          "target_end": 12288,
+          "total_nll": 191.32005688011577
+        }
+      ]
+    },
+    {
+      "domain": "english_long_form",
+      "full_logits_sha256": "a8dd8f4e5ba9f6f5274a3afb0d582dbaf453eddad09ab3926653b3418078906d",
+      "id": "pg19-00",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "ebb21937d9882fb375e8bd23c43b2fd56a5b2b744a9fe4f2028b640f0b04ec32",
+      "mean_nll": 1.932382479868761,
+      "record_count": 12287,
+      "records": "pg19-00.scores.bin",
+      "score_mode": "decode",
+      "scored_tokens": 12287,
+      "seconds": 376.473966943,
+      "total_nll": 23743.183530147468,
+      "unscored_tokens": 1,
+      "windows": [
+        {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 512,
+          "mean_nll": 1.7142422661238048,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 511,
+          "seconds": 15.09419187,
+          "target_begin": 1,
+          "target_end": 512,
+          "total_nll": 875.9777979892642
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 1,
+          "input_begin": 256,
+          "input_end": 768,
+          "mean_nll": 1.6514479479245878,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.87794441,
+          "target_begin": 512,
+          "target_end": 768,
+          "total_nll": 422.7706746686945
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 2,
+          "input_begin": 512,
+          "input_end": 1024,
+          "mean_nll": 2.0306623367602903,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.883722909,
+          "target_begin": 768,
+          "target_end": 1024,
+          "total_nll": 519.8495582106343
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 3,
+          "input_begin": 768,
+          "input_end": 1280,
+          "mean_nll": 1.899406201181904,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.873251445,
+          "target_begin": 1024,
+          "target_end": 1280,
+          "total_nll": 486.2479875025674
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 4,
+          "input_begin": 1024,
+          "input_end": 1536,
+          "mean_nll": 1.8592667687897375,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.855613354,
+          "target_begin": 1280,
+          "target_end": 1536,
+          "total_nll": 475.9722928101728
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 5,
+          "input_begin": 1280,
+          "input_end": 1792,
+          "mean_nll": 2.0104107479439506,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.838230685,
+          "target_begin": 1536,
+          "target_end": 1792,
+          "total_nll": 514.6651514736513
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 6,
+          "input_begin": 1536,
+          "input_end": 2048,
+          "mean_nll": 2.137941254376642,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862406134,
+          "target_begin": 1792,
+          "target_end": 2048,
+          "total_nll": 547.3129611204204
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 7,
+          "input_begin": 1792,
+          "input_end": 2304,
+          "mean_nll": 2.1290438182965694,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.854453943,
+          "target_begin": 2048,
+          "target_end": 2304,
+          "total_nll": 545.0352174839218
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 8,
+          "input_begin": 2048,
+          "input_end": 2560,
+          "mean_nll": 2.1832806172325903,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862323579,
+          "target_begin": 2304,
+          "target_end": 2560,
+          "total_nll": 558.9198380115431
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 9,
+          "input_begin": 2304,
+          "input_end": 2816,
+          "mean_nll": 1.9726363527146091,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8263948039999995,
+          "target_begin": 2560,
+          "target_end": 2816,
+          "total_nll": 504.99490629493994
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 10,
+          "input_begin": 2560,
+          "input_end": 3072,
+          "mean_nll": 1.9746121351199974,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.852986852,
+          "target_begin": 2816,
+          "target_end": 3072,
+          "total_nll": 505.50070659071935
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 11,
+          "input_begin": 2816,
+          "input_end": 3328,
+          "mean_nll": 1.9617775565116062,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.848700325,
+          "target_begin": 3072,
+          "target_end": 3328,
+          "total_nll": 502.2150544669712
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 12,
+          "input_begin": 3072,
+          "input_end": 3584,
+          "mean_nll": 2.1029505761133933,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.870298422,
+          "target_begin": 3328,
+          "target_end": 3584,
+          "total_nll": 538.3553474850287
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 13,
+          "input_begin": 3328,
+          "input_end": 3840,
+          "mean_nll": 2.0906417193419955,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8417734679999995,
+          "target_begin": 3584,
+          "target_end": 3840,
+          "total_nll": 535.2042801515508
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 14,
+          "input_begin": 3584,
+          "input_end": 4096,
+          "mean_nll": 2.178353291948099,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.873353183,
+          "target_begin": 3840,
+          "target_end": 4096,
+          "total_nll": 557.6584427387133
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 15,
+          "input_begin": 3840,
+          "input_end": 4352,
+          "mean_nll": 1.8442711193307133,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.870579995,
+          "target_begin": 4096,
+          "target_end": 4352,
+          "total_nll": 472.1334065486626
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 16,
+          "input_begin": 4096,
+          "input_end": 4608,
+          "mean_nll": 1.9536150532480256,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.890578207,
+          "target_begin": 4352,
+          "target_end": 4608,
+          "total_nll": 500.12545363149457
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 17,
+          "input_begin": 4352,
+          "input_end": 4864,
+          "mean_nll": 1.9653092001929338,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.857441284,
+          "target_begin": 4608,
+          "target_end": 4864,
+          "total_nll": 503.11915524939104
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 18,
+          "input_begin": 4608,
+          "input_end": 5120,
+          "mean_nll": 2.124541644660944,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.808471713,
+          "target_begin": 4864,
+          "target_end": 5120,
+          "total_nll": 543.8826610332017
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 19,
+          "input_begin": 4864,
+          "input_end": 5376,
+          "mean_nll": 2.092212499599569,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.861076427,
+          "target_begin": 5120,
+          "target_end": 5376,
+          "total_nll": 535.6063998974896
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 20,
+          "input_begin": 5120,
+          "input_end": 5632,
+          "mean_nll": 2.1120847575468673,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.853030961,
+          "target_begin": 5376,
+          "target_end": 5632,
+          "total_nll": 540.693697931998
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 21,
+          "input_begin": 5376,
+          "input_end": 5888,
+          "mean_nll": 2.000580132194152,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.881032677,
+          "target_begin": 5632,
+          "target_end": 5888,
+          "total_nll": 512.1485138417029
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 22,
+          "input_begin": 5632,
+          "input_end": 6144,
+          "mean_nll": 1.9998681673408214,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.857343081,
+          "target_begin": 5888,
+          "target_end": 6144,
+          "total_nll": 511.9662508392503
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 23,
+          "input_begin": 5888,
+          "input_end": 6400,
+          "mean_nll": 1.619861524151986,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.869097764,
+          "target_begin": 6144,
+          "target_end": 6400,
+          "total_nll": 414.6845501829084
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 24,
+          "input_begin": 6144,
+          "input_end": 6656,
+          "mean_nll": 1.7035685123228745,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.872206086,
+          "target_begin": 6400,
+          "target_end": 6656,
+          "total_nll": 436.1135391546559
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 25,
+          "input_begin": 6400,
+          "input_end": 6912,
+          "mean_nll": 1.8247740924179894,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.87128854,
+          "target_begin": 6656,
+          "target_end": 6912,
+          "total_nll": 467.1421676590053
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 26,
+          "input_begin": 6656,
+          "input_end": 7168,
+          "mean_nll": 2.0690055612615073,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.865543536,
+          "target_begin": 6912,
+          "target_end": 7168,
+          "total_nll": 529.6654236829459
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 27,
+          "input_begin": 6912,
+          "input_end": 7424,
+          "mean_nll": 1.8624159510982565,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.847993589,
+          "target_begin": 7168,
+          "target_end": 7424,
+          "total_nll": 476.77848348115367
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 28,
+          "input_begin": 7168,
+          "input_end": 7680,
+          "mean_nll": 1.9151425030761118,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862551282,
+          "target_begin": 7424,
+          "target_end": 7680,
+          "total_nll": 490.2764807874846
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 29,
+          "input_begin": 7424,
+          "input_end": 7936,
+          "mean_nll": 1.9918014137621398,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.871572412,
+          "target_begin": 7680,
+          "target_end": 7936,
+          "total_nll": 509.9011619231078
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 30,
+          "input_begin": 7680,
+          "input_end": 8192,
+          "mean_nll": 1.85862778690921,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.86267053,
+          "target_begin": 7936,
+          "target_end": 8192,
+          "total_nll": 475.80871344875777
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 31,
+          "input_begin": 7936,
+          "input_end": 8448,
+          "mean_nll": 2.407490466965254,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8139752179999995,
+          "target_begin": 8192,
+          "target_end": 8448,
+          "total_nll": 616.3175595431051
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 32,
+          "input_begin": 8192,
+          "input_end": 8704,
+          "mean_nll": 1.7718827403557995,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.848744868,
+          "target_begin": 8448,
+          "target_end": 8704,
+          "total_nll": 453.6019815310847
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 33,
+          "input_begin": 8448,
+          "input_end": 8960,
+          "mean_nll": 1.7829341424551508,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.893688223,
+          "target_begin": 8704,
+          "target_end": 8960,
+          "total_nll": 456.4311404685186
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 34,
+          "input_begin": 8704,
+          "input_end": 9216,
+          "mean_nll": 1.9610620933917744,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.851356895,
+          "target_begin": 8960,
+          "target_end": 9216,
+          "total_nll": 502.03189590829425
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 35,
+          "input_begin": 8960,
+          "input_end": 9472,
+          "mean_nll": 1.7518788738870832,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.860833298,
+          "target_begin": 9216,
+          "target_end": 9472,
+          "total_nll": 448.4809917150933
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 36,
+          "input_begin": 9216,
+          "input_end": 9728,
+          "mean_nll": 1.8879424929327797,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.839780091,
+          "target_begin": 9472,
+          "target_end": 9728,
+          "total_nll": 483.3132781907916
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 37,
+          "input_begin": 9472,
+          "input_end": 9984,
+          "mean_nll": 1.9914025882217388,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.841190585,
+          "target_begin": 9728,
+          "target_end": 9984,
+          "total_nll": 509.7990625847651
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 38,
+          "input_begin": 9728,
+          "input_end": 10240,
+          "mean_nll": 1.894594234619042,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.833841942,
+          "target_begin": 9984,
+          "target_end": 10240,
+          "total_nll": 485.0161240624748
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 39,
+          "input_begin": 9984,
+          "input_end": 10496,
+          "mean_nll": 2.1147453958358824,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.849478649,
+          "target_begin": 10240,
+          "target_end": 10496,
+          "total_nll": 541.3748213339859
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 40,
+          "input_begin": 10240,
+          "input_end": 10752,
+          "mean_nll": 1.7276378969916095,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.783771121,
+          "target_begin": 10496,
+          "target_end": 10752,
+          "total_nll": 442.27530162985204
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 41,
+          "input_begin": 10496,
+          "input_end": 11008,
+          "mean_nll": 1.9821846770096272,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.834083355,
+          "target_begin": 10752,
+          "target_end": 11008,
+          "total_nll": 507.43927731446456
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 42,
+          "input_begin": 10752,
+          "input_end": 11264,
+          "mean_nll": 2.242301987480097,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.845052887,
+          "target_begin": 11008,
+          "target_end": 11264,
+          "total_nll": 574.0293087949049
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 43,
+          "input_begin": 11008,
+          "input_end": 11520,
+          "mean_nll": 1.6705377802540262,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.881286049,
+          "target_begin": 11264,
+          "target_end": 11520,
+          "total_nll": 427.6576717450307
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 44,
+          "input_begin": 11264,
+          "input_end": 11776,
+          "mean_nll": 1.6885975578152603,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.872468798,
+          "target_begin": 11520,
+          "target_end": 11776,
+          "total_nll": 432.28097480070664
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 45,
+          "input_begin": 11520,
+          "input_end": 12032,
+          "mean_nll": 1.610719166191359,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.850946239,
+          "target_begin": 11776,
+          "target_end": 12032,
+          "total_nll": 412.3441065449879
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 46,
+          "input_begin": 11776,
+          "input_end": 12288,
+          "mean_nll": 1.7189990534664474,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.855295748,
+          "target_begin": 12032,
+          "target_end": 12288,
+          "total_nll": 440.06375768741054
+        }
+      ]
+    },
+    {
+      "domain": "ninfer_code",
+      "full_logits_sha256": "f024175ffff034e370d95eb6fcce943c4820421ed11b060be8129fa03031f7c6",
+      "id": "ninfer-00",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "136e31b77f5ed3098709355f973a72dd02d78c68573b81ed5c1692cfa0acd6a3",
+      "mean_nll": 0.7053033525405782,
+      "record_count": 12287,
+      "records": "ninfer-00.scores.bin",
+      "score_mode": "decode",
+      "scored_tokens": 12287,
+      "seconds": 376.030300758,
+      "total_nll": 8666.062292666084,
+      "unscored_tokens": 1,
+      "windows": [
+        {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 512,
+          "mean_nll": 0.8217075172954692,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 511,
+          "seconds": 15.129786256,
+          "target_begin": 1,
+          "target_end": 512,
+          "total_nll": 419.89254133798477
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 1,
+          "input_begin": 256,
+          "input_end": 768,
+          "mean_nll": 0.4398064005631954,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.823737127,
+          "target_begin": 512,
+          "target_end": 768,
+          "total_nll": 112.59043854417803
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 2,
+          "input_begin": 512,
+          "input_end": 1024,
+          "mean_nll": 0.2270574323636172,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.818360155,
+          "target_begin": 768,
+          "target_end": 1024,
+          "total_nll": 58.126702685086
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 3,
+          "input_begin": 768,
+          "input_end": 1280,
+          "mean_nll": 0.24317580179450005,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.78276506,
+          "target_begin": 1024,
+          "target_end": 1280,
+          "total_nll": 62.25300525939201
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 4,
+          "input_begin": 1024,
+          "input_end": 1536,
+          "mean_nll": 1.3339093688298302,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.890464302,
+          "target_begin": 1280,
+          "target_end": 1536,
+          "total_nll": 341.48079842043654
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 5,
+          "input_begin": 1280,
+          "input_end": 1792,
+          "mean_nll": 0.6404787789657727,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.850097686,
+          "target_begin": 1536,
+          "target_end": 1792,
+          "total_nll": 163.9625674152378
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 6,
+          "input_begin": 1536,
+          "input_end": 2048,
+          "mean_nll": 0.4863806525144402,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862777729,
+          "target_begin": 1792,
+          "target_end": 2048,
+          "total_nll": 124.51344704369669
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 7,
+          "input_begin": 1792,
+          "input_end": 2304,
+          "mean_nll": 1.251551175442959,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.873496145,
+          "target_begin": 2048,
+          "target_end": 2304,
+          "total_nll": 320.3971009133975
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 8,
+          "input_begin": 2048,
+          "input_end": 2560,
+          "mean_nll": 0.5908661224718849,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.869059088,
+          "target_begin": 2304,
+          "target_end": 2560,
+          "total_nll": 151.26172735280252
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 9,
+          "input_begin": 2304,
+          "input_end": 2816,
+          "mean_nll": 1.2931212908842062,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.865731846,
+          "target_begin": 2560,
+          "target_end": 2816,
+          "total_nll": 331.0390504663568
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 10,
+          "input_begin": 2560,
+          "input_end": 3072,
+          "mean_nll": 1.2955258479538818,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.888349661,
+          "target_begin": 2816,
+          "target_end": 3072,
+          "total_nll": 331.65461707619374
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 11,
+          "input_begin": 2816,
+          "input_end": 3328,
+          "mean_nll": 0.5230055933297147,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8502150440000005,
+          "target_begin": 3072,
+          "target_end": 3328,
+          "total_nll": 133.88943189240698
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 12,
+          "input_begin": 3072,
+          "input_end": 3584,
+          "mean_nll": 0.9278031402106477,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.800708925,
+          "target_begin": 3328,
+          "target_end": 3584,
+          "total_nll": 237.5176038939258
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 13,
+          "input_begin": 3328,
+          "input_end": 3840,
+          "mean_nll": 1.017573528940174,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.833924995,
+          "target_begin": 3584,
+          "target_end": 3840,
+          "total_nll": 260.49882340868453
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 14,
+          "input_begin": 3584,
+          "input_end": 4096,
+          "mean_nll": 1.035281160405796,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.87547657,
+          "target_begin": 3840,
+          "target_end": 4096,
+          "total_nll": 265.0319770638838
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 15,
+          "input_begin": 3840,
+          "input_end": 4352,
+          "mean_nll": 0.5997150783796461,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.879961834,
+          "target_begin": 4096,
+          "target_end": 4352,
+          "total_nll": 153.5270600651894
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 16,
+          "input_begin": 4096,
+          "input_end": 4608,
+          "mean_nll": 1.0155071695557287,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.874165985,
+          "target_begin": 4352,
+          "target_end": 4608,
+          "total_nll": 259.96983540626655
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 17,
+          "input_begin": 4352,
+          "input_end": 4864,
+          "mean_nll": 0.6035195047510142,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8674371480000005,
+          "target_begin": 4608,
+          "target_end": 4864,
+          "total_nll": 154.50099321625964
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 18,
+          "input_begin": 4608,
+          "input_end": 5120,
+          "mean_nll": 0.18193002589502452,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.822646375,
+          "target_begin": 4864,
+          "target_end": 5120,
+          "total_nll": 46.57408662912628
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 19,
+          "input_begin": 4864,
+          "input_end": 5376,
+          "mean_nll": 0.8299535093641464,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.841230564,
+          "target_begin": 5120,
+          "target_end": 5376,
+          "total_nll": 212.46809839722147
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 20,
+          "input_begin": 5120,
+          "input_end": 5632,
+          "mean_nll": 0.47956508587019886,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.804182579,
+          "target_begin": 5376,
+          "target_end": 5632,
+          "total_nll": 122.76866198277091
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 21,
+          "input_begin": 5376,
+          "input_end": 5888,
+          "mean_nll": 0.9379005521702055,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.843580789,
+          "target_begin": 5632,
+          "target_end": 5888,
+          "total_nll": 240.1025413555726
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 22,
+          "input_begin": 5632,
+          "input_end": 6144,
+          "mean_nll": 0.599132622854891,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.854040499,
+          "target_begin": 5888,
+          "target_end": 6144,
+          "total_nll": 153.3779514508521
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 23,
+          "input_begin": 5888,
+          "input_end": 6400,
+          "mean_nll": 0.9229506480068914,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.831500681,
+          "target_begin": 6144,
+          "target_end": 6400,
+          "total_nll": 236.2753658897642
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 24,
+          "input_begin": 6144,
+          "input_end": 6656,
+          "mean_nll": 0.6484014030824643,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.799982565,
+          "target_begin": 6400,
+          "target_end": 6656,
+          "total_nll": 165.99075918911086
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 25,
+          "input_begin": 6400,
+          "input_end": 6912,
+          "mean_nll": 0.9820953938158388,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.848563162,
+          "target_begin": 6656,
+          "target_end": 6912,
+          "total_nll": 251.41642081685472
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 26,
+          "input_begin": 6656,
+          "input_end": 7168,
+          "mean_nll": 0.29952188795667917,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.839509387,
+          "target_begin": 6912,
+          "target_end": 7168,
+          "total_nll": 76.67760331690987
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 27,
+          "input_begin": 6912,
+          "input_end": 7424,
+          "mean_nll": 0.45261758274921216,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.838279216,
+          "target_begin": 7168,
+          "target_end": 7424,
+          "total_nll": 115.87010118379831
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 28,
+          "input_begin": 7168,
+          "input_end": 7680,
+          "mean_nll": 0.8708830995780572,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.871567826,
+          "target_begin": 7424,
+          "target_end": 7680,
+          "total_nll": 222.94607349198265
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 29,
+          "input_begin": 7424,
+          "input_end": 7936,
+          "mean_nll": 0.8557650907323056,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.863754184,
+          "target_begin": 7680,
+          "target_end": 7936,
+          "total_nll": 219.07586322747022
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 30,
+          "input_begin": 7680,
+          "input_end": 8192,
+          "mean_nll": 0.5377480687060074,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.841053414,
+          "target_begin": 7936,
+          "target_end": 8192,
+          "total_nll": 137.6635055887379
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 31,
+          "input_begin": 7936,
+          "input_end": 8448,
+          "mean_nll": 0.2440746836386614,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.808062459,
+          "target_begin": 8192,
+          "target_end": 8448,
+          "total_nll": 62.483119011497315
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 32,
+          "input_begin": 8192,
+          "input_end": 8704,
+          "mean_nll": 0.5918836303708847,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.836601319,
+          "target_begin": 8448,
+          "target_end": 8704,
+          "total_nll": 151.52220937494647
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 33,
+          "input_begin": 8448,
+          "input_end": 8960,
+          "mean_nll": 0.5559995257216658,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.840478052,
+          "target_begin": 8704,
+          "target_end": 8960,
+          "total_nll": 142.33587858474644
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 34,
+          "input_begin": 8704,
+          "input_end": 9216,
+          "mean_nll": 1.401256936457091,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.87323092,
+          "target_begin": 8960,
+          "target_end": 9216,
+          "total_nll": 358.7217757330153
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 35,
+          "input_begin": 8960,
+          "input_end": 9472,
+          "mean_nll": 0.502293118315537,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.837088623,
+          "target_begin": 9216,
+          "target_end": 9472,
+          "total_nll": 128.58703828877748
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 36,
+          "input_begin": 9216,
+          "input_end": 9728,
+          "mean_nll": 0.43444492644344945,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.840666761,
+          "target_begin": 9472,
+          "target_end": 9728,
+          "total_nll": 111.21790116952306
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 37,
+          "input_begin": 9472,
+          "input_end": 9984,
+          "mean_nll": 0.6144530285053404,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.838996293,
+          "target_begin": 9728,
+          "target_end": 9984,
+          "total_nll": 157.29997529736715
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 38,
+          "input_begin": 9728,
+          "input_end": 10240,
+          "mean_nll": 0.7830970729191349,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.854087968,
+          "target_begin": 9984,
+          "target_end": 10240,
+          "total_nll": 200.47285066729853
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 39,
+          "input_begin": 9984,
+          "input_end": 10496,
+          "mean_nll": 0.36333950214128785,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.822729288,
+          "target_begin": 10240,
+          "target_end": 10496,
+          "total_nll": 93.01491254816969
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 40,
+          "input_begin": 10240,
+          "input_end": 10752,
+          "mean_nll": 0.3787832146217605,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.831972695,
+          "target_begin": 10496,
+          "target_end": 10752,
+          "total_nll": 96.96850294317069
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 41,
+          "input_begin": 10496,
+          "input_end": 11008,
+          "mean_nll": 0.7060918492829764,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.834252664,
+          "target_begin": 10752,
+          "target_end": 11008,
+          "total_nll": 180.75951341644196
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 42,
+          "input_begin": 10752,
+          "input_end": 11264,
+          "mean_nll": 0.5759655064158576,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.84842528,
+          "target_begin": 11008,
+          "target_end": 11264,
+          "total_nll": 147.44716964245956
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 43,
+          "input_begin": 11008,
+          "input_end": 11520,
+          "mean_nll": 0.725923831828285,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.838915691,
+          "target_begin": 11264,
+          "target_end": 11520,
+          "total_nll": 185.83650094804096
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 44,
+          "input_begin": 11264,
+          "input_end": 11776,
+          "mean_nll": 0.7242122985625152,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.855694198,
+          "target_begin": 11520,
+          "target_end": 11776,
+          "total_nll": 185.3983484320039
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 45,
+          "input_begin": 11520,
+          "input_end": 12032,
+          "mean_nll": 0.8884491326110873,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.879965501,
+          "target_begin": 11776,
+          "target_end": 12032,
+          "total_nll": 227.44297794843834
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 46,
+          "input_begin": 11776,
+          "input_end": 12288,
+          "mean_nll": 0.5985893151509123,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8526756330000005,
+          "target_begin": 12032,
+          "target_end": 12288,
+          "total_nll": 153.23886467863355
+        }
+      ]
+    },
+    {
+      "domain": "chinese_reference",
+      "full_logits_sha256": "6f2ce9bcf0a7d398d1401b8a390a04736e20851cdeee5474bc3a5f98e0ac65f1",
+      "id": "zhwiki-00",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "924921ef6c03d519c378f33529b7f42b7dbc5b0709e068a668854f41a550b544",
+      "mean_nll": 1.9406077051864195,
+      "record_count": 12287,
+      "records": "zhwiki-00.scores.bin",
+      "score_mode": "decode",
+      "scored_tokens": 12287,
+      "seconds": 374.711564071,
+      "total_nll": 23844.246873625536,
+      "unscored_tokens": 1,
+      "windows": [
+        {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 511
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 512,
+          "mean_nll": 3.2165877147565287,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 511,
+          "seconds": 15.117157191,
+          "target_begin": 1,
+          "target_end": 512,
+          "total_nll": 1643.6763222405862
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 1,
+          "input_begin": 256,
+          "input_end": 768,
+          "mean_nll": 3.0153059802407824,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.815017034,
+          "target_begin": 512,
+          "target_end": 768,
+          "total_nll": 771.9183309416403
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 2,
+          "input_begin": 512,
+          "input_end": 1024,
+          "mean_nll": 2.97147015126086,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.806425742,
+          "target_begin": 768,
+          "target_end": 1024,
+          "total_nll": 760.6963587227801
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 3,
+          "input_begin": 768,
+          "input_end": 1280,
+          "mean_nll": 2.8888828268128037,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.792781178,
+          "target_begin": 1024,
+          "target_end": 1280,
+          "total_nll": 739.5540036640778
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 4,
+          "input_begin": 1024,
+          "input_end": 1536,
+          "mean_nll": 2.809419876537185,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.800385759,
+          "target_begin": 1280,
+          "target_end": 1536,
+          "total_nll": 719.2114883935194
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 5,
+          "input_begin": 1280,
+          "input_end": 1792,
+          "mean_nll": 2.113739086446458,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.771150176,
+          "target_begin": 1536,
+          "target_end": 1792,
+          "total_nll": 541.1172061302932
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 6,
+          "input_begin": 1536,
+          "input_end": 2048,
+          "mean_nll": 3.176343019227545,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.822264018,
+          "target_begin": 1792,
+          "target_end": 2048,
+          "total_nll": 813.1438129222515
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 7,
+          "input_begin": 1792,
+          "input_end": 2304,
+          "mean_nll": 2.3980328727521565,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.831957323,
+          "target_begin": 2048,
+          "target_end": 2304,
+          "total_nll": 613.8964154245521
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 8,
+          "input_begin": 2048,
+          "input_end": 2560,
+          "mean_nll": 1.730571653904832,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.809185059,
+          "target_begin": 2304,
+          "target_end": 2560,
+          "total_nll": 443.02634339963697
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 9,
+          "input_begin": 2304,
+          "input_end": 2816,
+          "mean_nll": 1.9748787516497384,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.795774797,
+          "target_begin": 2560,
+          "target_end": 2816,
+          "total_nll": 505.568960422333
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 10,
+          "input_begin": 2560,
+          "input_end": 3072,
+          "mean_nll": 1.6334926155470995,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.781564662,
+          "target_begin": 2816,
+          "target_end": 3072,
+          "total_nll": 418.17410958005746
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 11,
+          "input_begin": 2816,
+          "input_end": 3328,
+          "mean_nll": 0.7523944040087778,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.842955163,
+          "target_begin": 3072,
+          "target_end": 3328,
+          "total_nll": 192.6129674262471
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 12,
+          "input_begin": 3072,
+          "input_end": 3584,
+          "mean_nll": 0.5543660897568073,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.853530004,
+          "target_begin": 3328,
+          "target_end": 3584,
+          "total_nll": 141.91771897774268
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 13,
+          "input_begin": 3328,
+          "input_end": 3840,
+          "mean_nll": 1.3681918403668694,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.830229778,
+          "target_begin": 3584,
+          "target_end": 3840,
+          "total_nll": 350.25711113391856
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 14,
+          "input_begin": 3584,
+          "input_end": 4096,
+          "mean_nll": 1.5478977305323476,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.824377453,
+          "target_begin": 3840,
+          "target_end": 4096,
+          "total_nll": 396.261819016281
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 15,
+          "input_begin": 3840,
+          "input_end": 4352,
+          "mean_nll": 1.9878970355969727,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.814625941,
+          "target_begin": 4096,
+          "target_end": 4352,
+          "total_nll": 508.901641112825
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 16,
+          "input_begin": 4096,
+          "input_end": 4608,
+          "mean_nll": 1.4512654567169747,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.884621365,
+          "target_begin": 4352,
+          "target_end": 4608,
+          "total_nll": 371.5239569195455
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 17,
+          "input_begin": 4352,
+          "input_end": 4864,
+          "mean_nll": 2.2201201268533453,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.819667945,
+          "target_begin": 4608,
+          "target_end": 4864,
+          "total_nll": 568.3507524744564
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 18,
+          "input_begin": 4608,
+          "input_end": 5120,
+          "mean_nll": 2.8417537943933837,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.837453414,
+          "target_begin": 4864,
+          "target_end": 5120,
+          "total_nll": 727.4889713647062
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 19,
+          "input_begin": 4864,
+          "input_end": 5376,
+          "mean_nll": 3.6238007754784576,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.862495955,
+          "target_begin": 5120,
+          "target_end": 5376,
+          "total_nll": 927.6929985224851
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 20,
+          "input_begin": 5120,
+          "input_end": 5632,
+          "mean_nll": 2.4183709152084916,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.833534051,
+          "target_begin": 5376,
+          "target_end": 5632,
+          "total_nll": 619.1029542933738
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 21,
+          "input_begin": 5376,
+          "input_end": 5888,
+          "mean_nll": 1.4205788565753634,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.857093542,
+          "target_begin": 5632,
+          "target_end": 5888,
+          "total_nll": 363.66818728329304
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 22,
+          "input_begin": 5632,
+          "input_end": 6144,
+          "mean_nll": 1.6429102853737771,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8487411179999995,
+          "target_begin": 5888,
+          "target_end": 6144,
+          "total_nll": 420.58503305568695
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 23,
+          "input_begin": 5888,
+          "input_end": 6400,
+          "mean_nll": 3.395558184305628,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.759297097,
+          "target_begin": 6144,
+          "target_end": 6400,
+          "total_nll": 869.2628951822408
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 24,
+          "input_begin": 6144,
+          "input_end": 6656,
+          "mean_nll": 2.266825936096179,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.758850344,
+          "target_begin": 6400,
+          "target_end": 6656,
+          "total_nll": 580.3074396406219
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 25,
+          "input_begin": 6400,
+          "input_end": 6912,
+          "mean_nll": 2.8344837245188614,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.758786274,
+          "target_begin": 6656,
+          "target_end": 6912,
+          "total_nll": 725.6278334768285
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 26,
+          "input_begin": 6656,
+          "input_end": 7168,
+          "mean_nll": 1.4375582930319943,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.752153518,
+          "target_begin": 6912,
+          "target_end": 7168,
+          "total_nll": 368.01492301619055
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 27,
+          "input_begin": 6912,
+          "input_end": 7424,
+          "mean_nll": 1.4057872822292294,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.820529618,
+          "target_begin": 7168,
+          "target_end": 7424,
+          "total_nll": 359.88154425068274
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 28,
+          "input_begin": 7168,
+          "input_end": 7680,
+          "mean_nll": 1.997505727965887,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.888633967,
+          "target_begin": 7424,
+          "target_end": 7680,
+          "total_nll": 511.36146635926707
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 29,
+          "input_begin": 7424,
+          "input_end": 7936,
+          "mean_nll": 2.248120951224106,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.88424205,
+          "target_begin": 7680,
+          "target_end": 7936,
+          "total_nll": 575.5189635133711
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 30,
+          "input_begin": 7680,
+          "input_end": 8192,
+          "mean_nll": 2.4848465167095526,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.888044141,
+          "target_begin": 7936,
+          "target_end": 8192,
+          "total_nll": 636.1207082776455
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 31,
+          "input_begin": 7936,
+          "input_end": 8448,
+          "mean_nll": 1.90593486371057,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.933253812,
+          "target_begin": 8192,
+          "target_end": 8448,
+          "total_nll": 487.9193251099059
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 32,
+          "input_begin": 8192,
+          "input_end": 8704,
+          "mean_nll": 1.7789305521744723,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.910991133,
+          "target_begin": 8448,
+          "target_end": 8704,
+          "total_nll": 455.4062213566649
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 33,
+          "input_begin": 8448,
+          "input_end": 8960,
+          "mean_nll": 2.368401316572289,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.857866347,
+          "target_begin": 8704,
+          "target_end": 8960,
+          "total_nll": 606.3107370425059
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 34,
+          "input_begin": 8704,
+          "input_end": 9216,
+          "mean_nll": 2.0141905693532856,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.817382619,
+          "target_begin": 8960,
+          "target_end": 9216,
+          "total_nll": 515.6327857544411
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 35,
+          "input_begin": 8960,
+          "input_end": 9472,
+          "mean_nll": 2.539825680189324,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.786592264,
+          "target_begin": 9216,
+          "target_end": 9472,
+          "total_nll": 650.1953741284669
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 36,
+          "input_begin": 9216,
+          "input_end": 9728,
+          "mean_nll": 1.44516568202107,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.764801409,
+          "target_begin": 9472,
+          "target_end": 9728,
+          "total_nll": 369.96241459739394
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 37,
+          "input_begin": 9472,
+          "input_end": 9984,
+          "mean_nll": 1.382487580537898,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.749290417,
+          "target_begin": 9728,
+          "target_end": 9984,
+          "total_nll": 353.9168206177019
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 38,
+          "input_begin": 9728,
+          "input_end": 10240,
+          "mean_nll": 1.0680670700611472,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.728621953,
+          "target_begin": 9984,
+          "target_end": 10240,
+          "total_nll": 273.4251699356537
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 39,
+          "input_begin": 9984,
+          "input_end": 10496,
+          "mean_nll": 1.3619592788929413,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.740871927,
+          "target_begin": 10240,
+          "target_end": 10496,
+          "total_nll": 348.661575396593
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 40,
+          "input_begin": 10240,
+          "input_end": 10752,
+          "mean_nll": 1.1115885892380066,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.726264782,
+          "target_begin": 10496,
+          "target_end": 10752,
+          "total_nll": 284.5666788449297
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 41,
+          "input_begin": 10496,
+          "input_end": 11008,
+          "mean_nll": 0.3012143145255388,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.713730891,
+          "target_begin": 10752,
+          "target_end": 11008,
+          "total_nll": 77.11086451853794
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 42,
+          "input_begin": 10752,
+          "input_end": 11264,
+          "mean_nll": 1.2693447993016171,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.814450536,
+          "target_begin": 11008,
+          "target_end": 11264,
+          "total_nll": 324.952268621214
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 43,
+          "input_begin": 11008,
+          "input_end": 11520,
+          "mean_nll": 1.2189468966979138,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.878700139,
+          "target_begin": 11264,
+          "target_end": 11520,
+          "total_nll": 312.05040555466593
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 44,
+          "input_begin": 11264,
+          "input_end": 11776,
+          "mean_nll": 0.6729075954172452,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.842631097,
+          "target_begin": 11520,
+          "target_end": 11776,
+          "total_nll": 172.26434442681477
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 45,
+          "input_begin": 11520,
+          "input_end": 12032,
+          "mean_nll": 0.7143481258449578,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.84949506,
+          "target_begin": 11776,
+          "target_end": 12032,
+          "total_nll": 182.8731202163092
+        },
+        {
+          "decode_input_rows": {
+            "begin": 256,
+            "end": 511
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 256
+          },
+          "first_target": 256,
+          "index": 46,
+          "input_begin": 11776,
+          "input_end": 12288,
+          "mean_nll": 0.9552950404866971,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 256
+          },
+          "prefill_scored_input_rows": {
+            "begin": 255,
+            "end": 256
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 256,
+          "seconds": 7.8330399790000005,
+          "target_begin": 12032,
+          "target_end": 12288,
+          "total_nll": 244.55553036459446
+        }
+      ]
+    }
+  ],
+  "stride_tokens": 256,
+  "timing": {
+    "load_seconds": 11.653995435,
+    "score_seconds": 1504.039588673,
+    "scored_tokens_per_second": 32.67733134828108
+  },
+  "wall_seconds": 1547.454353132
+}
