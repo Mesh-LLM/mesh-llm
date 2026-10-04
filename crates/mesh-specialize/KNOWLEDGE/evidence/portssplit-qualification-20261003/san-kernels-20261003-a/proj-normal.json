@@ -1,0 +1,281 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "F01",
+      "finite": true,
+      "fp32_max_abs_error": 0.0,
+      "fp32_max_scaled_error": 0.0,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        1,
+        5,
+        256
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "F01",
+      "finite": true,
+      "fp32_max_abs_error": 0.0,
+      "fp32_max_scaled_error": 0.0,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        1,
+        17,
+        512
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "F01",
+      "finite": true,
+      "fp32_max_abs_error": 0.000244140625,
+      "fp32_max_scaled_error": 1.3883624681197267e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        1,
+        33,
+        5120
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.0,
+      "fp32_max_scaled_error": 0.0,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        1,
+        5,
+        1
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.0,
+      "fp32_max_scaled_error": 0.0,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        1,
+        5,
+        1
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.000244140625,
+      "fp32_max_scaled_error": 8.074589570227063e-9,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        2,
+        19,
+        17
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.000244140625,
+      "fp32_max_scaled_error": 8.074589570227063e-9,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        2,
+        19,
+        17
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.0234375,
+      "fp32_max_scaled_error": 2.418271297151051e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        17,
+        65,
+        64
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.0234375,
+      "fp32_max_scaled_error": 2.418271297151051e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        17,
+        65,
+        64
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 1,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0000652172663725566,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.015625,
+      "fp32_max_scaled_error": 1.493676408897203e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        32,
+        64,
+        128
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.0234375,
+      "fp32_max_scaled_error": 2.2405146133458045e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        32,
+        64,
+        128
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.03125,
+      "fp32_max_scaled_error": 2.6432640875237604e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        33,
+        65,
+        129
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.0390625,
+      "fp32_max_scaled_error": 3.3040801094047004e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        33,
+        65,
+        129
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native",
+      "finite": true,
+      "fp32_max_abs_error": 0.359375,
+      "fp32_max_scaled_error": 2.318335950869018e-6,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        2,
+        5,
+        5120
+      ]
+    },
+    {
+      "all_passed": true,
+      "bf16_differences": 0,
+      "bf16_l2_limit": 0.01,
+      "bf16_normalized_l2": 0.0,
+      "feature": "fp8_prefill_native_short",
+      "finite": true,
+      "fp32_max_abs_error": 0.046875,
+      "fp32_max_scaled_error": 3.023916457655241e-7,
+      "fp32_scaled_limit": 0.0001,
+      "shape": [
+        2,
+        5,
+        5120
+      ]
+    }
+  ],
+  "decode_resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 1024,
+    "registers": 40,
+    "static_shared_bytes": 0
+  },
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "kind": "experimental-feature-projection-probe",
+  "prefill_resources": {
+    "local_bytes": 64,
+    "max_threads_per_block": 1024,
+    "registers": 56,
+    "static_shared_bytes": 6144
+  },
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+  "ptx_sha256": "6e709076c75b1c07cfb1f470d0edb24b729004fefd6b38728db7f803cbc31663",
+  "scope": "synthetic independent numerical probes only; no model or Ninfer performance qualification",
+  "short_prefill_resources": {
+    "local_bytes": 64,
+    "max_threads_per_block": 1024,
+    "registers": 55,
+    "static_shared_bytes": 6144
+  },
+  "workspace": {
+    "aborted_step_poisoned": true,
+    "allocation_bytes": 1024,
+    "stable_address": true
+  }
+}

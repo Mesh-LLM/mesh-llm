@@ -1,0 +1,12 @@
+gdn-normal 0
+gdn-memcheck 0
+gdn-synccheck 0
+gdn-racecheck 0
+proj-normal 0
+proj-memcheck 0
+proj-synccheck 0
+proj-racecheck 0
+attn-normal 0
+attn-memcheck 0
+attn-synccheck 0
+attn-racecheck 0

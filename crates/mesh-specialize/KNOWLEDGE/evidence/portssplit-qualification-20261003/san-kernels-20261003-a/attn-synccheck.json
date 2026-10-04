@@ -1,0 +1,869 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "all_passed": true,
+      "capacity": 20,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 0,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "rows": 1,
+      "split_slots": 1,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 4096,
+        "logical_kv_gb_s": 0.07990012610032284,
+        "median_pair_event_ms": 0.051263999193906784,
+        "pair_event_ms": [
+          0.051263999193906784,
+          0.05417599901556969,
+          0.04364800080657005,
+          0.053119998425245285,
+          0.044704001396894455
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 24768
+    },
+    {
+      "all_passed": true,
+      "capacity": 21,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 7.073091965897736e-8,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 7.073091965897736e-8,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 1,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "rows": 1,
+      "split_slots": 1,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 8192,
+        "logical_kv_gb_s": 0.19306184468000842,
+        "median_pair_event_ms": 0.04243199899792671,
+        "pair_event_ms": [
+          0.04243199899792671,
+          0.04444799944758415,
+          0.04179200157523155,
+          0.04156799986958504,
+          0.052960000932216644
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 24768
+    },
+    {
+      "all_passed": true,
+      "capacity": 533,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 3,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 2.2351741790771484e-8,
+        "max_head_relative_l2": 2.0771517991834295e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 3,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 2.2351741790771484e-8,
+        "max_head_relative_l2": 2.0771517991834295e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 513,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "rows": 1,
+      "split_slots": 9,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 2105344,
+        "logical_kv_gb_s": 19.99756896057689,
+        "median_pair_event_ms": 0.10527999699115753,
+        "pair_event_ms": [
+          0.1034879982471466,
+          0.10585600137710571,
+          0.10527999699115753,
+          0.10534399747848511,
+          0.1043199971318245
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 222912
+    },
+    {
+      "all_passed": true,
+      "capacity": 8211,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1175870895385742e-8,
+        "max_head_relative_l2": 3.882885312892047e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1175870895385742e-8,
+        "max_head_relative_l2": 3.882885312892047e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 8191,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "rows": 1,
+      "split_slots": 85,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 33554432,
+        "logical_kv_gb_s": 153.97591400796972,
+        "median_pair_event_ms": 0.21792000532150269,
+        "pair_event_ms": [
+          0.21695999801158905,
+          0.22124800086021423,
+          0.22284799814224243,
+          0.21792000532150269,
+          0.21766400337219238
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 2105280
+    },
+    {
+      "all_passed": true,
+      "capacity": 32787,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 2,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 6.51925802230835e-9,
+        "max_head_relative_l2": 4.857377924851569e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 2,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 6.51925802230835e-9,
+        "max_head_relative_l2": 4.857377924851569e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 32767,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 0.0,
+        "max_head_relative_l2": 0.0,
+        "rounding_failures": 0
+      },
+      "rows": 1,
+      "split_slots": 85,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 134217728,
+        "logical_kv_gb_s": 198.97077491119944,
+        "median_pair_event_ms": 0.674560010433197,
+        "pair_event_ms": [
+          0.6732800006866455,
+          0.6776319742202759,
+          0.6754879951477051,
+          0.674560010433197,
+          0.673632025718689
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 2105280
+    },
+    {
+      "all_passed": true,
+      "capacity": 8214,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 13,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.30385160446167e-8,
+        "max_head_relative_l2": 4.307734525712396e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 13,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.30385160446167e-8,
+        "max_head_relative_l2": 4.307734525712396e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 8190,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.1996166838920114e-7,
+        "rounding_failures": 0
+      },
+      "rows": 5,
+      "split_slots": 85,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 33566720,
+        "logical_kv_gb_s": 46.39158005061953,
+        "median_pair_event_ms": 0.7235519886016846,
+        "pair_event_ms": [
+          0.7219520211219788,
+          0.7278079986572266,
+          0.7237120270729065,
+          0.7235519886016846,
+          0.722815990447998
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 10526400
+    },
+    {
+      "all_passed": true,
+      "capacity": 35,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 3,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.7881393432617188e-7,
+        "max_head_relative_l2": 2.077914509240195e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 3,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.7881393432617188e-7,
+        "max_head_relative_l2": 2.077914509240195e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 14,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 6.708060615444479e-8,
+        "rounding_failures": 0
+      },
+      "rows": 2,
+      "split_slots": 1,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 65536,
+        "logical_kv_gb_s": 1.2337349763333956,
+        "median_pair_event_ms": 0.053119998425245285,
+        "pair_event_ms": [
+          0.05196800082921982,
+          0.05379199981689453,
+          0.053119998425245285,
+          0.05603199824690819,
+          0.05206400156021118
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 49536
+    },
+    {
+      "all_passed": true,
+      "capacity": 37,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.832853835111642e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.832853835111642e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 15,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.1996166838920114e-7,
+        "rounding_failures": 0
+      },
+      "rows": 3,
+      "split_slots": 1,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 73728,
+        "logical_kv_gb_s": 0.8213903924183368,
+        "median_pair_event_ms": 0.08975999802350998,
+        "pair_event_ms": [
+          0.08687999844551086,
+          0.08975999802350998,
+          0.0907839983701706,
+          0.08988799899816513,
+          0.08975999802350998
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 74304
+    },
+    {
+      "all_passed": true,
+      "capacity": 39,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 4,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.4901161193847656e-7,
+        "max_head_relative_l2": 1.9556380738415412e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 4,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.4901161193847656e-7,
+        "max_head_relative_l2": 1.9556380738415412e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 16,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 0,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.1996166838920114e-7,
+        "rounding_failures": 0
+      },
+      "rows": 4,
+      "split_slots": 1,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 81920,
+        "logical_kv_gb_s": 0.8234159092875615,
+        "median_pair_event_ms": 0.09948799759149551,
+        "pair_event_ms": [
+          0.09948799759149551,
+          0.09270399808883667,
+          0.10230399668216705,
+          0.10208000242710114,
+          0.09206400066614151
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 99072
+    },
+    {
+      "all_passed": true,
+      "capacity": 87,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 7,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 8.940696716308594e-8,
+        "max_head_relative_l2": 2.4008772241931717e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 7,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 8.940696716308594e-8,
+        "max_head_relative_l2": 2.4008772241931717e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 62,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.3191576564135429e-7,
+        "rounding_failures": 0
+      },
+      "rows": 6,
+      "split_slots": 2,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 278528,
+        "logical_kv_gb_s": 1.651926411567702,
+        "median_pair_event_ms": 0.16860799491405487,
+        "pair_event_ms": [
+          0.1761920005083084,
+          0.16847999393939972,
+          0.16662399470806122,
+          0.16860799491405487,
+          0.17705599963665009
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 297216
+    },
+    {
+      "all_passed": true,
+      "capacity": 89,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 8,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 8.940696716308594e-8,
+        "max_head_relative_l2": 2.9699571051370825e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 8,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 8.940696716308594e-8,
+        "max_head_relative_l2": 2.9699571051370825e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 63,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 1.3191576564135429e-7,
+        "rounding_failures": 0
+      },
+      "rows": 7,
+      "split_slots": 2,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 286720,
+        "logical_kv_gb_s": 1.5081636505212335,
+        "median_pair_event_ms": 0.19011199474334717,
+        "pair_event_ms": [
+          0.18908800184726715,
+          0.19097599387168884,
+          0.1924159973859787,
+          0.19011199474334717,
+          0.18915200233459473
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 346752
+    },
+    {
+      "all_passed": true,
+      "capacity": 88,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 18,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.9081958235744878e-17,
+        "max_head_relative_l2": 1.7229913057442798e-17,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 18,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.9081958235744878e-17,
+        "max_head_relative_l2": 1.7229913057442798e-17,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 61,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 12,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 2.7755575615628914e-17,
+        "max_head_relative_l2": 4.976366848858255e-18,
+        "rounding_failures": 0
+      },
+      "rows": 8,
+      "split_slots": 2,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 282624,
+        "logical_kv_gb_s": 1.3682416679731875,
+        "median_pair_event_ms": 0.20656000077724457,
+        "pair_event_ms": [
+          0.20473599433898926,
+          0.2072640061378479,
+          0.20678399503231049,
+          0.20656000077724457,
+          0.206496000289917
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 396288
+    },
+    {
+      "all_passed": true,
+      "capacity": 91,
+      "device_position": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.7881393432617188e-7,
+        "max_head_relative_l2": 1.1309482649927832e-7,
+        "rounding_failures": 0
+      },
+      "fixed": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.7881393432617188e-7,
+        "max_head_relative_l2": 1.1309482649927832e-7,
+        "rounding_failures": 0
+      },
+      "inputs_unchanged": true,
+      "past": 67,
+      "rewind_same_addresses": {
+        "all_passed": true,
+        "bf16_differences": 1,
+        "component_abs_budget": 4.999999873689376e-6,
+        "component_failures": 0,
+        "component_value_relative_budget": 0.000029999999242136255,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.001,
+        "max_abs_error": 1.1920928955078125e-7,
+        "max_head_relative_l2": 7.179343619020983e-8,
+        "rounding_failures": 0
+      },
+      "rows": 5,
+      "split_slots": 2,
+      "timing": {
+        "bandwidth_scope": "logical K+V bytes / partial-plus-reduce event time; not measured DRAM traffic, not model throughput",
+        "logical_kv_bytes": 294912,
+        "logical_kv_gb_s": 1.771626287570281,
+        "median_pair_event_ms": 0.16646400094032288,
+        "pair_event_ms": [
+          0.16396799683570862,
+          0.16652800142765045,
+          0.16646400094032288,
+          0.16681599617004395,
+          0.1656319946050644
+        ],
+        "repetitions": 5,
+        "warmups": 3
+      },
+      "workspace_bytes": 247680
+    }
+  ],
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "kind": "experimental-bf16-split-attention-v2",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+  "ptx_sha256": "6e709076c75b1c07cfb1f470d0edb24b729004fefd6b38728db7f803cbc31663",
+  "resources": {
+    "decode": {
+      "local_bytes": 0,
+      "max_threads_per_block": 1024,
+      "registers": 48,
+      "static_shared_bytes": 16384
+    },
+    "decode_position": {
+      "local_bytes": 0,
+      "max_threads_per_block": 1024,
+      "registers": 48,
+      "static_shared_bytes": 16384
+    },
+    "partial": {
+      "local_bytes": 576,
+      "max_threads_per_block": 768,
+      "registers": 77,
+      "static_shared_bytes": 16384
+    },
+    "position": {
+      "local_bytes": 576,
+      "max_threads_per_block": 640,
+      "registers": 94,
+      "static_shared_bytes": 16384
+    },
+    "reduce": {
+      "local_bytes": 0,
+      "max_threads_per_block": 1024,
+      "registers": 29,
+      "static_shared_bytes": 0
+    }
+  },
+  "scope": "synthetic operator correctness and timing only; graph replay, model quality and production integration unqualified"
+}

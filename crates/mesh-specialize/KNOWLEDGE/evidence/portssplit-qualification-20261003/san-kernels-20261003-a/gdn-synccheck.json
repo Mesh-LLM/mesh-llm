@@ -1,0 +1,53 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "finite": true,
+      "key_heads": 1,
+      "max_state_abs_error": 0.0,
+      "max_unrounded_abs_error": 0.0,
+      "output_words": 128,
+      "output_words_differing_from_reference": 0,
+      "passed": true,
+      "repeat_bit_identical": true,
+      "value_heads": 1,
+      "width": 128
+    },
+    {
+      "finite": true,
+      "key_heads": 2,
+      "max_state_abs_error": 5.960464477539063e-8,
+      "max_unrounded_abs_error": 5.960464477539063e-8,
+      "output_words": 512,
+      "output_words_differing_from_reference": 0,
+      "passed": true,
+      "repeat_bit_identical": true,
+      "value_heads": 4,
+      "width": 128
+    }
+  ],
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "kernel": "gdn_recurrent_ninfer",
+  "kind": "gdn-ninfer-decode-probe",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+  "ptx_sha256": "6e709076c75b1c07cfb1f470d0edb24b729004fefd6b38728db7f803cbc31663",
+  "resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 1024,
+    "registers": 44,
+    "static_shared_bytes": 0
+  },
+  "scope": "synthetic single-row recurrence; bounded error against FP64-dot reference, repeat determinism",
+  "tolerances": {
+    "state_abs": 0.00001,
+    "unrounded_abs": 0.0001
+  }
+}
