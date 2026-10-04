@@ -37,8 +37,8 @@ impl Schedule {
 }
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("baseline") => Ok(Schedule::Baseline),
-        Some("prmt") => Ok(Schedule::Prmt),
+        Some("baseline") => Ok(Schedule::Baseline),
+        None | Some("prmt") => Ok(Schedule::Prmt),
         _ => bail!("MESH_SPECIALIZE_NVFP4_DECODE_SCHEDULE must be baseline or prmt"),
     }
 }
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn baseline_default_and_invalid_values_fail_closed() {
-        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+        assert_eq!(parse(None).unwrap(), Schedule::Prmt);
         assert_eq!(parse(Some("baseline")).unwrap().kernel(), BASELINE_KERNEL);
         assert_eq!(parse(Some("prmt")).unwrap().kernel(), PRMT_KERNEL);
         for bad in ["", "auto", "PRMT", "prmt "] {

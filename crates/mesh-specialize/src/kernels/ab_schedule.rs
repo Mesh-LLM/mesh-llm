@@ -48,8 +48,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("baseline") => Ok(Schedule::Baseline),
-        Some("paired-fp64") => Ok(Schedule::PairedFp64),
+        Some("baseline") => Ok(Schedule::Baseline),
+        None | Some("paired-fp64") => Ok(Schedule::PairedFp64),
         _ => bail!("MESH_SPECIALIZE_AB_SCHEDULE must be baseline or paired-fp64"),
     }
 }
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn default_and_explicit_schedule_parse_without_mutating_environment() {
-        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+        assert_eq!(parse(None).unwrap(), Schedule::PairedFp64);
         assert_eq!(parse(Some("baseline")).unwrap(), Schedule::Baseline);
         assert_eq!(parse(Some("paired-fp64")).unwrap(), Schedule::PairedFp64);
         for value in ["", "auto", "paired-fp32", "PAIRED-FP64", "paired-fp64 "] {

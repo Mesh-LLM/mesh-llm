@@ -113,9 +113,9 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("baseline") => Ok(Schedule::Baseline),
+        Some("baseline") => Ok(Schedule::Baseline),
         Some("vector16") => Ok(Schedule::Vector16),
-        Some("a16") => Ok(Schedule::A16),
+        None | Some("a16") => Ok(Schedule::A16),
         _ => bail!("MESH_SPECIALIZE_FP8_DECODE_SCHEDULE must be baseline, vector16, or a16"),
     }
 }
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn explicit_selection_and_safe_fallbacks() {
-        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+        assert_eq!(parse(None).unwrap(), Schedule::A16);
         assert_eq!(parse(Some("baseline")).unwrap(), Schedule::Baseline);
         assert_eq!(parse(Some("vector16")).unwrap(), Schedule::Vector16);
         assert_eq!(parse(Some("a16")).unwrap(), Schedule::A16);
@@ -227,8 +227,8 @@ mod tests {
     }
 
     #[test]
-    fn a16_is_opt_in_single_row_and_never_selected_by_the_resident_path() {
-        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+    fn a16_is_default_single_row_and_never_selected_by_the_resident_path() {
+        assert_eq!(parse(None).unwrap(), Schedule::A16);
         for (rows, width, channels, expected) in [
             (1, 5120, 6144, Selection::A16),
             (1, 5120, 248_320, Selection::A16),

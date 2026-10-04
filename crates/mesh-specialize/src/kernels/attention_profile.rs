@@ -72,10 +72,10 @@ impl Profile {
 }
 fn parse(value: Option<&str>) -> Result<Profile> {
     match value {
-        None | Some("exact") => Ok(Profile::Exact),
+        Some("exact") => Ok(Profile::Exact),
         Some("online") => Ok(Profile::Online),
         Some("online-audit") => Ok(Profile::OnlineAudit),
-        Some("split-decode") => Ok(Profile::SplitDecode),
+        None | Some("split-decode") => Ok(Profile::SplitDecode),
         Some("warp-fp64") => Ok(Profile::WarpFp64),
         Some("unrolled-fp64") => Ok(Profile::UnrolledFp64),
         Some("staged-fp64") => Ok(Profile::StagedFp64),
@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     #[test]
     fn audit_returns_exact_outputs_and_unknown_profiles_fail() {
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::SplitDecode);
         assert_eq!(
             parse(Some("online-audit")).unwrap().kernel(),
             "causal_attention_bf16"
@@ -133,7 +133,7 @@ mod tests {
                 assert!(!control.uses_split(rows));
             }
         }
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::SplitDecode);
         assert!(parse(Some("split")).is_err());
     }
 
@@ -157,7 +157,7 @@ mod tests {
             assert!(!control.uses_warp(1));
             assert_eq!(control.kernel_for_rows(1), control.kernel());
         }
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::SplitDecode);
         assert!(!profile.is_audit());
     }
 
@@ -175,7 +175,7 @@ mod tests {
             assert!(!profile.uses_split(rows));
         }
         assert!(!profile.is_audit());
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::SplitDecode);
         assert!(parse(Some("unrolled")).is_err());
     }
 
@@ -199,7 +199,7 @@ mod tests {
             assert!(!old.uses_staged(1));
         }
         assert!(!profile.uses_warp(1) && !profile.uses_split(1) && !profile.is_audit());
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::SplitDecode);
     }
 
     #[test]

@@ -32,7 +32,7 @@ impl Execution {
         }
     }
 
-    /// Read once per process; absent means legacy.
+    /// Read once per process; absent means stream.
     pub(in crate::kernels::cuda) fn current() -> Result<Self> {
         static VALUE: OnceLock<Result<Execution, String>> = OnceLock::new();
         match VALUE.get_or_init(|| match std::env::var("MESH_SPECIALIZE_EXECUTION") {
@@ -48,8 +48,8 @@ impl Execution {
 
 fn parse(value: Option<&str>) -> Result<Execution> {
     match value {
-        None | Some("legacy") => Ok(Execution::Legacy),
-        Some("stream") => Ok(Execution::Stream),
+        Some("legacy") => Ok(Execution::Legacy),
+        None | Some("stream") => Ok(Execution::Stream),
         Some("graph") => Ok(Execution::Graph),
         _ => bail!("MESH_SPECIALIZE_EXECUTION must be legacy, stream or graph"),
     }
@@ -210,8 +210,8 @@ mod tests {
     use super::{Execution, parse};
 
     #[test]
-    fn execution_defaults_to_legacy_and_rejects_unknown_values() {
-        assert_eq!(parse(None).unwrap(), Execution::Legacy);
+    fn execution_defaults_to_stream_and_rejects_unknown_values() {
+        assert_eq!(parse(None).unwrap(), Execution::Stream);
         assert_eq!(parse(Some("legacy")).unwrap(), Execution::Legacy);
         assert_eq!(parse(Some("stream")).unwrap(), Execution::Stream);
         assert_eq!(parse(Some("graph")).unwrap(), Execution::Graph);

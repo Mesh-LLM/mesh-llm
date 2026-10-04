@@ -1,5 +1,5 @@
 //! Process-fixed GDN decode scheduling. `baseline` is the per-column serial
-//! recurrence (`gdn_recurrent`) and the default. `ninfer` is an opt-in port of
+//! recurrence (`gdn_recurrent`). `ninfer`, the default, is a port of
 //! Ninfer's register-resident warp schedule for single-row forwards; its
 //! warp-reduced dots are not bit-identical to the baseline.
 use anyhow::{Result, anyhow, bail};
@@ -39,8 +39,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("baseline") => Ok(Schedule::Baseline),
-        Some("ninfer") => Ok(Schedule::Ninfer),
+        Some("baseline") => Ok(Schedule::Baseline),
+        None | Some("ninfer") => Ok(Schedule::Ninfer),
         Some(other) => bail!("{ENV} must be baseline or ninfer (found {other:?})"),
     }
 }
@@ -62,8 +62,8 @@ mod tests {
     use super::{NINFER_WIDTH, Schedule, parse};
 
     #[test]
-    fn defaults_to_baseline_and_parses_ninfer() {
-        assert_eq!(parse(None).unwrap(), Schedule::Baseline);
+    fn defaults_to_ninfer_and_parses_baseline() {
+        assert_eq!(parse(None).unwrap(), Schedule::Ninfer);
         assert_eq!(parse(Some("baseline")).unwrap(), Schedule::Baseline);
         assert_eq!(parse(Some("ninfer")).unwrap(), Schedule::Ninfer);
     }
