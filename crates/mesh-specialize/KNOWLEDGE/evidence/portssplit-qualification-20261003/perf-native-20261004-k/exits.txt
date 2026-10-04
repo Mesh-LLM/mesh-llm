@@ -1,0 +1,12 @@
+defaults-story-128-r1 exit=0
+defnative-story-128-r1 exit=0
+defnshort-story-128-r1 exit=0
+defnshort-story-128-r2 exit=0
+defnative-story-128-r2 exit=0
+defaults-story-128-r2 exit=0
+defaults-pg19-512-r1 exit=0
+defnative-pg19-512-r1 exit=0
+defnshort-pg19-512-r1 exit=0
+defnshort-pg19-512-r2 exit=0
+defnative-pg19-512-r2 exit=0
+defaults-pg19-512-r2 exit=0
