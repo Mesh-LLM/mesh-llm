@@ -1,0 +1,16 @@
+defaults-story-128-r1 exit=0
+defmma-story-128-r1 exit=0
+defgraph-story-128-r1 exit=0
+defboth2-story-128-r1 exit=0
+defboth2-story-128-r2 exit=0
+defgraph-story-128-r2 exit=0
+defmma-story-128-r2 exit=0
+defaults-story-128-r2 exit=0
+defaults-pg19-512-r1 exit=0
+defmma-pg19-512-r1 exit=0
+defgraph-pg19-512-r1 exit=0
+defboth2-pg19-512-r1 exit=0
+defboth2-pg19-512-r2 exit=0
+defgraph-pg19-512-r2 exit=0
+defmma-pg19-512-r2 exit=0
+defaults-pg19-512-r2 exit=0
