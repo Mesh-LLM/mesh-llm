@@ -927,7 +927,7 @@ pub fn bf16_ab_decode_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json
         anyhow::bail!("BF16 A/B decode qualification requires Linux")
     }
 }
-
+pub mod attention_prompt_check;
 pub mod attention_staged_plan;
 pub mod attention_v2_plan;
 pub mod attention_warp_plan;

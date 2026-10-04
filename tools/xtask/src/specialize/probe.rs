@@ -165,6 +165,13 @@ pub(super) fn attention_v2(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::attention_v2_trial)
 }
 
+pub(super) fn attention_prompt(args: &[String]) -> DynResult<()> {
+    run_probe(
+        args,
+        mesh_specialize::kernels::attention_prompt_check::attention_prompt_trial,
+    )
+}
+
 pub(super) fn native_parameter(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::native_parameter_trial)
 }

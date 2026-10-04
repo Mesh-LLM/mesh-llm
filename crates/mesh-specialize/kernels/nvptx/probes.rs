@@ -23,6 +23,7 @@ mod exponential_probe;
 mod exponential_unrolled;
 mod fp8_a16_decode;
 mod fp8_a16_head;
+mod fp8_a16_linear_add;
 mod fp8_embedding_gather;
 mod fp8_linear;
 mod fp8_linear_exact;
@@ -143,3 +144,6 @@ mod gdn_replay;
 mod attention_split;
 mod attention_split_math;
 mod attention_split_reduce;
+
+mod attention_prompt;
+mod attention_prompt_ops;

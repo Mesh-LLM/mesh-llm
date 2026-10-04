@@ -20,6 +20,7 @@ pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
 mod fp8_a16;
+mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
 mod graph_check;
@@ -32,6 +33,8 @@ mod nvfp4_swiglu_a16;
 mod ops;
 mod plan;
 mod program;
+mod prompt_attention;
+mod prompt_attention_schedule;
 mod split_attention;
 mod staged_attention;
 mod weights;
@@ -76,6 +79,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     attention_profile: attention_profile::Profile,
     split_attention: Option<SplitAttention<'m, 'ctx>>,
     staged_attention: Option<StagedAttention<'m, 'ctx>>,
+    prompt_attention: Option<prompt_attention::PromptAttention<'m, 'ctx>>,
     kv_dtype: kv_dtype::KvDtype,
     kv_fp8: Option<KvFp8<'ctx>>,
     ab_schedule: ab_profile::Schedule,
@@ -138,6 +142,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 })
             })
             .transpose()?;
+        let prompt_attention = prompt_attention::PromptAttention::new(module, &shapes)?;
         let kv_dtype = kv_dtype::current()?;
         let kv_fp8 = (kv_dtype == kv_dtype::KvDtype::Fp8)
             .then(|| KvFp8::new(context, &shapes, config.capacity))
@@ -150,6 +155,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             crate::kernels::gdn_prefill_schedule::current()?,
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
+        fp8_a16::prepare_selected(&mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
         if let Some(paired) = &paired_ab {
@@ -172,6 +178,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             attention_profile,
             split_attention,
             staged_attention,
+            prompt_attention,
             kv_dtype,
             kv_fp8,
             ab_schedule,
@@ -200,10 +207,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "fp8_decode_schedule": self.kernels.fp8_decode_report(),
             "fp8_quantize_schedule": self.kernels.fp8_quantize_schedule.name(),
             "nvfp4_swiglu_schedule": self.kernels.nvfp4_swiglu_report(),
+            "fp8_residual_schedule": self.kernels.fp8_residual_report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)
                 + self.staged_attention.as_ref().map_or(0, StagedAttention::workspace_bytes),
             "split_attention": self.split_attention.as_ref().map(SplitAttention::report),
             "staged_attention": self.staged_attention.as_ref().map(StagedAttention::report),
+            "prompt_attention": self.prompt_attention.as_ref().map(prompt_attention::PromptAttention::report),
             "kv_dtype": self.kv_dtype.name(),
             "kv_fp8": self.kv_fp8.as_ref().map(KvFp8::report),
             "kv_fp8_encode_launches": self.kv_fp8.as_ref().map_or(0, KvFp8::encode_launches),
@@ -275,6 +284,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         }
         if let Some(staged) = self.staged_attention.as_ref().filter(|_| step.rows == 1) {
             staged.plan(&step)?;
+        }
+        if let Some(prompt) = self.prompt_attention.as_ref().filter(|p| p.admits(step.rows)) {
+            prompt.plan(&step)?;
         }
         if let Some(kv) = &self.kv_fp8 {
             for w in self.attention_weights() {
@@ -361,6 +373,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                             split: self.split_attention.as_ref(),
                             staged: self.staged_attention.as_ref(),
                             kv_fp8: self.kv_fp8.as_ref(),
+                            prompt: self.prompt_attention.as_ref(),
                         },
                     )?;
                 }

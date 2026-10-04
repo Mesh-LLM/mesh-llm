@@ -131,6 +131,17 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         block: [u32; 3],
         args: Args,
     ) -> Result<()> {
+        self.launch_shared(function, [grid, block], 0, args)
+    }
+
+    /// `launch` with dynamic shared bytes; the handle's attribute must admit them.
+    pub(super) fn launch_shared(
+        &self,
+        function: &Function<'_, '_>,
+        [grid, block]: [[u32; 3]; 2],
+        shared_bytes: u32,
+        args: Args,
+    ) -> Result<()> {
         ensure!(!args.overflow, "kernel argument list exceeds {MAX_ARGS}");
         let mut storage = args.storage;
         let mut pointers = [ptr::null_mut::<c_void>(); MAX_ARGS];
@@ -142,8 +153,13 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         // bytes). Device-address validity and retention are this context's
         // construction contract; the caller mirrors the legacy kernel signature.
         unsafe {
-            self.active
-                .launch(function, grid, block, &mut pointers[..args.len])
+            self.active.launch_shared(
+                function,
+                grid,
+                block,
+                shared_bytes,
+                &mut pointers[..args.len],
+            )
         }
     }
 

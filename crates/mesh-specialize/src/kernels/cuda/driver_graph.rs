@@ -482,7 +482,24 @@ impl Drop for GraphExec<'_> {
     }
 }
 
+type CuFuncSetAttributeFn = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> CuResult;
+const CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: c_int = 8;
+
 impl Function<'_, '_> {
+    /// Raise this function's maximum dynamic shared memory (`cuFuncSetAttribute`).
+    pub(in super::super) fn set_max_dynamic_shared(&self, bytes: u32) -> Result<()> {
+        ensure_driver_operation_allowed("set function attribute")?;
+        let context = self.module.context;
+        let set: CuFuncSetAttributeFn = load_symbol(&context.api._library, b"cuFuncSetAttribute\0")?;
+        let value = c_int::try_from(bytes)?;
+        let _current_context = context.activate()?;
+        // SAFETY: The function handle is live for this borrow and the context is current.
+        check_cuda(
+            unsafe { set(self.raw, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, value) },
+            "cuFuncSetAttribute (max dynamic shared)",
+        )
+    }
+
     /// Enqueue this function on an owned stream without adding profiler events or synchronizing.
     ///
     /// # Safety
@@ -578,17 +595,17 @@ impl ActiveStream<'_, '_> {
         }
     }
 
-    /// Enqueue a kernel with no dynamic shared memory on the entered stream.
+    /// Enqueue a kernel with `shared_bytes` of dynamic shared memory on the entered stream.
     ///
     /// # Safety
-    /// Same contract as [`Function::launch_on_stream`]: every argument pointer names
-    /// live, aligned host storage of the kernel parameter's exact type; encoded device
-    /// pointers stay allocated until the stream completes; dimensions are valid.
-    pub(in super::super) unsafe fn launch(
+    /// Same contract as [`Function::launch_on_stream`]; above 48 KiB the function's maximum dynamic
+    /// shared size must already have been raised with [`Function::set_max_dynamic_shared`].
+    pub(in super::super) unsafe fn launch_shared(
         &self,
         function: &Function<'_, '_>,
         grid: [u32; 3],
         block: [u32; 3],
+        shared_bytes: u32,
         args: &mut [*mut c_void],
     ) -> Result<()> {
         validate_launch_dimensions(grid, block)?;
@@ -614,7 +631,7 @@ impl ActiveStream<'_, '_> {
                 block[0],
                 block[1],
                 block[2],
-                0,
+                shared_bytes,
                 self.stream.raw,
                 kernel_params,
                 ptr::null_mut(),

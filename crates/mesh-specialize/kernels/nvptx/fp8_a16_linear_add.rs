@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer contributors' FP8 linear-add decode at
+// e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d: src/ops/linear_add/fp8/fp8_linear_add_decode.cu
+// (Fp8A16GemvSchedule<8, 2, 8, 4, Default, 2, 2> with LinearResidualAddEpilogue),
+// src/ops/linear/fp8/fp8_a16_gemv.cuh (unpaired row finish), and
+// src/ops/linear/common/epilogue.cuh (LinearResidualAddEpilogue::apply,
+// linear_finish_row) with src/ops/linear/common/output.cuh (LinearBf16Output::store).
+// Modification notice: Rust NVPTX port with dynamic N/K (K % 256 == 0), guarded tail
+// rows, explicit PTX arithmetic, and separate residual input and output pointers
+// (NInfer updates the residual in place; both are accepted here).
+use core::arch::asm;
+
+use super::fp8_a16_decode::{
+    bf16_rn, chain_total, fma_rn, load_scale, mainloop, warp_reduce_sum, warp_rows,
+};
+
+#[inline(always)]
+unsafe fn load_bf16(pointer: *const u16) -> f32 {
+    let bits: u32;
+    // SAFETY: The caller supplies one aligned, readable BF16 residual value.
+    unsafe {
+        asm!(
+            "ld.global.u16 {bits}, [{pointer}];",
+            bits = out(reg32) bits,
+            pointer = in(reg64) pointer as u64,
+            options(pure, readonly, nostack),
+        )
+    };
+    f32::from_bits(bits << 16)
+}
+
+/// One-row A16 GEMV with NInfer's residual-add epilogue.
+///
+/// Same mainloop and reduction as `fp8_a16_decode`. Lane 0 of each warp finishes
+/// row `r` as `out[r] = bf16_rn(fma(total, scale[r], f32(residual[r])))`: NInfer's
+/// `total * row_scale` followed by `value + residual.load(row, 0)` with no BF16
+/// rounding between the projection and the addition, then `__float2bfloat16_rn`.
+/// The single FMA is how nvcc's default `-fmad=true` emits that mul/add pair; the
+/// product has no other use.
+///
+/// # Safety
+/// Launch `grid = [ceil(n / 16), 1, 1]`, `block = [256, 1, 1]`, with nonzero `n`,
+/// nonzero `k`, and `k % 256 == 0`. `input` must cover `k` readable BF16 values and
+/// be 16-byte aligned. `weight` must cover `n * k` readable finite E4M3FN bytes in
+/// row-major order, be 8-byte aligned, and stay unmodified during the launch.
+/// `weight_scale` and `residual` must each cover `n` readable finite BF16 values, and
+/// `out` must cover `n` writable BF16 values. `out` may equal `residual` (each row is
+/// read before it is written by the same thread); every other pair of pointers must
+/// be disjoint. All pointers must be aligned and live until kernel completion.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    k: u32,
+) {
+    let Some(warp) = warp_rows(n) else {
+        // Warp-uniform exit: no later instruction needs this warp's lanes.
+        return;
+    };
+    // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
+    let acc = unsafe { mainloop(input, weight, &warp, k) };
+    for (row, chains) in warp.rows.into_iter().zip(acc) {
+        let total = warp_reduce_sum(chain_total(chains));
+        if warp.lane == 0 && row < warp.n {
+            // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`; the
+            // residual element is read before the (possibly aliased) output write.
+            unsafe {
+                let scale = load_scale(weight_scale.add(row));
+                let sum = fma_rn(total, scale, load_bf16(residual.add(row)));
+                out.add(row).write(bf16_rn(sum));
+            }
+        }
+    }
+}

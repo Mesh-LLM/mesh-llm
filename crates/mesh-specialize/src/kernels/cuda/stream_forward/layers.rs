@@ -30,6 +30,7 @@ pub(super) struct AttentionSchedules<'a, 'm, 'ctx> {
     pub(super) split: Option<&'a SplitAttention<'m, 'ctx>>,
     pub(super) staged: Option<&'a StagedAttention<'m, 'ctx>>,
     pub(super) kv_fp8: Option<&'a KvFp8<'ctx>>,
+    pub(super) prompt: Option<&'a super::prompt_attention::PromptAttention<'m, 'ctx>>,
 }
 
 /// Embedding gather plus first norm; the residual output becomes `hidden`.
@@ -182,6 +183,9 @@ pub(super) fn gdn(
         .u32(to_u32(width)?)
         .f32(EPSILON);
     e.launch(&k.gdn_gated_rms_norm, [groups, 1, 1], [256, 1, 1], gated)?;
+    if e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)? {
+        return e.post_norm(s, [w.post_norm, g.post_raw], rows, h);
+    }
     e.projection(&w.out, g.gated[0], &g.out, rows)?;
     debug_assert_eq!(inner, w.out.width);
     e.residual_norm(
@@ -325,6 +329,18 @@ pub(super) fn attention(
             ],
             step,
         )?;
+    } else if let Some(prompt) = schedules.prompt.filter(|p| p.admits(rows)) {
+        prompt.enqueue(
+            e,
+            [
+                a.q_prepared[0],
+                key_state,
+                value_state,
+                a.output[0],
+                a.output[1],
+            ],
+            step,
+        )?;
     } else {
         // UnrolledFp64 retains the control geometry for every row count.
         let scale = 1.0_f32 / (aw as f32).sqrt();
@@ -365,6 +381,9 @@ pub(super) fn attention(
         [256, 1, 1],
         gate,
     )?;
+    if e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)? {
+        return e.post_norm(s, [w.post_norm, a.post_raw], rows, h);
+    }
     e.projection(&w.out, a.gated[0], &a.out, rows)?;
     e.residual_norm(
         [s.hidden, a.out.values, w.post_norm],
@@ -396,6 +415,9 @@ pub(super) fn mlp(
         m.activation,
         rows * shapes.intermediate,
     )?;
+    if e.fp8_linear_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+        return Ok(());
+    }
     e.projection(&w.down, m.activation[0], &m.down, rows)?;
     e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden)
 }

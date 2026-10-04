@@ -325,3 +325,5 @@ mod attention_staged_trial_execution;
 mod attention_staged_trial_support;
 mod resident_attention_split;
 mod resident_attention_staged;
+
+pub(super) mod attention_prompt_trial;

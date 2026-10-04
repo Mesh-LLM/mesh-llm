@@ -327,6 +327,35 @@ division. Partial/reduce sources only call these helpers. Complete ABI, ownershi
 reference and per-site contracts: [attention v2](optimizations/attention-v2.md#complete-assembly-inventory).
 Independent FP64 oracle semantics are unchanged. No PTX/GPU evidence yet.
 
+## NInfer BF16 prompt attention (unqualified)
+
+Port of NInfer e31bc99 `prompt_bf16.cuh` (Apache-2.0). Kernel
+`attention_prompt_bf16`; launch grid `[ceil(rows/64),24,1]`, block 128, dynamic
+shared 98,304 B. All sites are in `kernels/nvptx/attention_prompt_ops.rs`;
+`attention_prompt.rs` only calls them. PTX families:
+- `global_asm!` `.extern .shared .align 16 .b8 attention_prompt_shared[]` and
+  `mov.u32` of its address. This is the crate's first dynamic shared declaration;
+  the host must raise the max dynamic shared attribute before launch.
+- `mov.u32` from `%ctaid.x/%ctaid.y/%tid.x`.
+- `cvta.to.global.u64` + `cp.async.cg.shared.global ... 16`,
+  `cp.async.commit_group`, `cp.async.wait_group 0`: Q/K/V staging.
+- `st.shared.v4.b32` zero chunk for masked keys and padded Q rows.
+- `ld.shared.v4.b32`/`st.shared.v4.b32` plus `cvt.rn.f16x2.f32`: in-place
+  BF16->FP16 V rounding of a thread's own chunk (deviation: NInfer does this at append).
+- `bar.sync 0`.
+- `ldmatrix.sync.aligned.m8n8.x4.shared.b16` (Q A and K B fragments) and
+  `.x4.trans` (V B fragments), XOR-swizzled 16-byte chunks.
+- `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` (QK) and
+  `.f32.f16.f16.f32` (PV).
+- `ex2.approx.f32` (no ftz), `fma.rn.f32`, `max.f32`, `rcp.rn.f32`.
+- `shfl.sync.bfly.b32` offsets 2, 1 (four-lane row-group max/sum).
+- `cvt.rn.f16x2.f32` (P operand), `cvt.rn.bf16x2.f32` (output).
+Accumulators (`acc[32][4]`, `score[8][4]`, fragments) are indexed only through
+the `unroll!` macro's constants; any `.local` depot in emitted PTX is a
+regression. Reference: `reference/attention_prompt.rs` gates over the unchanged
+FP64 `attention_online_reference` oracle. No PTX/GPU evidence yet. See
+[prompt attention](optimizations/prompt-attention-ninfer.md).
+
 ## BF16 paired A/B FP32 candidate (unqualified)
 
 `kernels/nvptx/bf16_ab_decode_fp32.rs`: special-register coordinates; aligned
@@ -435,6 +464,32 @@ row, and `past > 0`. Source/PTX inventory is not compilation or GPU
 qualification. Host build, PTX, real/synthetic GPU cases, three sanitizers,
 whole-model quality, and timings are pending; baseline remains the default.
 See [NVFP4 A16 SwiGLU](findings/nvfp4-a16-swiglu.md).
+
+## FP8 A16 decode linear-add (unqualified)
+
+`kernels/nvptx/fp8_a16_linear_add.rs::fp8_a16_linear_add_decode` ports the NInfer
+T=1 FP8 linear-add (Apache-2.0, pin e31bc99b,
+`src/ops/linear_add/fp8/fp8_linear_add_decode.cu`: `Fp8A16GemvSchedule<8, 2, 8,
+4, Default, 2, 2>` with `LinearResidualAddEpilogue`). It reuses the
+`fp8_a16_decode.rs` mainloop, chain sum, and warp reduction unchanged; that file
+now exposes them as `warp_rows`, `mainloop`, and `chain_total`, and the PTX of
+`fp8_a16_decode` keeps the same instruction families. Launch: grid `ceil(n / 16)`,
+block 256, no shared memory, `k % 256 == 0`. ABI `(input, weight, weight_scale,
+residual, out, n, k)`. New PTX sites:
+- `ld.global.u16`: one BF16 residual value per output row, read by lane 0 before
+  it writes the same row (coherent load, since `out` may alias `residual`).
+- `fma.rn.f32`: `fma(total, row_scale, f32(residual))`. This is nvcc's default
+  `-fmad=true` contraction of `total * scale` (`fp8_a16_gemv.cuh:180`) followed by
+  `value + residual.load(row, 0)` (`epilogue.cuh:17`).
+- `cvt.rn.bf16.f32`: one BF16 RN store (`LinearBf16Output::store`).
+Inherited sites (`mov.u32` coordinates, `ld.global.nc.v2.u32`, `ld.global.v4.u32`,
+`ld.global.nc.u16`, FP8x2 decode, chain `fma.rn`/`add.rn`, `shfl.sync.down`) are
+listed under F01. Accumulators use constant indices only. Any `st.local`/`ld.local`
+or nonzero `.local` depot in the emitted PTX is a regression. The independent
+oracle is the logical FP64 dot plus residual with no intermediate rounding, as in
+NInfer's `tests/ops/linear_add/linear_add_test_common.cpp`. That oracle is not
+written yet. PTX compilation, GPU cases, sanitizers, quality, and timing are
+pending. See [FP8 decode linear-add](findings/fp8-a16-linear-add.md).
 
 ## Native packed MTP continuation
 

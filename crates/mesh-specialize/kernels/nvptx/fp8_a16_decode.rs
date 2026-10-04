@@ -3,7 +3,8 @@
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d, src/ops/linear/fp8/fp8_a16_gemv.cuh.
 // Modification notice: Rust NVPTX port of Fp8A16GemvSchedule<8, 2, 8, 4, Default, 2, 2>
 // with dynamic K (K % 256 == 0), guarded tail rows, explicit PTX conversion and
-// reduction, and an extra FP32 pre-rounding output.
+// reduction, and an extra FP32 pre-rounding output. The mainloop is shared with the
+// residual-add epilogue in `fp8_a16_linear_add.rs`.
 use core::arch::asm;
 
 const WARP_SIZE: u32 = 32;
@@ -13,7 +14,7 @@ const VALUES_PER_LANE: usize = 8;
 const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
 const ACCUMULATOR_CHAINS: usize = 4;
 
-type Accumulators = [[f32; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
+pub(super) type Accumulators = [[f32; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
 
 #[inline(always)]
 fn coordinates() -> (u32, u32) {
@@ -70,7 +71,7 @@ unsafe fn load_activation_pairs(pointer: *const u16) -> [u32; 4] {
 }
 
 #[inline(always)]
-unsafe fn load_scale(pointer: *const u16) -> f32 {
+pub(super) unsafe fn load_scale(pointer: *const u16) -> f32 {
     let bits: u32;
     // SAFETY: The caller supplies one aligned, readable BF16 row scale.
     unsafe {
@@ -118,7 +119,7 @@ fn e4m3x2_to_f32x2(bits: u32) -> (f32, f32) {
 }
 
 #[inline(always)]
-fn fma_rn(left: f32, right: f32, accumulator: f32) -> f32 {
+pub(super) fn fma_rn(left: f32, right: f32, accumulator: f32) -> f32 {
     let result: f32;
     // SAFETY: Register-only round-to-nearest fused multiply-add.
     unsafe {
@@ -135,7 +136,7 @@ fn fma_rn(left: f32, right: f32, accumulator: f32) -> f32 {
 }
 
 #[inline(always)]
-fn add_rn(left: f32, right: f32) -> f32 {
+pub(super) fn add_rn(left: f32, right: f32) -> f32 {
     let result: f32;
     // SAFETY: Register-only round-to-nearest addition.
     unsafe {
@@ -167,7 +168,7 @@ fn mul_rn(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn bf16_rn(value: f32) -> u16 {
+pub(super) fn bf16_rn(value: f32) -> u16 {
     let bits: u16;
     // SAFETY: Register-only BF16 round-to-nearest-even conversion.
     unsafe {
@@ -184,7 +185,7 @@ fn bf16_rn(value: f32) -> u16 {
 /// `warp_reduce_sum`: `x += __shfl_down_sync(full, x, offset)` for 16, 8, 4, 2, 1.
 /// Lane 0 holds the reduced value.
 #[inline(always)]
-fn warp_reduce_sum(value: f32) -> f32 {
+pub(super) fn warp_reduce_sum(value: f32) -> f32 {
     let mut sum = value;
     let mut offset = WARP_SIZE / 2;
     while offset > 0 {
@@ -267,6 +268,81 @@ unsafe fn phase(
     accumulate_rows(codes, pairs, acc)
 }
 
+/// The two output rows one warp owns, and its lane.
+pub(super) struct WarpRows {
+    pub(super) lane: usize,
+    pub(super) rows: [usize; ROWS_PER_WARP],
+    pub(super) n: usize,
+}
+
+/// `row_begin = blockIdx.x * 16 + warp * 2`; `None` when the whole warp is past N.
+#[inline(always)]
+pub(super) fn warp_rows(n: u32) -> Option<WarpRows> {
+    let (thread, block) = coordinates();
+    let lane = (thread % WARP_SIZE) as usize;
+    let warp = (thread / WARP_SIZE) as usize;
+    let n = n as usize;
+    let row_begin = block as usize * ROWS_PER_CTA + warp * ROWS_PER_WARP;
+    (row_begin < n).then_some(WarpRows {
+        lane,
+        rows: [row_begin, row_begin + 1],
+        n,
+    })
+}
+
+/// Ninfer's T=1 mainloop for one warp: eight values per lane per 256-value K phase,
+/// four FP32 FMA chains per row, phases unrolled by two.
+///
+/// # Safety
+/// `k` is nonzero with `k % 256 == 0`; `input` covers `k` readable 16-byte aligned
+/// BF16 values; `weight` covers `warp.n * k` readable 8-byte aligned E4M3 codes.
+#[inline(always)]
+pub(super) unsafe fn mainloop(
+    input: *const u16,
+    weight: *const u8,
+    warp: &WarpRows,
+    k: u32,
+) -> Accumulators {
+    let k = k as usize;
+    // Tail rows reuse the last valid row so every load stays in bounds; stores are guarded.
+    let last = warp.n - 1;
+    let lane_value = warp.lane * VALUES_PER_LANE;
+    // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
+    let (sources, activations) = unsafe {
+        (
+            warp.rows.map(|row| weight.add(row.min(last) * k + lane_value)),
+            input.add(lane_value),
+        )
+    };
+    let phases = k / VALUES_PER_PHASE;
+    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
+
+    // `#pragma unroll 2` over phases.
+    let mut current = 0;
+    while current + 2 <= phases {
+        // SAFETY: Both phases end at or below K because `current + 2 <= K / 256`.
+        unsafe {
+            acc = phase(sources, activations, current * VALUES_PER_PHASE, acc);
+            acc = phase(sources, activations, (current + 1) * VALUES_PER_PHASE, acc);
+        }
+        current += 2;
+    }
+    if current < phases {
+        // SAFETY: The final odd phase ends at K.
+        acc = unsafe { phase(sources, activations, current * VALUES_PER_PHASE, acc) };
+    }
+    acc
+}
+
+/// `float total = 0; total += chain[0..4]` in order.
+#[inline(always)]
+pub(super) fn chain_total(chains: [f32; ACCUMULATOR_CHAINS]) -> f32 {
+    add_rn(
+        add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
+        chains[3],
+    )
+}
+
 /// One-row A16 GEMV over row-major E4M3 weights with BF16 per-output-row scales.
 ///
 /// Ninfer's T=1 decode schedule: eight warps per CTA, two contiguous output rows per
@@ -292,52 +368,15 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
     n: u32,
     k: u32,
 ) {
-    let (thread, block) = coordinates();
-    let lane = (thread % WARP_SIZE) as usize;
-    let warp = (thread / WARP_SIZE) as usize;
-    let n = n as usize;
-    let k = k as usize;
-    let row_begin = block as usize * ROWS_PER_CTA + warp * ROWS_PER_WARP;
-    if row_begin >= n {
+    let Some(warp) = warp_rows(n) else {
         // Warp-uniform exit: no later instruction needs this warp's lanes.
         return;
-    }
-    let rows = [row_begin, row_begin + 1];
-    // Tail rows reuse the last valid row so every load stays in bounds; stores are guarded.
-    let last = n - 1;
-    let lane_value = lane * VALUES_PER_LANE;
-    // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
-    let (sources, activations) = unsafe {
-        (
-            rows.map(|row| weight.add(row.min(last) * k + lane_value)),
-            input.add(lane_value),
-        )
     };
-    let phases = k / VALUES_PER_PHASE;
-    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
-
-    // `#pragma unroll 2` over phases.
-    let mut current = 0;
-    while current + 2 <= phases {
-        // SAFETY: Both phases end at or below K because `current + 2 <= K / 256`.
-        unsafe {
-            acc = phase(sources, activations, current * VALUES_PER_PHASE, acc);
-            acc = phase(sources, activations, (current + 1) * VALUES_PER_PHASE, acc);
-        }
-        current += 2;
-    }
-    if current < phases {
-        // SAFETY: The final odd phase ends at K.
-        acc = unsafe { phase(sources, activations, current * VALUES_PER_PHASE, acc) };
-    }
-
-    for (row, chains) in rows.into_iter().zip(acc) {
-        let total = add_rn(
-            add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
-            chains[3],
-        );
-        let total = warp_reduce_sum(total);
-        if lane == 0 && row < n {
+    // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
+    let acc = unsafe { mainloop(input, weight, &warp, k) };
+    for (row, chains) in warp.rows.into_iter().zip(acc) {
+        let total = warp_reduce_sum(chain_total(chains));
+        if warp.lane == 0 && row < warp.n {
             // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
             unsafe {
                 let scaled = mul_rn(total, load_scale(weight_scale.add(row)));

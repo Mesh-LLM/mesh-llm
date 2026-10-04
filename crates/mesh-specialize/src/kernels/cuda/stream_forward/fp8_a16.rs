@@ -1,12 +1,20 @@
 //! Opt-in A16 FP8 decode projection: the BF16 activation feeds the existing
 //! `fp8_a16_decode` kernel directly, with no activation quantize launch.
+//!
+//! Under `MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE=fused`, single-row FP8 output and
+//! down projections instead run `fp8_a16_linear_add_decode`, NInfer's decode
+//! linear-add (e31bc99, `src/ops/linear_add/fp8/fp8_linear_add_decode.cu`): the
+//! residual add moves into the GEMV epilogue. NInfer runs RMSNorm as a separate op
+//! on the updated residual, so the post-block norm stays a separate launch here.
 
 use super::{
+    fp8_residual_schedule,
     ops::{Args, Enqueue, to_u32},
-    program::ProjectionSlots,
-    weights::ProjectionWeights,
+    plan::BufferSpec,
+    program::{NormSlots, ProjectionSlots, Slots},
+    weights::{Arithmetic, ProjectionWeights},
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 /// Ninfer GEMV schedule: eight warps, two output rows per warp.
 const ROWS_PER_BLOCK: usize = 16;
@@ -38,5 +46,176 @@ impl Enqueue<'_, '_, '_, '_> {
         let grid = [to_u32(w.channels.div_ceil(ROWS_PER_BLOCK))?, 1, 1];
         self.launch(function, grid, [THREADS, 1, 1], args)?;
         Ok(true)
+    }
+
+    /// Launch `fp8_a16_linear_add_decode` (`out = bf16(input x W^T * scale +
+    /// residual)`) when the fused residual schedule admits this FP8 projection, and
+    /// report whether it did. Arguments: `(input, weight, weight_scale, residual,
+    /// out, n, k)`; geometry and alignment match `fp8_a16_projection`. On `false`
+    /// nothing was enqueued and the caller runs the separate projection and add.
+    pub(super) fn fp8_linear_add(
+        &self,
+        w: &ProjectionWeights,
+        input: u64,
+        [residual, out]: [u64; 2],
+        rows: usize,
+    ) -> Result<bool> {
+        if !matches!(w.arithmetic, Arithmetic::Fp8)
+            || !input.is_multiple_of(16)
+            || !w.weight.is_multiple_of(8)
+        {
+            return Ok(false);
+        }
+        let Some(function) = self.kernels.fp8_linear_add(rows, w.width, w.channels)? else {
+            return Ok(false);
+        };
+        let args = Args::new()
+            .ptrs(&[input, w.weight, w.scale, residual, out])
+            .u32(to_u32(w.channels)?)
+            .u32(to_u32(w.width)?);
+        let grid = [to_u32(w.channels.div_ceil(ROWS_PER_BLOCK))?, 1, 1];
+        self.launch(function, grid, [THREADS, 1, 1], args)?;
+        Ok(true)
+    }
+
+    /// Post-block norm after a fused linear-add already wrote `post.sum`. Same
+    /// zero-centered RMSNorm arithmetic as `residual_norm_bf16`'s second pass,
+    /// through `embedding_norm_bf16` with identity row IDs; `copy == table` is that
+    /// kernel's documented identical-bits alias. Outputs `post.x` and `raw`.
+    pub(super) fn post_norm(
+        &self,
+        s: &Slots,
+        [weight, raw]: [u64; 2],
+        rows: usize,
+        width: usize,
+    ) -> Result<()> {
+        let outputs = NormSlots {
+            copy: s.post_sum,
+            out: s.post_x,
+            raw,
+        };
+        self.embedding_norm([s.post_sum, s.row_ids, weight], &outputs, rows, width)
+    }
+}
+
+/// `(projection, input, residual, output)` for each fused site in the template.
+const FUSED: [[&str; 4]; 3] = [
+    ["gdn.out", "gdn.gated.values", "hidden", "post.sum"],
+    ["attn.out", "attn.gated.values", "hidden", "post.sum"],
+    ["mlp8.down", "mlp8.act.values", "post.sum", "hidden"],
+];
+
+/// Extend lifetimes only when the fused schedule is selected; `separate` plans are untouched.
+pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
+    if fp8_residual_schedule::current()?.is_fused() {
+        extend_lifetimes(specs)?;
+    }
+    Ok(())
+}
+
+/// The fused kernel reads its input and residual and writes its output at the
+/// projection's template step, one step before the template's add/norm wrote the
+/// output. Without this, `post.sum` (first written by the GDN residual norm) could
+/// alias `gdn.gated.values` or the projection buffers live at that step. Input,
+/// residual and output intervals are widened to cover the projection step.
+/// Lifetimes only grow. Validates every name before mutating.
+fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
+    let find = |name: &str| {
+        specs
+            .iter()
+            .position(|spec| spec.name == name)
+            .with_context(|| format!("FP8 fused residual plan is missing {name}"))
+    };
+    let mut sites = [(0_usize, [0_usize; 3]); FUSED.len()];
+    for (site, [projection, input, residual, output]) in sites.iter_mut().zip(FUSED) {
+        *site = (
+            specs[find(&format!("{projection}.values"))?].first,
+            [find(input)?, find(residual)?, find(output)?],
+        );
+    }
+    for (step, buffers) in sites {
+        for index in buffers {
+            let spec = &mut specs[index];
+            spec.first = spec.first.min(step);
+            spec.last = spec.last.max(step);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        plan::ArenaPlan,
+        program::{Shapes, forward_program},
+    };
+    use super::*;
+
+    fn qwen() -> Shapes {
+        Shapes {
+            hidden: 5120,
+            intermediate: 17408,
+            vocabulary: 248_320,
+            gdn_key_heads: 16,
+            gdn_value_heads: 48,
+            gdn_head_width: 128,
+            query_heads: 24,
+            kv_heads: 4,
+            attention_width: 256,
+            rotary_dim: 64,
+        }
+    }
+
+    fn disjoint(plan: &ArenaPlan, left: &str, right: &str) -> bool {
+        let (a, b) = (plan.get(left).unwrap(), plan.get(right).unwrap());
+        a.offset + a.bytes <= b.offset || b.offset + b.bytes <= a.offset
+    }
+
+    #[test]
+    fn unextended_template_lets_post_sum_start_after_the_gdn_projection() {
+        let specs = forward_program(&qwen(), 1, false).unwrap();
+        let find = |name: &str| specs.iter().find(|spec| spec.name == name).unwrap();
+        assert!(find("post.sum").first > find("gdn.out.values").first);
+    }
+
+    #[test]
+    fn fused_sites_keep_input_residual_and_output_disjoint() {
+        for rows in [1, 16, 512] {
+            let original = forward_program(&qwen(), rows, false).unwrap();
+            let mut specs = original.clone();
+            extend_lifetimes(&mut specs).unwrap();
+            let touched: Vec<&str> = FUSED.iter().flat_map(|site| site[1..].to_vec()).collect();
+            for (before, after) in original.iter().zip(&specs) {
+                assert!(after.first <= before.first && after.last >= before.last);
+                if !touched.contains(&after.name.as_str()) {
+                    assert_eq!(before, after, "{}", after.name);
+                }
+            }
+            let plan = ArenaPlan::place(&specs).unwrap();
+            plan.validate(&specs).unwrap();
+            for [projection, input, residual, output] in FUSED {
+                let step = specs
+                    .iter()
+                    .find(|spec| spec.name == format!("{projection}.values"))
+                    .unwrap()
+                    .first;
+                for name in [input, residual, output] {
+                    let spec = specs.iter().find(|spec| spec.name == name).unwrap();
+                    assert!(spec.first <= step && step <= spec.last, "{name} at {projection}");
+                }
+                for (left, right) in [(input, residual), (input, output), (residual, output)] {
+                    assert!(disjoint(&plan, left, right), "{left}/{right} at {rows} rows");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn missing_buffer_is_rejected_before_any_mutation() {
+        let mut specs = forward_program(&qwen(), 1, false).unwrap();
+        specs.retain(|spec| spec.name != "mlp8.act.values");
+        let before = specs.clone();
+        assert!(extend_lifetimes(&mut specs).is_err());
+        assert_eq!(specs, before);
     }
 }

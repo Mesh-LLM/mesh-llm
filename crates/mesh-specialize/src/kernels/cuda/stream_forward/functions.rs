@@ -1,7 +1,7 @@
 //! Kernel handles resolved once per executor, never per launch.
 
 use super::super::driver::{Function, Module};
-use super::gdn_chunked;
+use super::{fp8_residual_schedule, gdn_chunked};
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
@@ -22,6 +22,9 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_linear_exact: Function<'m, 'ctx>,
     fp8_linear_exact_vector16: Option<Function<'m, 'ctx>>,
     fp8_a16_decode: Option<Function<'m, 'ctx>>,
+    fp8_linear_add: Option<Function<'m, 'ctx>>,
+    fp8_residual_schedule: fp8_residual_schedule::Schedule,
+    fp8_linear_add_selected: Cell<usize>,
     fp8_decode_schedule: Schedule,
     fp8_decode_decisions: Decisions,
     pub(super) fp8_linear_exact4: Function<'m, 'ctx>,
@@ -130,6 +133,40 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("a16 handle was not resolved")
     }
 
+    /// The fused FP8 linear-add kernel when the fused residual schedule is selected
+    /// and the A16 decode schedule admits this projection. Only admitted launches
+    /// are counted; fallbacks run the separate projection and residual add.
+    pub(super) fn fp8_linear_add(
+        &self,
+        rows: usize,
+        width: usize,
+        channels: usize,
+    ) -> Result<Option<&Function<'m, 'ctx>>> {
+        if !self.fp8_residual_schedule.is_fused()
+            || self.fp8_decode_schedule.select_a16(rows, width, channels) != Selection::A16
+        {
+            return Ok(None);
+        }
+        self.fp8_linear_add_selected
+            .set(self.fp8_linear_add_selected.get().saturating_add(1));
+        self.fp8_linear_add
+            .as_ref()
+            .map(Some)
+            .context("fp8 linear-add handle was not resolved")
+    }
+
+    pub(super) fn fp8_residual_report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested": self.fp8_residual_schedule.name(),
+            "env": fp8_residual_schedule::ENV,
+            "kernel": fp8_residual_schedule::KERNEL,
+            "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_fused": self.fp8_linear_add_selected.get(),
+            "handle_resolved": self.fp8_linear_add.is_some(),
+        })
+    }
+
     /// The fused A16 SwiGLU kernel when the opt-in schedule admits this decode MLP.
     /// Only admitted launches are counted; fallbacks run the separate path.
     pub(super) fn nvfp4_swiglu_a16(
@@ -186,6 +223,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let fp8_a16_decode = (fp8_decode_schedule == Schedule::A16)
             .then(|| get(fp8_decode_schedule::A16_KERNEL))
             .transpose()?;
+        let fp8_residual_schedule = fp8_residual_schedule::current()?;
+        let fp8_linear_add = fp8_residual_schedule
+            .is_fused()
+            .then(|| get(fp8_residual_schedule::KERNEL))
+            .transpose()?;
         ensure!(
             !(fp8_decode_schedule == Schedule::A16 && fp8_quantize_schedule.reuses_inputs()),
             "MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input does not support MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16"
@@ -224,6 +266,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             causal_attention_warp,
             fp8_linear_exact_vector16,
             fp8_a16_decode,
+            fp8_linear_add,
+            fp8_residual_schedule,
+            fp8_linear_add_selected: Cell::new(0),
             fp8_decode_schedule,
             fp8_quantize_schedule,
             fp8_decode_decisions: Decisions::default(),
