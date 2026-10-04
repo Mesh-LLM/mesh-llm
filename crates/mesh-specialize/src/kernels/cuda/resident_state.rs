@@ -50,6 +50,11 @@ impl<'ctx> ResidentState<'ctx> {
         Ok(ResidentState { arena, layout })
     }
 
+    /// Base device address and extent; graph replay keys captured state addresses on these.
+    pub(super) fn extent(&self) -> (u64, usize) {
+        (self.arena.pointer(), self.arena.len())
+    }
+
     pub(super) fn pointer(&self, name: &str, bytes: usize) -> Result<u64> {
         let region = self.layout.region(name)?;
         ensure!(

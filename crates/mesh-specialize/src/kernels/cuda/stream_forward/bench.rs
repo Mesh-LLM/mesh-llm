@@ -1,9 +1,6 @@
 //! `MESH_SPECIALIZE_EXECUTION=legacy|stream|graph` selection for the model benchmark.
 
-use super::{
-    StreamForward,
-    graph_decode::{GraphDecode, ensure_exact},
-};
+use super::{StreamForward, decode_graph::ensure_position_attention, graph_decode::GraphDecode};
 use crate::kernels::{
     DecoderConfig,
     cuda::{
@@ -72,7 +69,7 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
         max_rows: usize,
     ) -> Result<Self> {
         if execution == Execution::Graph {
-            ensure_exact(crate::kernels::attention_profile::current()?)?;
+            ensure_position_attention(crate::kernels::attention_profile::current()?)?;
         }
         let stream = match execution {
             Execution::Legacy => None,

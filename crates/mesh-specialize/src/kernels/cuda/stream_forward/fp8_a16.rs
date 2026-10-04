@@ -8,7 +8,7 @@
 //! on the updated residual, so the post-block norm stays a separate launch here.
 
 use super::{
-    fp8_residual_schedule,
+    fp8_residual_schedule, head_schedule,
     ops::{Args, Enqueue, to_u32},
     plan::BufferSpec,
     program::{NormSlots, ProjectionSlots, Slots},
@@ -76,6 +76,38 @@ impl Enqueue<'_, '_, '_, '_> {
         let grid = [to_u32(w.channels.div_ceil(ROWS_PER_BLOCK))?, 1, 1];
         self.launch(function, grid, [THREADS, 1, 1], args)?;
         Ok(true)
+    }
+
+    /// Output-head projection. Under `MESH_SPECIALIZE_HEAD_SCHEDULE=mma` an admitted
+    /// single-row FP8 head runs `fp8_a16_head_mma` with arguments
+    /// `(input, weight, weight_scale, out, unrounded)`, grid `N / 16`, block 512 and
+    /// static shared memory only. The kernel reduces split-K inside each CTA, so it
+    /// needs no scratch; it reads `input` while writing `head.values`/`head.raw`,
+    /// which the planner's projection op already lists as a read. Everything else
+    /// takes the ordinary projection path.
+    pub(super) fn head_projection(
+        &self,
+        w: &ProjectionWeights,
+        input: u64,
+        s: &ProjectionSlots,
+    ) -> Result<()> {
+        let pointers = head_schedule::Pointers {
+            input,
+            weight: w.weight,
+            scale: w.scale,
+            values: s.values,
+            raw: s.raw,
+        };
+        let function = match w.arithmetic {
+            Arithmetic::Fp8 => self.kernels.head_mma([1, w.width, w.channels], pointers),
+            Arithmetic::Nvfp4 { .. } => None,
+        };
+        let Some(function) = function else {
+            return self.projection(w, input, s, 1);
+        };
+        let args = Args::new().ptrs(&[input, w.weight, w.scale, s.values, s.raw]);
+        let grid = [to_u32(w.channels / head_schedule::ROWS_PER_BLOCK)?, 1, 1];
+        self.launch(function, grid, [head_schedule::THREADS, 1, 1], args)
     }
 
     /// Post-block norm after a fused linear-add already wrote `post.sum`. Same

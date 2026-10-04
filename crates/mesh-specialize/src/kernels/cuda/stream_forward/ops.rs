@@ -573,6 +573,22 @@ mod tests {
     }
 
     #[test]
+    fn split_position_abi_moves_past_to_a_pointer_after_the_workspace() {
+        use super::super::graph_position::split_dimensions;
+        let address = 0x0bad_cafe_0000_0100;
+        let dims = [1, 24, 4, 256, 777, 8192, 85];
+        let pointers = || Args::new().ptrs(&[1, 2, 3, 4]);
+        let eager = split_dimensions(pointers(), dims, None).f32(0.0625);
+        let graph = split_dimensions(pointers(), dims, Some(address)).f32(0.0625);
+        assert_eq!(eager.len, 12);
+        assert_eq!(graph.len, 12);
+        assert_eq!(&eager.storage[4..11], &[1, 24, 4, 256, 777, 8192, 85]);
+        assert_eq!(graph.storage[4], address);
+        assert_eq!(&graph.storage[5..11], &[1, 24, 4, 256, 8192, 85]);
+        assert_eq!(eager.storage[11], graph.storage[11]);
+    }
+
+    #[test]
     fn scalar_arguments_occupy_low_bytes_and_overflow_is_tracked() {
         let args = Args::new().ptr(7).u32(0xdead_beef).f32(1.5);
         assert_eq!(args.len, 3);

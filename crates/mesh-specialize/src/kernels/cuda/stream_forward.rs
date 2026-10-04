@@ -19,6 +19,8 @@ mod ab_schedule;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
+mod decode_graph;
+mod decode_graph_exec;
 mod fp8_a16;
 mod fp8_residual_schedule;
 mod functions;
@@ -29,6 +31,7 @@ mod graph_check;
 pub(super) mod graph_decode;
 mod graph_drain;
 mod graph_position;
+mod head_schedule;
 mod kv_fp8;
 mod layers;
 mod max_rows;
@@ -61,6 +64,7 @@ use crate::{
 };
 use ab_schedule::PairedAb;
 use anyhow::{Context as _, Result, anyhow, ensure};
+use decode_graph_exec::DecodeGraph;
 use functions::Functions;
 use kv_fp8::KvFp8;
 use layers::Step;
@@ -70,11 +74,14 @@ use program::{Shapes, Slots, forward_program_with};
 use serde_json::{Value, json};
 use split_attention::SplitAttention;
 use staged_attention::StagedAttention;
+use std::cell::RefCell;
 use weights::{Block, ModelWeights};
 
 const ROPE_CHUNK_ROWS: usize = 2048;
 
 pub(super) struct StreamForward<'m, 'w, 'ctx> {
+    // First field: dropped before the stream, arena, RoPE and workspaces it captured.
+    decode_graph: Option<RefCell<DecodeGraph<'m, 'ctx>>>,
     context: &'ctx Context,
     module: &'m Module<'ctx>,
     _weights: &'w ResidentWeights<'ctx>,
@@ -182,10 +189,24 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let rope = Rope::new(context, config)?;
         let kernels = Functions::new(module)?;
         let stream = Stream::new(context)?;
+        let decode_graph = match decode_graph::current()? {
+            decode_graph::Mode::Off => None,
+            decode_graph::Mode::Auto
+                if decode_graph::admit(attention_profile, kv_dtype).is_err() =>
+            {
+                None
+            }
+            decode_graph::Mode::Auto => Some(RefCell::new(DecodeGraph::new(context, module)?)),
+            decode_graph::Mode::On => {
+                decode_graph::admit(attention_profile, kv_dtype)?;
+                Some(RefCell::new(DecodeGraph::new(context, module)?))
+            }
+        };
         // Construction uploads use the legacy stream; finish them before any
         // work on the nonblocking stream can read the tables.
         context.synchronize()?;
         Ok(Self {
+            decode_graph,
             context,
             module,
             _weights: weights,
@@ -226,6 +247,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "nvfp4_swiglu_schedule": self.kernels.nvfp4_swiglu_report(),
             "fp8_residual_schedule": self.kernels.fp8_residual_report(),
             "gdn_fusion_schedule": self.kernels.gdn_fusion_report(),
+            "head_schedule": self.kernels.head_report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)
                 + self.staged_attention.as_ref().map_or(0, StagedAttention::workspace_bytes),
             "split_attention": self.split_attention.as_ref().map(SplitAttention::report),
@@ -242,6 +264,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "ab_decode": self.ab_schedule.report(1, self.shapes.gdn_value_heads, self.shapes.hidden),
             "ab_max_rows": self.ab_schedule.report(self.max_rows, self.shapes.gdn_value_heads, self.shapes.hidden),
             "paired_ab": self.paired_ab.as_ref().map(PairedAb::report),
+            "decode_graph": decode_graph_exec::report(self.decode_graph.as_ref()),
             "rope_table_bytes": self.rope.buffer.len(),
             "rope_positions": self.rope.positions,
             "kernels": functions::KERNEL_NAMES,
@@ -303,7 +326,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(staged) = self.staged_attention.as_ref().filter(|_| step.rows == 1) {
             staged.plan(&step)?;
         }
-        if let Some(prompt) = self.prompt_attention.as_ref().filter(|p| p.admits(step.rows)) {
+        if let Some(prompt) = self
+            .prompt_attention
+            .as_ref()
+            .filter(|p| p.admits(step.rows))
+        {
             prompt.plan(&step)?;
         }
         if let Some(kv) = &self.kv_fp8 {
@@ -311,17 +338,14 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 kv.bind(&session.state, w, &step)?;
             }
         }
-        let active = self.stream.enter()?;
-        let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step);
-        let synchronized = active.synchronize();
-        drop(active);
-        match (enqueued, synchronized) {
-            (Ok(()), Ok(())) => {}
-            (Err(error), Ok(())) => return Err(error),
-            (Ok(()), Err(error)) => return Err(error.context("synchronize stream forward")),
-            (Err(error), Err(sync)) => {
-                return Err(error.context(format!("stream synchronize also failed: {sync:#}")));
-            }
+        if let Some(graph) = self.decode_graph.as_ref().filter(|_| rows == 1) {
+            self.forward_graph(graph, tokens[0], &session.state, &step)?;
+        } else {
+            let active = self.stream.enter()?;
+            let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step);
+            let synchronized = active.synchronize();
+            drop(active);
+            complete(enqueued, synchronized)?;
         }
         if let Some(kv) = &self.kv_fp8 {
             kv.check_encode_status(&session.state, self.attention_weights(), &step)?;
@@ -499,6 +523,18 @@ impl<'ctx> Rope<'ctx> {
             .pointer()
             .checked_add(offset)
             .context("RoPE address overflow")
+    }
+}
+
+/// Combine an enqueue result with the stream synchronize that always follows it.
+fn complete(enqueued: Result<()>, synchronized: Result<()>) -> Result<()> {
+    match (enqueued, synchronized) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(()), Err(error)) => Err(error.context("synchronize stream forward")),
+        (Err(error), Err(sync)) => {
+            Err(error.context(format!("stream synchronize also failed: {sync:#}")))
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! Kernel handles resolved once per executor, never per launch.
 
 use super::super::driver::{Function, Module};
-use super::{fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule};
+use super::{fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule, head_schedule};
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
@@ -25,6 +25,9 @@ pub(super) struct Functions<'m, 'ctx> {
     fp8_linear_add: Option<Function<'m, 'ctx>>,
     fp8_residual_schedule: fp8_residual_schedule::Schedule,
     fp8_linear_add_selected: Cell<usize>,
+    head_mma: Option<Function<'m, 'ctx>>,
+    head_schedule: head_schedule::Schedule,
+    head_mma_selected: Cell<usize>,
     gdn_norm_gating: Option<Function<'m, 'ctx>>,
     gdn_conv: Option<Function<'m, 'ctx>>,
     gdn_fusion_schedule: gdn_fusion_schedule::Schedule,
@@ -160,6 +163,34 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("fp8 linear-add handle was not resolved")
     }
 
+    /// The sliced-K MMA head kernel when the `mma` head schedule admits this
+    /// projection. Only admitted launches are counted.
+    pub(super) fn head_mma(
+        &self,
+        shape: [usize; 3],
+        pointers: head_schedule::Pointers,
+    ) -> Option<&Function<'m, 'ctx>> {
+        if !self.head_schedule.admits(shape, pointers) {
+            return None;
+        }
+        let function = self.head_mma.as_ref()?;
+        self.head_mma_selected
+            .set(self.head_mma_selected.get().saturating_add(1));
+        Some(function)
+    }
+
+    pub(super) fn head_report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested": self.head_schedule.name(),
+            "env": head_schedule::ENV,
+            "kernel": head_schedule::MMA_KERNEL,
+            "scope": "stream output head, M=1, N248320/K5120 FP8 with 16-byte aligned input and weight; otherwise the ordinary FP8 projection",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_mma": self.head_mma_selected.get(),
+            "handle_resolved": self.head_mma.is_some(),
+        })
+    }
+
     pub(super) fn gdn_fusion_schedule(&self) -> gdn_fusion_schedule::Schedule {
         self.gdn_fusion_schedule
     }
@@ -282,6 +313,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .is_fused()
             .then(|| get(fp8_residual_schedule::KERNEL))
             .transpose()?;
+        let head_schedule = head_schedule::current()?;
+        let head_mma = head_schedule
+            .is_mma()
+            .then(|| get(head_schedule::MMA_KERNEL))
+            .transpose()?;
         let gdn_fusion_schedule = gdn_fusion_schedule::current()?;
         let gdn_norm_gating = gdn_fusion_schedule
             .is_ninfer()
@@ -332,6 +368,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_linear_add,
             fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
+            head_mma,
+            head_schedule,
+            head_mma_selected: Cell::new(0),
             gdn_norm_gating,
             gdn_conv,
             gdn_fusion_schedule,

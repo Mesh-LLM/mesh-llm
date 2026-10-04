@@ -454,6 +454,6 @@ pub(super) fn head(
         1,
         shapes.hidden,
     )?;
-    e.projection(&w.head, s.head_norm.out, &s.head, 1)?;
+    e.head_projection(&w.head, s.head_norm.out, &s.head)?;
     e.greedy(s.head.values, s.partials, s.result, shapes.vocabulary)
 }

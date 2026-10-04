@@ -16,6 +16,9 @@ use std::marker::PhantomData;
 use std::ptr;
 use std::rc::Rc;
 
+#[path = "driver_graph_update.rs"]
+pub(in super::super) mod update;
+
 type CuStream = *mut c_void;
 type CuGraph = *mut c_void;
 type CuGraphExec = *mut c_void;

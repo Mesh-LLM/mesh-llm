@@ -5,17 +5,17 @@
 //! and weights borrows retain the remaining dependencies. Drop drains first, then
 //! destroys executable/graph before releasing position storage or either borrow.
 
-use super::{StreamForward, StreamOutput, graph_drain, graph_position::Position, layers::Step};
-use crate::kernels::{
-    ab_schedule, attention_profile,
-    cuda::{
-        driver::{
-            Buffer,
-            graph::{Graph, GraphExec, Stream},
-        },
-        resident_model::Session,
-        resident_state::ResidentState,
+use super::{
+    StreamForward, StreamOutput, decode_graph::ensure_position_attention, graph_drain,
+    graph_position::Position, layers::Step,
+};
+use crate::kernels::cuda::{
+    driver::{
+        Buffer,
+        graph::{Graph, GraphExec, Stream},
     },
+    resident_model::Session,
+    resident_state::ResidentState,
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
@@ -33,23 +33,6 @@ pub(in crate::kernels::cuda) struct GraphDecode<'a, 'm, 'w, 'ctx> {
     replays: usize,
 }
 
-pub(super) fn ensure_exact(profile: attention_profile::Profile) -> Result<()> {
-    ensure!(
-        profile == attention_profile::Profile::Exact,
-        "graph execution requires exact attention; {} is not qualified",
-        profile.name()
-    );
-    Ok(())
-}
-
-fn ensure_baseline_ab(schedule: ab_schedule::Schedule) -> Result<()> {
-    ensure!(
-        schedule == ab_schedule::Schedule::Baseline,
-        "graph execution requires MESH_SPECIALIZE_AB_SCHEDULE=baseline; paired A/B is not combined-qualified"
-    );
-    Ok(())
-}
-
 impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
     /// Capture without running any node or changing the committed cursor. Prefill
     /// must already have completed eagerly on this executor and fresh session.
@@ -57,8 +40,17 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
         forward: &'a mut StreamForward<'m, 'w, 'ctx>,
         session: &'a mut Session<'ctx>,
     ) -> Result<Self> {
-        ensure_exact(forward.attention_profile)?;
-        ensure_baseline_ab(forward.ab_schedule)?;
+        // Paired A/B takes fixed pointers/dimensions at M=1 and needs no position.
+        ensure_position_attention(forward.attention_profile)?;
+        // The default whole-step graph yields to this explicit harness.
+        if super::decode_graph::current()? == super::decode_graph::Mode::Auto {
+            forward.decode_graph = None;
+        }
+        ensure!(
+            forward.decode_graph.is_none(),
+            "MESH_SPECIALIZE_EXECUTION=graph and {}=on are exclusive",
+            super::decode_graph::ENV
+        );
         ensure!(
             forward.kv_fp8.is_none(),
             "graph execution requires {}=bf16; FP8 KV storage has no graph capture/replay variant",
@@ -193,7 +185,8 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
 
     pub(in crate::kernels::cuda) fn report(&self) -> Value {
         json!({
-            "execution": "graph", "rows": 1, "arithmetic": "exact",
+            "execution": "graph", "rows": 1,
+            "attention_profile": self.forward.attention_profile.name(),
             "capture_seconds": self.capture_seconds,
             "instantiate_seconds": self.instantiate_seconds,
             "capture_executes_nodes": false, "successful_replays": self.replays,
@@ -243,28 +236,21 @@ fn enqueue_replay(
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_baseline_ab, ensure_exact};
-    use crate::kernels::ab_schedule::Schedule;
-
-    #[test]
-    fn rejects_paired_ab_before_graph_capture() {
-        assert!(ensure_baseline_ab(Schedule::Baseline).is_ok());
-        assert!(ensure_baseline_ab(Schedule::PairedFp64).is_err());
-    }
+    use super::ensure_position_attention;
     use crate::{engine::session::Cursor, kernels::attention_profile::Profile};
 
     #[test]
-    fn rejects_nonexact_attention_without_reinterpreting_source_dtypes() {
-        assert!(ensure_exact(Profile::Exact).is_ok());
+    fn admits_exact_and_split_decode_and_rejects_attention_without_position_variant() {
+        assert!(ensure_position_attention(Profile::Exact).is_ok());
+        assert!(ensure_position_attention(Profile::SplitDecode).is_ok());
         for profile in [
-            Profile::SplitDecode,
             Profile::Online,
             Profile::OnlineAudit,
             Profile::WarpFp64,
             Profile::UnrolledFp64,
             Profile::StagedFp64,
         ] {
-            assert!(ensure_exact(profile).is_err());
+            assert!(ensure_position_attention(profile).is_err());
         }
     }
 

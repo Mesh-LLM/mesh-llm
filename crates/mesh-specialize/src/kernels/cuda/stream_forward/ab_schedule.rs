@@ -79,7 +79,7 @@ impl<'m, 'ctx> PairedAb<'m, 'ctx> {
             "merged_template_steps":self.merged_steps,
             "liveness":"four A/B outputs overlap both original A/B op steps; normalized input covers both",
             "other_rows":"unchanged two bf16_linear_decode launches",
-            "graph_capture":"rejected until combined qualification"})
+            "graph_capture":"admitted: fixed pointers and dimensions at M=1"})
     }
 }
 

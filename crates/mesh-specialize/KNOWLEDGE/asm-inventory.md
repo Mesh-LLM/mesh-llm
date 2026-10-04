@@ -576,3 +576,27 @@ host test, emitted PTX, GPU or sanitizer evidence was collected for these kernel
 in this inventory update. Complete native MTP, full-model quality/performance,
 source equivalence and runtime admission remain unqualified; prior packed
 FC/Q4/Q8 operator results do not qualify these activations.
+
+## FP8 A16 sliced-K MMA head (unqualified, opt-in)
+
+Opt-in only via `MESH_SPECIALIZE_HEAD_SCHEDULE=mma` (default `gemv`), stream output
+head with one row. Port of Apache-2.0 NInfer e31bc99b
+`src/ops/linear/fp8/fp8_a16_sliced_k_mma.cuh` as selected by
+`shapes/n248320_k5120.cu` for T<=8: `Fp8ScheduleInstance<Fp8A16SlicedKMmaSchedule<16,
+8, 1>, 5120, 8>` (16 K warps, 64-value warp K slices, 1,024-value K groups, 5 groups,
+one stage, ca activations, cg codes, ActiveOnly staging, identity epilogue). Launch
+grid `[15520, 1, 1]`, block 512, 32,768 static shared bytes, no dynamic shared, no
+scratch. ABI `(input, weight, weight_scale, out, unrounded)`. No PTX compilation, GPU
+case, sanitizer, quality, or timing evidence exists yet. Accumulators are one
+`[f32; 4]` with constant indices; any `st.local`/`ld.local` or nonzero `.local` depot
+in the emitted PTX is a regression. Upstream's `__launch_bounds__(512, 1)` has no
+Rust equivalent here; check the JIT register count stays at or below 128.
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `kernels/nvptx/fp8_a16_head_mma.rs::fp8_a16_head_mma` and `fp8_a16_head_mma/ptx.rs` | `%tid.x`/`%ctaid.x` reads; `.shared .align 16` 32,768-byte staging/partial union; `cvta.to.global.u64` with `add.s64` byte offsets; `cp.async.cg.shared.global` 16-byte code copies and `cp.async.ca.shared.global` 16-byte activation copies with src-size 16/0 zero fill; `cp.async.commit_group`/`wait_group 0`; `bar.sync 0` (including a predicated odd-warp `st.shared.v4.f32` before an unconditional barrier); `ld.shared.u16` code pairs; `cvt.rn.f16x2.e4m3x2` + `cvt.f32.f16` + `cvt.rn.bf16x2.f32` exact E4M3x2 to BF16x2 widening; `ldmatrix.sync.aligned.m8n8.x2.shared.b16`; `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`; `st.shared.v4.f32`/`ld.shared.v4.f32` split-K partials; `add.rn.f32` reduction; `ld.global.nc.u16` BF16 row scales; `shfl.sync.idx.b32`; `mul.rn.f32` scale; `cvt.rn.bf16.f32` + `st.global.b16` logits; `st.global.f32` pre-rounding product | SM89+ (e4m3x2 conversion), SM120a target | Pinned sliced-K schedule; compare against `fp8_a16_decode` and a logical FP64 dot times BF16 scale with tolerance, since MMA fragment order and the 16-way split-K reduction differ from the GEMV chains | Built (PTX `85f17cce...`, 0 `.local`); opt-in `MESH_SPECIALIZE_HEAD_SCHEDULE=mma`, whole-model tokens identical to the GEMV head in `perf-mg-20261004-q` (+0.1% decode); no standalone oracle check or sanitizer run |
+
+Split-K stays inside each CTA (no second kernel, no atomics): odd warps publish their
+fragment, each even warp adds its odd partner, even warps 2..14 publish, then warp 0
+adds slots 2, 4, ..., 14 in order, multiplies by the BF16 row scale once, and stores.
+kb: no findings file yet; this inventory row is the only record.

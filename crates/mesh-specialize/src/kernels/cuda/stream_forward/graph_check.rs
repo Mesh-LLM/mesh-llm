@@ -4,7 +4,8 @@
 use super::{
     StreamForward, StreamOutput,
     check::{kinds_equal, logit_sha256, region_hashes, to_map},
-    graph_decode::{GraphDecode, ensure_exact},
+    decode_graph::ensure_position_attention,
+    graph_decode::GraphDecode,
 };
 use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
@@ -31,7 +32,7 @@ pub(super) fn run(
     config: &DecoderConfig,
     request: &StreamCheckRequest<'_>,
 ) -> Result<Value> {
-    ensure_exact(attention_profile::current()?)?;
+    ensure_position_attention(attention_profile::current()?)?;
     ensure!(
         request.decode_steps >= 2,
         "graph check requires at least two actual replay positions"
