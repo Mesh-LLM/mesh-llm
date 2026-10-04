@@ -386,12 +386,17 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             )?;
             (codes, scales)
         };
-        let (kernel, tile_rows, tile_columns, threads) = fp8_schedule(rows, w.channels);
-        let function = match kernel {
-            Fp8Kernel::Exact => self.kernels.fp8_decode(rows, w.width, [codes, w.weight])?,
-            Fp8Kernel::Exact4 => &self.kernels.fp8_linear_exact4,
-            Fp8Kernel::Verify => &self.kernels.fp8_verify_exact,
-            Fp8Kernel::Prefill => &self.kernels.fp8_prefill_exact,
+        let (kernel, mut tile_rows, mut tile_columns, mut threads) = fp8_schedule(rows, w.channels);
+        let function = match (kernel, &self.kernels.fp8_prefill_native) {
+            (Fp8Kernel::Exact, _) => self.kernels.fp8_decode(rows, w.width, [codes, w.weight])?,
+            (Fp8Kernel::Exact4, _) => &self.kernels.fp8_linear_exact4,
+            (Fp8Kernel::Verify, _) => &self.kernels.fp8_verify_exact,
+            (Fp8Kernel::Prefill, Some(native)) => {
+                // Native E4M3 MMA tiles: 32 rows x 64 columns, 128 threads.
+                (tile_rows, tile_columns, threads) = (32, 64, 128);
+                native
+            }
+            (Fp8Kernel::Prefill, None) => &self.kernels.fp8_prefill_exact,
         };
         let linear = Args::new()
             .ptrs(&[codes, w.weight, scales, w.scale, s.values, s.raw])
@@ -437,10 +442,17 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             &self.kernels.nvfp4_linear
         };
         if let Some(prefill) = &self.kernels.nvfp4_prefill {
-            let selected = self.kernels.nvfp4_profile.schedule(rows, w.channels, w.width);
+            let selected = self
+                .kernels
+                .nvfp4_profile
+                .schedule(rows, w.channels, w.width);
             if !decode && selected.kernel != "nvfp4_linear" {
-                (function, tile_rows, tile_columns, threads) =
-                    (prefill, selected.tile_rows, selected.tile_columns, selected.threads);
+                (function, tile_rows, tile_columns, threads) = (
+                    prefill,
+                    selected.tile_rows,
+                    selected.tile_columns,
+                    selected.threads,
+                );
             }
         }
         let linear = Args::new()

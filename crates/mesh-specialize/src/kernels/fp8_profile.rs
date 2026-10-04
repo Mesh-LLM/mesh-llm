@@ -1,4 +1,5 @@
 //! Process-fixed arithmetic selection for internal ablation tools.
+//! Absent means native FP8 prefill; select `exact` for the bit-exact control.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
@@ -48,11 +49,11 @@ impl Profile {
 }
 fn parse(value: Option<&str>) -> Result<Profile> {
     match value {
-        None | Some("exact") => Ok(Profile::Exact),
+        Some("exact") => Ok(Profile::Exact),
         Some("a16-decode") => Ok(Profile::A16Decode),
         Some("a16-head") => Ok(Profile::A16Head),
         Some("a16-head-gemv") => Ok(Profile::A16HeadGemv),
-        Some("native-prefill") => Ok(Profile::NativePrefill),
+        None | Some("native-prefill") => Ok(Profile::NativePrefill),
         Some("native-prefill-audit") => Ok(Profile::NativePrefillAudit),
         Some("native-prefill-short") => Ok(Profile::NativePrefillShort),
         Some("native-prefill-short-audit") => Ok(Profile::NativePrefillShortAudit),
@@ -81,7 +82,7 @@ mod tests {
     use super::*;
     #[test]
     fn selector_is_explicit_and_rejects_unknown_profiles() {
-        assert_eq!(parse(None).unwrap(), Profile::Exact);
+        assert_eq!(parse(None).unwrap(), Profile::NativePrefill);
         assert_eq!(parse(Some("exact")).unwrap(), Profile::Exact);
         assert_eq!(
             parse(Some("native-prefill")).unwrap(),

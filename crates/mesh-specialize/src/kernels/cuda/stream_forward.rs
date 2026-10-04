@@ -371,10 +371,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     }
 
     fn attention_weights(&self) -> impl Iterator<Item = &weights::AttentionWeights> {
-        self.bound.layers.iter().filter_map(|layer| match &layer.block {
-            Block::Attention(w) => Some(&**w),
-            Block::Gdn(_) => None,
-        })
+        self.bound
+            .layers
+            .iter()
+            .filter_map(|layer| match &layer.block {
+                Block::Attention(w) => Some(&**w),
+                Block::Gdn(_) => None,
+            })
     }
 
     /// Validate the device greedy record exactly as `resident_greedy::Selector` does.
@@ -480,8 +483,13 @@ fn row_id_bytes(rows: usize) -> Result<Vec<u8>> {
 fn ensure_supported_profiles() -> Result<attention_profile::Profile> {
     let fp8 = fp8_profile::current()?;
     ensure!(
-        fp8 == fp8_profile::Profile::Exact,
-        "stream execution requires MESH_SPECIALIZE_FP8_PROFILE=exact (found {})",
+        matches!(
+            fp8,
+            fp8_profile::Profile::Exact
+                | fp8_profile::Profile::NativePrefill
+                | fp8_profile::Profile::NativePrefillShort
+        ),
+        "stream execution supports MESH_SPECIALIZE_FP8_PROFILE=exact, native-prefill or native-prefill-short (found {})",
         fp8.name()
     );
     let nvfp4 = nvfp4_profile::current()?;

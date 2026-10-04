@@ -5,7 +5,8 @@ use super::gdn_chunked;
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
-    fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype, nvfp4_swiglu_schedule,
+    fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype,
+    nvfp4_swiglu_schedule,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::cell::Cell;
@@ -34,6 +35,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_linear: Function<'m, 'ctx>,
     pub(super) nvfp4_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_profile: crate::kernels::nvfp4_profile::Profile,
+    pub(super) fp8_prefill_native: Option<Function<'m, 'ctx>>,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
     pub(super) gdn_qk_norm: Function<'m, 'ctx>,
@@ -197,17 +199,17 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| get("causal_attention_unrolled_fp64"))
             .transpose()?;
         let kv_fp8 = kv_dtype::current()? == kv_dtype::KvDtype::Fp8;
-        let kv_fp8_encode = kv_fp8
-            .then(|| get(kv_dtype::ENCODE_KERNEL))
-            .transpose()?;
-        let kv_fp8_decode = kv_fp8
-            .then(|| get(kv_dtype::DECODE_KERNEL))
-            .transpose()?;
+        let kv_fp8_encode = kv_fp8.then(|| get(kv_dtype::ENCODE_KERNEL)).transpose()?;
+        let kv_fp8_decode = kv_fp8.then(|| get(kv_dtype::DECODE_KERNEL)).transpose()?;
         let nvfp4_profile = crate::kernels::nvfp4_profile::current()?;
         let nvfp4_prefill = match nvfp4_profile.schedule(16, 8, 64).kernel {
             "nvfp4_linear" => None,
             kernel => Some(get(kernel)?),
         };
+        let fp8_prefill_native = crate::kernels::fp8_profile::current()?
+            .native_kernel()
+            .map(get)
+            .transpose()?;
         let gdn_decode_schedule = gdn_decode_schedule::current()?;
         let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
             .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
@@ -242,6 +244,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_linear: get("nvfp4_linear")?,
             nvfp4_prefill,
             nvfp4_profile,
+            fp8_prefill_native,
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get("causal_conv4_bf16")?,
             gdn_qk_norm: get("gdn_qk_norm")?,
