@@ -486,8 +486,8 @@ fn ensure_supported_profiles() -> Result<attention_profile::Profile> {
     );
     let nvfp4 = nvfp4_profile::current()?;
     ensure!(
-        nvfp4 == nvfp4_profile::Profile::Baseline,
-        "stream execution requires MESH_SPECIALIZE_NVFP4_PROFILE=baseline (found {})",
+        nvfp4 != nvfp4_profile::Profile::TiledPrefill,
+        "stream execution supports MESH_SPECIALIZE_NVFP4_PROFILE=baseline or wide-prefill (found {})",
         nvfp4.name()
     );
     ensure!(

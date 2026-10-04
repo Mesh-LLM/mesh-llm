@@ -430,12 +430,19 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             [32, 1, 1],
             quantize,
         )?;
-        let (decode, tile_rows, tile_columns, threads) = nvfp4_schedule(rows);
-        let function = if decode {
+        let (decode, mut tile_rows, mut tile_columns, mut threads) = nvfp4_schedule(rows);
+        let mut function = if decode {
             &self.kernels.nvfp4_decode_exact
         } else {
             &self.kernels.nvfp4_linear
         };
+        if let Some(prefill) = &self.kernels.nvfp4_prefill {
+            let selected = self.kernels.nvfp4_profile.schedule(rows, w.channels, w.width);
+            if !decode && selected.kernel != "nvfp4_linear" {
+                (function, tile_rows, tile_columns, threads) =
+                    (prefill, selected.tile_rows, selected.tile_columns, selected.threads);
+            }
+        }
         let linear = Args::new()
             .ptrs(&[s.codes, w.weight, s.scales, w.scale, s.values, s.raw])
             .u32(to_u32(rows)?)

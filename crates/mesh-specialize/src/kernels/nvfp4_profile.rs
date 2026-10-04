@@ -54,9 +54,9 @@ impl Profile {
 
 fn parse(value: Option<&str>) -> Result<Profile> {
     match value {
-        None | Some("baseline") => Ok(Profile::Baseline),
+        Some("baseline") => Ok(Profile::Baseline),
         Some("tiled-prefill") => Ok(Profile::TiledPrefill),
-        Some("wide-prefill") => Ok(Profile::WidePrefill),
+        None | Some("wide-prefill") => Ok(Profile::WidePrefill),
         _ => bail!("MESH_SPECIALIZE_NVFP4_PROFILE must be baseline, tiled-prefill or wide-prefill"),
     }
 }
@@ -79,7 +79,8 @@ mod tests {
 
     #[test]
     fn default_and_small_batches_retain_prior_dispatch() {
-        assert_eq!(parse(None).unwrap(), Profile::Baseline);
+        assert_eq!(parse(None).unwrap(), Profile::WidePrefill);
+        assert_eq!(parse(Some("baseline")).unwrap(), Profile::Baseline);
         assert!(parse(Some("tiled")).is_err());
         assert_eq!(parse(Some("tiled-prefill")).unwrap(), Profile::TiledPrefill);
         for profile in [

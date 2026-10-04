@@ -32,6 +32,8 @@ pub(super) struct Functions<'m, 'ctx> {
     nvfp4_swiglu_schedule: nvfp4_swiglu_schedule::Schedule,
     nvfp4_swiglu_a16_selected: Cell<usize>,
     pub(super) nvfp4_linear: Function<'m, 'ctx>,
+    pub(super) nvfp4_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) nvfp4_profile: crate::kernels::nvfp4_profile::Profile,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
     pub(super) gdn_qk_norm: Function<'m, 'ctx>,
@@ -201,6 +203,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let kv_fp8_decode = kv_fp8
             .then(|| get(kv_dtype::DECODE_KERNEL))
             .transpose()?;
+        let nvfp4_profile = crate::kernels::nvfp4_profile::current()?;
+        let nvfp4_prefill = match nvfp4_profile.schedule(16, 8, 64).kernel {
+            "nvfp4_linear" => None,
+            kernel => Some(get(kernel)?),
+        };
         let gdn_decode_schedule = gdn_decode_schedule::current()?;
         let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
             .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
@@ -233,6 +240,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_swiglu_schedule,
             nvfp4_swiglu_a16_selected: Cell::new(0),
             nvfp4_linear: get("nvfp4_linear")?,
+            nvfp4_prefill,
+            nvfp4_profile,
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get("causal_conv4_bf16")?,
             gdn_qk_norm: get("gdn_qk_norm")?,
