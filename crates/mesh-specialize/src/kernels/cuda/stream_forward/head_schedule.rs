@@ -1,8 +1,8 @@
 //! Process-fixed selector for the stream output-head projection.
 //!
-//! `gemv` is the default: the head runs through the ordinary FP8 projection path
-//! (the `fp8_a16_decode` GEMV under the A16 decode schedule). `mma` launches
-//! `fp8_a16_head_mma`, a port of NInfer's FP8 A16 sliced-K Tensor Core schedule
+//! `mma` is the default, matching NInfer's decode head. `gemv` runs the head
+//! through the ordinary FP8 projection path (the `fp8_a16_decode` GEMV under the
+//! A16 decode schedule). `mma` launches `fp8_a16_head_mma`, a port of NInfer's FP8 A16 sliced-K Tensor Core schedule
 //! for [248320, 5120] at T=1 (e31bc99, `shapes/n248320_k5120.cu`, `launch_tile<8>`).
 //! It sums the dot product in a different order (BF16 MMA fragments, a 16-way
 //! in-CTA split-K reduction), so its logits are not bit-identical to the GEMV.
@@ -70,8 +70,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("gemv") => Ok(Schedule::Gemv),
-        Some("mma") => Ok(Schedule::Mma),
+        Some("gemv") => Ok(Schedule::Gemv),
+        None | Some("mma") => Ok(Schedule::Mma),
         Some(other) => bail!("{ENV} must be gemv or mma (found {other:?})"),
     }
 }
@@ -101,8 +101,8 @@ mod tests {
     };
 
     #[test]
-    fn defaults_to_gemv_and_parses_mma() {
-        assert_eq!(parse(None).unwrap(), Schedule::Gemv);
+    fn defaults_to_mma_and_parses_gemv() {
+        assert_eq!(parse(None).unwrap(), Schedule::Mma);
         assert_eq!(parse(Some("gemv")).unwrap(), Schedule::Gemv);
         assert_eq!(parse(Some("mma")).unwrap(), Schedule::Mma);
         for schedule in [Schedule::Gemv, Schedule::Mma] {

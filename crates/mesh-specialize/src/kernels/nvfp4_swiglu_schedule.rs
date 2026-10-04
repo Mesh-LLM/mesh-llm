@@ -1,6 +1,6 @@
-//! Process-fixed opt-in selector for the stream NVFP4 gate/up + SwiGLU decode.
+//! Process-fixed selector for the stream NVFP4 gate/up + SwiGLU decode.
 //!
-//! `separate` keeps the NVFP4 activation quantize, the two gate/up projections and
+//! `a16` is the default, matching NInfer decode. `separate` keeps the NVFP4 activation quantize, the two gate/up projections and
 //! the SiLU product as distinct launches. `a16` replaces them for exact single-row
 //! decode with the fused `nvfp4_swiglu_a16` kernel, which reads the BF16 activation
 //! directly. That is an A16 arithmetic profile, not a bit-exact replacement.
@@ -45,8 +45,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("separate") => Ok(Schedule::Separate),
-        Some("a16") => Ok(Schedule::A16),
+        Some("separate") => Ok(Schedule::Separate),
+        None | Some("a16") => Ok(Schedule::A16),
         Some(other) => bail!("{ENV} must be separate or a16 (found {other:?})"),
     }
 }
@@ -68,8 +68,8 @@ mod tests {
     use super::{A16_KERNEL, Schedule, parse};
 
     #[test]
-    fn default_is_separate_and_explicit_values_parse() {
-        assert_eq!(parse(None).unwrap(), Schedule::Separate);
+    fn default_is_a16_and_explicit_values_parse() {
+        assert_eq!(parse(None).unwrap(), Schedule::A16);
         assert_eq!(parse(Some("separate")).unwrap(), Schedule::Separate);
         assert_eq!(parse(Some("a16")).unwrap(), Schedule::A16);
         assert_eq!(Schedule::Separate.name(), "separate");

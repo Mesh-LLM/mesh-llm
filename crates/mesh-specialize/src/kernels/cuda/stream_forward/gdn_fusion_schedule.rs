@@ -1,6 +1,6 @@
 //! Process-fixed selector for the stream GDN decode fusions.
 //!
-//! `separate` (the default) keeps the GDN input norm, the A/B projections, the gate
+//! `ninfer` (the default, matching NInfer decode) runs fused kernels; `separate` keeps the GDN input norm, the A/B projections, the gate
 //! launch, the QKV projection, and the causal convolution as distinct launches.
 //! `ninfer` runs NInfer's fused decode kernels (pin e31bc99) for single-row decode:
 //! `gdn_norm_gating_ninfer` (norm + both gating dots + gate arithmetic) and
@@ -39,8 +39,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("separate") => Ok(Schedule::Separate),
-        Some("ninfer") => Ok(Schedule::Ninfer),
+        Some("separate") => Ok(Schedule::Separate),
+        None | Some("ninfer") => Ok(Schedule::Ninfer),
         Some(other) => bail!("{ENV} must be separate or ninfer (found {other:?})"),
     }
 }
@@ -62,8 +62,8 @@ mod tests {
     use super::{Schedule, parse};
 
     #[test]
-    fn defaults_to_separate_and_parses_ninfer() {
-        assert_eq!(parse(None).unwrap(), Schedule::Separate);
+    fn defaults_to_ninfer_and_parses_separate() {
+        assert_eq!(parse(None).unwrap(), Schedule::Ninfer);
         assert_eq!(parse(Some("separate")).unwrap(), Schedule::Separate);
         assert_eq!(parse(Some("ninfer")).unwrap(), Schedule::Ninfer);
         for schedule in [Schedule::Separate, Schedule::Ninfer] {
