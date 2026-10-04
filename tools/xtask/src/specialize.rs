@@ -110,6 +110,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "feature-attention-check" => {
             probe::feature_attention(rest)
         }
+        [command, rest @ ..] if command == "feature-gdn-ninfer-check" => {
+            probe::feature_gdn_ninfer(rest)
+        }
         [command, rest @ ..] if command == "feature-gdn-replay-check" => {
             probe::feature_gdn_replay(rest)
         }

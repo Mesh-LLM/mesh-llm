@@ -279,6 +279,7 @@ pub(super) mod feature_graph_trial;
 
 mod fp8_projection_audit;
 
+pub(super) mod feature_gdn_ninfer_trial;
 pub(super) mod feature_gdn_replay_trial;
 
 pub(super) mod resident_recovery;
