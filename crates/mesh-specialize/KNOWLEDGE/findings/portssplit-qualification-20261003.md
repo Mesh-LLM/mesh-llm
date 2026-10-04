@@ -6,6 +6,8 @@ Status: quality gate PASS, whole-model memcheck and synccheck clean, whole-model
 
 With no `MESH_SPECIALIZE_*` variables set, the stream bench now selects stream execution, A16 FP8 decode, Ninfer GDN decode, split-decode attention, paired-FP64 A/B and PRMT NVFP4 decode. Teacher-forced scoring still runs legacy unless `MESH_SPECIALIZE_EXECUTION=stream` is set. Trial `perf-defaults-20261003-h` (evidence dir, script `perf-bench-20261003-h.sh`, xtask `88f4e1ba...`, PTX `6e709076...`) ran defaults against explicit portssplit, forward/reverse: decode 59.71/59.53 tok/s for both, prefill 306/328, and all 256 generated tokens identical at 106 and 512 inputs. Gates on the flip: macOS tests 461, host and Linux-target Clippy, no-console-print, Carrack native tests 746+26.
 
+Wide NVFP4 prefill (`nvfp4_prefill_wide`, 32x128 tiles, 256 threads, same ABI as `nvfp4_linear`) is now wired into the stream path and is the default NVFP4 profile (`MESH_SPECIALIZE_NVFP4_PROFILE=baseline` restores the old kernel). It is bit-exact. Trial `perf-wide-20261003-i` (xtask `baa46963...`) ran defaults against `wide-prefill`: prefill 306.2 -> 323.4 tok/s at 106 inputs and 328.2 -> 349.0 at 512, decode unchanged at 59.7/59.5, and every generated token identical. Trial `perf-widedefault-20261003-j` (xtask `7980ceb4...`, PTX `6e709076...`) confirms the default selects it: prefill 323.4/348.9, tokens identical to trial i. The gain is small because NVFP4 is about 12% of prefill time; `fp8_prefill_exact` is 46-56%. Gates: macOS tests 461, host and Linux-target Clippy, no-console-print, Carrack native tests 746+26.
+
 ## Stack
 
 Base: `MESH_SPECIALIZE_EXECUTION=stream AB_SCHEDULE=paired-fp64 NVFP4_DECODE_SCHEDULE=prmt STAGED_FP64_SCHEDULE=prefix-parallel-v2`.
