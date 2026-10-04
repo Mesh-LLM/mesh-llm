@@ -1,0 +1,16 @@
+defaults-story-128-r1 exit=0
+defres-story-128-r1 exit=0
+defprompt-story-128-r1 exit=0
+defboth-story-128-r1 exit=0
+defboth-story-128-r2 exit=0
+defprompt-story-128-r2 exit=0
+defres-story-128-r2 exit=0
+defaults-story-128-r2 exit=0
+defaults-pg19-512-r1 exit=0
+defres-pg19-512-r1 exit=0
+defprompt-pg19-512-r1 exit=0
+defboth-pg19-512-r1 exit=0
+defboth-pg19-512-r2 exit=0
+defprompt-pg19-512-r2 exit=0
+defres-pg19-512-r2 exit=0
+defaults-pg19-512-r2 exit=0

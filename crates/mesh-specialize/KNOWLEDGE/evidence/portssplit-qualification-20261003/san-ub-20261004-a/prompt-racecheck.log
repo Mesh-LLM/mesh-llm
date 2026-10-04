@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/san-ub-20261004-a/prompt-racecheck.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

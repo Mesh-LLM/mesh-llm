@@ -1,0 +1,325 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "all_passed": true,
+      "capacity": 76,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00016355514526367188,
+        "max_head_relative_l2": 0.00023636766703755957,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 0,
+      "rows": 9,
+      "timing": {
+        "event_ms": [
+          0.040383998304605484,
+          0.0387520007789135,
+          0.03968000039458275,
+          0.03868800029158592,
+          0.03779200091958046
+        ],
+        "median_event_ms": 0.0387520007789135,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 89,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00017064809799194336,
+        "max_head_relative_l2": 0.0002712697421887611,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 5,
+      "rows": 17,
+      "timing": {
+        "event_ms": [
+          0.03964800015091896,
+          0.04233599826693535,
+          0.03747199848294258,
+          0.039744000881910324,
+          0.03673600032925606
+        ],
+        "median_event_ms": 0.03964800015091896,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 131,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00016355514526367188,
+        "max_head_relative_l2": 0.000302256462630107,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 0,
+      "rows": 64,
+      "timing": {
+        "event_ms": [
+          0.040192000567913055,
+          0.040800001472234726,
+          0.040800001472234726,
+          0.03984000161290169,
+          0.04089599847793579
+        ],
+        "median_event_ms": 0.040800001472234726,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 195,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00007106363773345947,
+        "max_head_relative_l2": 0.00027970360496134075,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 63,
+      "rows": 65,
+      "timing": {
+        "event_ms": [
+          0.05475199967622757,
+          0.05584000051021576,
+          0.05411199852824211,
+          0.0551999993622303,
+          0.05523199960589409
+        ],
+        "median_event_ms": 0.0551999993622303,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 173,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00016355514526367188,
+        "max_head_relative_l2": 0.000302256462630107,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 0,
+      "rows": 106,
+      "timing": {
+        "event_ms": [
+          0.05475199967622757,
+          0.05369599908590317,
+          0.053119998425245285,
+          0.0541439987719059,
+          0.05523199960589409
+        ],
+        "median_event_ms": 0.0541439987719059,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 707,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00002541765570640564,
+        "max_head_relative_l2": 0.0002577731589782255,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 512,
+      "rows": 128,
+      "timing": {
+        "event_ms": [
+          0.18252800405025482,
+          0.18198400735855103,
+          0.1799039989709854,
+          0.18201600015163422,
+          0.18671999871730804
+        ],
+        "median_event_ms": 0.18201600015163422,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 1268,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.000020269304513931274,
+        "max_head_relative_l2": 0.0002588355029622266,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 1001,
+      "rows": 200,
+      "timing": {
+        "event_ms": [
+          0.31520000100135803,
+          0.31721600890159607,
+          0.3192000091075897,
+          0.31811198592185974,
+          0.31808000802993774
+        ],
+        "median_event_ms": 0.31808000802993774,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 579,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00016355514526367188,
+        "max_head_relative_l2": 0.000302256462630107,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 0,
+      "rows": 512,
+      "timing": {
+        "event_ms": [
+          0.1717119961977005,
+          0.16857600212097168,
+          0.1727679967880249,
+          0.1709119975566864,
+          0.16921600699424744
+        ],
+        "median_event_ms": 0.1709119975566864,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 1091,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00002541765570640564,
+        "max_head_relative_l2": 0.0002593564696293476,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 512,
+      "rows": 512,
+      "timing": {
+        "event_ms": [
+          0.4203200042247772,
+          0.4134719967842102,
+          0.42163199186325073,
+          0.42054399847984314,
+          0.423552006483078
+        ],
+        "median_event_ms": 0.42054399847984314,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    },
+    {
+      "all_passed": true,
+      "capacity": 175,
+      "fixed": {
+        "abs_budget": 9.999999747378752e-6,
+        "all_passed": true,
+        "component_failures": 0,
+        "guards_intact": true,
+        "head_l2_failures": 0,
+        "head_relative_l2_budget": 0.002,
+        "max_abs_error": 0.00016731023788452148,
+        "max_head_relative_l2": 0.00020245162810643758,
+        "rounding_failures": 0,
+        "value_relative_budget": 0.0020000000949949026
+      },
+      "inputs_unchanged": true,
+      "past": 31,
+      "rows": 77,
+      "timing": {
+        "event_ms": [
+          0.05648000165820122,
+          0.05523199960589409,
+          0.054976001381874084,
+          0.05398400127887726,
+          0.054016001522541046
+        ],
+        "median_event_ms": 0.054976001381874084,
+        "scope": "single kernel event time on synthetic inputs; not model prefill"
+      }
+    }
+  ],
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "dynamic_shared_bytes": 98304,
+  "kind": "experimental-ninfer-bf16-prompt-attention",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+  "ptx_sha256": "90e3166e37468150779f7b6b7fe5a33b11697dba2a32cbae37ce1de90c6406d3",
+  "resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 256,
+    "registers": 253,
+    "static_shared_bytes": 0
+  },
+  "scope": "synthetic operator correctness only; stream wiring, model quality and graph unqualified"
+}

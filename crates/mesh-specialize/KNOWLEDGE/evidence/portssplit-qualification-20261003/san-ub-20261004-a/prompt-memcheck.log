@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/san-ub-20261004-a/prompt-memcheck.json"
+}
+========= ERROR SUMMARY: 0 errors

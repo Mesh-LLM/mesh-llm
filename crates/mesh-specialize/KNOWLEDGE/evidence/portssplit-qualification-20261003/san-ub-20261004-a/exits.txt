@@ -1,0 +1,6 @@
+prompt-normal 0
+prompt-memcheck 0
+prompt-synccheck 0
+prompt-racecheck 0
+model-memcheck 0
+model-synccheck 0
