@@ -1,6 +1,6 @@
-//! Process-fixed GDN prefill scheduling. `recurrent` is the serial per-row
-//! recurrence and the default. `chunked` is an opt-in matrix-form schedule whose
-//! reassociated arithmetic is not bit-identical to the recurrence.
+//! Process-fixed GDN prefill scheduling. `chunked` is the default matrix-form
+//! schedule; its reassociated arithmetic is not bit-identical to the serial
+//! per-row recurrence, which `recurrent` selects explicitly.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
@@ -35,8 +35,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("recurrent") => Ok(Schedule::Recurrent),
-        Some("chunked") => Ok(Schedule::Chunked),
+        Some("recurrent") => Ok(Schedule::Recurrent),
+        None | Some("chunked") => Ok(Schedule::Chunked),
         _ => bail!("MESH_SPECIALIZE_GDN_PREFILL_SCHEDULE must be recurrent or chunked"),
     }
 }
@@ -60,8 +60,8 @@ mod tests {
     use super::{Schedule, parse};
 
     #[test]
-    fn defaults_to_recurrent_and_parses_chunked() {
-        assert_eq!(parse(None).unwrap(), Schedule::Recurrent);
+    fn defaults_to_chunked_and_parses_recurrent() {
+        assert_eq!(parse(None).unwrap(), Schedule::Chunked);
         assert_eq!(parse(Some("recurrent")).unwrap(), Schedule::Recurrent);
         assert_eq!(parse(Some("chunked")).unwrap(), Schedule::Chunked);
     }
