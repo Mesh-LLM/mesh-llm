@@ -1,0 +1,1769 @@
+{
+  "id": "pg19-512-r2",
+  "request_body": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "max_tokens": 256,
+    "messages": [
+      {
+        "content": "\n\n\n\nProduced by Suzanne Shell and the Online Distributed\nProofreading Team at http://www.pgdp.net (This file was\nproduced from images generously made available by The\nInternet Archive/American Libraries.)\n\n\n\n\n\n\n\n\n\nIN CAMP WITH A TIN SOLDIER.\n\n\n\n\n    IN CAMP WITH A TIN SOLDIER\n\n    BY\n    JOHN KENDRICK BANGS\n\n    ILLUSTRATED BY\n    E. M. ASHE\n\n    [Illustration]\n\n    NEW YORK\n    R. H. RUSSELL & SON\n    MDCCCXCII\n\n\n    COPYRIGHT, 1892.\n    BY JOHN KENDRICK BANGS.\n\n\n\n\n    TO\n    RUSSELL.\n\n\n\n\nCHAPTER I.\n\nTHE START.\n\n\n\"Br-r-r-rub-a-dub-dub! Br-r-r-rub-a-dub-a-dub-dub!\nBr-r-r-rub-adub-dub-a-dub-dub-a-dub-dub!\"\n\n\"What's that?\" cried Jimmieboy, rising from his pillow on the nursery\ncouch, and looking about him, his eyes wide open with astonishment.\n\n\"What's what?\" asked mamma, who was sitting near at hand, knitting a\npair of socks for a small boy she knew who would shortly want them to\nkeep his feet warm when he went off coasting with his papa.\n\n\"I thought I heard soldiers going by,\" returned Jimmieboy, climbing up\non the window-sill and gazing anxiously up and down the street. \"There\nwere drums playing.\"\n\n\"I didn't hear them,\" said mamma. \"I guess you imagined it. Better lie\ndown again, Jimmieboy, and rest. You will be very tired when papa gets\nhome, and you know if you are tired you'll have to go to bed instead of\ntaking supper with him, and that would be too bad on his birthday.\"\n\n\"Is papa really going to have a birthday to-day?\" queried the little\nfellow. \"And a cake with candles in it?\"\n\n\"Yes,\" answered mamma. \"Two cakes with candles on them, I think,\" she\nadded.\n\n\"What's he to have two cakes for? I had only one,\" said Jimmieboy.\n\n\"One cake wouldn't be big enough to hold all the candles,\" mamma\nanswered.\n\nSummarize the passage above in detail, then list every named character.",
+        "role": "user"
+      }
+    ],
+    "model": "qwen3.8-27b",
+    "seed": 1393,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "temperature": 0
+  },
+  "start_unix_ms": 1791168619932,
+  "elapsed_ms": 1354.378603,
+  "observation": {
+    "first_visible_ms": 51.862065,
+    "total_ms": 1354.372105,
+    "usage": {
+      "completion_tokens": 256,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 512,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 768
+    },
+    "timings": {
+      "cache_n": 0,
+      "draft_n": 323,
+      "draft_n_accepted": 174,
+      "predicted_ms": 1302.246676,
+      "predicted_n": 256,
+      "predicted_per_second": 195.8154355081648,
+      "predicted_per_token_ms": 5.106849709803922,
+      "prompt_ms": 51.011645,
+      "prompt_n": 512,
+      "prompt_per_second": 10036.92392197899,
+      "prompt_per_token_ms": 0.099632119140625
+    },
+    "finish_reason": "length",
+    "records": [
+      {
+        "elapsed_ms": 41.453511999999996,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "",
+                "role": "assistant"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 51.862065,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "###"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 68.10906899999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " Detailed Summary\n\n"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 84.42072300000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "The passage begins with a"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 100.46583100000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " production note indicating"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 116.567118,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " that the text was created"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 132.564752,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " by Suzanne Shell and the"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 148.592421,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " Online Distributed Proofreading Team"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 164.63145400000002,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": ", sourced"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 180.658674,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " from images provided"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 196.69046,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " by The"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 212.722202,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " Internet Archive/A"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 228.751854,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "merican"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 244.78177100000002,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " Libraries. It"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 260.846202,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " then presents the title page"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 276.858026,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " for"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 292.914338,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " the book *In Camp"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 308.968839,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " with a Tin Soldier*"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 324.998511,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " by John Kendrick Bangs"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 341.084615,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": ", illustrated by E."
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 357.106601,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " M. Ashe"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 373.1573,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": ", published"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 389.236971,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " in New York by"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 405.29639499999996,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " R. H. Russell"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 421.369964,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " & Son"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 437.456963,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " in 189"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 453.563783,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "2 (MDCCCXC"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 469.640791,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "II). The copyright"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 485.70632600000005,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " is held"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 501.779599,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " by John Kendrick Bangs"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 517.854959,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": ", and the book is"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 533.9177619999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " dedicated to \""
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 549.9596879999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "Russell.\"\n\nChapter"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 566.073929,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " I,"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 582.546932,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " titled \"The Start,\""
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 598.575294,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " opens with the"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 614.681419,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " sound of drums"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 630.7292279999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " playing"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 646.7804590000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " (\""
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 662.8559720000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "Br-r-r-r"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 678.943798,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "ub-a-dub-d"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 694.997122,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "ub...\")."
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 711.064157,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " A"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 727.199637,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " young boy named Jimmie"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 743.224046,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "boy wakes"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 759.279169,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " up on"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 775.309681,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " his nursery"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 791.4184349999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " couch, startled and"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 807.473617,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " wide"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 823.563813,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "-eyed, believing"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 839.572333,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " he hears"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 855.702105,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " soldiers passing"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 871.731952,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " by. He climbs"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 887.831805,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " onto"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 903.8511940000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " the window sill to look"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 919.993301,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " outside anx"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 936.013855,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "iously. His"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 952.1067290000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " mother, who"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 968.145842,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " is nearby"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 984.251305,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " knitting socks"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1000.302249,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " for a small boy she"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1016.4574500000001,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " knows ("
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1032.43646,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "who will soon"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1048.549437,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " go"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1064.572756,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " coasting with his father"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1081.049031,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "), tells"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1097.081225,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " him she"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1113.171932,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " did"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1129.253829,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " not hear any"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1145.293187,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " drums and suggests"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1161.3874,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " he imagined it. She"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1177.467007,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " advises him to lie"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1193.51413,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " back"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1209.571549,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " down and rest because"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1225.644835,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " he will"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1241.70523,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " be tired"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1257.7606079999998,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " when his"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1273.8006189999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " father returns home"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1289.901752,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": ". She"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1305.91955,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " explains"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1322.0204469999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " that if he is too"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1338.069052,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " tired, he will"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1354.126916,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " have to go to"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1354.212191,
+        "data": {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "length",
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 1354.293461,
+        "data": {
+          "choices": [],
+          "created": 1791168619,
+          "id": "chatcmpl-a6b3f41f02dc4de4",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "timings": {
+            "cache_n": 0,
+            "draft_n": 323,
+            "draft_n_accepted": 174,
+            "predicted_ms": 1302.246676,
+            "predicted_n": 256,
+            "predicted_per_second": 195.8154355081648,
+            "predicted_per_token_ms": 5.106849709803922,
+            "prompt_ms": 51.011645,
+            "prompt_n": 512,
+            "prompt_per_second": 10036.92392197899,
+            "prompt_per_token_ms": 0.099632119140625
+          },
+          "usage": {
+            "completion_tokens": 256,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_tokens": 512,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 768
+          }
+        }
+      }
+    ]
+  },
+  "error": null
+}

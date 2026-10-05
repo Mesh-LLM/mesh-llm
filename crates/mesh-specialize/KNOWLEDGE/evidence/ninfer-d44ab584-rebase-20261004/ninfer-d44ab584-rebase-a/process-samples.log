@@ -1,0 +1,227 @@
+2026-10-04T22:49:05-04:00
+0 %, 935 MiB, 195 MHz, 405 MHz, 5.49 W, 29
+0 %, 17 MiB, 210 MHz, 405 MHz, 27.21 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+ 22:49:05 up 11 days,  6:40,  6 users,  load average: 1.52, 0.77, 0.44
+2026-10-04T22:49:07-04:00
+22 %, 20872 MiB, 2542 MHz, 13801 MHz, 53.80 W, 30
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.08 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 19932 MiB
+ 22:49:07 up 11 days,  6:40,  6 users,  load average: 1.71, 0.82, 0.46
+2026-10-04T22:49:09-04:00
+0 %, 23830 MiB, 2557 MHz, 13801 MHz, 54.87 W, 30
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.08 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22890 MiB
+ 22:49:09 up 11 days,  6:40,  6 users,  load average: 1.71, 0.82, 0.46
+2026-10-04T22:49:11-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 466.97 W, 39
+1 %, 17 MiB, 210 MHz, 405 MHz, 22.02 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:12 up 11 days,  6:40,  6 users,  load average: 1.74, 0.84, 0.47
+2026-10-04T22:49:14-04:00
+91 %, 23834 MiB, 2887 MHz, 13801 MHz, 467.82 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.78 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:14 up 11 days,  6:40,  6 users,  load average: 1.74, 0.84, 0.47
+2026-10-04T22:49:16-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 468.12 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.85 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:16 up 11 days,  6:40,  6 users,  load average: 1.74, 0.84, 0.47
+2026-10-04T22:49:18-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 473.30 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.89 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:18 up 11 days,  6:40,  6 users,  load average: 1.68, 0.84, 0.47
+2026-10-04T22:49:20-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 468.99 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 27.06 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:20 up 11 days,  6:40,  6 users,  load average: 1.68, 0.84, 0.47
+2026-10-04T22:49:22-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 468.32 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.93 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:22 up 11 days,  6:40,  6 users,  load average: 1.62, 0.85, 0.48
+2026-10-04T22:49:24-04:00
+100 %, 23834 MiB, 2565 MHz, 13801 MHz, 518.26 W, 48
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.80 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:24 up 11 days,  6:40,  6 users,  load average: 1.62, 0.85, 0.48
+2026-10-04T22:49:26-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 466.65 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.83 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:26 up 11 days,  6:40,  6 users,  load average: 1.62, 0.85, 0.48
+2026-10-04T22:49:28-04:00
+100 %, 23834 MiB, 2565 MHz, 13801 MHz, 507.92 W, 48
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.50 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:28 up 11 days,  6:40,  6 users,  load average: 1.57, 0.85, 0.48
+2026-10-04T22:49:30-04:00
+100 %, 23834 MiB, 2707 MHz, 13801 MHz, 597.36 W, 49
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.96 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:30 up 11 days,  6:40,  6 users,  load average: 1.57, 0.85, 0.48
+2026-10-04T22:49:32-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 461.07 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.89 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:32 up 11 days,  6:40,  6 users,  load average: 1.53, 0.85, 0.48
+2026-10-04T22:49:34-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 460.95 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 27.27 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:34 up 11 days,  6:40,  6 users,  load average: 1.53, 0.85, 0.48
+2026-10-04T22:49:36-04:00
+100 %, 23834 MiB, 2655 MHz, 13801 MHz, 597.16 W, 48
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.04 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:36 up 11 days,  6:40,  6 users,  load average: 1.53, 0.85, 0.48
+2026-10-04T22:49:38-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 518.24 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.81 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:38 up 11 days,  6:40,  6 users,  load average: 1.48, 0.86, 0.48
+2026-10-04T22:49:40-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 461.37 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 23.26 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:40 up 11 days,  6:40,  6 users,  load average: 1.48, 0.86, 0.48
+2026-10-04T22:49:42-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 497.92 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.83 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:43 up 11 days,  6:40,  6 users,  load average: 1.45, 0.86, 0.49
+2026-10-04T22:49:45-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 467.28 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.76 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:45 up 11 days,  6:40,  6 users,  load average: 1.45, 0.86, 0.49
+2026-10-04T22:49:47-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 469.22 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.99 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:47 up 11 days,  6:40,  6 users,  load average: 1.41, 0.86, 0.49
+2026-10-04T22:49:49-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 468.93 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 27.31 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:49 up 11 days,  6:40,  6 users,  load average: 1.41, 0.86, 0.49
+2026-10-04T22:49:51-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 469.52 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.97 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:51 up 11 days,  6:40,  6 users,  load average: 1.41, 0.86, 0.49
+2026-10-04T22:49:53-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 470.24 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.81 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:53 up 11 days,  6:40,  6 users,  load average: 1.38, 0.86, 0.49
+2026-10-04T22:49:55-04:00
+100 %, 23834 MiB, 2887 MHz, 13801 MHz, 469.49 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 23.80 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450211, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22894 MiB
+ 22:49:55 up 11 days,  6:40,  6 users,  load average: 1.38, 0.86, 0.49
+2026-10-04T22:49:57-04:00
+21 %, 21644 MiB, 2925 MHz, 13801 MHz, 69.00 W, 32
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.66 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 20704 MiB
+ 22:49:57 up 11 days,  6:41,  6 users,  load average: 1.35, 0.87, 0.50
+2026-10-04T22:49:59-04:00
+20 %, 21644 MiB, 2542 MHz, 13801 MHz, 53.94 W, 31
+0 %, 17 MiB, 210 MHz, 405 MHz, 20.98 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 20704 MiB
+ 22:49:59 up 11 days,  6:41,  6 users,  load average: 1.35, 0.87, 0.50
+2026-10-04T22:50:01-04:00
+100 %, 23712 MiB, 2782 MHz, 13801 MHz, 179.05 W, 38
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.29 W, 26
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22772 MiB
+ 22:50:01 up 11 days,  6:41,  6 users,  load average: 1.35, 0.87, 0.50
+2026-10-04T22:50:03-04:00
+100 %, 23712 MiB, 2872 MHz, 13801 MHz, 471.15 W, 40
+0 %, 17 MiB, 210 MHz, 405 MHz, 28.00 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22772 MiB
+ 22:50:03 up 11 days,  6:41,  6 users,  load average: 1.48, 0.90, 0.51
+2026-10-04T22:50:05-04:00
+100 %, 23712 MiB, 2872 MHz, 13801 MHz, 472.60 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.53 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22772 MiB
+ 22:50:05 up 11 days,  6:41,  6 users,  load average: 1.48, 0.90, 0.51
+2026-10-04T22:50:07-04:00
+100 %, 23714 MiB, 2505 MHz, 13801 MHz, 543.50 W, 48
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.31 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:07 up 11 days,  6:41,  6 users,  load average: 1.44, 0.90, 0.51
+2026-10-04T22:50:09-04:00
+100 %, 23714 MiB, 2505 MHz, 13801 MHz, 536.02 W, 48
+0 %, 17 MiB, 210 MHz, 405 MHz, 24.53 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:09 up 11 days,  6:41,  6 users,  load average: 1.44, 0.90, 0.51
+2026-10-04T22:50:11-04:00
+100 %, 23714 MiB, 2760 MHz, 13801 MHz, 575.40 W, 42
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.79 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:12 up 11 days,  6:41,  6 users,  load average: 1.44, 0.90, 0.51
+2026-10-04T22:50:14-04:00
+100 %, 23714 MiB, 2535 MHz, 13801 MHz, 611.14 W, 50
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.04 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:14 up 11 days,  6:41,  6 users,  load average: 1.40, 0.91, 0.52
+2026-10-04T22:50:16-04:00
+100 %, 23714 MiB, 2857 MHz, 13801 MHz, 564.18 W, 42
+0 %, 17 MiB, 210 MHz, 405 MHz, 21.98 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:16 up 11 days,  6:41,  6 users,  load average: 1.40, 0.91, 0.52
+2026-10-04T22:50:18-04:00
+100 %, 23714 MiB, 2872 MHz, 13801 MHz, 529.16 W, 42
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.68 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:18 up 11 days,  6:41,  6 users,  load average: 1.37, 0.91, 0.52
+2026-10-04T22:50:20-04:00
+100 %, 23714 MiB, 2872 MHz, 13801 MHz, 475.02 W, 41
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.08 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:20 up 11 days,  6:41,  6 users,  load average: 1.37, 0.91, 0.52
+2026-10-04T22:50:22-04:00
+100 %, 23714 MiB, 2872 MHz, 13801 MHz, 473.86 W, 42
+0 %, 17 MiB, 210 MHz, 405 MHz, 22.14 W, 27
+223957, /home/ndizazzo/.local/share/battlecity-3d-worker/ComfyUI/.venv/bin/python, 498 MiB
+450932, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 22774 MiB
+ 22:50:22 up 11 days,  6:41,  6 users,  load average: 1.34, 0.91, 0.52

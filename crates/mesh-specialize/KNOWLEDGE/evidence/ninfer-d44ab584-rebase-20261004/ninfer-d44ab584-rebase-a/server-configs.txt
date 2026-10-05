@@ -1,0 +1,2 @@
+mtp0-bf16 --kv-dtype bf16
+mtp4-fp8 --kv-dtype fp8 --spec mtp --draft-tokens 4 --lm-head-draft

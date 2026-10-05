@@ -1,0 +1,4 @@
+c2c9c7e625270a102c75779fafb7ceb6e11ef493d6b72b152bbd84669ec6050d  /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve
+b6b5dfc7eacf56451735d1434697ed3f22dd4868dcadeec30279f5bd5e04d680  /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-perplexity
+74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82  /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
+79dec8704eb7bf4451a603387163cee17ff766ab747b110580cef6876150686b  /home/ndizazzo/dev/mesh/mesh-llm/target/release/xtask
