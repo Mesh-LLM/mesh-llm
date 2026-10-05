@@ -2,9 +2,9 @@
 
 Status: default since 2026-10-05. Built PTX 8a403edb (0 `.local` in all four kernels). On Carrack,
 speculative decode with the native MTP draft keeps `verify_argmax_chain_equal` true in every run and now
-beats plain decode at three of four points. Ordinary 2..=5-row forwards also take this path. NInfer's SIMT
-A16 kernels for M=2..4 are not ported yet; sliced-K is used for all of 2..=5. No standalone oracle check
-or sanitizer run on these kernels yet.
+beats plain decode at three of four points. Ordinary 2..=5-row forwards also take this path. Those results
+predate the FP8 SIMT M=2..4 port (see "SIMT M=2..4 port"), which is now default and replaces sliced-K for FP8
+at 2..=4 rows. No standalone oracle check or sanitizer run on these kernels yet.
 
 ## GPU results (2026-10-05)
 
@@ -92,6 +92,47 @@ disjoint). Both run only under `ninfer`; `baseline` plans are untouched. `ninfer
 the generic NVFP4 path after the SwiGLU fuse was refused), `handles_resolved`. Counts are host decisions,
 not GPU launches.
 
+## SIMT M=2..4 port
+
+Default since 2026-10-05 (built, GPU-run; see "SIMT GPU results"). `kernels/nvptx/a16_verify/simt.rs` ports `fp8_a16_simt_kernel`
+(`linear/fp8/fp8_a16_simt.cuh:48-250`, unpaired identity finish `:228-249`) as eight exact-token
+entries. Every instance has 8 warps, one accumulator chain, phase unroll 1 and one token tile, and
+`row_begin = block * 8 * R + warp * R`. Per `32 * V`-value K phase, each lane loads `V` E4M3 codes
+for each of its `R` rows and `V` BF16 activations for each token. Token-packed entries load the
+activations from global memory; shared-phase entries stage the phase into static shared memory
+between two CTA barriers. The pair loop then decodes each row's E4M3 pair and, for each token and
+row, applies `fma(w.x, a.x)` then `fma(w.y, a.y)` to the single chain. The finish adds the chain to
+`0`, runs a down-shuffle warp reduction (16..1), multiplies once by the BF16 row scale, and stores
+token-major BF16 plus an FP32 raw plane, the same ABI as `fp8_a16_small_t_*`. Accumulators are
+`[[f32; T]; 2]` indexed only by unrolled constant-trip loops.
+
+Host: `verify_schedule::simt_fp8` maps `(K, N, T)` to the instance NInfer runs, recognizing the
+joined parent by the split matrix's channel count. `admit_fp8` tries it first for 2..=4 rows. 5 rows
+and unlisted 2..=4 shapes keep the sliced-K admission, and `baseline` admits nothing.
+
+| Stream site (N x K) | T=2 | T=3 | T=4 | NInfer source |
+| --- | --- | --- | --- | --- |
+| GDN qkv 10240, z 6144 (x 5120) | `r2v16s_t2` | `r2v16s_t3` | `r2v16s_t4` | `gdn_input_proj/fp8/fp8_gdn_input_matrix.cu:17-28,59-61`; same schedule as `fp8_gdn_conv_fused.cu:42-47` |
+| attention q+gate 12288, k/v 1024 (x 5120) | `r2v16p_t2` | `r2v16s_t3` | `r2v16s_t4` | `attn_input_proj/fp8/fp8_attn_input_small_t.cu:21-29` (A16 path) |
+| FP8 MLP gate/up 17408 (x 5120) | `r2v16s_t2` | `r2v16s_t3` | `r2v8p_t4` | `linear_swiglu/fp8/fp8_linear_swiglu_a16.cu:23-29` (A16 path) |
+| attn/GDN out, FP8 MLP down (5120 x 6144 / 17408) | `r1v16p_t2` | `r1v16p_t3` | `r1v16p_t4` | `linear_add/fp8/fp8_linear_add_a16.cu:20-29`, `fp8_linear_add_plan.cpp:35` |
+| head 248320 x 5120 | sliced-K | sliced-K | sliced-K | `linear/fp8/shapes/n248320_k5120.cu:22-27` (no SIMT) |
+
+Remaining differences from NInfer: the stream computes the attention q+gate and k/v matrices
+separately (NInfer runs one [14336,5120] parent). That is the same per-row arithmetic over a different
+row partition. The FP8 SwiGLU here is unpaired (gate and up are separate launches followed by the
+existing SiLU product launch, not `Fp8SwiGluRows`). Linear-add sites store the projection, and the
+residual add stays a separate launch, so the NInfer fused epilogue `fma(total, scale, residual)` is
+not reproduced. NInfer's AllowA8 policy runs A8 for attention input at T>=5 and FP8 SwiGLU at T=3..4.
+The stream uses the A16 SIMT kernels there, which are NInfer's `A16Only` choice. NVFP4 is unchanged:
+NInfer's NVFP4 down 2..=5 and SwiGLU T=2 SIMT (`nvfp4_linear_add_small_t.cu`,
+`nvfp4_linear_swiglu_small_t.cu:26-39`) read the M128x4 scale swizzle and are not ported. Numerics
+differ from sliced-K: one FP32 chain per lane in K order plus a warp tree, instead of BF16 MMA fragments
+with an in-CTA split-K. Values are expected to agree within FP32 accumulation error but are not
+bit-identical.
+
+Report: `report["verify_schedule"]["selected_fp8_simt"]` holds per-entry host selection counts.
+
 ## Untested / next steps
 
 1. Build (host and NVPTX), inspect PTX for `.local` depots and registers: W16 entry has 512 threads, so
@@ -101,3 +142,21 @@ not GPU launches.
 3. Whole-model: `MESH_SPECIALIZE_VERIFY_SCHEDULE=ninfer` verify-check for token equality, then verify-forward
    timing against the 40-60 ms baseline. No timing is claimed here.
 4. If sliced-K at 2..=4 rows loses to the baseline, port NInfer's SIMT small-T kernels.
+
+## SIMT GPU results (2026-10-05)
+
+PTX `0cd1f4ca`, all eight SIMT entries 0 `.local` after replacing loop-indexed accumulators with
+const-generic pair/token/row steps (the first build spilled 34-165 local refs per entry). xtask
+`253f757b`, Carrack native tests 840+27 pass. Trial `spec-simt-20261005-l`
+(`evidence/stream-verify-simt-20261005/`), no MESH_SPECIALIZE env, 256 outputs:
+
+| Prompt | Depth | Accepted | Plain tok/s | Spec tok/s SIMT | Spec tok/s sliced-K (graph auto) |
+|---|---|---|---|---|---|
+| story-128 | 1 | 100/155 | 62.37 | 64.89 | 66.51 |
+| story-128 | 4 | 138/465 | 62.35 | 58.55 | 58.86 |
+| pg19-512 | 1 | 118/136 | 62.20 | 73.59 | 73.48 |
+| pg19-512 | 4 | 177/309 | 62.21 | 88.15 | 88.52 |
+
+`all_passed` and `verify_argmax_chain_equal` hold in every run and `selected_fp8_simt` is nonzero.
+Net -2.4% to +0.1% against the sliced-K default. Kept as default because NInfer runs SIMT at
+M=2..4; tuning against `fp8_a16_simt.cuh` is the next step. No oracle check or sanitizer run yet.
