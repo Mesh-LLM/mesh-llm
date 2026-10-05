@@ -176,3 +176,114 @@ Reading:
 - Next fixes, in order: run verify rows through the decode-row kernels or a
   graph so M=2..5 cost near one M=1 forward; replace snapshot+replay with
   Ninfer record+fold rollback; decide the equivalence definition.
+
+## Increment 3 (record+fold rollback)
+
+Status: built and GPU-run 2026-10-05; results in "Increment 3 GPU results"
+below. No admission.
+
+### Design
+
+Snapshot+restore+replay is replaced by NInfer's record+fold. The default loop
+now never re-runs target rows after a partial accept.
+
+- `StreamForward::enable_gdn_record` allocates one device buffer
+  (`stream_forward/gdn_record.rs`). Per GDN layer it holds the pre-verify
+  recurrent state and conv history, the per-row Q-normalized key `[5, kh, w]`
+  f32, decay `[5, vh]` f32, raw projected QKV `[5, channels]` BF16 (the conv
+  input; this is what the history is rebuilt from) and the update deltas
+  `[5, vh, w]` f32. One shared scratch (state copy, BF16 out, f32 raw) is reused
+  by every layer.
+- `forward_verify_recorded` is `forward_verify` plus, in each GDN layer, stream
+  copies of the pre-state/history and key/decay/QKV, a copy of the pre-state to
+  scratch, and one `gdn_recurrent_record` launch over the scratch copy. The
+  layer's own recurrence (chunked or serial) still runs unchanged on the
+  persistent state, so verify tokens and the committed verify state are the same
+  as without recording. The decode graph is never used for verify.
+- `fold_gdn(session, a+1)`: per GDN layer, copy pre-state to the persistent
+  recurrent region, `gdn_replay_state` over the first `a+1` rows, and rebuild
+  the 3-row conv history as the last three rows of `[old(3), qkv(a+1)]`. Then
+  `Cursor::rewind(base + a + 1)`. K/V rows past the cursor are never read.
+  `plan_fold` rejects a missing record, a different session, rows outside
+  `1..=recorded`, and a moved cursor. Any other forward clears the record.
+- Full accept (`a == k`) keeps the verify state; no fold.
+- The draft teacher still reads `export_hidden(0, a+1)` from the verify forward
+  (rows are causal, and fold does not touch `hidden`).
+- The snapshot module is kept only for the `qwen-stream-verify-check` comparison
+  path; the speculative loop does not use it.
+
+### Report (speculative loop)
+
+`rollback: "fold"`, `increment: 3`. Gated: `verify_argmax_chain_equal` (every
+accepted proposal equals its verify row and the bonus equals verify row `a`) and
+`cursors_equal`; `all_passed` is their conjunction. Reported only:
+`tokens_equal_to_greedy` / `tokens_equal`, `first_divergence_from_greedy`.
+Acceptance now carries `fold_rows` and `verify_chain_mismatched_rounds`;
+`replay_rows` and `replay_token_mismatches` are gone. Phase seconds are
+`draft, verify, fold, teacher`; `timing.gdn_record_bytes` is the record size.
+
+### Fold equivalence check
+
+`qwen-stream-verify-check` runs, per accepted count, a `fold` case: recorded
+verify of the same input on a fork, fold `a+1` rows, and compare with a fork that
+ran a fresh forward of exactly `[pending, g1..ga]` (M=1 for one row, otherwise
+`forward_verify`). GDN, committed K/V, other regions and cursor must be bytewise
+equal. It is part of each case's `passed`. Meaningful only under the
+row-invariant exact profile used in `vrun-exact.sh`
+(`GDN_PREFILL_SCHEDULE=recurrent`).
+
+### Numerics
+
+- Record and replay reuse the existing explicit `mul/add/sub.rn.f32` kernels in
+  `gdn_replay.rs` with the `gdn_recurrent` operation order, so under the serial
+  recurrence the folded state is expected to be bitwise equal to the state a
+  fresh forward of the accepted rows leaves. Expected, not measured.
+- Under the default chunked prefill GDN, the verify forward's state is a
+  matrix-form reassociation and is not bit-identical to the serial recurrence.
+  The folded state is the serial one, so folded state bytes differ from what the
+  default verify forward would have left for the same rows. Defining
+  correctness as the verify-row argmax chain (user decision) accepts this.
+- Conv history uses raw projected QKV copies: exact data movement.
+- Deltas come from the unmodified (pre-conv-SiLU consumed) `g.conv[1]` values
+  and gate outputs of the actual verify forward.
+
+### Unverified
+
+Compilation; the fold check on GPU; tokens/s versus increment 2; that the record
+launch and per-layer copies cost less than the replay forward they replace
+(about 48 GDN layers x 7 stream copies and one launch per verify); the
+nonfinite-input contract of the replay kernels (host validation of finite deltas
+is not added on this path); behavior with `GDN_FUSION_SCHEDULE=ninfer` (fused
+paths are M=1 only and verify rows are >=2, so they should not apply).
+
+### CLI
+
+    xtask specialize qwen-native-mtp-stream-spec --artifact P --tokens IDS --depth 1|4 --output-tokens N --ptx P --device N --output NEW_FILE
+    xtask specialize qwen-stream-verify-check --artifact P --tokens IDS --depth 4 --ptx P --device N --output NEW_FILE
+
+Run the check with the `vrun-exact.sh` environment for the bitwise fold gate.
+
+## Increment 3 GPU results (2026-10-05)
+
+Build: xtask `260f2a31`, PTX `5ab84735` (no new PTX), Carrack native tests
+825+27 pass. Evidence: `evidence/stream-fold-20261005/`.
+
+Exact row-invariant profile (`verify-fold-exact-20261005-c`, story-128,
+depth 4): fold after every accept count 0-4 is byte-equal to a fresh forward of
+the accepted rows (GDN, KV, other state, cursor). Record buffers 170,102,784 B.
+
+Default stack (`spec-fold-20261005-b`, 256 outputs). Correctness follows the
+NInfer definition: accepted tokens equal the verify forward's own argmax chain.
+
+| Prompt | Depth | Chain equal | Greedy divergence | Accepted / drafted | Plain tok/s | Speculative tok/s |
+|---|---|---|---|---|---|---|
+| story-128 | 1 | yes | 8 | 110/144 (0.76) | 62.32 | 36.60 |
+| story-128 | 4 | yes | 8 | 147/430 (0.34) | 62.33 | 24.82 |
+| pg19-512 | 1 | yes | 14 | 116/138 (0.84) | 62.17 | 38.19 |
+| pg19-512 | 4 | yes | 114 | 178/305 (0.58) | 62.18 | 35.13 |
+
+Fold removed the replay forwards and the token mismatches. Speculation is
+still 39-60% slower than plain decode because each multi-row verify forward
+costs far more than one M=1 forward, and draft depth 4 acceptance is low.
+Next: make M=2..5 verify close to one decode forward (decode-row kernels in a
+graph), then score the speculative outputs under the quality gate.
