@@ -28,6 +28,7 @@ mod functions;
 mod gdn_chunked;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
+mod gdn_snapshot;
 mod graph_check;
 pub(super) mod graph_decode;
 mod graph_drain;
@@ -45,6 +46,8 @@ mod prompt_attention;
 mod prompt_attention_schedule;
 mod split_attention;
 mod staged_attention;
+mod verify;
+pub(in crate::kernels) mod verify_check;
 mod weights;
 
 use super::{
@@ -72,11 +75,11 @@ use kv_fp8::KvFp8;
 use layers::Step;
 use ops::Enqueue;
 use plan::ArenaPlan;
-use program::{Shapes, Slots, forward_program_with};
+use program::{SELECTION_BYTES, Shapes, Slots, forward_program_with};
 use serde_json::{Value, json};
 use split_attention::SplitAttention;
 use staged_attention::StagedAttention;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use weights::{Block, ModelWeights};
 
 const ROPE_CHUNK_ROWS: usize = 2048;
@@ -106,6 +109,17 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     stream_max_rows: usize,
     arena_bytes: usize,
     peak_live_bytes: usize,
+    /// Rows of the last successful eager-or-graph forward; 0 after a failure.
+    completed_rows: Cell<usize>,
+}
+
+/// Which head a forward enqueues after the last layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Head {
+    /// Prefill and decode: the last row into record 0.
+    Last,
+    /// Verify: every row `r` into record `r`.
+    EveryRow,
 }
 
 /// Selected token, committed cursor, and optional diagnostic logits.
@@ -231,6 +245,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             stream_max_rows,
             arena_bytes: plan.total_bytes,
             peak_live_bytes: plan.peak_live_bytes,
+            completed_rows: Cell::new(0),
         })
     }
 
@@ -291,6 +306,29 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         session: &mut Session<'_>,
         return_logits: bool,
     ) -> Result<StreamOutput> {
+        let ((token, logits), past) = self.execute(tokens, session, Head::Last, |forward| {
+            let token = forward.read_selection()?;
+            let logits = return_logits
+                .then(|| forward.download_logits())
+                .transpose()?;
+            Ok((token, logits))
+        })?;
+        Ok(StreamOutput {
+            token,
+            past,
+            logits,
+        })
+    }
+
+    /// Validate, enqueue and synchronize one forward, run `read` on the completed
+    /// arena, then commit. Only `Head::Last` M=1 forwards may use the decode graph.
+    fn execute<T>(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+        head: Head,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(T, usize)> {
         let rows = tokens.len();
         ensure!(
             (1..=self.max_rows).contains(&rows),
@@ -316,6 +354,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "stream forward positions exceed the precomputed RoPE capacity"
         );
         let token_bytes: Vec<u8> = tokens.iter().flat_map(|id| id.to_le_bytes()).collect();
+        self.completed_rows.set(0);
         let transaction = session.cursor.begin(rows)?;
         let step = Step {
             rows,
@@ -342,11 +381,15 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 kv.bind(&session.state, w, &step)?;
             }
         }
-        if let Some(graph) = self.decode_graph.as_ref().filter(|_| rows == 1) {
+        if let Some(graph) = self
+            .decode_graph
+            .as_ref()
+            .filter(|_| rows == 1 && head == Head::Last)
+        {
             self.forward_graph(graph, tokens[0], &session.state, &step)?;
         } else {
             let active = self.stream.enter()?;
-            let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step);
+            let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step, head);
             let synchronized = active.synchronize();
             drop(active);
             complete(enqueued, synchronized)?;
@@ -354,14 +397,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(kv) = &self.kv_fp8 {
             kv.check_encode_status(&session.state, self.attention_weights(), &step)?;
         }
-        let token = self.read_selection()?;
-        let logits = return_logits.then(|| self.download_logits()).transpose()?;
-        let past = transaction.commit();
-        Ok(StreamOutput {
-            token,
-            past,
-            logits,
-        })
+        let value = read(self)?;
+        self.completed_rows.set(rows);
+        Ok((value, transaction.commit()))
     }
 
     fn enqueue(
@@ -370,6 +408,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         tokens: &[u8],
         state: &ResidentState<'_>,
         step: &Step,
+        head: Head,
     ) -> Result<()> {
         ensure!(
             tokens.len() <= self.max_rows * 4,
@@ -378,10 +417,23 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // SAFETY: The token slot lies in the owned arena with max_rows*4 bytes; the
         // previous forward synchronized this stream and no other stream uses the arena.
         unsafe { active.copy_from_host(self.slots.tokens, tokens)? };
-        self.enqueue_layers(active, state, step, None)
+        self.enqueue_body(active, state, step, None)?;
+        self.enqueue_head(active, step.rows, head)
     }
 
     fn enqueue_layers(
+        &self,
+        active: &ActiveStream<'_, 'ctx>,
+        state: &ResidentState<'_>,
+        step: &Step,
+        position: Option<&graph_position::Position<'m, 'ctx>>,
+    ) -> Result<()> {
+        self.enqueue_body(active, state, step, position)?;
+        self.enqueue_head(active, step.rows, Head::Last)
+    }
+
+    /// Embedding and every layer; afterwards `hidden` holds each row's final residual.
+    fn enqueue_body(
         &self,
         active: &ActiveStream<'_, 'ctx>,
         state: &ResidentState<'_>,
@@ -426,7 +478,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             }
             layers::mlp(&e, &layer.mlp, slots, shapes, step.rows)?;
         }
-        layers::head(&e, &self.bound, slots, shapes, step.rows)
+        Ok(())
+    }
+
+    fn enqueue_head(&self, active: &ActiveStream<'_, 'ctx>, rows: usize, head: Head) -> Result<()> {
+        // SAFETY: As in `enqueue_body`: head slots are planned for max_rows >= rows,
+        // head weights are borrowed for 'w, and the caller synchronizes the stream.
+        let e = unsafe { Enqueue::new(active, &self.kernels) };
+        match head {
+            Head::Last => layers::head(&e, &self.bound, &self.slots, &self.shapes, rows),
+            Head::EveryRow => layers::head_rows(&e, &self.bound, &self.slots, &self.shapes, rows),
+        }
     }
 
     fn attention_weights(&self) -> impl Iterator<Item = &weights::AttentionWeights> {
@@ -439,30 +501,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             })
     }
 
-    /// Validate the device greedy record exactly as `resident_greedy::Selector` does.
     fn read_selection(&self) -> Result<u32> {
-        let mut bytes = [0_u8; 16];
+        let mut bytes = [0_u8; SELECTION_BYTES];
         self.arena
             .download_at(self.slots.result_offset, &mut bytes)?;
-        let words: [u32; 4] = std::array::from_fn(|index| {
-            let mut word = [0; 4];
-            word.copy_from_slice(&bytes[index * 4..index * 4 + 4]);
-            u32::from_le_bytes(word)
-        });
-        let vocabulary = u32::try_from(self.shapes.vocabulary)?;
-        ensure!(words[1] <= 1, "invalid GPU greedy status");
-        if words[1] != 0 {
-            ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
-            return Err(anyhow!("nonfinite logit at {}", words[2]));
-        }
-        ensure!(
-            words[0] < vocabulary
-                && words[2] == u32::MAX
-                && words[3] <= u32::from(u16::MAX)
-                && words[3] & 0x7f80 != 0x7f80,
-            "invalid finite GPU selection"
-        );
-        Ok(words[0])
+        parse_selection(&bytes, self.shapes.vocabulary)
     }
 
     fn download_logits(&self) -> Result<Vec<u16>> {
@@ -528,6 +571,29 @@ impl<'ctx> Rope<'ctx> {
             .checked_add(offset)
             .context("RoPE address overflow")
     }
+}
+
+/// Validate one device greedy record exactly as `resident_greedy::Selector` does.
+fn parse_selection(bytes: &[u8; SELECTION_BYTES], vocabulary: usize) -> Result<u32> {
+    let words: [u32; 4] = std::array::from_fn(|index| {
+        let mut word = [0; 4];
+        word.copy_from_slice(&bytes[index * 4..index * 4 + 4]);
+        u32::from_le_bytes(word)
+    });
+    let vocabulary = u32::try_from(vocabulary)?;
+    ensure!(words[1] <= 1, "invalid GPU greedy status");
+    if words[1] != 0 {
+        ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
+        return Err(anyhow!("nonfinite logit at {}", words[2]));
+    }
+    ensure!(
+        words[0] < vocabulary
+            && words[2] == u32::MAX
+            && words[3] <= u32::from(u16::MAX)
+            && words[3] & 0x7f80 != 0x7f80,
+        "invalid finite GPU selection"
+    );
+    Ok(words[0])
 }
 
 /// Combine an enqueue result with the stream synchronize that always follows it.
@@ -597,7 +663,37 @@ fn ensure_supported_profiles() -> Result<attention_profile::Profile> {
 
 #[cfg(test)]
 mod tests {
-    use super::row_id_bytes;
+    use super::{parse_selection, row_id_bytes};
+
+    fn record(words: [u32; 4]) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        for (chunk, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn finite_selection_record_yields_its_token() {
+        assert_eq!(
+            parse_selection(&record([7, 0, u32::MAX, 0x3f80]), 10).unwrap(),
+            7
+        );
+    }
+
+    #[test]
+    fn invalid_selection_records_are_rejected() {
+        for words in [
+            [7, 1, 3, 0],
+            [7, 2, u32::MAX, 0],
+            [10, 0, u32::MAX, 0x3f80],
+            [7, 0, 3, 0x3f80],
+            [7, 0, u32::MAX, 0x7f80],
+            [7, 0, u32::MAX, 0x1_0000],
+        ] {
+            assert!(parse_selection(&record(words), 10).is_err(), "{words:?}");
+        }
+    }
 
     #[test]
     fn row_ids_are_consecutive_little_endian_words() {

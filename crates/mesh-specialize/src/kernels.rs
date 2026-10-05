@@ -17,9 +17,7 @@ pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
 
-pub use native_mtp_checks::{
-    NativeMtpForwardLoadRequest, native_mtp_activation_check, native_mtp_forward_check,
-};
+pub use native_mtp_checks::*;
 
 pub use native_mtp_q8_projection_cases::Q8ProjectionCaseRange;
 
@@ -928,6 +926,7 @@ pub fn bf16_ab_decode_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json
     }
 }
 pub mod attention_prompt_check;
+pub mod stream_verify_check;
 pub mod attention_staged_plan;
 pub mod attention_v2_plan;
 pub mod attention_warp_plan;

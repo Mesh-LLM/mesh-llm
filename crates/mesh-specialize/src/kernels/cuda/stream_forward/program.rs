@@ -19,6 +19,9 @@ use anyhow::{Context as _, Result, ensure};
 
 /// Planner ceiling: the runtime ceiling (`max_rows`) is chosen per process.
 pub(super) const MAX_ROWS: usize = super::max_rows::LIMIT;
+/// Most rows one verify forward selects; record `r` lives at `result + 16 * r`.
+pub(super) const VERIFY_ROWS: usize = 5;
+pub(super) const SELECTION_BYTES: usize = 16;
 
 /// Model extents that determine every arena buffer size.
 #[derive(Clone, Copy, Debug)]
@@ -102,6 +105,8 @@ pub(super) fn forward_program_with(
     p.whole("tokens", rows * 4)?;
     p.whole("row_ids", rows * 4)?;
     p.whole("hidden", rows * h * 2)?;
+    // Whole-forward: verify heads rewrite head temporaries after earlier records.
+    p.whole("greedy.result", VERIFY_ROWS * SELECTION_BYTES)?;
     p.op(
         &["tokens"],
         &[
@@ -137,9 +142,11 @@ pub(super) fn forward_program_with(
         &["head.values"],
         &[("greedy.partials", shapes.greedy_tiles() * 16)],
     )?;
-    p.op(&["greedy.partials"], &[("greedy.result", 16)])?;
+    p.op(
+        &["greedy.partials"],
+        &[("greedy.result", VERIFY_ROWS * SELECTION_BYTES)],
+    )?;
     p.keep("head.values")?;
-    p.keep("greedy.result")?;
     Ok(p.finish())
 }
 
@@ -480,6 +487,7 @@ pub(super) struct Slots {
     /// Arena byte offsets for host readback.
     pub(super) logits_offset: usize,
     pub(super) result_offset: usize,
+    pub(super) hidden_offset: usize,
     pub(super) row_ids_offset: usize,
 }
 
@@ -595,6 +603,7 @@ impl Slots {
             gdn_chunk: gdn_chunked::resolve(plan, base)?,
             logits_offset: plan.get("head.values")?.offset,
             result_offset: plan.get("greedy.result")?.offset,
+            hidden_offset: plan.get("hidden")?.offset,
             row_ids_offset: plan.get("row_ids")?.offset,
         })
     }
@@ -603,7 +612,7 @@ impl Slots {
 #[cfg(test)]
 mod tests {
     use super::super::plan::{ArenaPlan, BufferSpec, peak_live_bytes};
-    use super::{MAX_ROWS, Shapes, Slots, forward_program};
+    use super::{MAX_ROWS, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS, forward_program};
 
     fn qwen() -> Shapes {
         Shapes {
@@ -644,13 +653,11 @@ mod tests {
     fn carried_buffers_are_never_reused_during_the_forward() {
         let specs = forward_program(&qwen(), 16, false).unwrap();
         let end = specs.iter().map(|s| s.last).max().unwrap();
-        for name in ["tokens", "row_ids", "hidden"] {
+        for name in ["tokens", "row_ids", "hidden", "greedy.result"] {
             let spec = find(&specs, name);
             assert_eq!((spec.first, spec.last), (0, end), "{name}");
         }
-        for name in ["head.values", "greedy.result"] {
-            assert_eq!(find(&specs, name).last, end, "{name}");
-        }
+        assert_eq!(find(&specs, "head.values").last, end);
         let post = find(&specs, "post.sum");
         let gdn_first = find(&specs, "gdn.norm.out").first;
         let nvfp4_add = find(&specs, "mlp4.down.values").last;
@@ -717,5 +724,39 @@ mod tests {
         assert!(reused.total_bytes <= baseline.total_bytes);
         assert!(reused.offset("mlp4.gate.codes").is_some());
         assert!(reused.offset("mlp4.up.codes").is_some());
+    }
+
+    #[test]
+    fn verify_result_holds_five_records_disjoint_from_every_head_buffer() {
+        for rows in [1, 5, MAX_ROWS] {
+            let specs = forward_program(&qwen(), rows, false).unwrap();
+            let plan = ArenaPlan::place(&specs).unwrap();
+            let result = plan.get("greedy.result").unwrap();
+            assert_eq!(result.bytes, VERIFY_ROWS * SELECTION_BYTES);
+            let slots = Slots::resolve(&plan, 0).unwrap();
+            assert_eq!(slots.result_offset, result.offset);
+            assert_eq!(slots.result, u64::try_from(result.offset).unwrap());
+            for spec in specs.iter().filter(|spec| spec.name != "greedy.result") {
+                let other = plan.get(&spec.name).unwrap();
+                let disjoint = other.offset + other.bytes <= result.offset
+                    || result.offset + result.bytes <= other.offset;
+                assert!(disjoint, "{} overlaps greedy.result", spec.name);
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_offset_addresses_the_whole_forward_residual() {
+        let rows = 5;
+        let specs = forward_program(&qwen(), rows, false).unwrap();
+        let plan = ArenaPlan::place(&specs).unwrap();
+        let slots = Slots::resolve(&plan, 1 << 40).unwrap();
+        let hidden = plan.get("hidden").unwrap();
+        assert_eq!(slots.hidden_offset, hidden.offset);
+        assert_eq!(
+            slots.hidden,
+            (1 << 40) + u64::try_from(hidden.offset).unwrap()
+        );
+        assert_eq!(hidden.bytes, rows * 5120 * 2);
     }
 }

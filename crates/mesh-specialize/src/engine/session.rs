@@ -54,6 +54,22 @@ impl Cursor {
         })
     }
 
+    /// Move the committed position back to `past` after the caller restored every
+    /// state region that rows `past..` modified (speculative rejection).
+    ///
+    /// Only an unpoisoned cursor may rewind, and never forward: rows beyond the
+    /// current committed position were never written by a committed step.
+    pub fn rewind(&mut self, past: usize) -> Result<()> {
+        ensure!(!self.poisoned, "session cursor is poisoned");
+        ensure!(
+            past <= self.past,
+            "cursor rewind to {past} exceeds committed position {}",
+            self.past
+        );
+        self.past = past;
+        Ok(())
+    }
+
     /// Begin a bounded decoder transaction.
     ///
     /// The caller must keep this transaction alive across every decoder layer and
@@ -202,6 +218,37 @@ mod tests {
         drop(cursor.begin(1).unwrap());
         assert!(cursor.is_poisoned());
         assert!(cursor.fork().is_err());
+    }
+
+    #[test]
+    fn rewind_moves_back_to_an_earlier_committed_position() {
+        let mut cursor = Cursor::new(20).unwrap();
+        cursor.begin(9).unwrap().commit();
+        cursor.rewind(4).unwrap();
+        assert_eq!(cursor.past(), 4);
+        assert_eq!(cursor.begin(2).unwrap().commit(), 6);
+        cursor.rewind(6).unwrap();
+        assert_eq!(cursor.past(), 6);
+        cursor.rewind(0).unwrap();
+        assert_eq!(cursor.past(), 0);
+    }
+
+    #[test]
+    fn rewind_past_the_committed_position_fails_and_leaves_cursor_usable() {
+        let mut cursor = Cursor::new(20).unwrap();
+        cursor.begin(3).unwrap().commit();
+        assert!(cursor.rewind(4).is_err());
+        assert_eq!(cursor.past(), 3);
+        assert!(!cursor.is_poisoned());
+    }
+
+    #[test]
+    fn poisoned_cursor_cannot_rewind() {
+        let mut cursor = Cursor::new(20).unwrap();
+        cursor.begin(3).unwrap().commit();
+        drop(cursor.begin(1).unwrap());
+        assert!(cursor.rewind(1).is_err());
+        assert_eq!(cursor.past(), 3);
     }
 
     #[test]

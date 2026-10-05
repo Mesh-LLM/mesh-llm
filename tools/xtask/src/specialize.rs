@@ -23,6 +23,7 @@ mod nvfp4_prmt;
 mod observations;
 mod probe;
 mod stream_check;
+mod stream_verify_check;
 mod target_batch_decode;
 
 use crate::command::DynResult;
@@ -58,6 +59,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "qwen-model-profile" => model_profile::run(rest),
         [command, rest @ ..] if command == "qwen-model-score" => model_score::run(rest),
         [command, rest @ ..] if command == "qwen-stream-check" => stream_check::run(rest),
+        [command, rest @ ..] if command == "qwen-stream-verify-check" => {
+            stream_verify_check::run(rest)
+        }
         [command, rest @ ..] if command == "qwen-mtp-reference" => mtp::reference(rest),
         [command, rest @ ..] if command == "qwen-mtp-check" => mtp::run(rest),
         [command, rest @ ..] if command == "mlp-workspace-check" => mlp_workspace::run(rest),

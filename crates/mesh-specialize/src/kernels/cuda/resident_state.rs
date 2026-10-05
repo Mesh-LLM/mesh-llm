@@ -101,6 +101,18 @@ impl<'ctx> ResidentState<'ctx> {
         destination.copy_from_at(destination_offset, &self.arena, start, bytes)
     }
 
+    pub(super) fn copy_region_from_at(
+        &mut self,
+        name: &str,
+        offset: usize,
+        source: &Buffer<'_>,
+        source_offset: usize,
+        bytes: usize,
+    ) -> Result<()> {
+        let start = self.region_range(name, offset, bytes)?;
+        self.arena.copy_from_at(start, source, source_offset, bytes)
+    }
+
     fn region_range(&self, name: &str, offset: usize, bytes: usize) -> Result<usize> {
         let region = self.layout.region(name)?;
         ensure!(

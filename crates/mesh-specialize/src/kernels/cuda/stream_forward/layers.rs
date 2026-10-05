@@ -7,7 +7,7 @@ use super::{
     graph_position::past_argument,
     kv_fp8::KvFp8,
     ops::{Args, EPSILON, Enqueue, to_u32},
-    program::{NormSlots, Shapes, Slots},
+    program::{NormSlots, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS},
     split_attention::SplitAttention,
     staged_attention::StagedAttention,
     weights::{AttentionWeights, GdnWeights, MlpWeights, ModelWeights},
@@ -444,16 +444,49 @@ pub(super) fn head(
     shapes: &Shapes,
     rows: usize,
 ) -> Result<()> {
-    let last_row_id = s
-        .row_ids
-        .checked_add(u64::try_from((rows - 1) * 4)?)
-        .ok_or_else(|| anyhow::anyhow!("row-ID address overflow"))?;
+    head_row(e, w, s, shapes, [rows - 1, 0])
+}
+
+/// Verify head: the decode head for each row `r` in turn, record `r` at
+/// `result + 16 * r`. Same M=1 kernels and arguments as `head`, so every row's
+/// selection is the arithmetic the decode path would apply to that row.
+pub(super) fn head_rows(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    anyhow::ensure!(
+        (1..=VERIFY_ROWS).contains(&rows),
+        "verify head rows must be in 1..={VERIFY_ROWS}"
+    );
+    (0..rows).try_for_each(|row| head_row(e, w, s, shapes, [row, row]))
+}
+
+/// One `[hidden row, result record]` head: norm, projection, device greedy.
+fn head_row(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    [row, record]: [usize; 2],
+) -> Result<()> {
+    let offset = |base: u64, index: usize, bytes: usize| {
+        index
+            .checked_mul(bytes)
+            .and_then(|delta| u64::try_from(delta).ok())
+            .and_then(|delta| base.checked_add(delta))
+            .context("head slot address overflow")
+    };
+    let row_id = offset(s.row_ids, row, 4)?;
+    let result = offset(s.result, record, SELECTION_BYTES)?;
     e.embedding_norm(
-        [s.hidden, last_row_id, w.final_norm],
+        [s.hidden, row_id, w.final_norm],
         &s.head_norm,
         1,
         shapes.hidden,
     )?;
     e.head_projection(&w.head, s.head_norm.out, &s.head)?;
-    e.greedy(s.head.values, s.partials, s.result, shapes.vocabulary)
+    e.greedy(s.head.values, s.partials, result, shapes.vocabulary)
 }
