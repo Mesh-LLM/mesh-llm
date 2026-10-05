@@ -135,3 +135,27 @@ comparisons, and complete racecheck coverage. Source-faithful arbitrary-activati
 FC and norms still need an independent arithmetic contract. Draft acceptance,
 target verification, rollback/EOS recovery, whole-model quality and matched
 accepted-token throughput remain open. Native MTP admission remains CLOSED.
+
+## N5 K-state divergence isolated (2026-10-05)
+
+The single differing K byte (offset 71156 of 81920, row 34, head 2, channel 250,
+outside RoPE) comes from the QKV projection schedule, not from a defect. T1 runs
+`native_mtp_q8_projection_qkv_c4` with 8 split warps and direct scales. T5 runs
+`qkv_c8` with 4 split warps and shared scales. The FP32 association differs, so
+one BF16 word can round differently. Rows 2 to 4 replay T1 serially, so only N5
+crosses schedules. K norm, RoPE and append do not depend on row count. Pinned
+NInfer `src/ops/linear/q8/shapes/n14336_k5120.cu` makes the same 8-warp versus
+4-warp split, so it does not promise T1/T5 bit identity either.
+
+A diagnostic build switched T5 QKV to 8 split warps in both the host table and the
+PTX entry, then reran `native-mtp-forward-check` on the retained fixture.
+Every consistency case passed, including whole-versus-serial N5 and its
+continuation (`all_passed` true, exit 0). All four admission flags stayed false.
+The change was reverted and is not committed. Evidence, with diagnostic
+PTX/xtask hashes, is in
+[native-mtp-kstate-diag-20261005](../evidence/native-mtp-kstate-diag-20261005/report.json).
+
+The checker's exact whole-versus-serial requirement across different projection
+schedules is stronger than either implementation guarantees. A future check should
+keep exact repeat and same-schedule comparisons and compare T5 against T1 with an
+independent K oracle under contract-derived bounds. Admission remains CLOSED.
