@@ -432,8 +432,15 @@ Full 512-value phases are unrolled by two. A partial tail phase is lane-guarded,
 and tail channels exit warp-uniformly. NInfer uses one fused `[2I, K]` matrix
 with one alpha, M128x4-swizzled scales, and a permuted row order. Here, gate and
 up are two row-major matrices, each with its own inverse divisor, and the
-scales are already unswizzled by the native view. The ABI is unchanged. PTX
-families:
+scales are already unswizzled by the native view. The legacy entry retains its
+15-argument ABI and six diagnostic/activation outputs. The stream entry
+`nvfp4_swiglu_a16_act` in the same module shares the inline mainloop, reductions,
+SiLU product, and BF16 conversion, but writes only one BF16 activation per channel.
+Its 10-argument ABI is `(input: *const u16, gate_codes: *const u8,
+gate_scales: *const u8, up_codes: *const u8, up_scales: *const u8,
+activation: *mut u16, channels: u32, width: u32, gate_inv: f32, up_inv: f32)`.
+Both entries use the geometry above; `probes.rs` already includes their module.
+PTX families:
 - `mov.u32` from `%tid.x` and `%ctaid.x`: coordinates.
 - `ld.global.nc.v2.u32`: one 8-byte pack of 16 E2M1 codes per row per phase
   (`load_nvfp4_codes<Default, 16>`).
@@ -450,11 +457,17 @@ families:
 - `add.rn.f32`: chain sum 0..3 in order, then reduction adds.
 - `shfl.sync.down.b32` with offsets 16, 8, 4, 2, 1 and a full mask:
   `warp_reduce_sum` (lane 0 result).
-- `cvt.rn.bf16.f32`: BF16 RN gate, up, and activation outputs.
+- `cvt.rn.bf16.f32`: BF16 RN gate, up, and activation outputs in the legacy
+  entry; only the activation conversion/store in the stream entry.
 Accumulators use constant indices only. Any `st.local`/`ld.local` or nonzero
 `.local` depot in the emitted PTX is a regression. SiLU keeps the shared Rust
 arithmetic, not NInfer's `x / (1 + expf(-x))`. Gate/up BF16 and raw outputs are
-still written because the legacy resident path returns them. The earlier
+still written by the legacy entry because the resident path returns them. Stream
+launches use the activation-only entry and extend only `post.x` and
+`mlp4.act.values` lifetimes. The separate-path planner buffers and legacy
+operator checks remain intact. Activation arithmetic is unchanged; emitted PTX
+bit identity, spill absence, GPU safety, and performance need parent validation.
+No build or GPU run was performed for the single-output change. The earlier
 prototype (one row per warp, scalar byte loads, 35% slower than separate kernels)
 does not carry over. The independent logical FP64 dot/SwiGLU oracle is
 `reference/nvfp4_swiglu_a16.rs`; the real/synthetic harness is
@@ -491,21 +504,52 @@ NInfer's `tests/ops/linear_add/linear_add_test_common.cpp`. That oracle is not
 written yet. PTX compilation, GPU cases, sanitizers, quality, and timing are
 pending. See [FP8 decode linear-add](findings/fp8-a16-linear-add.md).
 
-## NInfer GDN decode fusions (unqualified, opt-in)
+## NInfer GDN decode fusions
 
-Opt-in only via `MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=ninfer` (default `separate`),
-stream decode with one row. Ports of Apache-2.0 NInfer e31bc99b. No PTX compilation,
-GPU case, sanitizer, quality, or timing evidence exists yet. Accumulators use
+Selected by `MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=ninfer` (the current default;
+`separate` retains the unfused path), stream decode with one row. Ports of
+Apache-2.0 NInfer e31bc99b. The QKV/Z fusion extension below is edit-only and has
+no new PTX compilation, GPU, sanitizer, quality, or timing evidence. Accumulators use
 constant indices only; any `st.local`/`ld.local` or nonzero `.local` depot in the
 emitted PTX is a regression.
 
 | Source symbol | Operation | Required target | Reference | Status |
 | --- | --- | --- | --- | --- |
 | `kernels/nvptx/gdn_norm_gating_ninfer.rs::gdn_norm_gating_ninfer` | `%tid.x`/`%ctaid.x`/`%nctaid.x` reads; `.shared` 196-byte scratch with `st.shared.f32`/`ld.shared.f32` and `bar.sync 0`; `ld.global.nc.v4.u32` (A row, B row, norm weight) and coherent `ld.global.v4.u32` (activation); `fma.rn.f32` dot and square accumulation and `a * inv + bias`; `mul.rn.f32`, `add.rn.f32`, `div.rn.f32`; `rsqrt.approx.f32`; full-mask `shfl.sync.down.b32` warp sums (shared with `fp8_a16_decode`); `cvt.rn.bf16.f32`; shared `gate_values` ex2/lg2 sites | SM120a | Pinned `bf16_gdn_norm_gating_proj_27.cu` (Tile 1, 512 threads); compare against `embedding_norm_bf16` + `bf16_linear_decode` + `gdn_gates*` and a logical FP64 reference with tolerance, since dots are FP32 and reassociated | Unbuilt, unqualified. Launch grid `[value_heads]`, block 512 |
-| `kernels/nvptx/fp8_a16_gdn_conv.rs::fp8_a16_gdn_conv_decode` | Inherits the `fp8_a16_decode` mainloop, chain sum, and warp reduction unchanged; adds `mul.rn.f32` row scale, four chained `fma.rn.f32` convolution taps, `cvt.rn.bf16.f32` output and history stores, plain global BF16 loads/stores of the three-row history, shared FP64 Rust SiLU | SM120a | Pinned `fp8_gdn_conv_fused.cu` (`launch_snapshot_decode`) and `gdn_conv.cuh`; compare against `fp8_a16_decode` + `causal_conv4_bf16` | Unbuilt, unqualified. Launch grid `[ceil(n / 16)]`, block 256, QKV rows only (Z stays separate) |
+| `kernels/nvptx/fp8_a16_gdn_conv.rs::fp8_a16_gdn_conv_decode` | Inherits the `fp8_a16_decode` mainloop, chain sum, and warp reduction unchanged; adds `mul.rn.f32` row scale, four chained `fma.rn.f32` convolution taps, `cvt.rn.bf16.f32` output and history stores, plain global BF16 loads/stores of the three-row history, shared FP64 Rust SiLU; Z warps use their separate matrix and only scale/BF16 RN stores | SM120a | Pinned `fp8_gdn_conv_fused.cu` (`launch_snapshot_decode`) and `gdn_conv.cuh`; compare QKV against `fp8_a16_decode` + `causal_conv4_bf16` and Z exactly against standalone `fp8_a16_decode` | QKV/Z extension unbuilt, unqualified. Launch grid `[ceil((n + z_rows) / 16)]`, block 256; Qwen has 10240 QKV + 6144 Z = 16384 rows, 1024 CTAs |
 
 See `stream_forward/gdn_fusion.rs` for the replaced stream ops and planner lifetime
 changes. kb: no findings file yet; this inventory row is the only record.
+
+QKV/Z extension, 2026-10-04: the 12-argument ABI is `(input: *const u16,
+weight: *const u8, weight_scale: *const u16, conv_weight: *const u16,
+history: *mut u16, out: *mut u16, z_weight: *const u8, z_scale: *const u16,
+z_out: *mut u16, n: u32, k: u32, z_rows: u32)`. Weights remain separate resident
+objects, not physically concatenated. Each two-row warp selects one matrix;
+the host rejects odd QKV boundaries, different K, non-FP8 weights, misalignment,
+or either projection failing A16 admission. Loads clamp to the last row of
+their own segment and stores guard that segment's extent. Z preserves the same
+mainloop, ordered four-chain sum, down-shuffle reduction, `mul.rn.f32` scale
+multiply, and `cvt.rn.bf16.f32` rounding as standalone A16. No Z FP32 diagnostic
+output is written because stream execution consumes only `gdn.z.values`.
+
+An admitted fused call removes the standalone Z projection launch, in addition
+to the already replaced QKV projection, convolution, and history copy. Shared
+FP8 input preparation now runs only on fallback, avoiding an unused quantization
+launch when `ReuseInput` is selected. `gdn.z.values` starts at the QKV template
+step, alongside `gdn.conv.values`; its last use and size stay unchanged. The
+template retains all fallback buffers. Planner tests cover Z disjointness from
+every buffer live at this earlier write and reject every missing required name
+before mutation. The `separate` schedule does not widen lifetimes.
+
+Decay elimination is skipped. Fused gating and recurrence selectors are
+independent, and the fused gating output can feed either `gdn_recurrent_ninfer`
+or baseline `gdn_recurrent`, both consuming precomputed decay. Removing it needs
+a fused-only recurrence variant and conditional producer/consumer dispatch.
+The norm/gating ABI, 12-argument NInfer recurrence ABI, baseline recurrence, and
+`separate` outputs stay unchanged. Parent qualification must rebuild PTX, check
+for local spills, compare exact Z BF16 words and QKV/history, run planner tests
+and sanitizers, and measure the launch reduction. No speedup is claimed here.
 
 ## Native packed MTP continuation
 

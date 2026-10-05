@@ -10,7 +10,8 @@
 // reciprocal weight global scale per matrix, dynamic K (K % 16 == 0) unrolled by two
 // phases with a lane-guarded partial tail phase, guarded tail channels, explicit PTX
 // conversion and reduction, the repository SiLU arithmetic, and extra BF16/FP32
-// gate, up, and raw-product outputs.
+// gate, up, and raw-product outputs in the legacy entry; a second activation-only
+// entry shares the same mainloop and writes only the final BF16 product.
 use core::arch::asm;
 
 const WARP_SIZE: u32 = 32;
@@ -400,13 +401,101 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16(
     gate_inverse_divisor: f32,
     up_inverse_divisor: f32,
 ) {
+    let rows = [
+        Row {
+            codes: gate_codes,
+            scale: gate_scales,
+            inverse_divisor: gate_inverse_divisor,
+        },
+        Row {
+            codes: up_codes,
+            scale: up_scales,
+            inverse_divisor: up_inverse_divisor,
+        },
+    ];
+    // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
+    let Some((lane, channel, gate, up)) = (unsafe { paired_totals(input, rows, channels, width) })
+    else {
+        return;
+    };
+    if lane == 0 {
+        let product = activation_product(gate, up);
+        // SAFETY: Lane 0 exclusively owns this in-range channel in every disjoint output.
+        unsafe {
+            gate_raw.add(channel).write(gate);
+            gate_output.add(channel).write(bf16_rn(gate));
+            up_raw.add(channel).write(up);
+            up_output.add(channel).write(bf16_rn(up));
+            activation_raw.add(channel).write(product);
+            activation.add(channel).write(bf16_rn(product));
+        }
+    }
+}
+
+/// Activation-only stream entry using the same reductions and BF16 conversion as the legacy entry.
+///
+/// # Safety
+/// Input, weights, divisors, and launch geometry follow `nvfp4_swiglu_a16`'s contract.
+/// `activation` covers `channels` aligned BF16 elements, is disjoint from all inputs,
+/// and remains live through launch completion. No intermediate output buffers are required.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    activation: *mut u16,
+    channels: u32,
+    width: u32,
+    gate_inverse_divisor: f32,
+    up_inverse_divisor: f32,
+) {
+    let rows = [
+        Row {
+            codes: gate_codes,
+            scale: gate_scales,
+            inverse_divisor: gate_inverse_divisor,
+        },
+        Row {
+            codes: up_codes,
+            scale: up_scales,
+            inverse_divisor: up_inverse_divisor,
+        },
+    ];
+    // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
+    let Some((lane, channel, gate, up)) = (unsafe { paired_totals(input, rows, channels, width) })
+    else {
+        return;
+    };
+    if lane == 0 {
+        let product = activation_product(gate, up);
+        // SAFETY: Lane 0 exclusively owns this in-range channel in the disjoint output.
+        unsafe { activation.add(channel).write(bf16_rn(product)) };
+    }
+}
+
+#[inline(always)]
+fn activation_product(gate: f32, up: f32) -> f32 {
+    // `Nvfp4SwiGluEpilogue::apply_pair` with the repository SiLU arithmetic.
+    mul_rn(super::silu::silu(gate), up)
+}
+
+/// Shared mainloop; constant-indexed chains and gate/up reduction order stay unchanged.
+#[inline(always)]
+unsafe fn paired_totals(
+    input: *const u16,
+    matrices: [Row; 2],
+    channels: u32,
+    width: u32,
+) -> Option<(usize, usize, f32, f32)> {
     let (thread, block) = coordinates();
     let lane = (thread % WARP_SIZE) as usize;
     let warp = (thread / WARP_SIZE) as usize;
     let channel = block as usize * CHANNELS_PER_CTA + warp;
     if channel >= channels as usize {
         // Warp-uniform exit: the whole warp owns this one channel, and no barrier follows.
-        return;
+        return None;
     }
     let width = width as usize;
     let code_row = channel * (width / 2) + lane * CODE_BYTES_PER_LANE;
@@ -416,14 +505,14 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16(
     // proven below K are dereferenced.
     let rows = [
         Row {
-            codes: gate_codes.wrapping_add(code_row),
-            scale: gate_scales.wrapping_add(scale_row),
-            inverse_divisor: gate_inverse_divisor,
+            codes: matrices[0].codes.wrapping_add(code_row),
+            scale: matrices[0].scale.wrapping_add(scale_row),
+            inverse_divisor: matrices[0].inverse_divisor,
         },
         Row {
-            codes: up_codes.wrapping_add(code_row),
-            scale: up_scales.wrapping_add(scale_row),
-            inverse_divisor: up_inverse_divisor,
+            codes: matrices[1].codes.wrapping_add(code_row),
+            scale: matrices[1].scale.wrapping_add(scale_row),
+            inverse_divisor: matrices[1].inverse_divisor,
         },
     ];
     let activations = input.wrapping_add(lane * VALUES_PER_LANE);
@@ -453,18 +542,5 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16(
 
     let gate = row_total(acc[0]);
     let up = row_total(acc[1]);
-    if lane == 0 {
-        // `Nvfp4SwiGluEpilogue::apply_pair` with the repository SiLU arithmetic.
-        let product = mul_rn(super::silu::silu(gate), up);
-        // SAFETY: Lane 0 of this warp exclusively owns in-range channel `channel` in
-        // every disjoint output allocation.
-        unsafe {
-            gate_raw.add(channel).write(gate);
-            gate_output.add(channel).write(bf16_rn(gate));
-            up_raw.add(channel).write(up);
-            up_output.add(channel).write(bf16_rn(up));
-            activation_raw.add(channel).write(product);
-            activation.add(channel).write(bf16_rn(product));
-        }
-    }
+    Some((lane, channel, gate, up))
 }

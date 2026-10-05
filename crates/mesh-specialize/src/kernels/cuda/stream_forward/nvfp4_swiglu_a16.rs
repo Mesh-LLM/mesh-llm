@@ -1,5 +1,5 @@
-//! Opt-in A16 NVFP4 decode MLP front half: the BF16 post-norm activation feeds the
-//! existing `nvfp4_swiglu_a16` kernel directly, replacing the gate/up activation
+//! A16 NVFP4 decode MLP front half: the BF16 post-norm activation feeds the
+//! activation-only `nvfp4_swiglu_a16_act` entry, replacing the gate/up activation
 //! quantize, both projections, and the SiLU product with one launch.
 
 use super::{
@@ -15,22 +15,16 @@ use anyhow::{Context as _, Result, ensure};
 const WARPS_PER_BLOCK: usize = 8;
 const THREADS: u32 = 256;
 
+pub(super) const KERNEL: &str = "nvfp4_swiglu_a16_act";
 /// Outputs the kernel writes in one launch.
-const OUTPUTS: [&str; 6] = [
-    "mlp4.gate.values",
-    "mlp4.gate.raw",
-    "mlp4.up.values",
-    "mlp4.up.raw",
-    "mlp4.act.values",
-    "mlp4.act.raw",
-];
+const OUTPUTS: [&str; 1] = ["mlp4.act.values"];
 const INPUT: &str = "post.x";
 
 impl Enqueue<'_, '_, '_, '_> {
-    /// Launch `nvfp4_swiglu_a16` when the schedule admits this MLP and report
-    /// whether it did. Arguments follow the resident launch: `(input, gate codes,
-    /// gate scales, up codes, up scales, gate out, gate raw, up out, up raw,
-    /// activation raw, activation, channels, width, gate and up inverse divisors)`.
+    /// Launch `nvfp4_swiglu_a16_act` when the schedule admits this MLP and report
+    /// whether it did. Arguments are `(input, gate codes,
+    /// gate scales, up codes, up scales, activation, channels, width,
+    /// gate and up inverse divisors)`.
     pub(super) fn nvfp4_swiglu_a16(
         &self,
         w: &MlpWeights,
@@ -68,11 +62,6 @@ impl Enqueue<'_, '_, '_, '_> {
                 w.gate.scale,
                 w.up.weight,
                 w.up.scale,
-                s.gate.values,
-                s.gate.raw,
-                s.up.values,
-                s.up.raw,
-                s.activation[3],
                 s.activation[0],
             ])
             .u32(to_u32(w.gate.channels)?)
@@ -93,13 +82,11 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
     Ok(())
 }
 
-/// The kernel reads the post-norm input while writing six outputs in one launch, and
-/// the template only keeps some of them live together (`post.x` ends before the SiLU
-/// step; each raw output lives one step). Cover the shared window so the planner can
-/// never alias any two of the seven. Lifetimes only grow, so multi-row forwards on the
-/// same arena stay valid. Validates every name before mutating.
+/// Keep the input and activation output disjoint despite the separate-path template's
+/// nonoverlapping lifetimes. Only these two lifetimes grow; multirow fallbacks stay valid.
+/// Validate both names before mutating.
 fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
-    let mut indices = [0_usize; 7];
+    let mut indices = [0_usize; 2];
     for (slot, name) in indices.iter_mut().zip(OUTPUTS.iter().chain([&INPUT])) {
         *slot = specs
             .iter()
@@ -146,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn extended_plans_keep_input_and_all_six_outputs_disjoint() {
+    fn extended_plans_keep_input_and_activation_disjoint() {
         for rows in [1, 16, 512] {
             let original = forward_program(&qwen(), rows, false).unwrap();
             let mut specs = original.clone();
@@ -174,10 +161,12 @@ mod tests {
 
     #[test]
     fn missing_buffer_is_rejected_before_any_mutation() {
-        let mut specs = forward_program(&qwen(), 1, false).unwrap();
-        specs.retain(|spec| spec.name != "mlp4.up.raw");
-        let before = specs.clone();
-        assert!(extend_lifetimes(&mut specs).is_err());
-        assert_eq!(specs, before);
+        for name in [INPUT, OUTPUTS[0]] {
+            let mut specs = forward_program(&qwen(), 1, false).unwrap();
+            specs.retain(|spec| spec.name != name);
+            let before = specs.clone();
+            assert!(extend_lifetimes(&mut specs).is_err());
+            assert_eq!(specs, before);
+        }
     }
 }

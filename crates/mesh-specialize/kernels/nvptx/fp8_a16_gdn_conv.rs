@@ -8,7 +8,7 @@
 // src/ops/common/math.cuh.
 // Modification notice: Rust NVPTX port with dynamic N/K (K % 256 == 0) and guarded
 // tail rows, reusing the `fp8_a16_decode.rs` mainloop. Differences from NInfer:
-// (1) only the Q/K/V rows are projected here (the Z rows stay a separate projection);
+// (1) Q/K/V and Z use separate weight/scale pointers rather than a concatenated matrix;
 // (2) the conv weight is this repository's channel-major `[channels, 4]` BF16 layout,
 // not NInfer's tap-major `[4, channels]`; (3) the three-row history is updated in place
 // (each row is read and rewritten only by its owning lane), replacing NInfer's
@@ -88,15 +88,16 @@ impl Channel {
     }
 }
 
-/// One-row FP8 A16 QKV projection fused with NInfer's depthwise convolution, SiLU,
-/// and history update.
+/// One-row FP8 A16 QKV/Z projection fused with NInfer's depthwise convolution,
+/// SiLU, and history update for QKV only. Z uses the standalone A16 BF16 epilogue.
 ///
 /// Same mainloop and reduction as `fp8_a16_decode`. Lane 0 of each warp finishes row
 /// `r` as `p = total * scale[r]` (FP32, not rounded to BF16 before the convolution),
 /// writes `out[r] = bf16(silu(conv4(history[0..3][r], p)))`, and shifts the history.
 ///
 /// # Safety
-/// Launch `grid = [ceil(n / 16), 1, 1]`, `block = [256, 1, 1]`, with nonzero `n`,
+/// Launch `grid = [ceil((n + z_rows) / 16), 1, 1]`, `block = [256, 1, 1]`, with
+/// nonzero even `n`, nonzero `z_rows`, and `n + z_rows` fitting in u32,
 /// nonzero `k`, and `k % 256 == 0`. `input` covers `k` readable BF16 values and is
 /// 16-byte aligned. `weight` covers `n * k` readable finite E4M3FN bytes, is 8-byte
 /// aligned, and stays unmodified during the launch. `weight_scale` covers `n` BF16
@@ -105,7 +106,10 @@ impl Channel {
 /// `[3][n]`, oldest row first; it is updated in place. `out` covers `n` writable BF16
 /// values. `out` and `history` are disjoint from every other pointer and from each
 /// other, and all pointers are aligned and live until completion. Inputs must be
-/// finite.
+/// finite. `z_weight` and `z_scale` cover `z_rows * k` E4M3 bytes and `z_rows` BF16
+/// scales with the same alignment as QKV. `z_out` covers `z_rows` writable BF16
+/// values, disjoint from all other pointers. The even QKV boundary ensures every
+/// two-row warp reads just one matrix; each segment clamps its own tail loads.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
     input: *const u16,
@@ -114,12 +118,26 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
     conv_weight: *const u16,
     history: *mut u16,
     out: *mut u16,
+    z_weight: *const u8,
+    z_scale: *const u16,
+    z_out: *mut u16,
     n: u32,
     k: u32,
+    z_rows: u32,
 ) {
-    let Some(warp) = warp_rows(n) else {
+    let Some(mut warp) = warp_rows(n + z_rows) else {
         // Warp-uniform exit: no later instruction needs this warp's lanes.
         return;
+    };
+    let qkv_rows = n as usize;
+    let is_z = warp.rows[0] >= qkv_rows;
+    let (weight, weight_scale) = if is_z {
+        warp.rows = warp.rows.map(|row| row - qkv_rows);
+        warp.n = z_rows as usize;
+        (z_weight, z_scale)
+    } else {
+        warp.n = qkv_rows;
+        (weight, weight_scale)
     };
     // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
     let acc = unsafe { mainloop(input, weight, &warp, k) };
@@ -129,12 +147,16 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
             // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
             unsafe {
                 let projected = mul_rn(total, load_scale(weight_scale.add(row)));
-                let channel = Channel {
-                    taps: conv_weight.add(row * 4),
-                    history: history.add(row),
-                    channels: warp.n,
-                };
-                out.add(row).write(channel.convolve(projected));
+                if is_z {
+                    z_out.add(row).write(bf16_rn(projected));
+                } else {
+                    let channel = Channel {
+                        taps: conv_weight.add(row * 4),
+                        history: history.add(row),
+                        channels: warp.n,
+                    };
+                    out.add(row).write(channel.convolve(projected));
+                }
             }
         }
     }

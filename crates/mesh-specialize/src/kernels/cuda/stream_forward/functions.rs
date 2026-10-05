@@ -207,17 +207,19 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         Some(function)
     }
 
-    /// The fused QKV A16 + convolution kernel for single-row decode under the `ninfer`
-    /// schedule when the A16 decode schedule admits the QKV projection.
+    /// The fused QKV/Z A16 + convolution kernel for single-row decode under the
+    /// `ninfer` schedule when the A16 decode schedule admits both projections.
     pub(super) fn gdn_conv(
         &self,
         rows: usize,
         width: usize,
-        channels: usize,
+        channels: [usize; 2],
     ) -> Option<&Function<'m, 'ctx>> {
         let function = self.gdn_conv.as_ref()?;
         if rows != 1
-            || self.fp8_decode_schedule.select_a16(rows, width, channels) != Selection::A16
+            || channels.iter().any(|&n| {
+                self.fp8_decode_schedule.select_a16(rows, width, n) != Selection::A16
+            })
         {
             return None;
         }
@@ -231,7 +233,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "requested": self.gdn_fusion_schedule.name(),
             "env": gdn_fusion_schedule::ENV,
             "kernels": [gdn_fusion_schedule::NORM_GATING_KERNEL, gdn_fusion_schedule::CONV_KERNEL],
-            "scope": "stream GDN decode, M=1 only; conv fusion additionally needs the a16 decode admission; Z stays a separate projection",
+            "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_norm_gating": self.gdn_norm_gating_selected.get(),
             "selected_conv": self.gdn_conv_selected.get(),
@@ -275,7 +277,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": self.nvfp4_swiglu_schedule.name(),
             "env": nvfp4_swiglu_schedule::ENV,
-            "kernel": nvfp4_swiglu_schedule::A16_KERNEL,
+            "kernel": super::nvfp4_swiglu_a16::KERNEL,
             "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_a16": self.nvfp4_swiglu_a16_selected.get(),
@@ -300,7 +302,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let fp8_quantize_schedule = fp8_quantize_schedule::current()?;
         let nvfp4_swiglu_schedule = nvfp4_swiglu_schedule::current()?;
         let nvfp4_swiglu_a16 = (nvfp4_swiglu_schedule == nvfp4_swiglu_schedule::Schedule::A16)
-            .then(|| get(nvfp4_swiglu_schedule::A16_KERNEL))
+            .then(|| get(super::nvfp4_swiglu_a16::KERNEL))
             .transpose()?;
         let fp8_linear_exact_vector16 = (fp8_decode_schedule == Schedule::Vector16)
             .then(|| get(fp8_decode_schedule::VECTOR16_KERNEL))

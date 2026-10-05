@@ -4,9 +4,10 @@
 //! launch, the QKV projection, and the causal convolution as distinct launches.
 //! `ninfer` runs NInfer's fused decode kernels (pin e31bc99) for single-row decode:
 //! `gdn_norm_gating_ninfer` (norm + both gating dots + gate arithmetic) and
-//! `fp8_a16_gdn_conv_decode` (QKV A16 GEMV + convolution + SiLU + history update).
+//! `fp8_a16_gdn_conv_decode` (QKV/Z A16 GEMV + QKV convolution + SiLU + history update).
 //! Both keep FP32 intermediates that the separate path rounds to BF16, so this is
-//! NInfer's arithmetic and not a bit-exact replacement.
+//! NInfer's arithmetic and not a bit-exact replacement. Z retains the standalone
+//! A16 scale multiply and BF16 rounding without convolution.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 

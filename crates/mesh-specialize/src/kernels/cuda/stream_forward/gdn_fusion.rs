@@ -1,11 +1,11 @@
-//! Opt-in NInfer GDN decode fusions (`MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=ninfer`).
+//! NInfer GDN decode fusions (`MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=ninfer`).
 //!
 //! Two single-row launches replace separate stream ops (pin e31bc99):
 //! - `gdn_norm_gating_ninfer` (`bf16_gdn_norm_gating_proj_27.cu`) replaces the GDN
 //!   `embedding_norm_bf16`, both A/B projections (`bf16_linear_decode` or the paired
 //!   kernel), and `gdn_gates*`.
-//! - `fp8_a16_gdn_conv_decode` (`fp8_gdn_conv_fused.cu`) replaces the QKV projection,
-//!   `causal_conv4_bf16`, and the history copy. The Z projection stays separate.
+//! - `fp8_a16_gdn_conv_decode` (`fp8_gdn_conv_fused.cu`) replaces the QKV/Z projections,
+//!   `causal_conv4_bf16`, and the history copy.
 //!
 //! Each returns `false` without enqueueing when the schedule or the shape/alignment
 //! contract does not admit the launch; the caller then runs the separate ops.
@@ -60,9 +60,10 @@ impl Enqueue<'_, '_, '_, '_> {
         Ok(true)
     }
 
-    /// Launch `fp8_a16_gdn_conv_decode`: QKV A16 GEMV, convolution, SiLU and history
-    /// update, writing the convolved row to `g.conv[1]`. Arguments: `(input, weight,
-    /// weight_scale, conv_weight, history, out, n, k)`; geometry as `fp8_a16_decode`.
+    /// Launch `fp8_a16_gdn_conv_decode`: QKV/Z A16 GEMV, with convolution, SiLU and
+    /// history update for QKV, writing `g.conv[1]` and `g.z.values`. Arguments:
+    /// `(input, weight, weight_scale, conv_weight, history, out, z_weight, z_scale,
+    /// z_out, n, k, z_rows)`; grid `ceil((n + z_rows) / 16)`, block 256.
     pub(super) fn gdn_conv_projection(
         &self,
         w: &GdnWeights,
@@ -70,27 +71,41 @@ impl Enqueue<'_, '_, '_, '_> {
         history: u64,
     ) -> Result<bool> {
         let q = &w.qkv;
+        let z = &w.z;
         let aligned = g.norm.out.is_multiple_of(16)
             && q.weight.is_multiple_of(8)
-            && [q.scale, w.conv, history, g.conv[1]].iter().all(|p| p.is_multiple_of(2));
-        if !matches!(q.arithmetic, Arithmetic::Fp8) || !aligned {
+            && z.weight.is_multiple_of(8)
+            && [q.scale, z.scale, w.conv, history, g.conv[1], g.z.values]
+                .iter()
+                .all(|p| p.is_multiple_of(2));
+        // Two rows per warp must not straddle separate matrices.
+        if !matches!((q.arithmetic, z.arithmetic), (Arithmetic::Fp8, Arithmetic::Fp8))
+            || q.width != z.width
+            || !q.channels.is_multiple_of(2)
+            || !aligned
+        {
             return Ok(false);
         }
-        let Some(function) = self.kernels.gdn_conv(1, q.width, q.channels) else {
+        let Some(total_rows) = q.channels.checked_add(z.channels) else {
+            return Ok(false);
+        };
+        let Some(function) = self.kernels.gdn_conv(1, q.width, [q.channels, z.channels]) else {
             return Ok(false);
         };
         let args = Args::new()
             .ptrs(&[g.norm.out, q.weight, q.scale, w.conv, history, g.conv[1]])
+            .ptrs(&[z.weight, z.scale, g.z.values])
             .u32(to_u32(q.channels)?)
-            .u32(to_u32(q.width)?);
-        let grid = [to_u32(q.channels.div_ceil(CONV_ROWS_PER_BLOCK))?, 1, 1];
+            .u32(to_u32(q.width)?)
+            .u32(to_u32(z.channels)?);
+        let grid = [to_u32(total_rows.div_ceil(CONV_ROWS_PER_BLOCK))?, 1, 1];
         self.launch(function, grid, [CONV_THREADS, 1, 1], args)?;
         Ok(true)
     }
 }
 
-/// Fused launches write beta/g/decay at the norm step and the convolved row at the QKV
-/// projection step, earlier than the template ops that first wrote them. Their
+/// Fused launches write beta/g/decay at the norm step and convolved QKV plus Z at
+/// the QKV projection step, earlier than the template ops that first wrote them. Their
 /// intervals are widened to start there so nothing live at those steps can alias them.
 /// Lifetimes only grow; every name is validated before any mutation.
 fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
@@ -108,6 +123,7 @@ fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
         ("gdn.g", norm_step),
         ("gdn.decay", norm_step),
         ("gdn.conv.values", qkv_step),
+        ("gdn.z.values", qkv_step),
     ];
     for (name, _) in targets {
         first(specs, name)?;
@@ -181,15 +197,36 @@ mod tests {
             for other in ["gdn.norm.out", "gdn.z.codes", "gdn.z.scales", "gdn.z.values"] {
                 assert!(disjoint(&plan, "gdn.conv.values", other), "{other} at {rows}");
             }
+            assert_eq!(step("gdn.z.values"), step("gdn.qkv.values"));
+            let qkv_step = step("gdn.qkv.values");
+            for other in specs.iter().filter(|spec| {
+                spec.name != "gdn.z.values" && spec.first <= qkv_step && qkv_step <= spec.last
+            }) {
+                assert!(
+                    disjoint(&plan, "gdn.z.values", &other.name),
+                    "Z aliases {} at {rows}",
+                    other.name
+                );
+            }
         }
     }
 
     #[test]
     fn missing_buffer_is_rejected_before_any_mutation() {
-        let mut specs = forward_program(&qwen(), 1, false).unwrap();
-        specs.retain(|spec| spec.name != "gdn.decay");
-        let before = specs.clone();
-        assert!(extend_lifetimes(&mut specs).is_err());
-        assert_eq!(specs, before);
+        for missing in [
+            "gdn.norm.out",
+            "gdn.qkv.values",
+            "gdn.beta",
+            "gdn.g",
+            "gdn.decay",
+            "gdn.conv.values",
+            "gdn.z.values",
+        ] {
+            let mut specs = forward_program(&qwen(), 1, false).unwrap();
+            specs.retain(|spec| spec.name != missing);
+            let before = specs.clone();
+            assert!(extend_lifetimes(&mut specs).is_err(), "{missing}");
+            assert_eq!(specs, before, "{missing}");
+        }
     }
 }

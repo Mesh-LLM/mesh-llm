@@ -92,12 +92,12 @@ pub(super) fn gdn(
     if !fused_gating {
         e.embedding_norm([s.hidden, s.row_ids, w.norm], &g.norm, rows, h)?;
     }
-    let shared_fp8 = e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?;
     let fused_conv = ninfer && e.gdn_conv_projection(w, g, history)?;
     if !fused_conv {
+        let shared_fp8 = e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?;
         e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, shared_fp8)?;
+        e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
     }
-    e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
     match (fused_gating, paired_ab.filter(|_| rows == 1)) {
         (true, _) => {}
         (false, Some(paired)) => paired.enqueue(
