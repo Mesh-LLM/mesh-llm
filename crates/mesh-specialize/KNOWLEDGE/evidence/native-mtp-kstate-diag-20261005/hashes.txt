@@ -1,0 +1,4 @@
+diagnostic-only build, reverted after the run
+probes.ptx 4f66e9920acace9004c6db28075fab35c8e2c229bbb83de7b57da7cd22e6901e
+xtask 863486f1812717546cd848fdfc124f4f016470b862936fdb99746fb187de8d13
+change: T5 QKV split warps 4->8 (native_mtp_q8_projection.rs line 98 and nvptx projection_entry qkv_c8)
