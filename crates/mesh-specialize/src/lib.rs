@@ -81,6 +81,8 @@ pub mod mtp_reference;
 
 #[path = "../reference/fp8_a16_decode.rs"]
 pub mod fp8_a16_decode_reference;
+#[path = "../reference/stream_verify_small_t.rs"]
+pub mod stream_verify_small_t_reference;
 
 #[path = "../reference/fp8_native_prefill.rs"]
 pub mod fp8_native_prefill_reference;

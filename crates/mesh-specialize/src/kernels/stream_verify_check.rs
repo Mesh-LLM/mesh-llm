@@ -1,4 +1,5 @@
-//! Public entry for the stream multi-row verify / GDN rollback check.
+//! Public entries for the stream multi-row verify / GDN rollback check and the standalone
+//! small-T verify projection check.
 
 pub mod speculation;
 
@@ -63,6 +64,18 @@ pub fn stream_verify_check(request: StreamVerifyLoadRequest<'_>) -> Result<Value
     {
         let _ = request;
         anyhow::bail!("Stream verify check requires Linux")
+    }
+}
+
+/// Check the small-T verify projection kernels against the independent FP64 oracle on
+/// synthetic operands; no dispatch change.
+pub fn verify_small_t_trial(ptx: &str, device: i32) -> Result<Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::verify_small_t_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("Verify small-T qualification requires Linux")
     }
 }
 

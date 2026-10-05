@@ -28,7 +28,7 @@ pub(super) fn run_probe<E: std::fmt::Display>(
 ) -> DynResult<()> {
     let [ptx_flag, ptx_path, device_flag, device, output_flag, output] = args else {
         return Err(
-            "usage: xtask specialize <nvfp4-probe|instruction-probe|workload-probe|workload-check|native-parameter-check|attention-warp-check|attention-staged-check|fp8-quantize-check|nvfp4-prmt-check|nvfp4-a16-swiglu-check|nvfp4-a16-swiglu-real-check> --ptx PATH --device ORDINAL --output NEW_FILE"
+            "usage: xtask specialize <nvfp4-probe|instruction-probe|workload-probe|workload-check|native-parameter-check|attention-warp-check|attention-staged-check|fp8-quantize-check|verify-small-t-check|nvfp4-prmt-check|nvfp4-a16-swiglu-check|nvfp4-a16-swiglu-real-check> --ptx PATH --device ORDINAL --output NEW_FILE"
                 .into(),
         );
     };
@@ -76,6 +76,13 @@ pub(super) fn feature_graph(args: &[String]) -> DynResult<()> {
 
 pub(super) fn feature_gdn_ninfer(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::feature_gdn_ninfer_trial)
+}
+
+pub(super) fn verify_small_t(args: &[String]) -> DynResult<()> {
+    run_probe(
+        args,
+        mesh_specialize::kernels::stream_verify_check::verify_small_t_trial,
+    )
 }
 
 pub(super) fn feature_gdn_replay(args: &[String]) -> DynResult<()> {

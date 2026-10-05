@@ -124,6 +124,7 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "feature-gdn-ninfer-check" => {
             probe::feature_gdn_ninfer(rest)
         }
+        [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
         [command, rest @ ..] if command == "feature-gdn-replay-check" => {
             probe::feature_gdn_replay(rest)
         }
