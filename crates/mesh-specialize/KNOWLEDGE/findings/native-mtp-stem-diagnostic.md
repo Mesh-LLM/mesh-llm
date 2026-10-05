@@ -180,3 +180,23 @@ T5-schedule reference instead of serial T1. The code was not committed; its patc
 and untracked files are retained with the report in
 [native-mtp-kcheck-20261005](../evidence/native-mtp-kcheck-20261005/). Native MTP
 admission stays closed.
+
+## N5 schedule-aware check (2026-10-05)
+
+The forward check now labels the two N5 phases that compare a T5 whole step
+against serial T1 rows (`whole_vs_serial_partition` and `partition_continuation`)
+as cross-schedule. Those phases gate structure only: no errors, the expected
+`past` on both sides, and each side's proposal row and mapped token matching its
+own selection. Their differing state and hidden words are still recorded, not
+gated. Rows 1 to 4 compare serial T1 against serial T1 and stay exact, as do the
+repeat and repeat-continuation phases and both recursive depths. NInfer uses the
+same 8-warp versus 4-warp QKV split for M<=4 and M<=8, so whole-versus-serial bit
+identity across that boundary is not an invariant either runtime keeps. Report
+schema 2 adds `cross_schedule_basis`.
+
+Trial `n5check-20261005-a` (xtask d096743a, PTX 5ab84735, same fixture) exits 0
+with `all_passed` and `consistency_all_passed` true and the stem diagnostic
+passing. The four admission flags stay false. This check proves structural
+consistency, not arithmetic correctness of T5: an independent T5-schedule
+reference is still missing. Evidence:
+[native-mtp-n5check-20261005](../evidence/native-mtp-n5check-20261005/).
