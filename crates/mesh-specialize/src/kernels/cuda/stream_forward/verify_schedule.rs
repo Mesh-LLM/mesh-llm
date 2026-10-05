@@ -5,7 +5,10 @@
 //! `ninfer` (default, as in NInfer) runs NInfer's A16 sliced-K Tensor Core projections (e31bc99,
 //! `src/ops/linear/{fp8,nvfp4}/*_a16_sliced_k_mma.cuh`, see
 //! `kernels/nvptx/a16_verify.rs`) on the BF16 activation directly, with no quantize launch,
-//! for pinned K values, aligned operands and 2..=5 rows. Everything else falls back to the
+//! for pinned K values, aligned operands and 2..=5 rows. FP8 projections at 2..=4 rows use
+//! NInfer's exact-token CUDA-core kernels instead (`fp8_a16_simt.cuh`, see
+//! `kernels/nvptx/a16_verify/simt.rs` and `simt_fp8`), as NInfer dispatches them; 5 rows
+//! stay on sliced-K. Everything else falls back to the
 //! current path. The kernels sum in a different order than the baseline (BF16 MMA
 //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
 //! not bit-identical to `baseline`.
@@ -25,6 +28,8 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_SCHEDULE";
 /// Rows admitted: the verify forward's range. The kernels themselves serve 1..=8.
 pub(super) const MIN_ROWS: usize = 2;
 pub(super) const MAX_ROWS: usize = 5;
+/// FP8 rows served by NInfer's exact-token SIMT kernels; sliced-K serves the rest.
+const SIMT_MAX_ROWS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Schedule {
@@ -32,20 +37,38 @@ pub(super) enum Schedule {
     Ninfer,
 }
 
-/// The four entries of `kernels/nvptx/a16_verify`.
+/// The entries of `kernels/nvptx/a16_verify`: four sliced-K Tensor Core kernels and the
+/// eight exact-token FP8 SIMT instances (`a16_verify/simt.rs`, named
+/// `r<rows per warp>v<values per lane><s shared | p packed>_t<tokens>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kernel {
     Fp8W16S1,
     Fp8W8S2,
     Nvfp4Down,
     Nvfp4Swiglu,
+    SimtR2V16ST2,
+    SimtR2V16ST3,
+    SimtR2V16ST4,
+    SimtR2V16PT2,
+    SimtR2V8PT4,
+    SimtR1V16PT2,
+    SimtR1V16PT3,
+    SimtR1V16PT4,
 }
 
-const KERNELS: [Kernel; 4] = [
+const KERNELS: [Kernel; 12] = [
     Kernel::Fp8W16S1,
     Kernel::Fp8W8S2,
     Kernel::Nvfp4Down,
     Kernel::Nvfp4Swiglu,
+    Kernel::SimtR2V16ST2,
+    Kernel::SimtR2V16ST3,
+    Kernel::SimtR2V16ST4,
+    Kernel::SimtR2V16PT2,
+    Kernel::SimtR2V8PT4,
+    Kernel::SimtR1V16PT2,
+    Kernel::SimtR1V16PT3,
+    Kernel::SimtR1V16PT4,
 ];
 
 impl Kernel {
@@ -55,6 +78,14 @@ impl Kernel {
             Self::Fp8W8S2 => "fp8_a16_small_t_w8s2",
             Self::Nvfp4Down => "nvfp4_a16_small_t_w4s2",
             Self::Nvfp4Swiglu => "nvfp4_swiglu_small_t_w8s2",
+            Self::SimtR2V16ST2 => "fp8_a16_simt_r2v16s_t2",
+            Self::SimtR2V16ST3 => "fp8_a16_simt_r2v16s_t3",
+            Self::SimtR2V16ST4 => "fp8_a16_simt_r2v16s_t4",
+            Self::SimtR2V16PT2 => "fp8_a16_simt_r2v16p_t2",
+            Self::SimtR2V8PT4 => "fp8_a16_simt_r2v8p_t4",
+            Self::SimtR1V16PT2 => "fp8_a16_simt_r1v16p_t2",
+            Self::SimtR1V16PT3 => "fp8_a16_simt_r1v16p_t3",
+            Self::SimtR1V16PT4 => "fp8_a16_simt_r1v16p_t4",
         }
     }
     fn index(self) -> usize {
@@ -63,23 +94,77 @@ impl Kernel {
             Self::Fp8W8S2 => 1,
             Self::Nvfp4Down => 2,
             Self::Nvfp4Swiglu => 3,
+            Self::SimtR2V16ST2 => 4,
+            Self::SimtR2V16ST3 => 5,
+            Self::SimtR2V16ST4 => 6,
+            Self::SimtR2V16PT2 => 7,
+            Self::SimtR2V8PT4 => 8,
+            Self::SimtR1V16PT2 => 9,
+            Self::SimtR1V16PT3 => 10,
+            Self::SimtR1V16PT4 => 11,
         }
     }
-    /// Threads per CTA (K warps x 32).
+    /// Threads per CTA (K warps x 32 for sliced-K; eight row warps for SIMT).
     pub(super) fn threads(self) -> u32 {
         match self {
             Self::Fp8W16S1 => 512,
-            Self::Fp8W8S2 | Self::Nvfp4Swiglu => 256,
             Self::Nvfp4Down => 128,
+            Self::Fp8W8S2
+            | Self::Nvfp4Swiglu
+            | Self::SimtR2V16ST2
+            | Self::SimtR2V16ST3
+            | Self::SimtR2V16ST4
+            | Self::SimtR2V16PT2
+            | Self::SimtR2V8PT4
+            | Self::SimtR1V16PT2
+            | Self::SimtR1V16PT3
+            | Self::SimtR1V16PT4 => 256,
         }
     }
     /// Output rows (channels for SwiGLU) one CTA owns.
     pub(super) fn rows_per_cta(self) -> usize {
         match self {
-            Self::Nvfp4Swiglu => 8,
-            _ => 16,
+            Self::Nvfp4Swiglu | Self::SimtR1V16PT2 | Self::SimtR1V16PT3 | Self::SimtR1V16PT4 => 8,
+            Self::Fp8W16S1
+            | Self::Fp8W8S2
+            | Self::Nvfp4Down
+            | Self::SimtR2V16ST2
+            | Self::SimtR2V16ST3
+            | Self::SimtR2V16ST4
+            | Self::SimtR2V16PT2
+            | Self::SimtR2V8PT4 => 16,
         }
     }
+}
+
+/// NInfer's A16 2..=4-token FP8 schedule for one stream projection, by `(K, N, T)`. The
+/// stream splits NInfer's joined parents, so the parent is recognized by the split
+/// matrix's channel count (Qwen3.8-27B): GDN qkv 10240 / z 6144 and attention q+gate
+/// 12288 / k, v 1024 (parents [16384,5120] / [14336,5120]), FP8 MLP gate/up 17408
+/// (parent [34816,5120]), and K=6144/17408 for the linear-add sites (attention/GDN out,
+/// FP8 MLP down). Sources (e31bc99): `gdn_input_proj/fp8/fp8_gdn_input_matrix.cu:17-28`
+/// and `fp8_gdn_conv_fused.cu:39-47` (shared-phase V16 for 2..=4),
+/// `attn_input_proj/fp8/fp8_attn_input_small_t.cu:21-29` (T=2 token-packed, 3..=4
+/// shared), `linear_swiglu/fp8/fp8_linear_swiglu_a16.cu:23-29` (V16 shared for 2..=3,
+/// V8 token-packed for 4; NInfer's AllowA8 policy uses A8 at 3..=4, which the stream
+/// lacks) and `linear_add/fp8/fp8_linear_add_a16.cu:20-29` (one row per warp,
+/// token-packed). The output head stays on sliced-K (`n248320_k5120.cu:22-27`).
+fn simt_fp8(rows: usize, [width, channels]: [usize; 2]) -> Option<Kernel> {
+    if rows > SIMT_MAX_ROWS {
+        return None;
+    }
+    let kernel = match (width, channels, rows) {
+        (6144 | 17_408, _, 2) => Kernel::SimtR1V16PT2,
+        (6144 | 17_408, _, 3) => Kernel::SimtR1V16PT3,
+        (6144 | 17_408, _, 4) => Kernel::SimtR1V16PT4,
+        (5120, 10_240 | 6144 | 17_408, 2) => Kernel::SimtR2V16ST2,
+        (5120, 12_288 | 1024, 2) => Kernel::SimtR2V16PT2,
+        (5120, 10_240 | 6144 | 12_288 | 1024 | 17_408, 3) => Kernel::SimtR2V16ST3,
+        (5120, 10_240 | 6144 | 12_288 | 1024, 4) => Kernel::SimtR2V16ST4,
+        (5120, 17_408, 4) => Kernel::SimtR2V8PT4,
+        _ => return None,
+    };
+    channels.is_multiple_of(kernel.rows_per_cta()).then_some(kernel)
 }
 
 /// Device addresses whose alignment the kernels' vector copies and stores depend on.
@@ -132,7 +217,13 @@ impl Schedule {
         [width, channels]: [usize; 2],
         p: &Pointers,
     ) -> Option<Kernel> {
-        if !self.rows_admitted(rows) || channels == 0 || !channels.is_multiple_of(16) {
+        if !self.rows_admitted(rows) || channels == 0 {
+            return None;
+        }
+        if let Some(kernel) = simt_fp8(rows, [width, channels]) {
+            return p.aligned(2).then_some(kernel);
+        }
+        if !channels.is_multiple_of(16) {
             return None;
         }
         let kernel = match width {
@@ -200,13 +291,13 @@ pub(super) fn current() -> Result<Schedule> {
 }
 
 /// Handles resolved only under `ninfer`.
-struct Handles<'m, 'ctx>([Function<'m, 'ctx>; 4]);
+struct Handles<'m, 'ctx>([Function<'m, 'ctx>; KERNELS.len()]);
 
 /// Selector state and dispatch counters held by `Functions`.
 pub(super) struct Verify<'m, 'ctx> {
     schedule: Schedule,
     handles: Option<Handles<'m, 'ctx>>,
-    selected: [Cell<usize>; 4],
+    selected: [Cell<usize>; KERNELS.len()],
     /// In-range (2..=5 row) launches the admission refused.
     fallback: Cell<usize>,
 }
@@ -215,17 +306,18 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
     pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
         let schedule = current()?;
         let handles = if schedule.is_ninfer() {
-            let get = |kernel: Kernel| {
-                module
-                    .function(kernel.name())
-                    .with_context(|| format!("resolve verify kernel {}", kernel.name()))
-            };
-            Some(Handles([
-                get(KERNELS[0])?,
-                get(KERNELS[1])?,
-                get(KERNELS[2])?,
-                get(KERNELS[3])?,
-            ]))
+            let functions = KERNELS
+                .iter()
+                .map(|kernel| {
+                    module
+                        .function(kernel.name())
+                        .with_context(|| format!("resolve verify kernel {}", kernel.name()))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let resolved = functions
+                .try_into()
+                .map_err(|_| anyhow!("verify kernel handle count differs from KERNELS"))?;
+            Some(Handles(resolved))
         } else {
             None
         };
@@ -269,12 +361,19 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             "requested": self.schedule.name(),
             "env": ENV,
             "kernels": KERNELS.map(Kernel::name),
-            "scope": "stream forwards of 2..=5 rows: FP8 projections with K 5120/6144/17408 (N % 16 == 0), NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408); BF16 activations, no quantize launch; everything else uses the baseline path",
+            "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_fp8_w16s1": self.selected[0].get(),
             "selected_fp8_w8s2": self.selected[1].get(),
             "selected_nvfp4_down": self.selected[2].get(),
             "selected_nvfp4_swiglu": self.selected[3].get(),
+            "selected_fp8_simt": KERNELS[4..]
+                .iter()
+                .map(|kernel| {
+                    let count = self.selected[kernel.index()].get();
+                    (kernel.name().to_owned(), json!(count))
+                })
+                .collect::<serde_json::Map<_, _>>(),
             "fallback_in_range": self.fallback.get(),
             "handles_resolved": self.handles.is_some(),
         })
@@ -284,8 +383,8 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch an FP8 small-token A16 projection when the `ninfer` verify schedule admits
     /// it, and report whether it did. Arguments `(input, weight, weight_scale, out,
-    /// unrounded, n, k, tokens)`, grid `n / 16`, block 512 (K=5120) or 256, static shared
-    /// memory only. The kernel reads `input` while writing `values`/`raw`; the planner's
+    /// unrounded, n, k, tokens)`, grid `n / rows_per_cta` (16, or 8 for the one-row-per-warp
+    /// SIMT entries), block 512 (sliced-K K=5120) or 256, static shared memory only. The kernel reads `input` while writing `values`/`raw`; the planner's
     /// FP8 projection op lists `input` as a read, so they never alias.
     pub(super) fn verify_fp8(
         &self,
@@ -507,16 +606,53 @@ mod tests {
     }
 
     #[test]
-    fn fp8_selects_ninfer_schedule_by_k_for_two_to_five_rows() {
+    fn fp8_five_rows_stay_on_sliced_k() {
         let n = Schedule::Ninfer;
-        for rows in 2..=5 {
-            assert_eq!(n.admit_fp8(rows, [5120, 12_288], &ALIGNED), Some(Kernel::Fp8W16S1));
-            assert_eq!(n.admit_fp8(rows, [5120, 17_408], &ALIGNED), Some(Kernel::Fp8W16S1));
-            assert_eq!(n.admit_fp8(rows, [6144, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
-            assert_eq!(n.admit_fp8(rows, [17_408, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
-        }
+        assert_eq!(n.admit_fp8(5, [5120, 12_288], &ALIGNED), Some(Kernel::Fp8W16S1));
+        assert_eq!(n.admit_fp8(5, [5120, 17_408], &ALIGNED), Some(Kernel::Fp8W16S1));
+        assert_eq!(n.admit_fp8(5, [6144, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
+        assert_eq!(n.admit_fp8(5, [17_408, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
         for rows in [0, 1, 6, 8, 16, 512] {
             assert!(n.admit_fp8(rows, [5120, 12_288], &ALIGNED).is_none(), "{rows}");
+        }
+    }
+
+    #[test]
+    fn fp8_two_to_four_rows_follow_ninfer_simt_instances() {
+        type K = Kernel;
+        let n = Schedule::Ninfer;
+        let cases = [
+            // GDN qkv / z: shared-phase V16 at every T.
+            ([5120, 10_240], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            ([5120, 6144], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            // Attention q+gate / k / v: token-packed at T=2, shared at 3..=4.
+            ([5120, 12_288], [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            ([5120, 1024], [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            // FP8 SwiGLU gate/up: shared V16 at 2..=3, token-packed V8 at 4.
+            ([5120, 17_408], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V8PT4]),
+            // Linear-add shapes: one row per warp, token-packed.
+            ([6144, 5120], [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4]),
+            ([17_408, 5120], [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4]),
+        ];
+        for (shape, expected) in cases {
+            for (rows, kernel) in (2..=4).zip(expected) {
+                assert_eq!(n.admit_fp8(rows, shape, &ALIGNED), Some(kernel), "{shape:?} {rows}");
+            }
+        }
+        assert!(Schedule::Baseline.admit_fp8(3, [5120, 10_240], &ALIGNED).is_none());
+        let values = Pointers { values: 0x4001, ..ALIGNED };
+        assert!(n.admit_fp8(3, [5120, 10_240], &values).is_none());
+    }
+
+    #[test]
+    fn fp8_shapes_outside_the_simt_table_keep_sliced_k_admission() {
+        let n = Schedule::Ninfer;
+        for rows in 2..=4 {
+            assert_eq!(n.admit_fp8(rows, [5120, 4096], &ALIGNED), Some(Kernel::Fp8W16S1));
+            assert_eq!(n.admit_fp8(rows, [5120, 248_320], &ALIGNED), Some(Kernel::Fp8W16S1));
+            assert!(n.admit_fp8(rows, [4096, 5120], &ALIGNED).is_none());
+            assert!(n.admit_fp8(rows, [5120, 1000], &ALIGNED).is_none());
+            assert!(n.admit_fp8(rows, [6144, 5124], &ALIGNED).is_none());
         }
     }
 
@@ -569,8 +705,13 @@ mod tests {
         assert_eq!(Kernel::Nvfp4Down.threads(), 4 * 32);
         assert_eq!(Kernel::Nvfp4Swiglu.threads(), 8 * 32);
         assert_eq!(Kernel::Nvfp4Swiglu.rows_per_cta(), 8);
-        let names: Vec<_> = KERNELS.iter().map(|kernel| kernel.name()).collect();
-        assert_eq!(names.len(), 4);
+        assert_eq!(Kernel::SimtR2V16ST3.threads(), 8 * 32);
+        assert_eq!(Kernel::SimtR2V16ST3.rows_per_cta(), 8 * 2);
+        assert_eq!(Kernel::SimtR1V16PT2.rows_per_cta(), 8);
+        let mut names: Vec<_> = KERNELS.iter().map(|kernel| kernel.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), KERNELS.len());
         for (index, kernel) in KERNELS.iter().enumerate() {
             assert_eq!(kernel.index(), index);
         }

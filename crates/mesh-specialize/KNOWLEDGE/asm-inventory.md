@@ -683,7 +683,20 @@ all `2 <= tokens <= 8` (stream admission is 2..=5), static shared only, no scrat
 | `a16_verify/extra_ptx.rs` | per-entry `.shared .align 16 .b8 a16_verify_*_tile[N]` (names above); `cp.async.wait_group 1` (two-stage); `cp.async.ca.shared.global ..., 4` four-byte scale groups; `ld.shared.u8`; `cvt.rn.f16x2.e2m1x2` + `cvt.f32.f16` + `cvt.u16.u32` + `cvt.rn.f16x2.e4m3x2` + `mul.rn.f32` + `cvt.rn.bf16x2.f32` (`nvfp4_scaled_pair_bf16`: exact for finite codes) | SM100a/SM120a for E2M1 | Same reference; NVFP4 weights via the repository's row-major layout | Source only |
 | `a16_verify/nvfp4.rs` | `silu` (repository FP64 arithmetic, `silu.rs`) then `mul.rn.f32` by `up`; `st.global.b16` activation | SM120a | `nvfp4_swiglu_a16` mainloop reference per token (tolerance: BF16 MMA, not chains) | Source only |
 
-Accumulators are one `[f32; 4]` with constant indices; any `st.local`/`ld.local` or nonzero
+| `a16_verify/simt.rs` (SIMT M=2..4 port of `fp8_a16_simt.cuh`) | per-entry `.shared .align 16 .b8 a16_verify_simt_t{2,3,4}_tile[2048/3072/4096]` (shared-phase entries); `cvta.to.global.u64`; `ld.global.nc.v4.u32` / `ld.global.nc.v2.u32` code and token-packed activation loads (`load_ldg`); `ld.global.v4.u32` + `st.shared.v4.u32` shared-phase staging; `ld.shared.v4.u32`; `bar.sync 0` before and after each shared phase; `cvt.u16.u32` + `cvt.rn.f16x2.e4m3x2` + `cvt.f32.f16` (exact E4M3 decode); `fma.rn.f32`, `add.rn.f32`, `shfl.sync.down.b32` (reused `fp8_a16_decode.rs` wrappers); reused `ptx.rs` `ld.global.nc.u16` scale, `mul.rn.f32`, `cvt.rn.bf16.f32` + `st.global.b16`, `st.global.f32` | SM89+, SM120a target | FP64 logical dot times BF16 scale (`reference/fp8_a16_decode.rs` per token) with a tolerance; one FP32 chain per lane in K order then a warp tree, not bit-identical to the reference or to sliced-K | Built PTX `0cd1f4ca`, 0 `.local`, default for 2..=4-row FP8 verify since 2026-10-05; chain-equal in spec runs; no oracle or sanitizer |
+
+Entries of `a16_verify/simt.rs`, ABI `(input, weight, scale, out, unrounded, n, k, tokens)` like the
+sliced-K FP8 entries; `tokens` must equal the entry's T (otherwise nothing is written); block 256:
+
+| Entry | NInfer `Fp8A16SimtSchedule<8, R, V, T, 1, access>` | Grid | Static shared |
+| --- | --- | --- | --- |
+| `fp8_a16_simt_r2v16s_t2` / `_t3` / `_t4` | `R=2, V=16`, SharedPhase, T=2/3/4 | `[n/16]` | 2,048 / 3,072 / 4,096 |
+| `fp8_a16_simt_r2v16p_t2` | `R=2, V=16`, TokenPacked, T=2 | `[n/16]` | 0 |
+| `fp8_a16_simt_r2v8p_t4` | `R=2, V=8`, TokenPacked, T=4 (`k % 256 == 0`) | `[n/16]` | 0 |
+| `fp8_a16_simt_r1v16p_t2` / `_t3` / `_t4` | `R=1, V=16`, TokenPacked, T=2/3/4 | `[n/8]` | 0 |
+
+Accumulators are one `[f32; 4]` with constant indices (sliced-K) or `[[f32; T]; 2]` indexed
+only by fully unrolled constant-trip loops (SIMT); any `st.local`/`ld.local` or nonzero
 `.local` depot in the emitted PTX is a regression. Upstream `__launch_bounds__(512, 1)` (W16)
 has no Rust equivalent; check the JIT register count stays at or below 128 for the 512-thread
 entry. No PTX build, GPU case, sanitizer, quality, or timing evidence exists. See

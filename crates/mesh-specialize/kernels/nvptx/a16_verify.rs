@@ -20,3 +20,4 @@ mod common;
 mod extra_ptx;
 mod fp8;
 mod nvfp4;
+mod simt;
