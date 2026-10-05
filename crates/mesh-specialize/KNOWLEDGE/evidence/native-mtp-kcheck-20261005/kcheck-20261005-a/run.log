@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/kcheck-20261005-a/report.json"
+}
+error: native forward check failed; inspect saved report

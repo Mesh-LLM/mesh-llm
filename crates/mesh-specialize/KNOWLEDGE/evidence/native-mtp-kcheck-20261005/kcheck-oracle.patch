@@ -1,0 +1,590 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/native-mtp-stem-diagnostic.md b/crates/mesh-specialize/KNOWLEDGE/findings/native-mtp-stem-diagnostic.md
+index 237a95283..b01556ab7 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/native-mtp-stem-diagnostic.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/native-mtp-stem-diagnostic.md
+@@ -159,3 +159,36 @@ The checker's exact whole-versus-serial requirement across different projection
+ schedules is stronger than either implementation guarantees. A future check should
+ keep exact repeat and same-schedule comparisons and compare T5 against T1 with an
+ independent K oracle under contract-derived bounds. Admission remains CLOSED.
++
++## Schedule-aware K comparison (pending GPU)
++
++The forward checker now has a conditional host-schedule oracle for nonrecursive
++N5 partition K differences. A read-only observer captures the actual inputnorm
++rows immediately before QKV in both executions. The rows and positions must
++match exactly. For each affected head, bounded resident `read_range` calls fetch
++the Q8 parent codes, FP16 scales, and K norm weights. Independent references
++recompute all 256 projected channels with split4/shared-scale and split8/direct-scale
++FP32 schedules, then gain `1+w` normalization and partial RoPE. Each differing
++GPU BF16 word must equal its own schedule's host result exactly. No ULP allowance
++or FP64-neighbour fallback is used.
++
++The original state hashes and byte differences remain in the report. Schema 2
++adds per-phase `comparison_basis` and `cross_schedule_k`, including the exact
++inputnorm comparison, original five-row range, layout agreement, and every
++differing K word's byte offset, row, head, channel, whole/serial words, host
++reference words, verdict, and error. Prefix, unused capacity, and the new T1
++continuation row cannot receive an exception. Repeats, forks, same-schedule
++comparisons, V, hidden, shortlist, proposals, cursors, and other state stay exact.
++The aggregate fails for missing inputs, incomplete evidence, or any unexplained
++word. Admission, source-arithmetic, executable, and timing flags remain false.
++
++The only production-path edits thread the optional read-only stem observer;
++ordinary calls supply no observer. No kernel or launch schedule changes.
++Mutation tests cover explained/unexplained K, repeat K, hidden/V/other state,
++missing evidence, differing inputs, and continuation range restrictions.
++The selected-row reference shares the existing scalar schedule without relaxing
++its bounded-fixture validator. Arbitrary-activation MMA rounding is not specified
++by that scalar schedule, and the host norm's `1/sqrt` is not the device's
++`rsqrt.approx`. Either discrepancy remains a FAIL, not a widened tolerance.
++Compilation, tests, Clippy, GPU reproduction, and sanitizers are pending for this
++increment. The retained N5 failure is not reclassified as a measured pass.
+diff --git a/crates/mesh-specialize/reference/native_mtp_q8_projection.rs b/crates/mesh-specialize/reference/native_mtp_q8_projection.rs
+index b9f6dcbd3..bbae44353 100644
+--- a/crates/mesh-specialize/reference/native_mtp_q8_projection.rs
++++ b/crates/mesh-specialize/reference/native_mtp_q8_projection.rs
+@@ -13,6 +13,9 @@ use anyhow::{Context, ensure};
+ const GROUP: usize = 32;
+ const WARP_K: usize = 64;
+ 
++#[path = "native_mtp_q8_projection_rows.rs"]
++pub mod selected;
++
+ pub struct ProjectionReference {
+     pub scheduled_f32: Vec<f32>,
+     pub output_bf16: Vec<u16>,
+@@ -54,37 +57,17 @@ pub fn run(request: ProjectionReferenceRequest<'_>) -> anyhow::Result<Projection
+         mathematical_f64: Vec::with_capacity(count),
+         mathematical_error_bound: Vec::with_capacity(count),
+     };
+-    let block_k = split_warps * WARP_K;
+     for token in input_bf16.chunks_exact(k) {
+         for row in 0..rows {
+-            let mut partials = [0.0_f32; 8];
+-            for iteration_k in (0..k).step_by(block_k) {
+-                for (split, partial) in partials.iter_mut().enumerate().take(split_warps) {
+-                    let slice_k = iteration_k + split * WARP_K;
+-                    for group in 0..2 {
+-                        let group_start = slice_k + group * GROUP;
+-                        let mut dot = 0.0_f32;
+-                        for lane in 0..GROUP {
+-                            let code = i8::from_ne_bytes([parent[row * k + group_start + lane]]);
+-                            let activation = bf16(token[group_start + lane]);
+-                            dot = f32::from(code).mul_add(activation, dot);
+-                        }
+-                        let scale_index = row * (k / GROUP) + group_start / GROUP;
+-                        let scale = half(parent, scale_offset + scale_index * 2)?;
+-                        *partial = dot.mul_add(scale, *partial);
+-                    }
+-                }
+-            }
+-            let mut sum = partials[0] + partials[1];
+-            let mut split = 2;
+-            while split < split_warps {
+-                sum += partials[split] + partials[split + 1];
+-                split += 2;
+-            }
+-            ensure!(
+-                sum.is_finite(),
+-                "Q8 scheduled projection produced a nonfinite value"
+-            );
++            let scales = scale_offset + row * (k / GROUP) * 2;
++            let sum = selected::scheduled(
++                &selected::Row {
++                    codes: &parent[row * k..(row + 1) * k],
++                    scale_bytes: &parent[scales..scales + (k / GROUP) * 2],
++                    input: token,
++                },
++                split_warps,
++            )?;
+             let mut mathematical = 0.0_f64;
+             let mut absolute_sum = 0.0_f64;
+             for (column, &activation_bits) in token.iter().enumerate() {
+diff --git a/crates/mesh-specialize/reference/native_mtp_stem.rs b/crates/mesh-specialize/reference/native_mtp_stem.rs
+index ee95d0c8d..dddad9dba 100644
+--- a/crates/mesh-specialize/reference/native_mtp_stem.rs
++++ b/crates/mesh-specialize/reference/native_mtp_stem.rs
+@@ -2,6 +2,8 @@
+ 
+ #[path = "native_mtp_norm.rs"]
+ pub(super) mod norm;
++#[path = "native_mtp_partition_key.rs"]
++pub(crate) mod partition_key;
+ #[path = "native_mtp_stem_tests.rs"]
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+index 2fd3943c9..fe2989130 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+@@ -61,6 +61,14 @@ pub(super) struct Output<'ctx> {
+     pub(super) past: usize,
+ }
+ 
++pub(super) type StemObserver<'a> = dyn FnMut(&Buffer<'_>, usize) -> Result<()> + 'a;
++
++pub(super) struct ObservedInput<'a, 'ctx> {
++    pub tokens: &'a [u32],
++    pub hidden: &'a Buffer<'ctx>,
++    pub observer: Option<&'a mut StemObserver<'a>>,
++}
++
+ impl<'w, 'ctx> Model<'w, 'ctx> {
+     pub(super) fn new(
+         target_owner: &'w ResidentWeights<'ctx>,
+@@ -158,6 +166,33 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+                 session,
+             );
+         }
+-        execution::forward_rows(self, ctx, module, tokens, normalized_target_hidden, session)
++        execution::forward_rows(
++            self,
++            ctx,
++            module,
++            ObservedInput {
++                tokens,
++                hidden: normalized_target_hidden,
++                observer: None,
++            },
++            session,
++        )
++    }
++
++    pub(super) fn native_weights(&self) -> &ResidentNativeMtp<'ctx> {
++        self.native
++    }
++
++    pub(super) fn forward_observed<'a>(
++        &self,
++        ctx: &'a Context,
++        module: &Module<'_>,
++        input: ObservedInput<'_, '_>,
++        session: &mut Session<'_>,
++    ) -> Result<Output<'a>> {
++        let rows =
++            checks::validate_forward(self, ctx, module, input.tokens, input.hidden, session)?;
++        ensure!(matches!(rows, 1 | 5), "observed forward requires T1 or T5");
++        execution::forward_rows(self, ctx, module, input, session)
+     }
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
+index 840485e28..624ff5658 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution.rs
+@@ -9,7 +9,7 @@ mod stem_weights;
+ pub(super) use stem::Output as StemOutput;
+ pub(in crate::kernels::cuda) use stem_diagnostic::Case as StemCase;
+ 
+-use super::{Model, Output, Session};
++use super::{Model, ObservedInput, Output, Session};
+ use crate::kernels::cuda::{
+     driver::{Buffer, Context, Module},
+     resident_state::ResidentState,
+@@ -20,11 +20,10 @@ pub(super) fn forward_rows<'a>(
+     model: &Model<'_, '_>,
+     context: &'a Context,
+     module: &Module<'_>,
+-    tokens: &[u32],
+-    target_hidden: &Buffer<'_>,
++    input: ObservedInput<'_, '_>,
+     session: &mut Session<'_>,
+ ) -> Result<Output<'a>> {
+-    rows::forward_rows(model, context, module, tokens, target_hidden, session)
++    rows::forward_rows(model, context, module, input, session)
+ }
+ 
+ pub(super) fn forward_serial<'a>(
+@@ -45,13 +44,12 @@ fn run_rows<'a>(
+     model: &Model<'_, '_>,
+     context: &'a Context,
+     module: &Module<'_>,
+-    tokens: &[u32],
+-    target_hidden: &Buffer<'_>,
++    input: ObservedInput<'_, '_>,
+     state: &mut ResidentState<'_>,
+     past: usize,
+ ) -> Result<(Buffer<'a>, Vec<u16>, usize, u32)> {
+-    let attention =
+-        attention_block::run(model, context, module, tokens, target_hidden, state, past)?;
+-    let hidden = feed_forward::run(model, context, module, &attention, tokens.len())?;
++    let rows = input.tokens.len();
++    let attention = attention_block::run(model, context, module, input, state, past)?;
++    let hidden = feed_forward::run(model, context, module, &attention, rows)?;
+     proposal::run(model, context, module, hidden)
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
+index 060612430..ab9876318 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/attention_block.rs
+@@ -1,6 +1,6 @@
+-use super::super::Model;
++use super::super::{Model, ObservedInput};
+ use crate::kernels::cuda::{
+-    driver::{Buffer, Context, Module},
++    driver::{Context, Module},
+     resident_state::ResidentState,
+ };
+ use anyhow::Result;
+@@ -9,11 +9,21 @@ pub(super) fn run<'a>(
+     model: &Model<'_, '_>,
+     context: &'a Context,
+     module: &Module<'_>,
+-    tokens: &[u32],
+-    target_hidden: &Buffer<'_>,
++    input: ObservedInput<'_, '_>,
+     state: &mut ResidentState<'_>,
+     past: usize,
+ ) -> Result<super::super::attention::BlockOutput<'a>> {
+-    let stem = super::stem::run(model, context, module, tokens, target_hidden)?;
+-    super::super::attention::run(model, context, module, &stem, state, tokens.len(), past)
++    let stem = super::stem::run(model, context, module, input.tokens, input.hidden)?;
++    if let Some(observe) = input.observer {
++        observe(&stem.input_normalized, past)?;
++    }
++    super::super::attention::run(
++        model,
++        context,
++        module,
++        &stem,
++        state,
++        input.tokens.len(),
++        past,
++    )
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/rows.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/rows.rs
+index 4a2b2980b..02ec7484f 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/rows.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/rows.rs
+@@ -1,4 +1,4 @@
+-use super::super::{BF16_BYTES, HIDDEN, Model, Output, Session};
++use super::super::{BF16_BYTES, HIDDEN, Model, ObservedInput, Output, Session};
+ use super::run_rows;
+ use crate::kernels::cuda::driver::{Buffer, Context, Module};
+ use anyhow::{Context as _, Result};
+@@ -7,25 +7,23 @@ pub(super) fn forward_rows<'a>(
+     model: &Model<'_, '_>,
+     context: &'a Context,
+     module: &Module<'_>,
+-    tokens: &[u32],
+-    target_hidden: &Buffer<'_>,
++    input: ObservedInput<'_, '_>,
+     session: &mut Session<'_>,
+ ) -> Result<Output<'a>> {
+     super::super::checks::validate_matrix(
+         context,
+-        target_hidden,
+-        tokens.len(),
++        input.hidden,
++        input.tokens.len(),
+         HIDDEN,
+         "native MTP target hidden",
+     )?;
+-    super::super::checks::validate_session_capacity(&session.cursor, tokens.len())?;
+-    let transaction = session.cursor.begin(tokens.len())?;
++    super::super::checks::validate_session_capacity(&session.cursor, input.tokens.len())?;
++    let transaction = session.cursor.begin(input.tokens.len())?;
+     let (hidden, logits, proposal_row, token) = run_rows(
+         model,
+         context,
+         module,
+-        tokens,
+-        target_hidden,
++        input,
+         &mut session.state,
+         transaction.past(),
+     )?;
+@@ -64,8 +62,11 @@ pub(super) fn forward_serial<'a>(
+             model,
+             context,
+             module,
+-            &[token],
+-            &target_row,
++            ObservedInput {
++                tokens: &[token],
++                hidden: &target_row,
++                observer: None,
++            },
+             &mut session.state,
+             transaction.past() + row,
+         )?);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial.rs
+index b39dd9592..1e3cdbc76 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial.rs
+@@ -2,10 +2,15 @@
+ 
+ mod capture;
+ mod execute;
++mod observed;
++mod oracle;
++mod partition;
+ mod report;
++mod schedule;
+ #[cfg(test)]
+ mod tests;
+ 
++use super::resident_native_mtp_forward::stem_reference::partition_key as key_reference;
+ use super::resident_target_batch_trial::{compare, state};
+ use super::{
+     driver::{Buffer, Context, Module},
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/execute.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/execute.rs
+index b7efcdcd5..177f57167 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/execute.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/execute.rs
+@@ -1,9 +1,9 @@
+-use super::{HIDDEN, Request, capture, report::PhaseReport};
++use super::{HIDDEN, Request, capture, observed, partition, report::PhaseReport};
+ use crate::kernels::cuda::{
+     driver::Buffer,
+     resident_native_mtp_forward::{Output, Session},
+ };
+-use anyhow::{Context as _, Result};
++use anyhow::Result;
+ 
+ pub(super) fn case(
+     request: &Request<'_, '_, '_>,
+@@ -17,10 +17,15 @@ pub(super) fn case(
+     let input = fixture_rows(request, 0, rows)?;
+     let expected = request.base.cursor.past() + rows;
+     let mut phase = PhaseReport::new("complete_step_repeat", expected);
++    let mut inputs = observed::Inputs::default();
+     let outputs = run_pair(
+         request,
+         (&mut left, &mut right),
+-        (&request.tokens[..rows], &input),
++        (
++            &request.tokens[..rows],
++            &input,
++            (rows == 5).then_some(&mut inputs),
++        ),
+         &mut phase,
+     );
+     phases.push(phase);
+@@ -42,35 +47,16 @@ pub(super) fn case(
+             phases.push(phase);
+         }
+     } else {
+-        let repeat_continuation = match left.fork(request.context) {
+-            Ok(mut repeat) => continuation(
+-                request,
+-                (&mut repeat, &mut right),
+-                expected + 1,
+-                "repeat_continuation",
+-            ),
+-            Err(error) => {
+-                let mut phase = PhaseReport::new("repeat_continuation", expected + 1);
+-                phase.errors.push(format!("fork continuation: {error:#}"));
+-                phase
+-            }
+-        };
+-        let mut partition = request.base.fork(request.context)?;
+-        let serial = serial(request, &mut partition, count);
+-        let mut phase = PhaseReport::new("whole_vs_serial_partition_exact", expected);
+-        match (outputs.0, serial) {
+-            (Some(a), Ok(b)) => attach(request, (&left, &partition), (&a, &b), count, &mut phase),
+-            (None, Ok(_)) => phase.errors.push("whole step unavailable".to_owned()),
+-            (_, Err(error)) => phase.errors.push(format!("serial partition: {error:#}")),
+-        }
+-        phases.push(phase);
+-        phases.push(continuation(
++        phases.extend(partition::run(
+             request,
+-            (&mut left, &mut partition),
+-            expected + 1,
+-            "partition_continuation",
+-        ));
+-        phases.push(repeat_continuation);
++            partition::Run {
++                whole: &mut left,
++                repeat: &mut right,
++                output: outputs.0,
++                count,
++                inputs,
++            },
++        )?);
+     }
+     if recursive {
+         let end = request.base.cursor.past() + count + 1;
+@@ -84,7 +70,7 @@ pub(super) fn case(
+     Ok(())
+ }
+ 
+-fn fixture_rows<'ctx>(
++pub(super) fn fixture_rows<'ctx>(
+     request: &Request<'_, '_, 'ctx>,
+     first: usize,
+     rows: usize,
+@@ -99,42 +85,22 @@ fn fixture_rows<'ctx>(
+     Ok(buffer)
+ }
+ 
+-fn serial<'ctx>(
+-    request: &Request<'_, '_, 'ctx>,
+-    session: &mut Session<'ctx>,
+-    rows: usize,
+-) -> Result<Output<'ctx>> {
+-    let hidden = Buffer::new(request.context, rows * HIDDEN * 2)?;
+-    let mut last = None;
+-    for row in 0..rows {
+-        let input = fixture_rows(request, row, 1)?;
+-        let output = request.model.forward(
+-            request.context,
+-            request.module,
+-            &request.tokens[row..row + 1],
+-            &input,
+-            session,
+-        )?;
+-        hidden.copy_from_at(row * HIDDEN * 2, &output.hidden, 0, HIDDEN * 2)?;
+-        last = Some(output);
+-    }
+-    let output = last.context("serial partition produced no output")?;
+-    Ok(Output { hidden, ..output })
+-}
+-
+ fn run_pair<'ctx>(
+     request: &Request<'_, '_, 'ctx>,
+     sessions: (&mut Session<'ctx>, &mut Session<'ctx>),
+-    input: (&[u32], &Buffer<'_>),
++    input: (&[u32], &Buffer<'_>, Option<&mut observed::Inputs>),
+     phase: &mut PhaseReport,
+ ) -> (Option<Output<'ctx>>, Option<Output<'ctx>>) {
+-    let left = request.model.forward(
+-        request.context,
+-        request.module,
+-        input.0,
+-        input.1,
+-        sessions.0,
+-    );
++    let left = match input.2 {
++        Some(capture) => observed::run(request, sessions.0, (input.0, input.1, capture)),
++        None => request.model.forward(
++            request.context,
++            request.module,
++            input.0,
++            input.1,
++            sessions.0,
++        ),
++    };
+     let right = request.model.forward(
+         request.context,
+         request.module,
+@@ -209,7 +175,7 @@ fn finish<'ctx>(
+     (left, right)
+ }
+ 
+-fn attach<'ctx>(
++pub(super) fn attach<'ctx>(
+     request: &Request<'_, '_, '_>,
+     sessions: (&Session<'ctx>, &Session<'ctx>),
+     outputs: (&Output<'ctx>, &Output<'ctx>),
+@@ -229,7 +195,7 @@ fn attach<'ctx>(
+     }
+ }
+ 
+-fn continuation<'ctx>(
++pub(super) fn continuation<'ctx>(
+     request: &Request<'_, '_, 'ctx>,
+     sessions: (&mut Session<'ctx>, &mut Session<'ctx>),
+     past: usize,
+@@ -242,6 +208,7 @@ fn continuation<'ctx>(
+         (
+             &[request.continuation_token],
+             request.normalized_continuation_hidden,
++            None,
+         ),
+         &mut phase,
+     );
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/report.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/report.rs
+index 23eda967a..d7a17effa 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/report.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/report.rs
+@@ -1,4 +1,7 @@
+-use super::compare::{CursorComparison, StateComparison, WordComparison, outputs_equal};
++use super::{
++    compare::{CursorComparison, StateComparison, WordComparison},
++    schedule::Comparison,
++};
+ use serde::Serialize;
+ 
+ #[derive(Serialize)]
+@@ -12,6 +15,8 @@ pub(super) struct PhaseReport {
+     pub proposals: Option<ProposalComparison>,
+     pub output_past: Option<[usize; 2]>,
+     pub expected_past: usize,
++    pub cross_schedule_k: Option<Comparison>,
++    pub comparison_basis: &'static str,
+ }
+ 
+ #[derive(Serialize)]
+@@ -34,18 +39,23 @@ impl PhaseReport {
+             proposals: None,
+             output_past: None,
+             expected_past,
++            cross_schedule_k: None,
++            comparison_basis: "exact words, bytes, proposals and cursors",
+         }
+     }
+ 
+     pub fn passed(&self) -> bool {
+         self.errors.is_empty()
+-            && outputs_equal(
+-                &[],
+-                &self.hidden,
+-                &self.shortlist,
+-                self.state.as_ref(),
+-                self.cursor.as_ref(),
+-            )
++            && self.hidden.passed()
++            && self.shortlist.passed()
++            && self.cursor.as_ref().is_some_and(|cursor| cursor.equal)
++            && self
++                .state
++                .as_ref()
++                .is_some_and(|state| match &self.cross_schedule_k {
++                    None => state.equal,
++                    Some(comparison) => comparison.accepts(state, &self.label, self.expected_past),
++                })
+             && self.output_past == Some([self.expected_past; 2])
+             && self.proposals.as_ref().is_some_and(|proposal| {
+                 proposal.rows == proposal.selected_rows
+@@ -81,6 +91,9 @@ impl CaseReport {
+         self.errors.is_empty()
+             && self.phases.len() == expected_phases
+             && self.phases.iter().all(PhaseReport::passed)
++            && self.phases.iter().all(|phase| {
++                phase.cross_schedule_k.is_none() || (self.count == 5 && !self.recursive)
++            })
+     }
+ }
+ 
+@@ -114,7 +127,7 @@ impl Report {
+                 (case.count, case.recursive) == expected && case.is_consistent()
+             });
+         Self {
+-            schema_version: 1,
++            schema_version: 2,
+             kind: "resident-native-mtp-loaded-object-consistency",
+             all_passed: complete,
+             source_arithmetic_qualified: false,
+@@ -122,7 +135,7 @@ impl Report {
+             timing_claim: false,
+             model_executable: false,
+             replaces_target_batch_gate: false,
+-            comparison_basis: "same implementation repeats and forks; exact BF16 words, not an independent source reference",
++            comparison_basis: "exact repeats/forks and same-schedule comparisons; only T5/T1 partition K differences may pass exact independent host schedule checks from identical observed QKV inputs; raw state hashes remain exact; conditional evidence, not complete source arithmetic qualification",
+             rows_2_to_4: "serial complete T1 steps; correctness only, no speedup claim",
+             proposal_map_contract: "caller supplies the ready model's validated signed proposal131072 to target248320 map",
+             readback_chunk_bytes: super::READBACK_BYTES,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/tests.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/tests.rs
+index 9b57b30e0..47c49744f 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/tests.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward_trial/tests.rs
+@@ -5,6 +5,8 @@ use super::{
+     state::{aggregate_state, compare_region_bytes},
+ };
+ 
++mod schedule;
++
+ fn phase() -> PhaseReport {
+     let mut phase = PhaseReport::new("fixture", 5);
+     let mut logits = vec![0_u16; SHORTLIST];

@@ -1,0 +1,3235 @@
+{
+  "all_passed": false,
+  "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+  "cases": [
+    {
+      "count": 1,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 33,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            33,
+            33
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              12552,
+              12552
+            ],
+            "rows": [
+              6255,
+              6255
+            ],
+            "selected_rows": [
+              6255,
+              6255
+            ],
+            "tokens": [
+              12552,
+              12552
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2"
+              }
+            ],
+            "right_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 33,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "whole_vs_serial_partition_exact",
+          "output_past": [
+            33,
+            33
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              12552,
+              12552
+            ],
+            "rows": [
+              6255,
+              6255
+            ],
+            "selected_rows": [
+              6255,
+              6255
+            ],
+            "tokens": [
+              12552,
+              12552
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2"
+              }
+            ],
+            "right_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "partition_continuation",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1"
+              }
+            ],
+            "right_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1"
+              }
+            ],
+            "right_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c"
+          }
+        }
+      ],
+      "recursive": false
+    },
+    {
+      "count": 2,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 10240,
+            "differing_words": 0,
+            "expected_words": 10240,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 10240,
+            "passed": true,
+            "right_words": 10240
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              579,
+              579
+            ],
+            "rows": [
+              34,
+              34
+            ],
+            "selected_rows": [
+              34,
+              34
+            ],
+            "tokens": [
+              579,
+              579
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "2a6eec33a0380bed6cc1519cd388b92986c57026325882425c2296e09281f446",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "bbf78740f3a410ad61db5a4af8e0468e67aaa5a05345d2ed6445519e1cab74f2",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "bbf78740f3a410ad61db5a4af8e0468e67aaa5a05345d2ed6445519e1cab74f2"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "6b0b6352c6cc34f85f6e2174f0c588f9f9e8d3b19ea883901514fa66fae2ed96",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "6b0b6352c6cc34f85f6e2174f0c588f9f9e8d3b19ea883901514fa66fae2ed96"
+              }
+            ],
+            "right_aggregate_sha256": "2a6eec33a0380bed6cc1519cd388b92986c57026325882425c2296e09281f446"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 10240,
+            "differing_words": 0,
+            "expected_words": 10240,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 10240,
+            "passed": true,
+            "right_words": 10240
+          },
+          "label": "whole_vs_serial_partition_exact",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              579,
+              579
+            ],
+            "rows": [
+              34,
+              34
+            ],
+            "selected_rows": [
+              34,
+              34
+            ],
+            "tokens": [
+              579,
+              579
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "2a6eec33a0380bed6cc1519cd388b92986c57026325882425c2296e09281f446",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "bbf78740f3a410ad61db5a4af8e0468e67aaa5a05345d2ed6445519e1cab74f2",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "bbf78740f3a410ad61db5a4af8e0468e67aaa5a05345d2ed6445519e1cab74f2"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "6b0b6352c6cc34f85f6e2174f0c588f9f9e8d3b19ea883901514fa66fae2ed96",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "6b0b6352c6cc34f85f6e2174f0c588f9f9e8d3b19ea883901514fa66fae2ed96"
+              }
+            ],
+            "right_aggregate_sha256": "2a6eec33a0380bed6cc1519cd388b92986c57026325882425c2296e09281f446"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 35,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "partition_continuation",
+          "output_past": [
+            35,
+            35
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "171544d82d1f47bc8bc4e466f58da5969936da721a1a229f1981e77a3ccfa255",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "e7f3b7c4a6955a85789e7e173406a67d039e69053ac31c3c0d20b2f8890deade",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "e7f3b7c4a6955a85789e7e173406a67d039e69053ac31c3c0d20b2f8890deade"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "ced1c1ef58bde729d8dced98a1e1bde0fe7a86e24284ae8690991016eb06d18f",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "ced1c1ef58bde729d8dced98a1e1bde0fe7a86e24284ae8690991016eb06d18f"
+              }
+            ],
+            "right_aggregate_sha256": "171544d82d1f47bc8bc4e466f58da5969936da721a1a229f1981e77a3ccfa255"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 35,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            35,
+            35
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "171544d82d1f47bc8bc4e466f58da5969936da721a1a229f1981e77a3ccfa255",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "e7f3b7c4a6955a85789e7e173406a67d039e69053ac31c3c0d20b2f8890deade",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "e7f3b7c4a6955a85789e7e173406a67d039e69053ac31c3c0d20b2f8890deade"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "ced1c1ef58bde729d8dced98a1e1bde0fe7a86e24284ae8690991016eb06d18f",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "ced1c1ef58bde729d8dced98a1e1bde0fe7a86e24284ae8690991016eb06d18f"
+              }
+            ],
+            "right_aggregate_sha256": "171544d82d1f47bc8bc4e466f58da5969936da721a1a229f1981e77a3ccfa255"
+          }
+        }
+      ],
+      "recursive": false
+    },
+    {
+      "count": 3,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 35,
+          "hidden": {
+            "compared_words": 15360,
+            "differing_words": 0,
+            "expected_words": 15360,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 15360,
+            "passed": true,
+            "right_words": 15360
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            35,
+            35
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              2199,
+              2199
+            ],
+            "rows": [
+              323,
+              323
+            ],
+            "selected_rows": [
+              323,
+              323
+            ],
+            "tokens": [
+              2199,
+              2199
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "8e4f1ccd121d05bec011dd805f5a869ca3a5baf7acdb8596ec709b2e6be5e8af",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "378e18997776fcfc3c875251fc7023b67da257e5a1b74c5b2b8180847dd4bd05",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "378e18997776fcfc3c875251fc7023b67da257e5a1b74c5b2b8180847dd4bd05"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "d8df5478a7691aa626f654ecdf641ea95f31f5e939e90016e43f1e272d0b8956",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "d8df5478a7691aa626f654ecdf641ea95f31f5e939e90016e43f1e272d0b8956"
+              }
+            ],
+            "right_aggregate_sha256": "8e4f1ccd121d05bec011dd805f5a869ca3a5baf7acdb8596ec709b2e6be5e8af"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 35,
+          "hidden": {
+            "compared_words": 15360,
+            "differing_words": 0,
+            "expected_words": 15360,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 15360,
+            "passed": true,
+            "right_words": 15360
+          },
+          "label": "whole_vs_serial_partition_exact",
+          "output_past": [
+            35,
+            35
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              2199,
+              2199
+            ],
+            "rows": [
+              323,
+              323
+            ],
+            "selected_rows": [
+              323,
+              323
+            ],
+            "tokens": [
+              2199,
+              2199
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "8e4f1ccd121d05bec011dd805f5a869ca3a5baf7acdb8596ec709b2e6be5e8af",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "378e18997776fcfc3c875251fc7023b67da257e5a1b74c5b2b8180847dd4bd05",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "378e18997776fcfc3c875251fc7023b67da257e5a1b74c5b2b8180847dd4bd05"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "d8df5478a7691aa626f654ecdf641ea95f31f5e939e90016e43f1e272d0b8956",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "d8df5478a7691aa626f654ecdf641ea95f31f5e939e90016e43f1e272d0b8956"
+              }
+            ],
+            "right_aggregate_sha256": "8e4f1ccd121d05bec011dd805f5a869ca3a5baf7acdb8596ec709b2e6be5e8af"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 36,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "partition_continuation",
+          "output_past": [
+            36,
+            36
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "184bfd39ed9950cfa38b551a529b6d3c23661d58eb878f328e0bf5d5917def3b",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "65b6bf04e07290a44de90f723a92aa41040eb1b7c38818c36f36e9b90bd572be",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "65b6bf04e07290a44de90f723a92aa41040eb1b7c38818c36f36e9b90bd572be"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "6defe321d564c4568798517cbace10c2e532f35123166a2b974304de2a2c62b4",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "6defe321d564c4568798517cbace10c2e532f35123166a2b974304de2a2c62b4"
+              }
+            ],
+            "right_aggregate_sha256": "184bfd39ed9950cfa38b551a529b6d3c23661d58eb878f328e0bf5d5917def3b"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 36,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            36,
+            36
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "184bfd39ed9950cfa38b551a529b6d3c23661d58eb878f328e0bf5d5917def3b",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "65b6bf04e07290a44de90f723a92aa41040eb1b7c38818c36f36e9b90bd572be",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "65b6bf04e07290a44de90f723a92aa41040eb1b7c38818c36f36e9b90bd572be"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "6defe321d564c4568798517cbace10c2e532f35123166a2b974304de2a2c62b4",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "6defe321d564c4568798517cbace10c2e532f35123166a2b974304de2a2c62b4"
+              }
+            ],
+            "right_aggregate_sha256": "184bfd39ed9950cfa38b551a529b6d3c23661d58eb878f328e0bf5d5917def3b"
+          }
+        }
+      ],
+      "recursive": false
+    },
+    {
+      "count": 4,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 36,
+          "hidden": {
+            "compared_words": 20480,
+            "differing_words": 0,
+            "expected_words": 20480,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 20480,
+            "passed": true,
+            "right_words": 20480
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            36,
+            36
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              13618,
+              13618
+            ],
+            "rows": [
+              6209,
+              6209
+            ],
+            "selected_rows": [
+              6209,
+              6209
+            ],
+            "tokens": [
+              13618,
+              13618
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "f29f221218fa33f6e18b1e8fb232afaf090a2dc658a98c19f992fdd46dff0141",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "230f6a14a286392274058e015a798bc882506bebed7f43fde0ef14f796d79b50",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "230f6a14a286392274058e015a798bc882506bebed7f43fde0ef14f796d79b50"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "697a8b1ed0369754d7563e66f730f30d4629a897fd18ccadf26961571044c442",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "697a8b1ed0369754d7563e66f730f30d4629a897fd18ccadf26961571044c442"
+              }
+            ],
+            "right_aggregate_sha256": "f29f221218fa33f6e18b1e8fb232afaf090a2dc658a98c19f992fdd46dff0141"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 36,
+          "hidden": {
+            "compared_words": 20480,
+            "differing_words": 0,
+            "expected_words": 20480,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 20480,
+            "passed": true,
+            "right_words": 20480
+          },
+          "label": "whole_vs_serial_partition_exact",
+          "output_past": [
+            36,
+            36
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              13618,
+              13618
+            ],
+            "rows": [
+              6209,
+              6209
+            ],
+            "selected_rows": [
+              6209,
+              6209
+            ],
+            "tokens": [
+              13618,
+              13618
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "f29f221218fa33f6e18b1e8fb232afaf090a2dc658a98c19f992fdd46dff0141",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "230f6a14a286392274058e015a798bc882506bebed7f43fde0ef14f796d79b50",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "230f6a14a286392274058e015a798bc882506bebed7f43fde0ef14f796d79b50"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "697a8b1ed0369754d7563e66f730f30d4629a897fd18ccadf26961571044c442",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "697a8b1ed0369754d7563e66f730f30d4629a897fd18ccadf26961571044c442"
+              }
+            ],
+            "right_aggregate_sha256": "f29f221218fa33f6e18b1e8fb232afaf090a2dc658a98c19f992fdd46dff0141"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 37,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "partition_continuation",
+          "output_past": [
+            37,
+            37
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "80101b6c90b837637405b212f8e912fce531c60bd0941fe7990e1e660773d832",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "ddbd32278ef3a8fd12f9debdb634b2fb3ec684f0f0bc97c60c0bcb06d05f2b8f",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "ddbd32278ef3a8fd12f9debdb634b2fb3ec684f0f0bc97c60c0bcb06d05f2b8f"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "896851cb76bd86313a8bb7bf063d490ac002ee0c78f15bb17603ffae10bf3261",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "896851cb76bd86313a8bb7bf063d490ac002ee0c78f15bb17603ffae10bf3261"
+              }
+            ],
+            "right_aggregate_sha256": "80101b6c90b837637405b212f8e912fce531c60bd0941fe7990e1e660773d832"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 37,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            37,
+            37
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "80101b6c90b837637405b212f8e912fce531c60bd0941fe7990e1e660773d832",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "ddbd32278ef3a8fd12f9debdb634b2fb3ec684f0f0bc97c60c0bcb06d05f2b8f",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "ddbd32278ef3a8fd12f9debdb634b2fb3ec684f0f0bc97c60c0bcb06d05f2b8f"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "896851cb76bd86313a8bb7bf063d490ac002ee0c78f15bb17603ffae10bf3261",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "896851cb76bd86313a8bb7bf063d490ac002ee0c78f15bb17603ffae10bf3261"
+              }
+            ],
+            "right_aggregate_sha256": "80101b6c90b837637405b212f8e912fce531c60bd0941fe7990e1e660773d832"
+          }
+        }
+      ],
+      "recursive": false
+    },
+    {
+      "count": 5,
+      "errors": [],
+      "passed": false,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 37,
+          "hidden": {
+            "compared_words": 25600,
+            "differing_words": 0,
+            "expected_words": 25600,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 25600,
+            "passed": true,
+            "right_words": 25600
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            37,
+            37
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              248046,
+              248046
+            ],
+            "rows": [
+              16,
+              16
+            ],
+            "selected_rows": [
+              16,
+              16
+            ],
+            "tokens": [
+              248046,
+              248046
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "ae975ce60e83370a58790e2b806034f584699a5940d370167812dfabe2189148",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "7781eadd4dada776ca7e83c9494c9ae73d75134f0c5ac611fb9eb80bfdc1f553",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "7781eadd4dada776ca7e83c9494c9ae73d75134f0c5ac611fb9eb80bfdc1f553"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "04b5c9b74e2d5fdd6216b23426bb59af68ee6a45a7e9a57ce2616319257221ed",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "04b5c9b74e2d5fdd6216b23426bb59af68ee6a45a7e9a57ce2616319257221ed"
+              }
+            ],
+            "right_aggregate_sha256": "ae975ce60e83370a58790e2b806034f584699a5940d370167812dfabe2189148"
+          }
+        },
+        {
+          "comparison_basis": "exact except independently explained K words written by T5/shared-scale split4 versus T1/direct-scale split8; continuation permits only those original five rows",
+          "cross_schedule_k": {
+            "first_row": 32,
+            "input_normalized": {
+              "compared_words": 25600,
+              "differing_words": 0,
+              "expected_words": 25600,
+              "first_left_word": null,
+              "first_mismatch_index": 5120,
+              "first_right_word": null,
+              "left_words": 25600,
+              "passed": true,
+              "right_words": 25600
+            },
+            "k_region_bytes": 81920,
+            "layouts_equal": true,
+            "words": []
+          },
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 37,
+          "hidden": {
+            "compared_words": 25600,
+            "differing_words": 702,
+            "expected_words": 25600,
+            "first_left_word": 15946,
+            "first_mismatch_index": 20483,
+            "first_right_word": 15950,
+            "left_words": 25600,
+            "passed": false,
+            "right_words": 25600
+          },
+          "label": "whole_vs_serial_partition_exact",
+          "output_past": [
+            37,
+            37
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              248046,
+              248046
+            ],
+            "rows": [
+              16,
+              16
+            ],
+            "selected_rows": [
+              16,
+              16
+            ],
+            "tokens": [
+              248046,
+              248046
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 55542,
+            "expected_words": 131072,
+            "first_left_word": 15967,
+            "first_mismatch_index": 7,
+            "first_right_word": 15961,
+            "left_words": 131072,
+            "passed": false,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": false,
+            "first_differing_region": "mtp.attention.v",
+            "left_aggregate_sha256": "ae975ce60e83370a58790e2b806034f584699a5940d370167812dfabe2189148",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "7781eadd4dada776ca7e83c9494c9ae73d75134f0c5ac611fb9eb80bfdc1f553",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "7781eadd4dada776ca7e83c9494c9ae73d75134f0c5ac611fb9eb80bfdc1f553"
+              },
+              {
+                "differing_bytes": 1,
+                "first_difference": 67040,
+                "identical": false,
+                "left_sha256": "04b5c9b74e2d5fdd6216b23426bb59af68ee6a45a7e9a57ce2616319257221ed",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "c33f9c6e488bfd490552658f9acfbf3eac2b109aea2b578baea33beae977d440"
+              }
+            ],
+            "right_aggregate_sha256": "eabba2bce048e3bd71a9daea12875ee31b54f9fca72199464456a223d410afcc"
+          }
+        },
+        {
+          "comparison_basis": "exact except independently explained K words written by T5/shared-scale split4 versus T1/direct-scale split8; continuation permits only those original five rows",
+          "cross_schedule_k": {
+            "first_row": 32,
+            "input_normalized": {
+              "compared_words": 25600,
+              "differing_words": 0,
+              "expected_words": 25600,
+              "first_left_word": null,
+              "first_mismatch_index": 5120,
+              "first_right_word": null,
+              "left_words": 25600,
+              "passed": true,
+              "right_words": 25600
+            },
+            "k_region_bytes": 81920,
+            "layouts_equal": true,
+            "words": []
+          },
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 38,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 38,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 38,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "partition_continuation",
+          "output_past": [
+            38,
+            38
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              248046,
+              248046
+            ],
+            "rows": [
+              16,
+              16
+            ],
+            "selected_rows": [
+              16,
+              16
+            ],
+            "tokens": [
+              248046,
+              248046
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": false,
+            "first_differing_region": "mtp.attention.v",
+            "left_aggregate_sha256": "6e33b8eee95d277768ec143cb97434125f6b683d53cc8adc1407f457b7aa025a",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "490ce84031c7524311e842ee0052f442ab15114b819f2bea12cba5e452f54ec6",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "490ce84031c7524311e842ee0052f442ab15114b819f2bea12cba5e452f54ec6"
+              },
+              {
+                "differing_bytes": 1,
+                "first_difference": 67040,
+                "identical": false,
+                "left_sha256": "f847e837f1397e805a6b1ca4b3db06a26c3d6c0f4f99e322452235e8fa12b128",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "c67ae895d39d1c4cd9cb9b2e0c8eda64befe9679182a281dc1d7ae6d45aba451"
+              }
+            ],
+            "right_aggregate_sha256": "82eae333264b9e11339c25b75dee13986bdf38d1d81499251d57b6c9e99e2f86"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 38,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 38,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 38,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            38,
+            38
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              248046,
+              248046
+            ],
+            "rows": [
+              16,
+              16
+            ],
+            "selected_rows": [
+              16,
+              16
+            ],
+            "tokens": [
+              248046,
+              248046
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "6e33b8eee95d277768ec143cb97434125f6b683d53cc8adc1407f457b7aa025a",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "490ce84031c7524311e842ee0052f442ab15114b819f2bea12cba5e452f54ec6",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "490ce84031c7524311e842ee0052f442ab15114b819f2bea12cba5e452f54ec6"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "f847e837f1397e805a6b1ca4b3db06a26c3d6c0f4f99e322452235e8fa12b128",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "f847e837f1397e805a6b1ca4b3db06a26c3d6c0f4f99e322452235e8fa12b128"
+              }
+            ],
+            "right_aggregate_sha256": "6e33b8eee95d277768ec143cb97434125f6b683d53cc8adc1407f457b7aa025a"
+          }
+        }
+      ],
+      "recursive": false
+    },
+    {
+      "count": 1,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 33,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            33,
+            33
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              12552,
+              12552
+            ],
+            "rows": [
+              6255,
+              6255
+            ],
+            "selected_rows": [
+              6255,
+              6255
+            ],
+            "tokens": [
+              12552,
+              12552
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2"
+              }
+            ],
+            "right_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "f7e601e8927cbfe3269a303cb2a695f381f10bab4055901682fce49151bffe8a"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "e0dd0aeefd541065c5dc13177ab6745f3802b6d58d527d8f64ed0bde4073fec1"
+              }
+            ],
+            "right_aggregate_sha256": "620e3026920fb121f17974b07a6cff300e59f509862d8eb42cc03c1f7037fc0c"
+          }
+        }
+      ],
+      "recursive": true
+    },
+    {
+      "count": 4,
+      "errors": [],
+      "passed": true,
+      "phases": [
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 33,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 33,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "complete_step_repeat",
+          "output_past": [
+            33,
+            33
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              12552,
+              12552
+            ],
+            "rows": [
+              6255,
+              6255
+            ],
+            "selected_rows": [
+              6255,
+              6255
+            ],
+            "tokens": [
+              12552,
+              12552
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "cf7c03d5b43737722854c76526de09e6d6d0ca4627823726cbc692b3e7968b0c"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "17affa393c1406f29e69c1df76eabc96e405227cf9776eb3f0371244ee7700d2"
+              }
+            ],
+            "right_aggregate_sha256": "6ec2aa7ef64e60bedf9c65beada6108273341644ba2abc4e20905df502eb5f98"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 34,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 34,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "recursive_proposal",
+          "output_past": [
+            34,
+            34
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              11,
+              11
+            ],
+            "rows": [
+              1,
+              1
+            ],
+            "selected_rows": [
+              1,
+              1
+            ],
+            "tokens": [
+              11,
+              11
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "2a62d224040e1305b9c7810f298feaf81d71ad3a95932613af8adbafb85882a6",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "70bce2c6ec45ed04bff099a0cb82f2124a9f8e8e395c7924ff132fd6eba3aef9",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "70bce2c6ec45ed04bff099a0cb82f2124a9f8e8e395c7924ff132fd6eba3aef9"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "27726035573695ca342124a1c1fc5369e3a44f19b8fc1d055b6069f71a70b7f1",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "27726035573695ca342124a1c1fc5369e3a44f19b8fc1d055b6069f71a70b7f1"
+              }
+            ],
+            "right_aggregate_sha256": "2a62d224040e1305b9c7810f298feaf81d71ad3a95932613af8adbafb85882a6"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 35,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 35,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "recursive_proposal",
+          "output_past": [
+            35,
+            35
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "83b012cd8e131a0496f2842ace9ebf9e5bc048212f01c7f0054dbc0b409207b7",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "d2c056f45d569aafe77afc1d5bf0886e2e6177c91527182671e3943bd24f3510",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "d2c056f45d569aafe77afc1d5bf0886e2e6177c91527182671e3943bd24f3510"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "1b43272844769469d46299c0d05117279d7085d4686d3029a43896a7b1dae22c",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "1b43272844769469d46299c0d05117279d7085d4686d3029a43896a7b1dae22c"
+              }
+            ],
+            "right_aggregate_sha256": "83b012cd8e131a0496f2842ace9ebf9e5bc048212f01c7f0054dbc0b409207b7"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 36,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 36,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "recursive_proposal",
+          "output_past": [
+            36,
+            36
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              324,
+              324
+            ],
+            "rows": [
+              340,
+              340
+            ],
+            "selected_rows": [
+              340,
+              340
+            ],
+            "tokens": [
+              324,
+              324
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "384defa03be5044c5ef825b08f0ad9c8ee48d18e42011b687c1a683e911b3e65",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "392f755133e0266e15a2ddffcfe5718ee05eca976ea003038c6a8c5112cd02db",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "392f755133e0266e15a2ddffcfe5718ee05eca976ea003038c6a8c5112cd02db"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "57d23c5fdd3ab6e7a2b9f119f861d0fb29b83bc3e191ab3229d01573e95acbd7",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "57d23c5fdd3ab6e7a2b9f119f861d0fb29b83bc3e191ab3229d01573e95acbd7"
+              }
+            ],
+            "right_aggregate_sha256": "384defa03be5044c5ef825b08f0ad9c8ee48d18e42011b687c1a683e911b3e65"
+          }
+        },
+        {
+          "comparison_basis": "exact words, bytes, proposals and cursors",
+          "cross_schedule_k": null,
+          "cursor": {
+            "equal": true,
+            "left": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            },
+            "right": {
+              "capacity": 40,
+              "past": 37,
+              "poisoned": false
+            }
+          },
+          "errors": [],
+          "expected_past": 37,
+          "hidden": {
+            "compared_words": 5120,
+            "differing_words": 0,
+            "expected_words": 5120,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 5120,
+            "passed": true,
+            "right_words": 5120
+          },
+          "label": "repeat_continuation",
+          "output_past": [
+            37,
+            37
+          ],
+          "proposals": {
+            "mapped_tokens": [
+              279,
+              279
+            ],
+            "rows": [
+              5,
+              5
+            ],
+            "selected_rows": [
+              5,
+              5
+            ],
+            "tokens": [
+              279,
+              279
+            ]
+          },
+          "shortlist": {
+            "compared_words": 131072,
+            "differing_words": 0,
+            "expected_words": 131072,
+            "first_left_word": null,
+            "first_mismatch_index": null,
+            "first_right_word": null,
+            "left_words": 131072,
+            "passed": true,
+            "right_words": 131072
+          },
+          "state": {
+            "equal": true,
+            "first_differing_region": null,
+            "left_aggregate_sha256": "5511d55fe97c04515da5e56222918b44086aec8298cf78d7075846e9b7671b8b",
+            "regions": [
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "5f9805beaa89e845b9fbf856bf28f077ff56786fd5c8b9da8bd1d722c1466313",
+                "length": 81920,
+                "name": "mtp.attention.k",
+                "right_sha256": "5f9805beaa89e845b9fbf856bf28f077ff56786fd5c8b9da8bd1d722c1466313"
+              },
+              {
+                "differing_bytes": 0,
+                "first_difference": null,
+                "identical": true,
+                "left_sha256": "1457b4c796cc4969867c52b51092980a9129a5d559edae421b2fe79b045dc498",
+                "length": 81920,
+                "name": "mtp.attention.v",
+                "right_sha256": "1457b4c796cc4969867c52b51092980a9129a5d559edae421b2fe79b045dc498"
+              }
+            ],
+            "right_aggregate_sha256": "5511d55fe97c04515da5e56222918b44086aec8298cf78d7075846e9b7671b8b"
+          }
+        }
+      ],
+      "recursive": true
+    }
+  ],
+  "comparison_basis": "exact repeats/forks and same-schedule comparisons; only T5/T1 partition K differences may pass exact independent host schedule checks from identical observed QKV inputs; raw state hashes remain exact; conditional evidence, not complete source arithmetic qualification",
+  "complete_independent_arithmetic": false,
+  "consistency_all_passed": false,
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "fixture_alignment": {
+    "base_pairs": "target hidden at prefix[i] with prefix[i+1], final prefix hidden with target_tokens[0]",
+    "capacity": 40,
+    "continuation_hidden_token_index": 0,
+    "continuation_token_index": 1,
+    "prefix": [
+      248045,
+      846,
+      198,
+      7734,
+      264,
+      1248,
+      11,
+      11346,
+      3255,
+      883,
+      264,
+      324,
+      55965,
+      51624,
+      852,
+      49296,
+      421,
+      279,
+      27056,
+      682,
+      20720,
+      87748,
+      310,
+      17199,
+      421,
+      635,
+      524,
+      2905,
+      13,
+      58737,
+      279,
+      12552
+    ],
+    "proposal_rows": 131072,
+    "shorter_and_recursive_continuation_scope": "same fixed pair is reused by the one-token harness after every case; only T5 is contiguous teacher forcing, others are repeat/state probes",
+    "supplied_continuation": [
+      13618,
+      11,
+      279
+    ],
+    "target_vocabulary": 248320,
+    "teacher_forced_target_inputs": [
+      11,
+      279,
+      51624,
+      579,
+      7071
+    ],
+    "unused_continuation_qualified": false,
+    "unused_continuation_start_index": 2,
+    "verification_pairs": "target hidden at target_tokens[i] with target_tokens[i+1], final target_tokens hidden with continuation[0]"
+  },
+  "fixture_sha256": "c5a18c194df1cde101455a3b0167097962c8c81c76e6502593c79e4044f7806f",
+  "hidden_source_contract": "canonical target DetailedOutput.hidden is the raw final decoder residual, before the target head final norm; native target_hidden applies that final norm. Field semantics are traced, not independent source arithmetic equality.",
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "independent_arithmetic_qualified": false,
+  "kind": "resident-native-mtp-loaded-object-consistency",
+  "model_executable": false,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 31.552509438,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "native_base_prefill": "complete sequential T1 draft steps; correctness-only serial prefill, no batched speedup",
+  "native_mtp_admitted": false,
+  "native_parent_verification": [
+    {
+      "bytes": 77987840,
+      "object_id": "weight/000176",
+      "sha256": "4e0ce18b9abf4e421a07b48c323ddb4c355360212010c51772f2274e69ed08fd"
+    },
+    {
+      "bytes": 189399040,
+      "object_id": "weight/000177",
+      "sha256": "3f909296f5109118596c3af0802d20d451b042a31e1b818c13ae944844ce472e"
+    },
+    {
+      "bytes": 55705600,
+      "object_id": "weight/000725",
+      "sha256": "7b3005eafd7bd7025cc8e7e145ed390f9879828073b166269ec2472f23072c69"
+    },
+    {
+      "bytes": 10240,
+      "object_id": "weight/000726",
+      "sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998"
+    },
+    {
+      "bytes": 10240,
+      "object_id": "weight/000727",
+      "sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe"
+    },
+    {
+      "bytes": 10240,
+      "object_id": "weight/000728",
+      "sha256": "414fb74a971b168fb9a073c3486cbc61c46e992757179e724a345bbf56896fb1"
+    },
+    {
+      "bytes": 10240,
+      "object_id": "weight/000729",
+      "sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0"
+    },
+    {
+      "bytes": 512,
+      "object_id": "weight/000730",
+      "sha256": "76aae220c35e2dea96f0985239b719fdcab93e208add6c32ca399b1166ec444e"
+    },
+    {
+      "bytes": 512,
+      "object_id": "weight/000731",
+      "sha256": "73723b12e89816afcc8faab883f88079f0eccf6c3208b2d7d851adc2597b3c63"
+    },
+    {
+      "bytes": 33423360,
+      "object_id": "weight/000732",
+      "sha256": "6f409e2b87dfbdf37c0ab22b99945be38e9cbcb3a6a7a30f7000a955ec612caf"
+    },
+    {
+      "bytes": 10240,
+      "object_id": "weight/000733",
+      "sha256": "248f158f48a4b9b1d140e6728b77b19f132ae19de5cb60dac292742f7a695bbf"
+    },
+    {
+      "bytes": 94699520,
+      "object_id": "weight/000734",
+      "sha256": "53fe6c872e15e1125a96df790783607907deecace4cafc05f7c48d601e7630dd"
+    },
+    {
+      "bytes": 356515840,
+      "object_id": "weight/001070",
+      "sha256": "388c9862e28fbba581e7ba2ea43cd9d62b6c0ad5d13966192c66a2f2cd17cbe8"
+    },
+    {
+      "bytes": 524288,
+      "object_id": "weight/001071",
+      "sha256": "c348bf8d2e70d502718ebb8eeefdc794936dc8462ae357b802ba0a987fad756c"
+    }
+  ],
+  "nvfp4_mlp_schedule": "baseline",
+  "proposal_map_contract": "caller supplies the ready model's validated signed proposal131072 to target248320 map",
+  "ptx_sha256": "5ab84735686384d04a5695a2095a1c9d7ddcd3f024c55982d8c79a35c53b6b4f",
+  "readback_chunk_bytes": 1048576,
+  "replaces_target_batch_gate": false,
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "fixture_path": "/home/ndizazzo/dev/mesh/issue1393-q4-snapshot-20260930/target-batch-fixture-20260930.json",
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/kcheck-20261005-a/probes.ptx"
+  },
+  "rows_2_to_4": "serial complete T1 steps; correctness only, no speedup claim",
+  "schema_version": 2,
+  "source_arithmetic_qualified": false,
+  "stem_diagnostic": {
+    "all_passed": true,
+    "cases": [
+      {
+        "canonical_embedding_rows": [
+          {
+            "codes_sha256": "8a302ba51ba28dfc1c167caab92c342df57d51d4eca6ab48f8387c8f3346cd72",
+            "scale_word": 15002,
+            "token": 279
+          }
+        ],
+        "fc_input_sha256": "830e132b900ab47a43f6b0399155e178332ab5e0f6971474e1ab840b844b5642",
+        "fixture": "frozen_mixed_bf16_v1",
+        "gain_semantics_observed": true,
+        "gathered_sha256": "1cfabbcffe2e2270153a3317304432b7f2768992b71051433da40d5985eaf834",
+        "independent_arithmetic_qualified": false,
+        "input_sha256": "2a8db3024e91cfb021fccda3a1cae652fb7093a1a714f11343e901988ccdabb4",
+        "native_norm_parents": [
+          {
+            "object_id": "weight/000726",
+            "resident_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998",
+            "source_resident_hash_matches": true,
+            "source_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998"
+          },
+          {
+            "object_id": "weight/000727",
+            "resident_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe",
+            "source_resident_hash_matches": true,
+            "source_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe"
+          },
+          {
+            "object_id": "weight/000729",
+            "resident_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0",
+            "source_resident_hash_matches": true,
+            "source_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0"
+          }
+        ],
+        "offset_plain_discriminating_words": [
+          5120,
+          5093
+        ],
+        "passed": true,
+        "rows": 1,
+        "stages": [
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "gathered_embedding"
+          },
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "hidden_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 10240,
+              "compared_words": 10240,
+              "expected_words": 10240,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_first_concatenation"
+          },
+          {
+            "captured_fc_sha256": "f61a980f9918df8c549c190e498f01f56e3c848e4f070f64fd46cc22352d60ab",
+            "captured_fc_words": 5120,
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "end_to_end_arithmetic_evidence": false,
+            "passed": true,
+            "stage": "conditional_inputnorm_from_captured_fc"
+          }
+        ],
+        "tokens": [
+          279
+        ]
+      },
+      {
+        "canonical_embedding_rows": [
+          {
+            "codes_sha256": "8a302ba51ba28dfc1c167caab92c342df57d51d4eca6ab48f8387c8f3346cd72",
+            "scale_word": 15002,
+            "token": 279
+          }
+        ],
+        "fc_input_sha256": "08c2222067c1402c0b80cdf01f36779aa09c5e0b7cc37d104d14d29037b5943c",
+        "fixture": "actual_normalized_target_hidden",
+        "gain_semantics_observed": true,
+        "gathered_sha256": "1cfabbcffe2e2270153a3317304432b7f2768992b71051433da40d5985eaf834",
+        "independent_arithmetic_qualified": false,
+        "input_sha256": "4cfeb045ae7732d1197e7ad8ab631293273425f5e12f4a7aa0926cc7741b97bc",
+        "native_norm_parents": [
+          {
+            "object_id": "weight/000726",
+            "resident_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998",
+            "source_resident_hash_matches": true,
+            "source_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998"
+          },
+          {
+            "object_id": "weight/000727",
+            "resident_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe",
+            "source_resident_hash_matches": true,
+            "source_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe"
+          },
+          {
+            "object_id": "weight/000729",
+            "resident_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0",
+            "source_resident_hash_matches": true,
+            "source_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0"
+          }
+        ],
+        "offset_plain_discriminating_words": [
+          5120,
+          5120
+        ],
+        "passed": true,
+        "rows": 1,
+        "stages": [
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "gathered_embedding"
+          },
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "hidden_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 10240,
+              "compared_words": 10240,
+              "expected_words": 10240,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_first_concatenation"
+          },
+          {
+            "captured_fc_sha256": "dd7f1be9a936156494d475e81578395e684b7c9305f82a28fc4f8ffea741f224",
+            "captured_fc_words": 5120,
+            "comparison": {
+              "actual_words": 5120,
+              "compared_words": 5120,
+              "expected_words": 5120,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "end_to_end_arithmetic_evidence": false,
+            "passed": true,
+            "stage": "conditional_inputnorm_from_captured_fc"
+          }
+        ],
+        "tokens": [
+          279
+        ]
+      },
+      {
+        "canonical_embedding_rows": [
+          {
+            "codes_sha256": "8a302ba51ba28dfc1c167caab92c342df57d51d4eca6ab48f8387c8f3346cd72",
+            "scale_word": 15002,
+            "token": 279
+          },
+          {
+            "codes_sha256": "532b564c3bdd9aaa8a816b44eee8704f0e220c39f956a1cfea7014ae7939cab1",
+            "scale_word": 14575,
+            "token": 51624
+          },
+          {
+            "codes_sha256": "3b63776aec27826641254de135fc133eb813bea32f670edaf68b5160645c5809",
+            "scale_word": 14843,
+            "token": 579
+          },
+          {
+            "codes_sha256": "e1459b3d40e4cbb686005d91f172cbb4edaedbb696b7f497703905e4f08f9794",
+            "scale_word": 14603,
+            "token": 7071
+          },
+          {
+            "codes_sha256": "330113ca9234977ef5a4b84abccbaa2f93331b011e00b32275f9da12723537e2",
+            "scale_word": 14605,
+            "token": 13618
+          }
+        ],
+        "fc_input_sha256": "1297698a17ca5fb5728f6dfd1745f24336c2a8da60cb507ed66549458a82fdb7",
+        "fixture": "frozen_mixed_bf16_v1",
+        "gain_semantics_observed": true,
+        "gathered_sha256": "d4fb585c787b77b25bd91bb69801b3a221ddfd833d1d9fa3484f4720fdf4fa6c",
+        "independent_arithmetic_qualified": false,
+        "input_sha256": "b4c3329aebdb5101268af1d9902ba072435e36d6c33f4be68286f267c569058a",
+        "native_norm_parents": [
+          {
+            "object_id": "weight/000726",
+            "resident_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998",
+            "source_resident_hash_matches": true,
+            "source_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998"
+          },
+          {
+            "object_id": "weight/000727",
+            "resident_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe",
+            "source_resident_hash_matches": true,
+            "source_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe"
+          },
+          {
+            "object_id": "weight/000729",
+            "resident_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0",
+            "source_resident_hash_matches": true,
+            "source_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0"
+          }
+        ],
+        "offset_plain_discriminating_words": [
+          25600,
+          25477
+        ],
+        "passed": true,
+        "rows": 5,
+        "stages": [
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "gathered_embedding"
+          },
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "hidden_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 51200,
+              "compared_words": 51200,
+              "expected_words": 51200,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_first_concatenation"
+          },
+          {
+            "captured_fc_sha256": "de8acb73d6028cf1c33b4e608fac43d955963ef026c010c66644544ec5a1edc0",
+            "captured_fc_words": 25600,
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "end_to_end_arithmetic_evidence": false,
+            "passed": true,
+            "stage": "conditional_inputnorm_from_captured_fc"
+          }
+        ],
+        "tokens": [
+          279,
+          51624,
+          579,
+          7071,
+          13618
+        ]
+      },
+      {
+        "canonical_embedding_rows": [
+          {
+            "codes_sha256": "8a302ba51ba28dfc1c167caab92c342df57d51d4eca6ab48f8387c8f3346cd72",
+            "scale_word": 15002,
+            "token": 279
+          },
+          {
+            "codes_sha256": "532b564c3bdd9aaa8a816b44eee8704f0e220c39f956a1cfea7014ae7939cab1",
+            "scale_word": 14575,
+            "token": 51624
+          },
+          {
+            "codes_sha256": "3b63776aec27826641254de135fc133eb813bea32f670edaf68b5160645c5809",
+            "scale_word": 14843,
+            "token": 579
+          },
+          {
+            "codes_sha256": "e1459b3d40e4cbb686005d91f172cbb4edaedbb696b7f497703905e4f08f9794",
+            "scale_word": 14603,
+            "token": 7071
+          },
+          {
+            "codes_sha256": "330113ca9234977ef5a4b84abccbaa2f93331b011e00b32275f9da12723537e2",
+            "scale_word": 14605,
+            "token": 13618
+          }
+        ],
+        "fc_input_sha256": "43c8e46293b59f601499496ec5e94707cac98dc20505fd7367c5705c30e92baa",
+        "fixture": "actual_normalized_target_hidden",
+        "gain_semantics_observed": true,
+        "gathered_sha256": "d4fb585c787b77b25bd91bb69801b3a221ddfd833d1d9fa3484f4720fdf4fa6c",
+        "independent_arithmetic_qualified": false,
+        "input_sha256": "db78effdd20b6657a7e040f38ed0870c54204132ecc707fa38fcdd0e21959564",
+        "native_norm_parents": [
+          {
+            "object_id": "weight/000726",
+            "resident_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998",
+            "source_resident_hash_matches": true,
+            "source_sha256": "9b03e3af7824cd765abdcfc21da960c25f3c7ee1294ce25c226f0ebc5ff39998"
+          },
+          {
+            "object_id": "weight/000727",
+            "resident_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe",
+            "source_resident_hash_matches": true,
+            "source_sha256": "f2e1aa414ce84d89d016f2260923f7d47eb9827be043d1823dc6e783e4205efe"
+          },
+          {
+            "object_id": "weight/000729",
+            "resident_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0",
+            "source_resident_hash_matches": true,
+            "source_sha256": "bf04147cf2ecff83cd7b4f8b8611df55955041bc7749c95f6c9eb741e2ce7ec0"
+          }
+        ],
+        "offset_plain_discriminating_words": [
+          25600,
+          25598
+        ],
+        "passed": true,
+        "rows": 5,
+        "stages": [
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "gathered_embedding"
+          },
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "hidden_gain1_plus_weight_rust_schedule"
+          },
+          {
+            "comparison": {
+              "actual_words": 51200,
+              "compared_words": 51200,
+              "expected_words": 51200,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "passed": true,
+            "stage": "embedding_first_concatenation"
+          },
+          {
+            "captured_fc_sha256": "e6baf9917a9d32d67d4728dde4862df0e5d881231eebb2379dfa1199b958e418",
+            "captured_fc_words": 25600,
+            "comparison": {
+              "actual_words": 25600,
+              "compared_words": 25600,
+              "expected_words": 25600,
+              "first_mismatches": [],
+              "mismatch_count": 0,
+              "nonfinite_words": 0,
+              "passed": true
+            },
+            "end_to_end_arithmetic_evidence": false,
+            "passed": true,
+            "stage": "conditional_inputnorm_from_captured_fc"
+          }
+        ],
+        "tokens": [
+          279,
+          51624,
+          579,
+          7071,
+          13618
+        ]
+      }
+    ],
+    "complete_independent_arithmetic": false,
+    "conditional_inputnorm": "stage-only reference from captured GPU FC, not end-to-end arithmetic evidence",
+    "fc": {
+      "certified_words": 0,
+      "reason": "missing quantitative MMA rounding/accumulation/subnormal bound; no defensible D_g",
+      "scalar_cpu_fc_calculation_performed": false,
+      "status": "unresolved_arithmetic"
+    },
+    "independent_arithmetic_qualified": false,
+    "kind": "native-mtp-independent-stem-diagnostic",
+    "maximum_readback_bytes": 102400,
+    "model_executable": false,
+    "native_mtp_admitted": false,
+    "norm_basis": "Rust scalar256 strided/tree sqrt.rn/div.rn schedule only; not Ninfer BF16-pair rsqrtf",
+    "schema_version": 1,
+    "source_arithmetic_qualified": false,
+    "target_hidden": "already normalized by inputs.rs; no repeated target final norm",
+    "timing_claim": false
+  },
+  "timing_claim": false
+}
