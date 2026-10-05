@@ -1,0 +1,4 @@
+verify-normal 0
+verify-memcheck 0
+verify-synccheck 0
+verify-racecheck 0
