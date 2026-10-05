@@ -1,15 +1,15 @@
-//! Process-fixed, opt-in row ceiling for stream execution.
+//! Process-fixed row ceiling for stream execution.
 //!
 //! `MESH_SPECIALIZE_STREAM_MAX_ROWS` bounds how many rows one `StreamForward`
-//! may prefill per forward, and therefore sizes its arena. Absent means the
-//! historical 512. `LIMIT` is the hard ceiling every row-bounded kernel on the
+//! may prefill per forward. Absent means 2048, matching NInfer's 2048-row
+//! prefill chunk; callers still choose their own row count and arena size. `LIMIT` is the hard ceiling every row-bounded kernel on the
 //! stream path admits (see the per-kernel decisions in `ops.rs` and `layers.rs`).
 
 use anyhow::{Result, anyhow, ensure};
 use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_STREAM_MAX_ROWS";
-pub(super) const DEFAULT: usize = 512;
+pub(super) const DEFAULT: usize = 2048;
 pub(super) const LIMIT: usize = 2048;
 
 fn parse(value: Option<&str>) -> Result<usize> {
@@ -30,7 +30,7 @@ fn parse(value: Option<&str>) -> Result<usize> {
     Ok(rows)
 }
 
-/// Read once per process; absent means 512, anything invalid is an error.
+/// Read once per process; absent means 2048, anything invalid is an error.
 pub(super) fn current() -> Result<usize> {
     static VALUE: OnceLock<Result<usize, String>> = OnceLock::new();
     VALUE
@@ -51,9 +51,9 @@ mod tests {
     use super::{DEFAULT, LIMIT, parse};
 
     #[test]
-    fn absent_value_keeps_the_historical_512_rows() {
-        assert_eq!(parse(None).unwrap(), 512);
-        assert_eq!(DEFAULT, 512);
+    fn absent_value_defaults_to_2048_rows() {
+        assert_eq!(parse(None).unwrap(), 2048);
+        assert_eq!(DEFAULT, LIMIT);
     }
 
     #[test]
