@@ -160,3 +160,50 @@ const-generic pair/token/row steps (the first build spilled 34-165 local refs pe
 `all_passed` and `verify_argmax_chain_equal` hold in every run and `selected_fp8_simt` is nonzero.
 Net -2.4% to +0.1% against the sliced-K default. Kept as default because NInfer runs SIMT at
 M=2..4; tuning against `fp8_a16_simt.cuh` is the next step. No oracle check or sanitizer run yet.
+
+## Standalone oracle check `verify-small-t-check`
+
+Status: run 2026-10-05 on Carrack (xtask 83c8f168, PTX 0cd1f4ca), trial `evidence/stream-verify-oracle-20261005/san-verify-20261005-a`. All 31 cases pass: every raw output within its bound, BF16 equals RNE(raw), guards intact, repeat launches bit-identical. Worst error-to-bound ratio is 0.51 (`nvfp4_swiglu_small_t_w8s2`, 4 tokens); every projection kernel stays well inside. compute-sanitizer memcheck and synccheck report 0 errors and racecheck 0 hazards, filtered to the small-T and SIMT kernels. Synthetic operands only; the Tensor Core error model is an assumption. No kernel or selection change.
+
+`xtask specialize verify-small-t-check --ptx PATH --device ORDINAL --output NEW_FILE` (SM120 only)
+writes report kind `verify-small-t-probe`. Code: `src/kernels/cuda/verify_small_t_trial.rs` plus
+`bound.rs`, `fixture.rs`, `launch.rs`. Public entry: `kernels::stream_verify_check::verify_small_t_trial`.
+Oracle: `reference/stream_verify_small_t.rs`. It decodes BF16, E4M3FN (`projection_reference::decode`),
+E2M1 and row-major E4M3 K16 group scales from their fields and returns the FP64 scaled dot and the
+FP64 `|scale| * sum |a_j w_j|` for each token-major output.
+
+Cases: SplitMix64 synthetic operands with mixed signs. E4M3 weights range from zero through subnormals
+to 15, BF16 row scales are nonzero and mixed-sign, and every E2M1 nibble appears. N uses several CTAs
+(48 for 16-row CTAs, 24 for 8-row CTAs). Every entry requires `N % rows_per_cta == 0`, so a partial
+tail CTA is not admissible. Coverage:
+
+- `fp8_a16_small_t_w16s1`: K 5120, T 2..5.
+- `fp8_a16_small_t_w8s2`: K 6144 and 17408, T 2..5.
+- `nvfp4_a16_small_t_w4s2`: K 17408, T 2..5, alpha 2^-7.
+- `nvfp4_swiglu_small_t_w8s2`: K 5120, 24 channels, T 2..5, alphas 2^-6 and 2^-5.
+- `r2v16s_t2/t3/t4`, `r2v16p_t2`, `r2v8p_t4`: K 5120, each at its own T.
+- `r1v16p_t2/t3/t4`: K 6144 and 17408, each at its own T.
+
+Bound: every product is exact in FP32, so only the additions and the final scale multiply round. For
+each output, `|raw - oracle| <= (gamma(c) + K * 2^-52) * |scale| * sum |a_j w_j|`, where
+`gamma(c) = c eps / (1 - c eps)`, `eps = 2^-23` (Higham 4.2-4.3; eps rather than u covers a truncating MMA
+accumulator), and `K * 2^-52` covers the FP64 oracle. The depth `c` is:
+
+- Sliced-K: `K / W + W / 2 + 1`. Each warp's MMA chain counts one m16n8k16 as 16 additions, then the
+  split-K tree, then the scale.
+- SIMT: `K / 32 + 7`. That is the lane FMA chain, the add to zero, five shuffle adds, and the scale.
+
+SwiGLU has no raw plane. Its BF16 output is checked against both projection bounds propagated through
+SiLU (slope <= 1.1) and the FP32 product, plus 2^-8 relative for the BF16 store and one FP32 minimum
+normal.
+
+Other conditions: plain entries' BF16 must equal RNE(raw), and every value must be finite. Output
+planes are poisoned with `0xff` (NaN); no output word may keep its poison and the 64 guard words past
+the extent must stay unchanged. Two launches must be bitwise identical. The per-case report gives
+kernel, n, k, tokens, c, max error, bound, error/bound, the flags and `passed`; the top level gives
+`all_passed` and function resources. A failure exits nonzero through `run_probe`.
+
+Risks: the bound for the MMA path assumes hardware accumulation error no worse than sequential FP32
+additions with `eps = 2^-23`. If that model is wrong for SM120 BF16 MMA, the check reports a
+spurious failure rather than a pass, and it needs a hardware-measured `c`. The SiLU bound relies on
+`kernels/nvptx/silu.rs` being within 1 FP32 ulp, which its own exhaustive BF16 test covers.
