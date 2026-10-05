@@ -421,7 +421,10 @@ pub(super) fn mlp(
     rows: usize,
 ) -> Result<()> {
     let m = if w.nvfp4 { &s.mlp_nvfp4 } else { &s.mlp_fp8 };
-    if w.nvfp4 && e.nvfp4_swiglu_a16(w, s.post_x, m, rows)? {
+    let fused = w.nvfp4
+        && (e.nvfp4_swiglu_a16(w, s.post_x, m, rows)?
+            || e.nvfp4_swiglu_verify(w, s.post_x, m, rows)?);
+    if fused {
         e.projection(&w.down, m.activation[0], &m.down, rows)?;
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }

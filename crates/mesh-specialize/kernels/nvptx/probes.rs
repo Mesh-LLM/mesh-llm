@@ -3,6 +3,7 @@
 
 use core::arch::asm;
 
+mod a16_verify;
 mod attention_gate;
 mod attention_online;
 mod attention_prepare;

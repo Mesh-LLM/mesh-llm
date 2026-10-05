@@ -389,6 +389,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<()> {
+        if self.verify_fp8(w, input, s, rows)? {
+            return Ok(());
+        }
         if self.fp8_a16_projection(w, input, s, rows)? {
             return Ok(());
         }
@@ -451,6 +454,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         [input_scale, factor]: [f32; 2],
     ) -> Result<()> {
+        if self.verify_nvfp4(w, input, s, rows)? {
+            return Ok(());
+        }
         ensure!(
             s.effective != 0,
             "NVFP4 projection lacks an effective-scale slot"

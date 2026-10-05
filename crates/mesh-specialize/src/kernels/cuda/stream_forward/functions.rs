@@ -3,6 +3,7 @@
 use super::super::driver::{Function, Module};
 use super::{
     fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule, head_schedule,
+    verify_schedule::Verify,
 };
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
@@ -55,6 +56,9 @@ pub(super) struct Functions<'m, 'ctx> {
     fp8_prefill_schedule: fp8_prefill_schedule::Schedule,
     fp8_prefill_compatible: bool,
     fp8_a8_prefill_selected: Cell<usize>,
+    /// Opt-in small-token (2..=5 row) NInfer A16 sliced-K projections; handles resolve
+    /// only under `MESH_SPECIALIZE_VERIFY_SCHEDULE=ninfer`.
+    pub(super) verify: Verify<'m, 'ctx>,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
     pub(super) gdn_qk_norm: Function<'m, 'ctx>,
@@ -365,6 +369,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .is_ninfer()
             .then(|| get(gdn_fusion_schedule::CONV_KERNEL))
             .transpose()?;
+        let verify = Verify::new(module)?;
+        ensure!(
+            !(verify.schedule().is_ninfer() && fp8_quantize_schedule.reuses_inputs()),
+            "MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input does not support MESH_SPECIALIZE_VERIFY_SCHEDULE=ninfer"
+        );
         ensure!(
             !(fp8_decode_schedule == Schedule::A16 && fp8_quantize_schedule.reuses_inputs()),
             "MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE=reuse-input does not support MESH_SPECIALIZE_FP8_DECODE_SCHEDULE=a16"
@@ -460,6 +469,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_prefill_schedule,
             fp8_prefill_compatible,
             fp8_a8_prefill_selected: Cell::new(0),
+            verify,
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get("causal_conv4_bf16")?,
             gdn_qk_norm: get("gdn_qk_norm")?,

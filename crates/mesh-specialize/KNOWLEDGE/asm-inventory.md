@@ -662,3 +662,29 @@ no dynamic shared) and in `fold_gdn` (replay, same launch shape, rows 1..=5). No
 source or instruction changed; the existing `mul.rn/add.rn/sub.rn.f32` and CTA/thread
 reads keep their F09 reference (`reference/gdn_replay.rs`). Stream integration is
 unbuilt and not GPU-run; see `findings/stream-native-mtp-speculation.md` Increment 3.
+
+## NInfer small-token A16 sliced-K verify projections (unqualified, opt-in)
+
+`kernels/nvptx/a16_verify.rs` (children `a16_verify/{common,extra_ptx,fp8,nvfp4}.rs`) ports
+NInfer's small-T A16 sliced-K Tensor Core projections (Apache-2.0, pin e31bc99b,
+`src/ops/linear/{fp8/fp8_a16_sliced_k_mma.cuh,nvfp4/nvfp4_a16_sliced_k_mma.cuh}`). Entries,
+all `2 <= tokens <= 8` (stream admission is 2..=5), static shared only, no scratch, no atomics:
+
+| Entry | Schedule | Grid / block | Static shared | ABI |
+| --- | --- | --- | --- | --- |
+| `fp8_a16_small_t_w16s1` | `Fp8A16SlicedKMmaSchedule<16, 8, 1>`, K=5120 | `[n/16]` / 512 | 32,768 | `(input, weight, scale, out, unrounded, n, k, tokens)` |
+| `fp8_a16_small_t_w8s2` | `<8, 8, 2>`, K=6144 and K=17408 | `[n/16]` / 256 | 32,768 | same |
+| `nvfp4_a16_small_t_w4s2` | `Nvfp4A16SlicedKMmaSchedule<4, 8, 2>`, K=17408 down | `[n/16]` / 128 | 12,800 | `(input, codes, scales, out, unrounded, n, k, tokens, alpha)` |
+| `nvfp4_swiglu_small_t_w8s2` | `<8, 8, 2>` + `Nvfp4SwiGluRows<8>`, K=5120 | `[channels/8]` / 256 | 25,600 | `(input, gate codes, gate scales, up codes, up scales, out, channels, k, tokens, gate alpha, up alpha)` |
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `a16_verify/fp8.rs`, `common.rs`, and the shared `fp8_a16_head_mma/ptx.rs` wrappers | `cp.async.cg` 16-byte code copies, `cp.async.ca` 16-byte zero-filled activation copies (src-size 16/0 for inactive token columns), `commit_group`, `wait_group 0`, `bar.sync 0` (predicated odd-warp `st.shared.v4.f32` before an unconditional barrier), `ld.shared.u16`, `cvt.rn.f16x2.e4m3x2` + `cvt.f32.f16` + `cvt.rn.bf16x2.f32` exact widening, `ldmatrix.sync.aligned.m8n8.x2.shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `shfl.sync.idx.b32`, `ld.global.nc.u16` row scales, `add.rn.f32`/`mul.rn.f32`, `cvt.rn.bf16.f32` + `st.global.b16`, `st.global.f32` | SM89+, SM120a target | Same as the head port: FP64 logical dot times BF16 scale with tolerance; BF16 MMA fragment order and the K-warp split-K differ from the GEMV chains | Source only |
+| `a16_verify/extra_ptx.rs` | per-entry `.shared .align 16 .b8 a16_verify_*_tile[N]` (names above); `cp.async.wait_group 1` (two-stage); `cp.async.ca.shared.global ..., 4` four-byte scale groups; `ld.shared.u8`; `cvt.rn.f16x2.e2m1x2` + `cvt.f32.f16` + `cvt.u16.u32` + `cvt.rn.f16x2.e4m3x2` + `mul.rn.f32` + `cvt.rn.bf16x2.f32` (`nvfp4_scaled_pair_bf16`: exact for finite codes) | SM100a/SM120a for E2M1 | Same reference; NVFP4 weights via the repository's row-major layout | Source only |
+| `a16_verify/nvfp4.rs` | `silu` (repository FP64 arithmetic, `silu.rs`) then `mul.rn.f32` by `up`; `st.global.b16` activation | SM120a | `nvfp4_swiglu_a16` mainloop reference per token (tolerance: BF16 MMA, not chains) | Source only |
+
+Accumulators are one `[f32; 4]` with constant indices; any `st.local`/`ld.local` or nonzero
+`.local` depot in the emitted PTX is a regression. Upstream `__launch_bounds__(512, 1)` (W16)
+has no Rust equivalent; check the JIT register count stays at or below 128 for the 512-thread
+entry. No PTX build, GPU case, sanitizer, quality, or timing evidence exists. See
+[stream verify small-T](findings/stream-verify-small-t.md).

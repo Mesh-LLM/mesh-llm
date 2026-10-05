@@ -85,7 +85,7 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
 /// Keep the input and activation output disjoint despite the separate-path template's
 /// nonoverlapping lifetimes. Only these two lifetimes grow; multirow fallbacks stay valid.
 /// Validate both names before mutating.
-fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
+pub(super) fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
     let mut indices = [0_usize; 2];
     for (slot, name) in indices.iter_mut().zip(OUTPUTS.iter().chain([&INPUT])) {
         *slot = specs

@@ -50,6 +50,7 @@ mod split_attention;
 mod staged_attention;
 mod verify;
 pub(in crate::kernels) mod verify_check;
+mod verify_schedule;
 mod weights;
 
 use super::{
@@ -199,6 +200,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
+        verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
@@ -276,6 +278,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "fp8_prefill_schedule": self.kernels.fp8_prefill_report(),
             "gdn_fusion_schedule": self.kernels.gdn_fusion_report(),
             "head_schedule": self.kernels.head_report(),
+            "verify_schedule": self.kernels.verify.report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)
                 + self.staged_attention.as_ref().map_or(0, StagedAttention::workspace_bytes),
             "split_attention": self.split_attention.as_ref().map(SplitAttention::report),
