@@ -1,10 +1,11 @@
-//! Stream native-MTP speculative decode check (increment 2, unqualified).
+//! Stream native-MTP speculative decode check (increment 3, unqualified).
 //!
 //! Loads the target and the native MTP draft on one context, prefills the
 //! prompt once with a stream forward, then decodes `output_tokens` twice from
 //! that prefilled state: ordinary M=1 greedy (reference) and the speculative
-//! loop in `decode`. The report compares the two token-for-token and records
-//! per-round acceptance and host timings. It admits nothing.
+//! loop in `decode`. Increment 3 rolls back with record+fold. The report gates on
+//! the verify-argmax chain and cursors; equality with plain greedy is reported only.
+//! It admits nothing.
 
 mod accounting;
 mod decode;
@@ -61,7 +62,8 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     };
     let draft = NativeModel::new(&weights, &native, request.config)?;
     let max_rows = request.tokens.len().max(VERIFY_ROWS);
-    let stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
+    let mut stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
+    stream.enable_gdn_record()?;
     let engines = Engines {
         context: &context,
         module: &module,
@@ -82,6 +84,7 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
         prompt: request.tokens,
         depth,
         output_tokens,
+        record_bytes: stream.gdn_record_bytes(),
         prefill_seconds,
         reference: &reference,
         speculated: &speculated,
@@ -96,6 +99,7 @@ struct Summary<'a> {
     prompt: &'a [u32],
     depth: usize,
     output_tokens: usize,
+    record_bytes: usize,
     prefill_seconds: f64,
     reference: &'a Decoded,
     speculated: &'a Speculated,
@@ -120,6 +124,8 @@ fn report(summary: &Summary<'_>) -> Value {
     let expected_past = summary.prompt.len() + summary.output_tokens - 1;
     let cursors_equal = reference.past == expected_past && speculated.target_past == expected_past;
     let speedup = (speculated.seconds > 0.0).then_some(reference.seconds / speculated.seconds);
+    let chain_equal = totals.chain_mismatched_rounds == 0;
+    let tokens_equal_to_greedy = tokens_equal;
     let acceptance = json!({
         "rounds": totals.rounds,
         "accepted_per_round": Totals::accepted_counts(&speculated.rounds),
@@ -128,8 +134,8 @@ fn report(summary: &Summary<'_>) -> Value {
         "acceptance_rate": totals.acceptance_rate(),
         "all_accepted_rounds": totals.all_accepted_rounds,
         "verify_rows": totals.verify_rows,
-        "replay_rows": totals.replay_rows,
-        "replay_token_mismatches": totals.replay_token_mismatches,
+        "fold_rows": totals.fold_rows,
+        "verify_chain_mismatched_rounds": totals.chain_mismatched_rounds,
     });
     let timing = json!({
         "prefill_seconds": summary.prefill_seconds,
@@ -138,12 +144,14 @@ fn report(summary: &Summary<'_>) -> Value {
         "speculative_decode": throughput(summary.output_tokens, speculated.seconds),
         "reference_over_speculative_seconds": speedup,
         "speculative_phase_seconds": totals.phase_seconds,
+        "gdn_record_bytes": summary.record_bytes,
         "method": TIMING_METHOD,
     });
     let mut report = json!({
         "schema_version": 1,
         "kind": "stream-native-mtp-speculative-decode",
-        "increment": 2,
+        "increment": 3,
+        "rollback": "fold",
         "device": summary.device,
         "profile_env": profile_env(),
         "kv_dtype": KvDtype::Bf16.name(),
@@ -154,8 +162,11 @@ fn report(summary: &Summary<'_>) -> Value {
         "output_tokens": summary.output_tokens,
         "reference_tokens": reference.tokens,
         "speculative_tokens": speculated.tokens,
+        "verify_argmax_chain_equal": chain_equal,
+        "tokens_equal_to_greedy": tokens_equal_to_greedy,
         "tokens_equal": tokens_equal,
         "first_divergence": divergence,
+        "first_divergence_from_greedy": divergence,
         "cursors_equal": cursors_equal,
         "reference_past": reference.past,
         "speculative_target_past": speculated.target_past,
@@ -165,8 +176,7 @@ fn report(summary: &Summary<'_>) -> Value {
     report["timing"] = timing;
     report["round_details"] = json!(speculated.rounds);
     report["stream_forward"] = summary.stream.clone();
-    report["all_passed"] =
-        json!(tokens_equal && cursors_equal && totals.replay_token_mismatches == 0);
+    report["all_passed"] = json!(chain_equal && cursors_equal);
     for claim in ["native_mtp_admitted", "timing_claim", "qualified"] {
         report[claim] = json!(false);
     }

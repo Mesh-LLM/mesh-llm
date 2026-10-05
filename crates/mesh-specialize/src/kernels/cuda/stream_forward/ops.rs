@@ -6,6 +6,7 @@
 
 use super::{
     functions::Functions,
+    gdn_record::GdnRecord,
     graph_position::Position,
     program::{NormSlots, ProjectionSlots},
     weights::{Arithmetic, ProjectionWeights},
@@ -104,6 +105,8 @@ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     active: &'a ActiveStream<'s, 'ctx>,
     pub(super) kernels: &'a Functions<'m, 'ctx>,
     pub(super) position: Option<&'a Position<'m, 'ctx>>,
+    /// GDN record and the current GDN layer's ordinal; set only for recorded verify forwards.
+    pub(super) record: Option<(&'a GdnRecord<'m, 'ctx>, usize)>,
 }
 
 impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
@@ -121,6 +124,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             active,
             kernels,
             position: None,
+            record: None,
         }
     }
 

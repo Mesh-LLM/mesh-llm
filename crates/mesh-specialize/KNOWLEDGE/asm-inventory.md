@@ -654,3 +654,11 @@ kb: no findings file yet; this inventory row is the only record.
 | Source symbol | Operation | Required target | Reference | Status |
 | --- | --- | --- | --- | --- |
 | `kernels/nvptx/fp8_a8_prefill.rs::fp8_a8_prefill_ninfer` and child modules | 64x128x128 E4M3 A8 GEMM, 2x4 warps, two `cp.async.cg` stages with zero fill, XOR16 swizzle, x4/x2 `ldmatrix`, m16n8k32 FP32 MMA, ping-pong K32 fragments, explicit RN row/weight scale multiplies, shared BF16 pairs and global vector16 stores, extra FP32 output | SM120a | NInfer e31bc99b `fp8_a8_mma.cuh`, `fp8_instances.cuh`, shape crossovers; existing independent FP8 logical-dot oracle for parent qualification | Unbuilt, unqualified. Opt-in `MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE=ninfer`; [contract](findings/fp8-a8-prefill-port.md). PTX local-depot, GPU, sanitizer, quality, and timing checks NOT RUN |
+
+F09 stream rollback (increment 3): `gdn_replay.rs::gdn_recurrent_record` and
+`gdn_replay_state` are now launched from `src/kernels/cuda/stream_forward/gdn_record.rs`
+in the stream verify forward (record, `grid=[value_heads,1,1]`, `block=[width,1,1]`,
+no dynamic shared) and in `fold_gdn` (replay, same launch shape, rows 1..=5). No PTX
+source or instruction changed; the existing `mul.rn/add.rn/sub.rn.f32` and CTA/thread
+reads keep their F09 reference (`reference/gdn_replay.rs`). Stream integration is
+unbuilt and not GPU-run; see `findings/stream-native-mtp-speculation.md` Increment 3.

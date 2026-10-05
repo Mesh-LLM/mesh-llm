@@ -21,18 +21,16 @@ pub(super) fn first_divergence(left: &[u32], right: &[u32]) -> Option<usize> {
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub(super) struct PhaseSeconds {
     pub(super) draft: f64,
-    pub(super) snapshot: f64,
     pub(super) verify: f64,
-    pub(super) replay: f64,
+    pub(super) fold: f64,
     pub(super) teacher: f64,
 }
 
 impl PhaseSeconds {
     fn accumulate(&mut self, other: &Self) {
         self.draft += other.draft;
-        self.snapshot += other.snapshot;
         self.verify += other.verify;
-        self.replay += other.replay;
+        self.fold += other.fold;
         self.teacher += other.teacher;
     }
 }
@@ -45,10 +43,23 @@ pub(super) struct Round {
     pub(super) verify_tokens: Vec<u32>,
     pub(super) accepted: usize,
     pub(super) emitted: Vec<u32>,
-    pub(super) replay_rows: usize,
-    /// Replay selections that differ from the verify selections of the same rows.
-    pub(super) replay_token_mismatches: usize,
+    /// Accepted rows folded into the pre-verify GDN state; 0 on a full accept.
+    pub(super) fold_rows: usize,
     pub(super) phase_seconds: PhaseSeconds,
+}
+
+impl Round {
+    /// Every accepted proposal equals its verify row and the bonus token is the
+    /// verify row after the accepted prefix: the emitted tokens are the verify
+    /// forward's own argmax chain.
+    pub(super) fn verify_chain_equal(&self) -> bool {
+        let accepted = self.accepted;
+        self.verify_tokens.len() > accepted
+            && self.emitted.len() == accepted + 1
+            && self.emitted == self.verify_tokens[..=accepted]
+            && self.proposals.len() >= accepted
+            && self.proposals[..accepted] == self.verify_tokens[..accepted]
+    }
 }
 
 /// Totals over every round of one speculative decode.
@@ -59,8 +70,8 @@ pub(super) struct Totals {
     pub(super) accepted: usize,
     pub(super) all_accepted_rounds: usize,
     pub(super) verify_rows: usize,
-    pub(super) replay_rows: usize,
-    pub(super) replay_token_mismatches: usize,
+    pub(super) fold_rows: usize,
+    pub(super) chain_mismatched_rounds: usize,
     pub(super) phase_seconds: PhaseSeconds,
 }
 
@@ -83,9 +94,11 @@ impl Totals {
         self.all_accepted_rounds = add(self.all_accepted_rounds, full)?;
         // A round without proposals still forwards the pending token once.
         self.verify_rows = add(self.verify_rows, drafted + 1)?;
-        self.replay_rows = add(self.replay_rows, round.replay_rows)?;
-        self.replay_token_mismatches =
-            add(self.replay_token_mismatches, round.replay_token_mismatches)?;
+        self.fold_rows = add(self.fold_rows, round.fold_rows)?;
+        self.chain_mismatched_rounds = add(
+            self.chain_mismatched_rounds,
+            usize::from(!round.verify_chain_equal()),
+        )?;
         self.phase_seconds.accumulate(&round.phase_seconds);
         Ok(())
     }
@@ -118,17 +131,16 @@ pub(super) fn per_second(tokens: usize, seconds: f64) -> Option<f64> {
 mod tests {
     use super::{PhaseSeconds, Round, Totals, first_divergence, per_second, proposal_count, ratio};
 
-    fn round(proposals: &[u32], accepted: usize, replay_rows: usize) -> Round {
+    fn round(proposals: &[u32], accepted: usize, fold_rows: usize) -> Round {
         let mut emitted = proposals[..accepted].to_vec();
         emitted.push(99);
         Round {
             base_past: 0,
             proposals: proposals.to_vec(),
-            verify_tokens: Vec::new(),
+            verify_tokens: emitted.clone(),
             accepted,
             emitted,
-            replay_rows,
-            replay_token_mismatches: 0,
+            fold_rows,
             phase_seconds: PhaseSeconds {
                 draft: 1.0,
                 ..PhaseSeconds::default()
@@ -168,10 +180,29 @@ mod tests {
         assert_eq!(totals.accepted, 5);
         assert_eq!(totals.all_accepted_rounds, 1);
         assert_eq!(totals.verify_rows, 11);
-        assert_eq!(totals.replay_rows, 2);
+        assert_eq!(totals.fold_rows, 2);
+        assert_eq!(totals.chain_mismatched_rounds, 0);
         assert_eq!(totals.acceptance_rate(), Some(0.625));
         assert_eq!(totals.phase_seconds.draft, 3.0);
         assert_eq!(Totals::accepted_counts(&rounds), [1, 4, 0]);
+    }
+
+    #[test]
+    fn chain_requires_verify_rows_to_equal_accepted_proposals_and_bonus() {
+        let good = round(&[4, 5, 6], 2, 3);
+        assert!(good.verify_chain_equal());
+        let mut wrong_row = good.clone();
+        wrong_row.verify_tokens[1] = 8;
+        assert!(!wrong_row.verify_chain_equal());
+        let mut wrong_bonus = good.clone();
+        wrong_bonus.emitted[2] = 7;
+        assert!(!wrong_bonus.verify_chain_equal());
+        let mut short = good;
+        short.verify_tokens.truncate(2);
+        assert!(!short.verify_chain_equal());
+        let mut totals = Totals::default();
+        totals.record(&wrong_row).unwrap();
+        assert_eq!(totals.chain_mismatched_rounds, 1);
     }
 
     #[test]

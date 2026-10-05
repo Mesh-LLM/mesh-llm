@@ -28,6 +28,7 @@ mod functions;
 mod gdn_chunked;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
+mod gdn_record;
 mod gdn_snapshot;
 mod graph_check;
 pub(super) mod graph_decode;
@@ -112,6 +113,10 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     peak_live_bytes: usize,
     /// Rows of the last successful eager-or-graph forward; 0 after a failure.
     completed_rows: Cell<usize>,
+    record: Option<gdn_record::GdnRecord<'m, 'ctx>>,
+    /// The recorded verify forward `fold_gdn` may fold; cleared by any other forward.
+    recorded: Cell<Option<gdn_record::Recorded>>,
+    recording: Cell<bool>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -247,6 +252,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             arena_bytes: plan.total_bytes,
             peak_live_bytes: plan.peak_live_bytes,
             completed_rows: Cell::new(0),
+            record: None,
+            recorded: Cell::new(None),
+            recording: Cell::new(false),
         })
     }
 
@@ -356,6 +364,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         );
         let token_bytes: Vec<u8> = tokens.iter().flat_map(|id| id.to_le_bytes()).collect();
         self.completed_rows.set(0);
+        if !self.recording.get() {
+            self.recorded.set(None);
+        }
         let transaction = session.cursor.begin(rows)?;
         let step = Step {
             rows,
@@ -447,19 +458,26 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.position = position;
+        let recording = self.recording.get().then_some(self.record.as_ref()).flatten();
+        let mut gdn_ordinal = 0;
         let (slots, shapes) = (&self.slots, &self.shapes);
         layers::entry(&e, &self.bound, slots, shapes, step.rows)?;
         for layer in &self.bound.layers {
             match &layer.block {
-                Block::Gdn(weights) => layers::gdn(
-                    &e,
-                    weights,
-                    slots,
-                    shapes,
-                    state,
-                    step.rows,
-                    self.paired_ab.as_ref(),
-                )?,
+                Block::Gdn(weights) => {
+                    e.record = recording.map(|record| (record, gdn_ordinal));
+                    gdn_ordinal += 1;
+                    layers::gdn(
+                        &e,
+                        weights,
+                        slots,
+                        shapes,
+                        state,
+                        step.rows,
+                        self.paired_ab.as_ref(),
+                    )?;
+                    e.record = None;
+                }
                 Block::Attention(weights) => {
                     layers::attention(
                         &e,

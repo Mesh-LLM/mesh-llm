@@ -55,7 +55,8 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
     let module = Module::load(&context, request.ptx)?;
     let weights = ResidentWeights::load(&context, request.artifact, request.objects)?;
     let max_rows = request.tokens.len().max(super::program::VERIFY_ROWS);
-    let stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
+    let mut stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
+    stream.enable_gdn_record()?;
     let shape = &request.config.attention_shape;
     let harness = Harness {
         context: &context,
@@ -92,6 +93,7 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
     Ok(report(Summary {
         info: serde_json::to_value(info)?,
         stream: stream.report(),
+        record_bytes: stream.gdn_record_bytes(),
         snapshot: json!({"bytes": snapshot.bytes(), "regions": snapshot.regions().count()}),
         depth,
         prompt: request.tokens,
@@ -222,6 +224,7 @@ impl Harness<'_, '_, '_, '_> {
             .filter(|(left, right)| left != right)
             .count();
         let state = compare(&self.digests(reference)?, &self.digests(&candidate)?, None);
+        let fold = self.fold_case(base, &input, a)?;
         let cursor_equal = candidate.cursor.past() == reference.cursor.past()
             && !candidate.cursor.is_poisoned()
             && !reference.cursor.is_poisoned();
@@ -230,7 +233,8 @@ impl Harness<'_, '_, '_, '_> {
             && restored.mismatched.is_empty()
             && state.mismatched.is_empty()
             && cursor_equal
-            && hidden["passed"] == true;
+            && hidden["passed"] == true
+            && fold["passed"] == true;
         Ok(json!({
             "accepted": a,
             "verify_input": input,
@@ -250,7 +254,38 @@ impl Harness<'_, '_, '_, '_> {
             "candidate_past": candidate.cursor.past(),
             "reference_past": reference.cursor.past(),
             "hidden_export": hidden,
+            "fold": fold,
             "reference_top2_margins": (!passed).then_some(&decoded.margins[..=a]),
+            "passed": passed,
+        }))
+    }
+
+    /// Record+fold: verify `input` recorded on a fork of `base`, fold `a + 1` rows,
+    /// and compare with a fresh forward of exactly the accepted rows (no verify,
+    /// no snapshot): GDN, K/V, other regions and cursor must match bytewise.
+    fn fold_case(&self, base: &Session<'_>, input: &[u32], a: usize) -> Result<Value> {
+        let rows = a + 1;
+        let mut folded = base.fork(self.context)?;
+        self.context.synchronize()?;
+        let verify = self.stream.forward_verify_recorded(input, &mut folded)?;
+        let kept = self.stream.fold_gdn(&mut folded, rows)?;
+        let mut fresh = base.fork(self.context)?;
+        self.context.synchronize()?;
+        let fresh_tokens = self.replay(&input[..rows], &mut fresh)?;
+        let state = compare(&self.digests(&fresh)?, &self.digests(&folded)?, None);
+        let cursor_equal = folded.cursor.past() == fresh.cursor.past()
+            && kept == self.prompt + rows
+            && !folded.cursor.is_poisoned();
+        let rows_equal = verify.tokens[..rows] == fresh_tokens[..];
+        let passed = state.mismatched.is_empty() && cursor_equal && rows_equal;
+        Ok(json!({
+            "rows": rows,
+            "gdn_state_bytes_equal": state.gdn,
+            "kv_committed_bytes_equal": state.kv,
+            "other_state_bytes_equal": state.other,
+            "mismatched_regions": state.mismatched,
+            "cursor_equal": cursor_equal,
+            "verify_rows_equal_fresh_tokens": rows_equal,
             "passed": passed,
         }))
     }
@@ -338,6 +373,7 @@ struct Summary<'a> {
     info: Value,
     stream: Value,
     snapshot: Value,
+    record_bytes: usize,
     depth: usize,
     prompt: &'a [u32],
     pending: u32,
@@ -373,6 +409,7 @@ fn report(summary: Summary<'_>) -> Value {
     json!({
         "schema_version": 1,
         "kind": "stream-native-mtp-verify-check",
+        "fold_record_bytes": summary.record_bytes,
         "device": summary.info,
         "profile_env": profile_env(),
         "kv_dtype": KvDtype::Bf16.name(),
@@ -389,6 +426,7 @@ fn report(summary: Summary<'_>) -> Value {
         "kv_committed_bytes_equal": field("kv_committed_bytes_equal"),
         "cursor_equal": field("cursor_equal"),
         "hidden_export": field("hidden_export"),
+        "fold_state_bytes_equal_fresh": field("fold"),
         "gdn_snapshot": summary.snapshot,
         "stream_forward": summary.stream,
         "cases": summary.cases,

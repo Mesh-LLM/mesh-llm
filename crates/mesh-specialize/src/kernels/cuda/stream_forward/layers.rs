@@ -87,6 +87,9 @@ pub(super) fn gdn(
     let history = state.pointer(&w.history, qkv * 6)?;
     let recurrent = state.pointer(&w.recurrent, vh * width * width * 4)?;
     let rows_u32 = to_u32(rows)?;
+    if let Some((record, ordinal)) = e.record {
+        record.save_pre(e, ordinal, [history, recurrent])?;
+    }
     let ninfer = rows == 1 && k.gdn_fusion_schedule().is_ninfer();
     let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes)?;
     if !fused_gating {
@@ -154,6 +157,9 @@ pub(super) fn gdn(
             [256, 1, 1],
             gates,
         )?;
+    }
+    if let Some((record, ordinal)) = e.record {
+        record.record_layer(e, ordinal, g, rows)?;
     }
     if k.gdn_prefill_schedule.select(rows).is_chunked() {
         let io = gdn_chunked::Io {

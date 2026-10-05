@@ -7,7 +7,7 @@
 //! prefix). The decode graph is never used: it is captured for one row only.
 
 use super::{
-    Head, StreamForward, parse_selection,
+    Head, StreamForward, gdn_record::Recorded, parse_selection,
     program::{SELECTION_BYTES, VERIFY_ROWS},
 };
 use crate::kernels::{
@@ -46,6 +46,33 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
             forward.read_selections(rows)
         })?;
         Ok(VerifyOutput { tokens, past })
+    }
+
+    /// `forward_verify` that also records the per-row GDN data `fold_gdn` needs.
+    /// Default verify arithmetic is unchanged: recording only adds side copies and
+    /// one record launch on scratch state per GDN layer.
+    pub(super) fn forward_verify_recorded(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+    ) -> Result<VerifyOutput> {
+        ensure!(
+            self.record.is_some(),
+            "recorded verify requires enable_gdn_record"
+        );
+        let base_past = session.cursor.past();
+        let state = session.state.extent().0;
+        self.recorded.set(None);
+        self.recording.set(true);
+        let output = self.forward_verify(tokens, session);
+        self.recording.set(false);
+        let output = output?;
+        self.recorded.set(Some(Recorded {
+            rows: tokens.len(),
+            base_past,
+            state,
+        }));
+        Ok(output)
     }
 
     fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {

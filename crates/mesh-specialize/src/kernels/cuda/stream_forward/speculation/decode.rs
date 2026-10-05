@@ -1,9 +1,9 @@
 //! Reference greedy decode and the native MTP speculative loop on one stream target.
 //!
-//! Target state: every round snapshots GDN state, verifies `[pending, d1..dk]`
-//! in one multi-row forward, and on a partial accept `a < k` restores GDN,
-//! rewinds the cursor and replays `[pending, d1..da]` so the committed state is
-//! the accepted prefix's. Draft state: recursive proposals run on the draft
+//! Target state: every round verifies `[pending, d1..dk]` in one recorded
+//! multi-row forward. On a partial accept `a < k` the first `a + 1` recorded
+//! rows are folded into the saved pre-verify GDN state and the cursor rewinds
+//! to `base + a + 1`; no target row is re-run. Draft state: recursive proposals run on the draft
 //! session itself and its cursor is rewound afterwards (its state is K/V only,
 //! so rows past the cursor are never read); the accepted rows are then taught
 //! with the target's raw final residual of those rows.
@@ -16,7 +16,7 @@ use crate::kernels::{
         resident_model::Session,
         resident_mtp,
         resident_speculation::{self, Draft},
-        stream_forward::{StreamForward, gdn_snapshot::GdnSnapshot},
+        stream_forward::StreamForward,
     },
 };
 use anyhow::{Context as _, Result, ensure};
@@ -66,7 +66,6 @@ struct State<'ctx> {
     draft: resident_mtp::Session<'ctx>,
     pending: u32,
     cache: DraftCache<'ctx>,
-    snapshot: GdnSnapshot<'ctx>,
 }
 
 fn seconds_since(start: Instant) -> f64 {
@@ -123,7 +122,6 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         output_tokens: usize,
     ) -> Result<Speculated> {
         let mut draft = resident_mtp::Session::new(self.context, self.config)?;
-        let snapshot = GdnSnapshot::new(self.context, &base.target)?;
         self.context.synchronize()?;
         let start = Instant::now();
         let normalized =
@@ -151,7 +149,6 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             draft,
             pending: base.pending,
             cache,
-            snapshot,
         };
         let mut tokens = vec![base.pending];
         let mut rounds = Vec::new();
@@ -195,15 +192,13 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let proposals = self.propose(state, count)?;
         phase.draft = seconds_since(start);
 
-        let start = Instant::now();
-        state.snapshot.capture(&state.target)?;
-        phase.snapshot = seconds_since(start);
-
         let mut inputs = Vec::with_capacity(count + 1);
         inputs.push(state.pending);
         inputs.extend_from_slice(&proposals);
         let start = Instant::now();
-        let verify = self.stream.forward_verify(&inputs, &mut state.target)?;
+        let verify = self
+            .stream
+            .forward_verify_recorded(&inputs, &mut state.target)?;
         phase.verify = seconds_since(start);
         ensure!(
             base_past.checked_add(inputs.len()) == Some(verify.past),
@@ -212,20 +207,17 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let accepted = resident_speculation::longest_accepted_prefix(&proposals, &verify.tokens)?;
         let correction = verify.tokens[accepted];
 
-        let (replay_rows, replay_token_mismatches) = if accepted == count {
-            (0, 0)
+        let fold_rows = if accepted == count {
+            0
         } else {
             let start = Instant::now();
-            state.snapshot.restore(&mut state.target)?;
-            state.target.cursor.rewind(base_past)?;
-            let replayed = self.replay(&inputs[..=accepted], &mut state.target)?;
-            phase.replay = seconds_since(start);
-            let mismatches = replayed
-                .iter()
-                .zip(&verify.tokens)
-                .filter(|(replay, verified)| replay != verified)
-                .count();
-            (accepted + 1, mismatches)
+            let kept = self.stream.fold_gdn(&mut state.target, accepted + 1)?;
+            phase.fold = seconds_since(start);
+            ensure!(
+                kept == base_past + accepted + 1 && state.target.cursor.past() == kept,
+                "GDN fold left the cursor at an unexpected position"
+            );
+            accepted + 1
         };
 
         let emitted = resident_speculation::teacher_tokens(&proposals[..accepted], correction);
@@ -239,8 +231,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             verify_tokens: verify.tokens,
             accepted,
             emitted,
-            replay_rows,
-            replay_token_mismatches,
+            fold_rows,
             phase_seconds: phase,
         })
     }
@@ -269,16 +260,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         Ok(proposals)
     }
 
-    /// Replay the accepted prefix: M=1 through `forward`, otherwise one verify forward.
-    fn replay(&self, tokens: &[u32], session: &mut Session<'_>) -> Result<Vec<u32>> {
-        if let [token] = tokens {
-            return Ok(vec![self.stream.forward(&[*token], session, false)?.token]);
-        }
-        Ok(self.stream.forward_verify(tokens, session)?.tokens)
-    }
-
     /// Advance the draft over the accepted rows using the target's raw final
-    /// residual of those rows from the last completed (verify or replay) forward.
+    /// residual of those rows from the last completed verify forward (rows are
+    /// causal, so rows `0..=a` are valid after a fold too).
     fn teach(&self, state: &mut State<'ctx>, tokens: &[u32]) -> Result<()> {
         let rows = tokens.len();
         let raw = self.stream.export_hidden(0, rows)?;
@@ -322,8 +306,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             verify_tokens: vec![token],
             accepted: 0,
             emitted: vec![token],
-            replay_rows: 0,
-            replay_token_mismatches: 0,
+            fold_rows: 0,
             phase_seconds: phase,
         })
     }
