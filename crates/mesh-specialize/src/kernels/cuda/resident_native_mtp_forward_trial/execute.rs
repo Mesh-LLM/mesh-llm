@@ -57,19 +57,27 @@ pub(super) fn case(
         };
         let mut partition = request.base.fork(request.context)?;
         let serial = serial(request, &mut partition, count);
-        let mut phase = PhaseReport::new("whole_vs_serial_partition_exact", expected);
+        // Only N5 runs the batched schedule; counts 1..4 execute serial T1.
+        let cross = count == 5;
+        let mut phase = if cross {
+            PhaseReport::cross_schedule("whole_vs_serial_partition", expected)
+        } else {
+            PhaseReport::new("whole_vs_serial_partition_exact", expected)
+        };
         match (outputs.0, serial) {
             (Some(a), Ok(b)) => attach(request, (&left, &partition), (&a, &b), count, &mut phase),
             (None, Ok(_)) => phase.errors.push("whole step unavailable".to_owned()),
             (_, Err(error)) => phase.errors.push(format!("serial partition: {error:#}")),
         }
         phases.push(phase);
-        phases.push(continuation(
+        let mut partition_phase = continuation(
             request,
             (&mut left, &mut partition),
             expected + 1,
             "partition_continuation",
-        ));
+        );
+        partition_phase.cross_schedule = cross;
+        phases.push(partition_phase);
         phases.push(repeat_continuation);
     }
     if recursive {

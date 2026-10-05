@@ -4,6 +4,11 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub(super) struct PhaseReport {
     pub label: String,
+    /// True when the two sides ran different projection schedules (T5 whole
+    /// step against serial T1 steps). Their words are recorded, not gated:
+    /// QKV uses 4 split warps at T5 and 8 at T1, as NInfer does, so exact
+    /// equality is not an invariant of the source schedule.
+    pub cross_schedule: bool,
     pub errors: Vec<String>,
     pub hidden: WordComparison,
     pub shortlist: WordComparison,
@@ -26,6 +31,7 @@ impl PhaseReport {
     pub fn new(label: &str, expected_past: usize) -> Self {
         Self {
             label: label.to_owned(),
+            cross_schedule: false,
             errors: Vec::new(),
             hidden: WordComparison::new(),
             shortlist: WordComparison::new(),
@@ -37,8 +43,18 @@ impl PhaseReport {
         }
     }
 
+    pub fn cross_schedule(label: &str, expected_past: usize) -> Self {
+        Self {
+            cross_schedule: true,
+            ..Self::new(label, expected_past)
+        }
+    }
+
     pub fn passed(&self) -> bool {
-        self.errors.is_empty()
+        if self.cross_schedule {
+            return self.structurally_valid();
+        }
+        self.structurally_valid()
             && outputs_equal(
                 &[],
                 &self.hidden,
@@ -46,12 +62,18 @@ impl PhaseReport {
                 self.state.as_ref(),
                 self.cursor.as_ref(),
             )
+            && self.proposals.as_ref().is_some_and(|proposal| {
+                proposal.rows[0] == proposal.rows[1] && proposal.tokens[0] == proposal.tokens[1]
+            })
+    }
+
+    /// Both sides completed, advanced to the expected position and mapped
+    /// their proposal through the signed map. Holds for every phase.
+    fn structurally_valid(&self) -> bool {
+        self.errors.is_empty()
             && self.output_past == Some([self.expected_past; 2])
             && self.proposals.as_ref().is_some_and(|proposal| {
-                proposal.rows == proposal.selected_rows
-                    && proposal.tokens == proposal.mapped_tokens
-                    && proposal.rows[0] == proposal.rows[1]
-                    && proposal.tokens[0] == proposal.tokens[1]
+                proposal.rows == proposal.selected_rows && proposal.tokens == proposal.mapped_tokens
             })
     }
 }
@@ -95,6 +117,7 @@ pub(super) struct Report {
     model_executable: bool,
     replaces_target_batch_gate: bool,
     comparison_basis: &'static str,
+    cross_schedule_basis: &'static str,
     rows_2_to_4: &'static str,
     proposal_map_contract: &'static str,
     readback_chunk_bytes: usize,
@@ -114,7 +137,7 @@ impl Report {
                 (case.count, case.recursive) == expected && case.is_consistent()
             });
         Self {
-            schema_version: 1,
+            schema_version: 2,
             kind: "resident-native-mtp-loaded-object-consistency",
             all_passed: complete,
             source_arithmetic_qualified: false,
@@ -123,6 +146,7 @@ impl Report {
             model_executable: false,
             replaces_target_batch_gate: false,
             comparison_basis: "same implementation repeats and forks; exact BF16 words, not an independent source reference",
+            cross_schedule_basis: "N5 whole step versus serial T1 runs different QKV split schedules; words recorded, structure gated, equality not gated",
             rows_2_to_4: "serial complete T1 steps; correctness only, no speedup claim",
             proposal_map_contract: "caller supplies the ready model's validated signed proposal131072 to target248320 map",
             readback_chunk_bytes: super::READBACK_BYTES,

@@ -171,3 +171,57 @@ fn aggregate_rejects_mapped_token_when_proposal_row_matches() {
 
     assert!(!when);
 }
+
+fn changed_v_region() -> super::compare::StateComparison {
+    let region = compare_region_bytes("mtp.attention.v", &[1, 2, 3], &[1, 4, 3]).unwrap();
+    let hashes = (region.left_sha256.clone(), region.right_sha256.clone());
+    aggregate_state(vec![region], true, hashes)
+}
+
+#[test]
+fn aggregate_accepts_cross_schedule_words_when_structure_holds() {
+    let mut given = cases();
+    let phase = &mut given[4].phases[1];
+    phase.cross_schedule = true;
+    phase.state = Some(changed_v_region());
+    phase.proposals.as_mut().unwrap().tokens[1] = 11;
+    phase.proposals.as_mut().unwrap().mapped_tokens[1] = 11;
+
+    let when = aggregate_passed(given);
+
+    assert!(when);
+}
+
+#[test]
+fn aggregate_rejects_same_schedule_words_when_only_flag_differs() {
+    let mut given = cases();
+    given[4].phases[1].state = Some(changed_v_region());
+
+    let when = aggregate_passed(given);
+
+    assert!(!when);
+}
+
+#[test]
+fn aggregate_rejects_cross_schedule_phase_when_proposal_map_breaks() {
+    let mut given = cases();
+    let phase = &mut given[4].phases[1];
+    phase.cross_schedule = true;
+    phase.proposals.as_mut().unwrap().tokens[1] = 11;
+
+    let when = aggregate_passed(given);
+
+    assert!(!when);
+}
+
+#[test]
+fn aggregate_rejects_cross_schedule_phase_when_past_is_wrong() {
+    let mut given = cases();
+    let phase = &mut given[4].phases[1];
+    phase.cross_schedule = true;
+    phase.output_past = Some([5, 4]);
+
+    let when = aggregate_passed(given);
+
+    assert!(!when);
+}
