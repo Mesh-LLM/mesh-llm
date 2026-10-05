@@ -1,4 +1,4 @@
-//! Stream native-MTP speculative decode check (increment 3, unqualified).
+//! Stream native-MTP speculative decode check (increment 4 host, unqualified).
 //!
 //! Loads the target and the native MTP draft on one context, prefills the
 //! prompt once with a stream forward, then decodes `output_tokens` twice from
@@ -91,7 +91,15 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     }))
 }
 
-const TIMING_METHOD: &str = "host Instant intervals; every stream forward ends in a stream synchronize and every draft forward downloads logits; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward (see stream_forward.decode_graph counters)";
+const TIMING_METHOD: &str = "host Instant intervals; every stream forward ends in a stream synchronize and every draft forward downloads proposal logits; the GDN fold is enqueued without a synchronize and completes before the next target forward or the final drain (inside the timed decode), so fold phase seconds are enqueue time; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward and each verify graph key captures on its first use (see stream_forward.decode_graph and verify_graph counters)";
+
+/// Per-round host work of the speculative loop after increment 4.
+const HOST_PER_ROUND: [&str; 4] = [
+    "verify: one token/ingress HtoD, one eager enqueue or cuGraphLaunch, one stream synchronize, rows*16-byte selection DtoH; no target logits",
+    "fold (partial accept): enqueue only, no synchronize",
+    "teacher: reads the persistent verify prefix export; no allocation, synchronous DtoD copy or context synchronize",
+    "draft: unchanged native MTP forwards (each downloads 131072 BF16 proposal logits)",
+];
 
 struct Summary<'a> {
     device: Value,
@@ -146,11 +154,12 @@ fn report(summary: &Summary<'_>) -> Value {
         "speculative_phase_seconds": totals.phase_seconds,
         "gdn_record_bytes": summary.record_bytes,
         "method": TIMING_METHOD,
+        "host_per_round": HOST_PER_ROUND,
     });
     let mut report = json!({
         "schema_version": 1,
         "kind": "stream-native-mtp-speculative-decode",
-        "increment": 3,
+        "increment": 4,
         "rollback": "fold",
         "device": summary.device,
         "profile_env": profile_env(),
@@ -175,6 +184,7 @@ fn report(summary: &Summary<'_>) -> Value {
     report["acceptance"] = acceptance;
     report["timing"] = timing;
     report["round_details"] = json!(speculated.rounds);
+    report["verify_graph"] = summary.stream["verify_graph"].clone();
     report["stream_forward"] = summary.stream.clone();
     report["all_passed"] = json!(chain_equal && cursors_equal);
     for claim in ["native_mtp_admitted", "timing_claim", "qualified"] {

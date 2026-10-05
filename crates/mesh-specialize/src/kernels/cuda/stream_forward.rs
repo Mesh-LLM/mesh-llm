@@ -38,8 +38,8 @@ mod head_schedule;
 mod kv_fp8;
 mod layers;
 mod max_rows;
-mod nvfp4_swiglu_a16;
 mod nvfp4_prefill_schedule;
+mod nvfp4_swiglu_a16;
 mod ops;
 mod plan;
 mod program;
@@ -50,6 +50,8 @@ mod split_attention;
 mod staged_attention;
 mod verify;
 pub(in crate::kernels) mod verify_check;
+mod verify_graph;
+mod verify_graph_exec;
 mod verify_schedule;
 mod weights;
 
@@ -83,13 +85,17 @@ use serde_json::{Value, json};
 use split_attention::SplitAttention;
 use staged_attention::StagedAttention;
 use std::cell::{Cell, RefCell};
+use verify::VerifyExport;
+use verify_graph_exec::VerifyGraph;
 use weights::{Block, ModelWeights};
 
 const ROPE_CHUNK_ROWS: usize = 2048;
 
 pub(super) struct StreamForward<'m, 'w, 'ctx> {
-    // First field: dropped before the stream, arena, RoPE and workspaces it captured.
+    // First fields: dropped before the stream, arena, RoPE, workspaces, GDN record
+    // and verify export they captured.
     decode_graph: Option<RefCell<DecodeGraph<'m, 'ctx>>>,
+    verify_graph: Option<RefCell<VerifyGraph<'m, 'ctx>>>,
     context: &'ctx Context,
     module: &'m Module<'ctx>,
     _weights: &'w ResidentWeights<'ctx>,
@@ -118,6 +124,10 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     /// The recorded verify forward `fold_gdn` may fold; cleared by any other forward.
     recorded: Cell<Option<gdn_record::Recorded>>,
     recording: Cell<bool>,
+    /// Per-prefix final-residual copies written by recorded verify forwards.
+    verify_export: Option<VerifyExport<'ctx>>,
+    /// Rows the last forward exported to `verify_export`; 0 after any other forward.
+    verify_exported: Cell<usize>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -226,11 +236,21 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 Some(RefCell::new(DecodeGraph::new(context, module)?))
             }
         };
+        let verify_admitted = verify_graph::admit(attention_profile, kv_dtype);
+        let verify_graph = match verify_graph::current()? {
+            decode_graph::Mode::Off => None,
+            decode_graph::Mode::Auto if verify_admitted.is_err() => None,
+            decode_graph::Mode::Auto | decode_graph::Mode::On => {
+                verify_admitted?;
+                Some(RefCell::new(VerifyGraph::new(context, module)?))
+            }
+        };
         // Construction uploads use the legacy stream; finish them before any
         // work on the nonblocking stream can read the tables.
         context.synchronize()?;
         Ok(Self {
             decode_graph,
+            verify_graph,
             context,
             module,
             _weights: weights,
@@ -257,6 +277,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             record: None,
             recorded: Cell::new(None),
             recording: Cell::new(false),
+            verify_export: None,
+            verify_exported: Cell::new(0),
         })
     }
 
@@ -296,6 +318,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "ab_max_rows": self.ab_schedule.report(self.max_rows, self.shapes.gdn_value_heads, self.shapes.hidden),
             "paired_ab": self.paired_ab.as_ref().map(PairedAb::report),
             "decode_graph": decode_graph_exec::report(self.decode_graph.as_ref()),
+            "verify_graph": verify_graph_exec::report(self.verify_graph.as_ref()),
             "rope_table_bytes": self.rope.buffer.len(),
             "rope_positions": self.rope.positions,
             "kernels": functions::KERNEL_NAMES,
@@ -367,6 +390,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         );
         let token_bytes: Vec<u8> = tokens.iter().flat_map(|id| id.to_le_bytes()).collect();
         self.completed_rows.set(0);
+        self.verify_exported.set(0);
         if !self.recording.get() {
             self.recorded.set(None);
         }
@@ -402,6 +426,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             .filter(|_| rows == 1 && head == Head::Last)
         {
             self.forward_graph(graph, tokens[0], &session.state, &step)?;
+        } else if let Some(graph) = self
+            .verify_graph
+            .as_ref()
+            .filter(|_| head == Head::EveryRow)
+        {
+            self.forward_verify_graph(graph, tokens, &session.state, &step)?;
         } else {
             let active = self.stream.enter()?;
             let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step, head);
@@ -414,6 +444,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         }
         let value = read(self)?;
         self.completed_rows.set(rows);
+        if self.exports_verify(head) {
+            self.verify_exported.set(rows);
+        }
         Ok((value, transaction.commit()))
     }
 
@@ -433,7 +466,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // previous forward synchronized this stream and no other stream uses the arena.
         unsafe { active.copy_from_host(self.slots.tokens, tokens)? };
         self.enqueue_body(active, state, step, None)?;
-        self.enqueue_head(active, step.rows, head)
+        self.enqueue_head(active, step.rows, head)?;
+        self.enqueue_verify_export(active, head, step.rows)
     }
 
     fn enqueue_layers(
@@ -461,7 +495,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.position = position;
-        let recording = self.recording.get().then_some(self.record.as_ref()).flatten();
+        let recording = self
+            .recording
+            .get()
+            .then_some(self.record.as_ref())
+            .flatten();
         let mut gdn_ordinal = 0;
         let (slots, shapes) = (&self.slots, &self.shapes);
         layers::entry(&e, &self.bound, slots, shapes, step.rows)?;

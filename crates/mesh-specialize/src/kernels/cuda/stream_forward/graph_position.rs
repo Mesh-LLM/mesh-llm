@@ -1,4 +1,11 @@
-//! Resolved position-only kernels, used only during M=1 graph capture.
+//! Resolved position-only kernels, used only during graph capture (M=1 decode
+//! and 2..=5-row verify).
+//!
+//! Prepare, append and exact attention entries call the same shared bodies as
+//! their by-value entries, which index rows generically; only `past` moves to a
+//! pointer (and RoPE to base tables offset by `past` on device). Their device
+//! doc comments describe the M=1 decode use; the verify graph launches them with
+//! the eager multi-row grids. The split partial has a dedicated multi-row entry.
 
 use super::ops::Args;
 use crate::kernels::cuda::driver::{Function, Module};
@@ -9,6 +16,8 @@ pub(super) struct Position<'m, 'ctx> {
     pub(super) append: Function<'m, 'ctx>,
     pub(super) attention: Function<'m, 'ctx>,
     pub(super) split_decode: Function<'m, 'ctx>,
+    /// `attention_split_bf16_position`: rows 1..=8, same ABI as `split_decode`.
+    pub(super) split_rows: Function<'m, 'ctx>,
     pub(super) past: u64,
 }
 
@@ -19,6 +28,7 @@ impl<'m, 'ctx> Position<'m, 'ctx> {
             append: module.function("attention_kv_append_position")?,
             attention: module.function("causal_attention_bf16_position")?,
             split_decode: module.function("attention_split_decode_bf16_position")?,
+            split_rows: module.function("attention_split_bf16_position")?,
             past,
         })
     }

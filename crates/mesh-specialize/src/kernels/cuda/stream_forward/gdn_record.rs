@@ -17,6 +17,7 @@ use super::{
     ActiveStream, ResidentState, StreamForward, complete,
     ops::{Args, Enqueue, to_u32},
     program::{GdnSlots, Shapes, VERIFY_ROWS},
+    verify::VerifyExport,
     weights::Block,
 };
 use crate::kernels::cuda::{
@@ -183,6 +184,13 @@ pub(super) fn history_copies(rows: usize) -> Vec<HistoryCopy> {
         rows: taken,
     });
     copies
+}
+
+/// Whether a fold waits for its kernels before returning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Completion {
+    Synchronize,
+    Enqueue,
 }
 
 /// What the last recorded verify forward covers.
@@ -368,8 +376,10 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
 }
 
 impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
-    /// Allocate the GDN record. Verify forwards through `forward_verify_recorded`
-    /// and `fold_gdn` need it; every other forward is unaffected.
+    /// Allocate the GDN record and the per-prefix verify export. Verify forwards
+    /// through `forward_verify_recorded` and `fold_gdn` need them; every other
+    /// forward is unaffected. Verify graphs that captured an older record are
+    /// destroyed first (the stream is drained, so none is in flight).
     pub(super) fn enable_gdn_record(&mut self) -> Result<()> {
         let layers = self
             .bound
@@ -377,12 +387,18 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             .iter()
             .filter(|layer| matches!(layer.block, Block::Gdn(_)))
             .count();
+        self.stream.synchronize()?;
+        if let Some(graph) = self.verify_graph.as_mut() {
+            graph.get_mut().invalidate();
+        }
+        self.verify_exported.set(0);
         self.record = Some(GdnRecord::new(
             self.context,
             self.module,
             &self.shapes,
             layers,
         )?);
+        self.verify_export = Some(VerifyExport::new(self.context, self.shapes.hidden)?);
         Ok(())
     }
 
@@ -394,6 +410,37 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     /// `session`'s GDN state and rewind its cursor to `base + accepted`. K/V rows
     /// past the cursor are never read. Returns the new committed position.
     pub(super) fn fold_gdn(&self, session: &mut Session<'_>, accepted: usize) -> Result<usize> {
+        self.fold_gdn_with(session, accepted, Completion::Synchronize)
+    }
+
+    /// `fold_gdn` without the trailing stream synchronize. The fold kernels are
+    /// stream-ordered before the next forward of this `StreamForward`, which is
+    /// the only reader of the folded state; a failure surfaces at the next
+    /// synchronize. Enqueue failures still synchronize and return the error.
+    ///
+    /// # Safety
+    /// Until this stream is drained (`drain`, or the next forward, which ends in a
+    /// stream synchronize), `session.state` must stay allocated and no other stream
+    /// or synchronous driver copy may read or write it.
+    pub(super) unsafe fn fold_gdn_enqueued(
+        &self,
+        session: &mut Session<'_>,
+        accepted: usize,
+    ) -> Result<usize> {
+        self.fold_gdn_with(session, accepted, Completion::Enqueue)
+    }
+
+    /// Wait for every operation enqueued on this forward's stream.
+    pub(super) fn drain(&self) -> Result<()> {
+        self.stream.synchronize()
+    }
+
+    fn fold_gdn_with(
+        &self,
+        session: &mut Session<'_>,
+        accepted: usize,
+        completion: Completion,
+    ) -> Result<usize> {
         let record = self
             .record
             .as_ref()
@@ -410,7 +457,10 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         )?;
         let active = self.stream.enter()?;
         let enqueued = self.enqueue_fold(&active, record, &session.state, accepted);
-        let synchronized = active.synchronize();
+        let synchronized = match (completion, &enqueued) {
+            (Completion::Enqueue, Ok(())) => Ok(()),
+            (Completion::Synchronize, _) | (Completion::Enqueue, Err(_)) => active.synchronize(),
+        };
         drop(active);
         complete(enqueued, synchronized)?;
         session.cursor.rewind(target)?;
@@ -494,7 +544,10 @@ mod tests {
         let copies = history_copies(2);
         assert_eq!(copies.len(), 2);
         assert_eq!((copies[0].src_row, copies[0].rows), (2, 1));
-        assert_eq!((copies[1].src_row, copies[1].dst_row, copies[1].rows), (0, 1, 2));
+        assert_eq!(
+            (copies[1].src_row, copies[1].dst_row, copies[1].rows),
+            (0, 1, 2)
+        );
     }
 
     #[test]

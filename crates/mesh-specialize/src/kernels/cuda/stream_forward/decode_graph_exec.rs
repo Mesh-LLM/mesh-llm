@@ -49,33 +49,8 @@ impl<'m, 'ctx> DecodeGraph<'m, 'ctx> {
         })
     }
 
-    /// Instantiate the first capture; later captures update the executable in place
-    /// and fall back to a fresh instantiation when CUDA rejects the topology. The
-    /// captured graph is not needed afterwards: executables own their node copies.
     fn install(&mut self, captured: Graph<'ctx>, binding: Binding) -> Result<()> {
-        let update = match &self.executable {
-            // SAFETY: The caller drained the stream, so no launch of this executable is
-            // in flight; StreamForward and the bound session retain every captured resource.
-            Some(executable) => Some(unsafe { executable.update(&captured)? }),
-            None => None,
-        };
-        match update {
-            Some(Update::Applied) => self.counters.updates += 1,
-            Some(Update::Rejected { result }) => {
-                tracing::debug!(result, "decode graph update rejected; re-instantiating");
-                self.counters.update_fallbacks += 1;
-                drop(self.executable.take());
-                // SAFETY: As above; the old executable is destroyed with no work in flight.
-                self.executable = Some(unsafe { captured.instantiate()? });
-                self.counters.instantiations += 1;
-            }
-            None => {
-                // SAFETY: StreamForward owns every captured arena/workspace/RoPE/module
-                // dependency beyond this executable; state is checked by `binding` per launch.
-                self.executable = Some(unsafe { captured.instantiate()? });
-                self.counters.instantiations += 1;
-            }
-        }
+        install_executable(&mut self.executable, captured, &mut self.counters)?;
         self.binding = Some(binding);
         Ok(())
     }
@@ -98,6 +73,43 @@ impl<'m, 'ctx> DecodeGraph<'m, 'ctx> {
             executable.launch(stream)
         }
     }
+}
+
+/// Instantiate the first capture into `slot`; later captures update the executable
+/// in place and fall back to a fresh instantiation when CUDA rejects the topology.
+/// The captured graph is not needed afterwards: executables own their node copies.
+/// The caller drained the stream, so no launch of `slot` is in flight, and the
+/// owning `StreamForward` (plus the session matched by the caller's binding before
+/// every launch) retains every captured resource.
+pub(super) fn install_executable<'ctx>(
+    slot: &mut Option<GraphExec<'ctx>>,
+    captured: Graph<'ctx>,
+    counters: &mut Counters,
+) -> Result<()> {
+    let update = match slot.as_ref() {
+        // SAFETY: The caller drained the stream, so no launch of this executable is
+        // in flight; StreamForward and the bound session retain every captured resource.
+        Some(executable) => Some(unsafe { executable.update(&captured)? }),
+        None => None,
+    };
+    match update {
+        Some(Update::Applied) => counters.updates += 1,
+        Some(Update::Rejected { result }) => {
+            tracing::debug!(result, "graph update rejected; re-instantiating");
+            counters.update_fallbacks += 1;
+            drop(slot.take());
+            // SAFETY: As above; the old executable is destroyed with no work in flight.
+            *slot = Some(unsafe { captured.instantiate()? });
+            counters.instantiations += 1;
+        }
+        None => {
+            // SAFETY: StreamForward owns every captured arena/workspace/RoPE/module
+            // dependency beyond this executable; state is checked by a binding per launch.
+            *slot = Some(unsafe { captured.instantiate()? });
+            counters.instantiations += 1;
+        }
+    }
+    Ok(())
 }
 
 /// `decode_graph` report field: mode plus captures/replays/updates when on.

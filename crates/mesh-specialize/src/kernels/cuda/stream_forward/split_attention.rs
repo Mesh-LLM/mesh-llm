@@ -66,13 +66,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         step: &Step,
     ) -> Result<()> {
         let plan = self.plan(step)?;
-        // Captured decode reads past on device. Grid and workspace stride already
-        // cover capacity for every past; inactive splits write neutral records.
-        let position = e.position.filter(|_| step.rows == 1);
-        ensure!(
-            e.position.is_none() || position.is_some(),
-            "split attention device position requires M=1"
-        );
+        // Captured decode and verify read past on device. Grid and workspace stride
+        // already cover capacity for every past; inactive splits write neutral records.
+        let position = e.position;
         let arguments = split_dimensions(
             Args::new().ptrs(&[
                 pointers[0],
@@ -84,7 +80,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             position.map(|p| p.past),
         );
         let partial = match position {
-            Some(position) => &position.split_decode,
+            Some(position) if step.rows == 1 => &position.split_decode,
+            Some(position) => &position.split_rows,
             None if step.rows == 1 => &self.decode,
             None => &self.verify,
         };
@@ -128,7 +125,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "capacity":self.capacity,"split_slots":self.split_slots,
             "kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],
             "prefill_kernel":"causal_attention_bf16","prefill_min_rows":9,
-            "position_abi":"by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode",
+            "position_abi":"by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode, (attention_split_bf16_position) under verify graph replay",
             "status":"unqualified model opt-in"})
     }
 }

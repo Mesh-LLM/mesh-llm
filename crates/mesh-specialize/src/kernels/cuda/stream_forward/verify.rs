@@ -3,21 +3,54 @@
 //! A verify forward runs the ordinary multi-row body over `[pending, d1..dk]`,
 //! then the decode head once per row, so row `r`'s selection is the target's
 //! greedy token after consuming rows `0..=r`. It commits all rows; rejection is
-//! the caller's job (restore GDN state, rewind the cursor, replay the accepted
-//! prefix). The decode graph is never used: it is captured for one row only.
+//! the caller's job (fold GDN state and rewind the cursor, or restore, rewind and
+//! replay). The M=1 decode graph is never used; `verify_graph` replays verify
+//! forwards per row count when admitted.
+//!
+//! A recorded verify forward also copies, inside the same stream submission,
+//! final-residual rows `0..=r` into a persistent `[r + 1, hidden]` buffer for
+//! every `r < rows`, so the speculative teacher reads the accepted prefix without
+//! an allocation, a synchronous device copy or a context synchronize.
 
 use super::{
-    Head, StreamForward, gdn_record::Recorded, parse_selection,
+    ActiveStream, Head, StreamForward,
+    gdn_record::Recorded,
+    parse_selection,
     program::{SELECTION_BYTES, VERIFY_ROWS},
 };
 use crate::kernels::{
-    cuda::{driver::Buffer, resident_model::Session},
+    cuda::{
+        driver::{Buffer, Context},
+        resident_model::Session,
+    },
     kv_dtype::KvDtype,
 };
 use anyhow::{Context as _, Result, ensure};
 
 /// Smallest verify forward: the pending token plus one proposal.
 pub(super) const MIN_VERIFY_ROWS: usize = 2;
+
+/// Persistent per-prefix final-residual copies of the last recorded verify:
+/// `prefixes[r]` is a `[r + 1, hidden]` BF16 buffer.
+pub(super) struct VerifyExport<'ctx> {
+    prefixes: Vec<Buffer<'ctx>>,
+    row_bytes: usize,
+}
+
+impl<'ctx> VerifyExport<'ctx> {
+    pub(super) fn new(context: &'ctx Context, hidden: usize) -> Result<Self> {
+        let row_bytes = hidden
+            .checked_mul(2)
+            .context("verify export row extent overflows usize")?;
+        let prefixes = (1..=VERIFY_ROWS)
+            .map(|rows| Buffer::new(context, rows * row_bytes))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            prefixes,
+            row_bytes,
+        })
+    }
+}
 
 /// Per-row target selections of one committed verify forward.
 pub(super) struct VerifyOutput {
@@ -73,6 +106,60 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
             state,
         }));
         Ok(output)
+    }
+
+    /// Whether a forward with `head` copies the per-prefix verify export.
+    pub(super) fn exports_verify(&self, head: Head) -> bool {
+        head == Head::EveryRow && self.recording.get() && self.verify_export.is_some()
+    }
+
+    /// Enqueue the per-prefix export copies after the head of a recorded verify;
+    /// a no-op for every other forward. Also captured into recorded verify graphs.
+    pub(super) fn enqueue_verify_export(
+        &self,
+        active: &ActiveStream<'_, 'ctx>,
+        head: Head,
+        rows: usize,
+    ) -> Result<()> {
+        let Some(export) = self
+            .verify_export
+            .as_ref()
+            .filter(|_| self.exports_verify(head))
+        else {
+            return Ok(());
+        };
+        ensure!(
+            rows <= export.prefixes.len(),
+            "verify export rows exceed {VERIFY_ROWS}"
+        );
+        for (prefix, buffer) in export.prefixes.iter().take(rows).enumerate() {
+            // SAFETY: Source is the first `prefix + 1` rows of the arena `hidden` slot,
+            // planned for max_rows >= rows; the destination is an owned buffer of exactly
+            // that extent. Both outlive the stream synchronize that ends the forward (and
+            // every replay of a graph capturing this copy), and no other stream uses them.
+            unsafe {
+                active.copy_device(
+                    buffer.pointer(),
+                    self.slots.hidden,
+                    (prefix + 1) * export.row_bytes,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Final-residual rows `0..rows` of the last recorded verify forward, copied
+    /// on its stream before it completed. Any later forward invalidates them.
+    pub(super) fn verify_hidden(&self, rows: usize) -> Result<&Buffer<'ctx>> {
+        let exported = self.verify_exported.get();
+        ensure!(
+            (1..=exported).contains(&rows),
+            "verify hidden rows {rows} exceed the last recorded verify's {exported} rows"
+        );
+        self.verify_export
+            .as_ref()
+            .and_then(|export| export.prefixes.get(rows - 1))
+            .context("verify export buffers are not allocated")
     }
 
     fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {

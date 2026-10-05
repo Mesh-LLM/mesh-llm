@@ -7,6 +7,12 @@
 //! session itself and its cursor is rewound afterwards (its state is K/V only,
 //! so rows past the cursor are never read); the accepted rows are then taught
 //! with the target's raw final residual of those rows.
+//!
+//! Host overhead (increment 4): the fold is enqueued without a stream
+//! synchronize (the next target forward, or the final drain, completes it), and
+//! the teacher reads the accepted prefix from the persistent verify export
+//! instead of allocating and synchronously copying it. Target selections come
+//! from the device greedy records; no target logits are downloaded.
 
 use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::{
@@ -128,13 +134,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             self.draft
                 .target_hidden(self.context, self.module, &base.hidden, prompt.len())?;
         let shifted = resident_speculation::shifted_prompt(prompt, base.pending);
-        let output = self.draft.forward(
-            self.context,
-            self.module,
-            &shifted,
-            &normalized,
-            &mut draft,
-        )?;
+        let output =
+            self.draft
+                .forward(self.context, self.module, &shifted, &normalized, &mut draft)?;
         ensure!(
             output.past == prompt.len(),
             "draft prefill cursor differs from the prompt"
@@ -154,17 +156,23 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let mut rounds = Vec::new();
         let mut totals = Totals::default();
         let start = Instant::now();
-        while tokens.len() < output_tokens {
-            let count = accounting::proposal_count(depth, output_tokens - tokens.len());
-            let round = if count == 0 {
-                self.final_step(&mut state)?
-            } else {
-                self.round(&mut state, count)?
-            };
-            totals.record(&round)?;
-            tokens.extend_from_slice(&round.emitted);
-            rounds.push(round);
-        }
+        let looped = (|| -> Result<()> {
+            while tokens.len() < output_tokens {
+                let count = accounting::proposal_count(depth, output_tokens - tokens.len());
+                let round = if count == 0 {
+                    self.final_step(&mut state)?
+                } else {
+                    self.round(&mut state, count)?
+                };
+                totals.record(&round)?;
+                tokens.extend_from_slice(&round.emitted);
+                rounds.push(round);
+            }
+            Ok(())
+        })();
+        // A fold may still be running on the target state; drain before it can drop,
+        // on success (inside the timed interval) and on error alike.
+        super::super::complete(looped, self.stream.drain())?;
         let seconds = seconds_since(start);
         ensure!(
             tokens.len() == output_tokens,
@@ -211,7 +219,13 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             0
         } else {
             let start = Instant::now();
-            let kept = self.stream.fold_gdn(&mut state.target, accepted + 1)?;
+            // SAFETY: `state.target` lives until `speculate` drains the stream after the
+            // loop; only this StreamForward's stream touches its state (draft work uses
+            // the draft session, and every later target forward is stream-ordered).
+            let kept = unsafe {
+                self.stream
+                    .fold_gdn_enqueued(&mut state.target, accepted + 1)?
+            };
             phase.fold = seconds_since(start);
             ensure!(
                 kept == base_past + accepted + 1 && state.target.cursor.past() == kept,
@@ -261,14 +275,14 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     }
 
     /// Advance the draft over the accepted rows using the target's raw final
-    /// residual of those rows from the last completed verify forward (rows are
-    /// causal, so rows `0..=a` are valid after a fold too).
+    /// residual of those rows from the last recorded verify forward (rows are
+    /// causal, and the fold writes neither `hidden` nor the export).
     fn teach(&self, state: &mut State<'ctx>, tokens: &[u32]) -> Result<()> {
         let rows = tokens.len();
-        let raw = self.stream.export_hidden(0, rows)?;
+        let raw = self.stream.verify_hidden(rows)?;
         let normalized = self
             .draft
-            .target_hidden(self.context, self.module, &raw, rows)?;
+            .target_hidden(self.context, self.module, raw, rows)?;
         let output = self.draft.forward(
             self.context,
             self.module,

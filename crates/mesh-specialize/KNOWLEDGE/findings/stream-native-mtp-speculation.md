@@ -287,3 +287,87 @@ still 39-60% slower than plain decode because each multi-row verify forward
 costs far more than one M=1 forward, and draft depth 4 acceptance is low.
 Next: make M=2..5 verify close to one decode forward (decode-row kernels in a
 graph), then score the speculative outputs under the quality gate.
+
+## Increment 4 host (implementation, unqualified)
+
+Status: written 2026-10-06, not compiled or GPU-run by the author. Describes
+the change only; no results.
+
+### Per-round host work removed
+
+Target selections already came from the device greedy records (`greedy.result`,
+16 bytes per verify row); the target path downloads no logits. The removable
+host work was elsewhere:
+
+| Per round | Increment 3 | Increment 4 |
+|---|---|---|
+| Verify | token HtoD, eager enqueue of every launch, 1 stream synchronize, rows x 16 B DtoH | same transfers; one `cuGraphLaunch` when the verify graph is on |
+| Fold (partial accept) | enqueue + 1 stream synchronize | enqueue only (`fold_gdn_enqueued`) |
+| Teacher hidden | `cuMemAlloc` + synchronous `cuMemcpyDtoD` + 1 context synchronize + free (`export_hidden`) | none: reads a persistent per-prefix export written inside the verify submission |
+| Draft | unchanged | unchanged (native MTP still downloads 131,072 BF16 proposal logits per forward and synchronizes internally) |
+
+So a partial-accept round drops two host synchronizes plus an allocation and a
+synchronous copy, and a full-accept round drops one synchronize plus the
+allocation and copy. The deferred fold is stream-ordered before the next target
+forward (all target work uses one nonblocking stream). The draft's own context
+synchronizes also wait for it, so the overlap is bounded by the draft's first
+synchronize. `speculate` drains the stream after the loop on success and on
+error, so a pending fold never outlives the session and its time is inside the
+timed decode. `fold` phase seconds are now enqueue time.
+
+`VerifyExport` (`verify.rs`): five owned buffers, `[r + 1, hidden]` BF16 for
+`r` in `0..5`. A recorded verify enqueues `rows` stream DtoD copies of
+`hidden[0..=r]` after its head (eager and graph). `verify_hidden(rows)` returns
+the prefix buffer and is valid until the next forward. The fold writes neither
+`hidden` nor the export.
+
+### Verify graph
+
+`MESH_SPECIALIZE_VERIFY_GRAPH=auto|off|on` (`verify_graph.rs`, absent = auto).
+Auto and on admit exact or split-decode attention with BF16 KV, like the decode
+graph. Auto falls back to eager otherwise; on errors at construction. Rows == 1
+and the decode graph are untouched.
+
+- Keys: one executable per verify row count 2..=5 and per recording flag
+  (8 keys). Recording changes the launch sequence (record copies, record kernel,
+  export copies), so it is part of the key.
+- Ingress: a 24-byte device buffer `[token x5 | past]` uploaded on the stream
+  before each launch. The graph copies `rows x 4` bytes into the arena token
+  slot. Prepare, append and exact attention use the existing `_position` entries,
+  which call the same shared bodies and index rows generically. The split
+  partial uses the existing `attention_split_bf16_position` entry, which has the
+  same dispatch as `attention_split_bf16`. The split plan already uses the
+  session capacity as `max_length`, so grids and workspace stride are the same
+  for every past, eager or captured. No device kernel changed.
+- Capture happens at past 0 with base RoPE tables, after a stream synchronize,
+  via `enqueue_body`, `enqueue_head(EveryRow)` and `enqueue_verify_export`.
+  Arithmetic is the eager sequence, with only the position variants swapped.
+- Binding per key: session state address, state extent and capacity. Same
+  binding: replay. New session: re-capture and `cuGraphExecUpdate` in place,
+  re-instantiating if CUDA rejects it (`install_executable`, shared with the
+  decode graph). `enable_gdn_record` drains the stream and destroys every verify
+  executable, because recorded keys capture the record and export addresses.
+- Report: `stream_forward.verify_graph` and top-level `verify_graph` in the
+  speculation report. Fields: captures, replays, updates, update fallbacks,
+  instantiations, launches, `launches_by_rows`. Spec report is `increment: 4`
+  with `timing.host_per_round`.
+
+### Risks and unverified
+
+- Not compiled here. Not run on GPU: graph capture of rows 2..=5, update
+  behavior, bitwise equality of graph versus eager verify, and tokens/s.
+- The `_position` prepare/append/attention device docs state `rows == 1`. The
+  bodies take `rows` generically and the eager grids are reused, but the
+  documented device contract is narrower than this use. A GPU equality check of
+  graph versus eager verify (`MESH_SPECIALIZE_VERIFY_GRAPH=off` versus default,
+  `verify_argmax_chain_equal` plus state digests) is the gate before trusting it.
+- Selection counters in `functions.rs`/`verify_schedule.rs` (`*_selected`)
+  increment at enqueue time, so under replay they count captures, not forwards.
+- `qwen-stream-verify-check` unrecorded verifies also take the graph by default.
+  Set `MESH_SPECIALIZE_VERIFY_GRAPH=off` to reproduce increment 3 behavior.
+
+## Increment 4 host GPU results (2026-10-05)
+
+Evidence: `evidence/stream-verify-graph-20261005`. Verify graph replay (`MESH_SPECIALIZE_VERIFY_GRAPH`, default `auto`) and the unsynchronized fold give identical speculative tokens with the graph off (trial h) and on (trial i). Speculative decode, off then auto, in tok/s: story-128 d1 66.11 / 66.51, d4 58.71 / 58.86; pg19-512 d1 73.02 / 73.48, d4 88.31 / 88.52. Verify-graph replays in trial i were 150, 115, 135 and 76. The gain is 0.2-0.6%.
+
+Exact-profile `qwen-stream-verify-check` failed in trials f (graph on) and g (graph off): folded GDN and KV state differed from the M=1 reference. The exact env did not override the new small-T verify default, so those differences came from verify-row arithmetic. With `MESH_SPECIALIZE_VERIFY_SCHEDULE=baseline` added, trials j (graph on) and k (graph off) pass bit for bit. The exact check script must pin the verify schedule.
