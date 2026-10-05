@@ -1,0 +1,16 @@
+d2048-wiki-2k-r1 0
+a8-wiki-2k-r1 0
+a4-wiki-2k-r1 0
+mmap-wiki-2k-r1 0
+mmap-wiki-2k-r2 0
+a4-wiki-2k-r2 0
+a8-wiki-2k-r2 0
+d2048-wiki-2k-r2 0
+d2048-pg19-8k-r1 0
+a8-pg19-8k-r1 0
+a4-pg19-8k-r1 0
+mmap-pg19-8k-r1 0
+mmap-pg19-8k-r2 0
+a4-pg19-8k-r2 0
+a8-pg19-8k-r2 0
+d2048-pg19-8k-r2 0
