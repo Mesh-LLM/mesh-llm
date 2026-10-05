@@ -159,3 +159,24 @@ The checker's exact whole-versus-serial requirement across different projection
 schedules is stronger than either implementation guarantees. A future check should
 keep exact repeat and same-schedule comparisons and compare T5 against T1 with an
 independent K oracle under contract-derived bounds. Admission remains CLOSED.
+
+## K-only cross-schedule oracle failed (2026-10-05)
+
+A worker added a check that kept repeat and same-schedule comparisons exact and
+allowed differing whole-versus-serial N5 K words only when each GPU word matched a
+host recomputation of its own schedule (split4 shared scales or split8 direct
+scales, then 1+w norm and RoPE). Local gates and Carrack tests passed (803+27).
+The GPU run `kcheck-20261005-a` (xtask 95eb0965, PTX 5ab84735) still failed: the
+pre-QKV input rows were identical and K now matched, but `mtp.attention.v` differed
+by one byte at offset 67040, and row-5 hidden (702 of 25,600 words) and shortlist
+(55,542 of 131,072) differed in the partition phase. Proposals still agreed. The
+fixture target hidden changed since October 2 because later prefill defaults feed
+`Engines.prepare`, so the same QKV split-schedule rounding now lands in V and flows
+into row-5 attention.
+
+A K-only oracle cannot qualify this comparison. A valid check has to cover the
+whole QKV output and its downstream effects, or compare T5 against an independent
+T5-schedule reference instead of serial T1. The code was not committed; its patch
+and untracked files are retained with the report in
+[native-mtp-kcheck-20261005](../evidence/native-mtp-kcheck-20261005/). Native MTP
+admission stays closed.
