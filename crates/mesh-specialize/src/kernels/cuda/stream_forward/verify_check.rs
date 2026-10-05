@@ -345,7 +345,7 @@ struct Summary<'a> {
     cases: Vec<Value>,
 }
 
-fn profile_env() -> BTreeMap<String, String> {
+pub(super) fn profile_env() -> BTreeMap<String, String> {
     std::env::vars_os()
         .filter_map(|(key, value)| {
             let key = key.into_string().ok()?;

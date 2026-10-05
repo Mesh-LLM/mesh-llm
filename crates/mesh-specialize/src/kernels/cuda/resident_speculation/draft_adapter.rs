@@ -5,26 +5,22 @@ use crate::kernels::cuda::{
 };
 use anyhow::{Context as _, Result, ensure};
 
-pub(super) enum Draft<'m, 'w, 'ctx> {
+pub(in crate::kernels::cuda) enum Draft<'m, 'w, 'ctx> {
     Legacy(&'m resident_mtp::Model<'w, 'ctx>),
-    #[expect(
-        dead_code,
-        reason = "native MTP speculation driver is not wired until native forward admission"
-    )]
     Native(&'m resident_native_mtp_forward::Model<'w, 'ctx>),
 }
 
-pub(super) struct Output<'ctx> {
-    pub(super) hidden: Buffer<'ctx>,
-    pub(super) token: u32,
-    pub(super) past: usize,
+pub(in crate::kernels::cuda) struct Output<'ctx> {
+    pub(in crate::kernels::cuda) hidden: Buffer<'ctx>,
+    pub(in crate::kernels::cuda) token: u32,
+    pub(in crate::kernels::cuda) past: usize,
 }
 
 const NATIVE_WIDTH: usize = 5_120;
 const NATIVE_MAX_ROWS: usize = 5;
 
 impl Draft<'_, '_, '_> {
-    pub(super) fn target_hidden<'ctx>(
+    pub(in crate::kernels::cuda) fn target_hidden<'ctx>(
         &self,
         context: &'ctx Context,
         module: &Module<'_>,
@@ -50,7 +46,7 @@ impl Draft<'_, '_, '_> {
         }
     }
 
-    pub(super) fn forward<'ctx>(
+    pub(in crate::kernels::cuda) fn forward<'ctx>(
         &self,
         context: &'ctx Context,
         module: &Module<'_>,

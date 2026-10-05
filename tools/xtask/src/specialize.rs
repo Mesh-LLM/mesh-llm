@@ -23,6 +23,7 @@ mod nvfp4_prmt;
 mod observations;
 mod probe;
 mod stream_check;
+mod stream_speculation;
 mod stream_verify_check;
 mod target_batch_decode;
 
@@ -61,6 +62,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "qwen-stream-check" => stream_check::run(rest),
         [command, rest @ ..] if command == "qwen-stream-verify-check" => {
             stream_verify_check::run(rest)
+        }
+        [command, rest @ ..] if command == "qwen-native-mtp-stream-spec" => {
+            stream_speculation::run(rest)
         }
         [command, rest @ ..] if command == "qwen-mtp-reference" => mtp::reference(rest),
         [command, rest @ ..] if command == "qwen-mtp-check" => mtp::run(rest),

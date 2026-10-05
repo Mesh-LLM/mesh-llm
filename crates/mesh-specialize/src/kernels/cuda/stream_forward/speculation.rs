@@ -1,0 +1,174 @@
+//! Stream native-MTP speculative decode check (increment 2, unqualified).
+//!
+//! Loads the target and the native MTP draft on one context, prefills the
+//! prompt once with a stream forward, then decodes `output_tokens` twice from
+//! that prefilled state: ordinary M=1 greedy (reference) and the speculative
+//! loop in `decode`. The report compares the two token-for-token and records
+//! per-round acceptance and host timings. It admits nothing.
+
+mod accounting;
+mod decode;
+
+use super::{StreamForward, program::VERIFY_ROWS, verify_check::profile_env};
+use crate::{
+    artifact::model_source::ModelArtifact,
+    kernels::{
+        cuda::{
+            driver::{Context, Module},
+            resident_native_mtp::ResidentNativeMtp,
+            resident_native_mtp_forward::Model as NativeModel,
+            resident_speculation::Draft,
+            resident_weights::ResidentWeights,
+        },
+        kv_dtype::{self, KvDtype},
+        stream_verify_check::speculation::{StreamSpeculationLoadRequest, required_capacity},
+    },
+};
+use accounting::{Totals, first_divergence, per_second};
+use anyhow::{Result, bail, ensure};
+use decode::{Decoded, Engines, Speculated};
+use serde_json::{Value, json};
+
+pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Result<Value> {
+    ensure!(
+        request.ptx.contains(".target sm_120a"),
+        "stream speculation check requires SM120a PTX"
+    );
+    let kv = kv_dtype::current()?;
+    ensure!(
+        kv == KvDtype::Bf16,
+        "stream speculation check requires {}=bf16 (found {})",
+        kv_dtype::ENV,
+        kv.name()
+    );
+    let output_tokens = request.output_tokens.get();
+    let capacity = required_capacity(request.tokens.len(), request.output_tokens)?;
+    ensure!(
+        request.config.capacity >= capacity,
+        "stream speculation check needs capacity {capacity}"
+    );
+    let context = Context::new(request.device)?;
+    let info = context.info();
+    ensure!(
+        (info.major, info.minor) == (12, 0),
+        "stream speculation check requires SM120"
+    );
+    let module = Module::load(&context, request.ptx)?;
+    let weights = ResidentWeights::load(&context, request.artifact, request.objects)?;
+    let native = match &mut *request.artifact {
+        ModelArtifact::Ninfer(source) => ResidentNativeMtp::load(&context, source)?,
+        ModelArtifact::Mspec(_) => bail!("stream speculation requires a verified NInfer source"),
+    };
+    let draft = NativeModel::new(&weights, &native, request.config)?;
+    let max_rows = request.tokens.len().max(VERIFY_ROWS);
+    let stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
+    let engines = Engines {
+        context: &context,
+        module: &module,
+        stream: &stream,
+        draft: Draft::Native(&draft),
+        config: request.config,
+    };
+    let base = engines.prefill(request.tokens)?;
+    let reference_session = base.target.fork(&context)?;
+    let prefill_seconds = base.seconds;
+    let reference = engines.reference(reference_session, base.pending, output_tokens)?;
+    let depth = request.depth.get();
+    let speculated = engines.speculate(base, request.tokens, depth, output_tokens)?;
+    context.synchronize()?;
+    Ok(report(&Summary {
+        device: serde_json::to_value(info)?,
+        stream: stream.report(),
+        prompt: request.tokens,
+        depth,
+        output_tokens,
+        prefill_seconds,
+        reference: &reference,
+        speculated: &speculated,
+    }))
+}
+
+const TIMING_METHOD: &str = "host Instant intervals; every stream forward ends in a stream synchronize and every draft forward downloads logits; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward (see stream_forward.decode_graph counters)";
+
+struct Summary<'a> {
+    device: Value,
+    stream: Value,
+    prompt: &'a [u32],
+    depth: usize,
+    output_tokens: usize,
+    prefill_seconds: f64,
+    reference: &'a Decoded,
+    speculated: &'a Speculated,
+}
+
+/// Decode throughput counts generated tokens after the prefill-selected one.
+fn throughput(output_tokens: usize, seconds: f64) -> Value {
+    let decoded = output_tokens.saturating_sub(1);
+    json!({
+        "decoded_tokens": decoded,
+        "seconds": seconds,
+        "tokens_per_second": per_second(decoded, seconds),
+    })
+}
+
+fn report(summary: &Summary<'_>) -> Value {
+    let reference = summary.reference;
+    let speculated = summary.speculated;
+    let totals: &Totals = &speculated.totals;
+    let divergence = first_divergence(&reference.tokens, &speculated.tokens);
+    let tokens_equal = divergence.is_none();
+    let expected_past = summary.prompt.len() + summary.output_tokens - 1;
+    let cursors_equal = reference.past == expected_past && speculated.target_past == expected_past;
+    let speedup = (speculated.seconds > 0.0).then_some(reference.seconds / speculated.seconds);
+    let acceptance = json!({
+        "rounds": totals.rounds,
+        "accepted_per_round": Totals::accepted_counts(&speculated.rounds),
+        "drafted": totals.drafted,
+        "accepted": totals.accepted,
+        "acceptance_rate": totals.acceptance_rate(),
+        "all_accepted_rounds": totals.all_accepted_rounds,
+        "verify_rows": totals.verify_rows,
+        "replay_rows": totals.replay_rows,
+        "replay_token_mismatches": totals.replay_token_mismatches,
+    });
+    let timing = json!({
+        "prefill_seconds": summary.prefill_seconds,
+        "draft_prefill_seconds": speculated.draft_prefill_seconds,
+        "reference_decode": throughput(summary.output_tokens, reference.seconds),
+        "speculative_decode": throughput(summary.output_tokens, speculated.seconds),
+        "reference_over_speculative_seconds": speedup,
+        "speculative_phase_seconds": totals.phase_seconds,
+        "method": TIMING_METHOD,
+    });
+    let mut report = json!({
+        "schema_version": 1,
+        "kind": "stream-native-mtp-speculative-decode",
+        "increment": 2,
+        "device": summary.device,
+        "profile_env": profile_env(),
+        "kv_dtype": KvDtype::Bf16.name(),
+        "draft": "native MTP (131072-row proposal head, signed remap to 248320 target IDs)",
+        "depth": summary.depth,
+        "prompt_tokens": summary.prompt.len(),
+        "prompt_token_ids": summary.prompt,
+        "output_tokens": summary.output_tokens,
+        "reference_tokens": reference.tokens,
+        "speculative_tokens": speculated.tokens,
+        "tokens_equal": tokens_equal,
+        "first_divergence": divergence,
+        "cursors_equal": cursors_equal,
+        "reference_past": reference.past,
+        "speculative_target_past": speculated.target_past,
+        "speculative_draft_past": speculated.draft_past,
+    });
+    report["acceptance"] = acceptance;
+    report["timing"] = timing;
+    report["round_details"] = json!(speculated.rounds);
+    report["stream_forward"] = summary.stream.clone();
+    report["all_passed"] =
+        json!(tokens_equal && cursors_equal && totals.replay_token_mismatches == 0);
+    for claim in ["native_mtp_admitted", "timing_claim", "qualified"] {
+        report[claim] = json!(false);
+    }
+    report
+}

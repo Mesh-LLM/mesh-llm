@@ -1,0 +1,191 @@
+//! Pure round bookkeeping for the stream speculative loop.
+
+use anyhow::{Context as _, Result, ensure};
+use serde::Serialize;
+
+/// Proposals for a round: at most `depth`, and always one fewer than the
+/// tokens still owed, so the bonus target token never overshoots the output.
+pub(super) fn proposal_count(depth: usize, remaining: usize) -> usize {
+    depth.min(remaining.saturating_sub(1))
+}
+
+/// First index where the two sequences differ, including a length difference.
+pub(super) fn first_divergence(left: &[u32], right: &[u32]) -> Option<usize> {
+    left.iter()
+        .zip(right)
+        .position(|(l, r)| l != r)
+        .or_else(|| (left.len() != right.len()).then_some(left.len().min(right.len())))
+}
+
+/// Host-measured seconds per loop phase; each is a sum over rounds.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub(super) struct PhaseSeconds {
+    pub(super) draft: f64,
+    pub(super) snapshot: f64,
+    pub(super) verify: f64,
+    pub(super) replay: f64,
+    pub(super) teacher: f64,
+}
+
+impl PhaseSeconds {
+    fn accumulate(&mut self, other: &Self) {
+        self.draft += other.draft;
+        self.snapshot += other.snapshot;
+        self.verify += other.verify;
+        self.replay += other.replay;
+        self.teacher += other.teacher;
+    }
+}
+
+/// One completed speculative round.
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Round {
+    pub(super) base_past: usize,
+    pub(super) proposals: Vec<u32>,
+    pub(super) verify_tokens: Vec<u32>,
+    pub(super) accepted: usize,
+    pub(super) emitted: Vec<u32>,
+    pub(super) replay_rows: usize,
+    /// Replay selections that differ from the verify selections of the same rows.
+    pub(super) replay_token_mismatches: usize,
+    pub(super) phase_seconds: PhaseSeconds,
+}
+
+/// Totals over every round of one speculative decode.
+#[derive(Debug, Default)]
+pub(super) struct Totals {
+    pub(super) rounds: usize,
+    pub(super) drafted: usize,
+    pub(super) accepted: usize,
+    pub(super) all_accepted_rounds: usize,
+    pub(super) verify_rows: usize,
+    pub(super) replay_rows: usize,
+    pub(super) replay_token_mismatches: usize,
+    pub(super) phase_seconds: PhaseSeconds,
+}
+
+impl Totals {
+    pub(super) fn record(&mut self, round: &Round) -> Result<()> {
+        let drafted = round.proposals.len();
+        ensure!(
+            round.accepted <= drafted && round.emitted.len() == round.accepted + 1,
+            "speculative round accounting is inconsistent"
+        );
+        let add = |total: usize, amount: usize| {
+            total
+                .checked_add(amount)
+                .context("speculation counter overflows usize")
+        };
+        self.rounds = add(self.rounds, 1)?;
+        self.drafted = add(self.drafted, drafted)?;
+        self.accepted = add(self.accepted, round.accepted)?;
+        let full = usize::from(drafted > 0 && round.accepted == drafted);
+        self.all_accepted_rounds = add(self.all_accepted_rounds, full)?;
+        // A round without proposals still forwards the pending token once.
+        self.verify_rows = add(self.verify_rows, drafted + 1)?;
+        self.replay_rows = add(self.replay_rows, round.replay_rows)?;
+        self.replay_token_mismatches =
+            add(self.replay_token_mismatches, round.replay_token_mismatches)?;
+        self.phase_seconds.accumulate(&round.phase_seconds);
+        Ok(())
+    }
+
+    /// Accepted proposals over drafted proposals; `None` before any proposal.
+    pub(super) fn acceptance_rate(&self) -> Option<f64> {
+        ratio(self.accepted, self.drafted)
+    }
+
+    /// Accepted per-round counts in round order.
+    pub(super) fn accepted_counts(rounds: &[Round]) -> Vec<usize> {
+        rounds.iter().map(|round| round.accepted).collect()
+    }
+}
+
+/// `numerator / denominator` without numeric casts; `None` when the denominator is 0.
+pub(super) fn ratio(numerator: usize, denominator: usize) -> Option<f64> {
+    let numerator = u32::try_from(numerator).ok()?;
+    let denominator = u32::try_from(denominator).ok().filter(|&d| d > 0)?;
+    Some(f64::from(numerator) / f64::from(denominator))
+}
+
+/// Tokens per second over a positive interval.
+pub(super) fn per_second(tokens: usize, seconds: f64) -> Option<f64> {
+    let tokens = u32::try_from(tokens).ok()?;
+    (seconds > 0.0).then_some(f64::from(tokens) / seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PhaseSeconds, Round, Totals, first_divergence, per_second, proposal_count, ratio};
+
+    fn round(proposals: &[u32], accepted: usize, replay_rows: usize) -> Round {
+        let mut emitted = proposals[..accepted].to_vec();
+        emitted.push(99);
+        Round {
+            base_past: 0,
+            proposals: proposals.to_vec(),
+            verify_tokens: Vec::new(),
+            accepted,
+            emitted,
+            replay_rows,
+            replay_token_mismatches: 0,
+            phase_seconds: PhaseSeconds {
+                draft: 1.0,
+                ..PhaseSeconds::default()
+            },
+        }
+    }
+
+    #[test]
+    fn proposals_stop_one_short_of_the_remaining_output() {
+        assert_eq!(proposal_count(4, 10), 4);
+        assert_eq!(proposal_count(4, 3), 2);
+        assert_eq!(proposal_count(1, 2), 1);
+        assert_eq!(proposal_count(4, 1), 0);
+        assert_eq!(proposal_count(4, 0), 0);
+    }
+
+    #[test]
+    fn divergence_reports_first_differing_index_or_length_mismatch() {
+        assert_eq!(first_divergence(&[1, 2, 3], &[1, 2, 3]), None);
+        assert_eq!(first_divergence(&[1, 2, 3], &[1, 5, 3]), Some(1));
+        assert_eq!(first_divergence(&[1, 2], &[1, 2, 3]), Some(2));
+    }
+
+    #[test]
+    fn totals_sum_partial_full_and_final_rounds() {
+        let rounds = [
+            round(&[4, 5, 6, 7], 1, 2),
+            round(&[8, 9, 1, 2], 4, 0),
+            round(&[], 0, 0),
+        ];
+        let mut totals = Totals::default();
+        for round in &rounds {
+            totals.record(round).unwrap();
+        }
+        assert_eq!(totals.rounds, 3);
+        assert_eq!(totals.drafted, 8);
+        assert_eq!(totals.accepted, 5);
+        assert_eq!(totals.all_accepted_rounds, 1);
+        assert_eq!(totals.verify_rows, 11);
+        assert_eq!(totals.replay_rows, 2);
+        assert_eq!(totals.acceptance_rate(), Some(0.625));
+        assert_eq!(totals.phase_seconds.draft, 3.0);
+        assert_eq!(Totals::accepted_counts(&rounds), [1, 4, 0]);
+    }
+
+    #[test]
+    fn inconsistent_round_is_rejected() {
+        let mut bad = round(&[4, 5], 1, 2);
+        bad.accepted = 3;
+        assert!(Totals::default().record(&bad).is_err());
+    }
+
+    #[test]
+    fn ratios_reject_empty_denominators_and_intervals() {
+        assert_eq!(ratio(1, 4), Some(0.25));
+        assert_eq!(ratio(0, 0), None);
+        assert_eq!(per_second(10, 2.0), Some(5.0));
+        assert_eq!(per_second(10, 0.0), None);
+    }
+}

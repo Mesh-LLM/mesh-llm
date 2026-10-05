@@ -16,6 +16,7 @@ pub mod residency;
 pub mod resident_attention;
 pub mod resident_gdn;
 pub mod schedule;
+pub mod stream_speculation;
 pub mod stream_verify_check;
 pub mod target_batch_trial;
 

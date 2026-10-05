@@ -44,6 +44,7 @@ mod plan;
 mod program;
 mod prompt_attention;
 mod prompt_attention_schedule;
+pub(in crate::kernels) mod speculation;
 mod split_attention;
 mod staged_attention;
 mod verify;

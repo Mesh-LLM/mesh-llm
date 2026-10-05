@@ -1,5 +1,7 @@
 //! Public entry for the stream multi-row verify / GDN rollback check.
 
+pub mod speculation;
+
 use super::DecoderConfig;
 use crate::artifact::{model_source::ModelArtifact, schema::Object};
 use anyhow::{Result, ensure};

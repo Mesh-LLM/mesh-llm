@@ -10,7 +10,7 @@ use super::{
 };
 use crate::kernels::DecoderConfig;
 use anyhow::{Context as _, Result, ensure};
-use draft_adapter::Draft;
+pub(super) use draft_adapter::Draft;
 use serde::Serialize;
 use std::time::Instant;
 
@@ -592,7 +592,10 @@ fn validate_bounds(
     Ok(expected_final_past)
 }
 
-fn longest_accepted_prefix(proposals: &[u32], target_tokens: &[u32]) -> Result<usize> {
+pub(super) fn longest_accepted_prefix(
+    proposals: &[u32],
+    target_tokens: &[u32],
+) -> Result<usize> {
     let expected_rows = proposals
         .len()
         .checked_add(1)
@@ -608,14 +611,14 @@ fn longest_accepted_prefix(proposals: &[u32], target_tokens: &[u32]) -> Result<u
         .count())
 }
 
-fn shifted_prompt(prompt: &[u32], first_target_token: u32) -> Vec<u32> {
+pub(super) fn shifted_prompt(prompt: &[u32], first_target_token: u32) -> Vec<u32> {
     let mut shifted = Vec::with_capacity(prompt.len());
     shifted.extend_from_slice(&prompt[1..]);
     shifted.push(first_target_token);
     shifted
 }
 
-fn teacher_tokens(accepted: &[u32], correction: u32) -> Vec<u32> {
+pub(super) fn teacher_tokens(accepted: &[u32], correction: u32) -> Vec<u32> {
     let mut tokens = Vec::with_capacity(accepted.len() + 1);
     tokens.extend_from_slice(accepted);
     tokens.push(correction);
@@ -637,7 +640,7 @@ fn validate_hidden_extent(actual_bytes: usize, rows: usize, width: usize) -> Res
     Ok(())
 }
 
-fn copy_hidden_rows<'ctx>(
+pub(super) fn copy_hidden_rows<'ctx>(
     context: &'ctx Context,
     source: &Buffer<'_>,
     source_rows: usize,
