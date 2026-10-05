@@ -22,6 +22,7 @@ pub(in crate::kernels) mod chunked_bench;
 mod decode_graph;
 mod decode_graph_exec;
 mod fp8_a16;
+mod fp8_prefill_schedule;
 mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
@@ -36,6 +37,7 @@ mod kv_fp8;
 mod layers;
 mod max_rows;
 mod nvfp4_swiglu_a16;
+mod nvfp4_prefill_schedule;
 mod ops;
 mod plan;
 mod program;
@@ -245,7 +247,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "fp8_decode_schedule": self.kernels.fp8_decode_report(),
             "fp8_quantize_schedule": self.kernels.fp8_quantize_schedule.name(),
             "nvfp4_swiglu_schedule": self.kernels.nvfp4_swiglu_report(),
+            "nvfp4_prefill_schedule": self.kernels.nvfp4_prefill_schedule.name(),
             "fp8_residual_schedule": self.kernels.fp8_residual_report(),
+            "fp8_prefill_schedule": self.kernels.fp8_prefill_report(),
             "gdn_fusion_schedule": self.kernels.gdn_fusion_report(),
             "head_schedule": self.kernels.head_report(),
             "attention_workspace_bytes": self.split_attention.as_ref().map_or(0, SplitAttention::workspace_bytes)

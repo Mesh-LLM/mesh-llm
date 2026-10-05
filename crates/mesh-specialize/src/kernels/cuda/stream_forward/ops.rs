@@ -402,16 +402,25 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             )?;
             (codes, scales)
         };
-        let (kernel, mut tile_rows, mut tile_columns, mut threads) = fp8_schedule(rows, w.channels);
+        let ninfer = self.kernels.fp8_a8_prefill(
+            [rows, w.channels, w.width],
+            [codes, w.weight, s.values],
+        );
+        let (kernel, mut tile_rows, mut tile_columns, mut threads) = match ninfer {
+            Some(_) => (Fp8Kernel::Prefill, 64, 128, 256),
+            None => fp8_schedule(rows, w.channels),
+        };
         let function = match (kernel, &self.kernels.fp8_prefill_native) {
             (Fp8Kernel::Exact, _) => self.kernels.fp8_decode(rows, w.width, [codes, w.weight])?,
             (Fp8Kernel::Exact4, _) => &self.kernels.fp8_linear_exact4,
             (Fp8Kernel::Verify, _) => &self.kernels.fp8_verify_exact,
-            (Fp8Kernel::Prefill, Some(native)) => {
-                // Native E4M3 MMA tiles: 32 rows x 64 columns, 128 threads.
-                (tile_rows, tile_columns, threads) = (32, 64, 128);
-                native
-            }
+            (Fp8Kernel::Prefill, Some(native)) => match ninfer {
+                Some(function) => function,
+                None => {
+                    (tile_rows, tile_columns, threads) = (32, 64, 128);
+                    native
+                }
+            },
             (Fp8Kernel::Prefill, None) => &self.kernels.fp8_prefill_exact,
         };
         let linear = Args::new()
@@ -419,11 +428,14 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(rows)?)
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?);
-        let grid = [
-            to_u32(w.channels.div_ceil(tile_columns))?,
-            to_u32(rows.div_ceil(tile_rows))?,
-            1,
-        ];
+        let grid = match ninfer {
+            Some(_) => [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1],
+            None => [
+                to_u32(w.channels.div_ceil(tile_columns))?,
+                to_u32(rows.div_ceil(tile_rows))?,
+                1,
+            ],
+        };
         self.launch(function, grid, [threads, 1, 1], linear)
     }
 
@@ -452,6 +464,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             quantize,
         )?;
         let (decode, mut tile_rows, mut tile_columns, mut threads) = nvfp4_schedule(rows);
+        let mut shared_bytes = 0;
         let mut function = if decode {
             &self.kernels.nvfp4_decode_exact
         } else {
@@ -482,12 +495,18 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?)
             .f32(factor);
+        if self.kernels.nvfp4_prefill_schedule.admits([rows, w.channels, w.width])
+            && let Some(prefill) = &self.kernels.nvfp4_a4_prefill
+        {
+            (function, tile_rows, tile_columns, threads) = (prefill, 256, 128, 256);
+            shared_bytes = super::nvfp4_prefill_schedule::SHARED_BYTES;
+        }
         let grid = [
             to_u32(w.channels.div_ceil(tile_columns))?,
             to_u32(rows.div_ceil(tile_rows))?,
             1,
         ];
-        self.launch(function, grid, [threads, 1, 1], linear)
+        self.launch_shared(function, [grid, [threads, 1, 1]], shared_bytes, linear)
     }
 
     /// `greedy_bf16_tiles` then `greedy_bf16_finish` into a 16-byte result.

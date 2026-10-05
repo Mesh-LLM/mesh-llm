@@ -1,7 +1,9 @@
 //! Kernel handles resolved once per executor, never per launch.
 
 use super::super::driver::{Function, Module};
-use super::{fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule, head_schedule};
+use super::{
+    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_fusion_schedule, head_schedule,
+};
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
@@ -46,7 +48,13 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_linear: Function<'m, 'ctx>,
     pub(super) nvfp4_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_profile: crate::kernels::nvfp4_profile::Profile,
+    pub(super) nvfp4_a4_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) nvfp4_prefill_schedule: super::nvfp4_prefill_schedule::Schedule,
     pub(super) fp8_prefill_native: Option<Function<'m, 'ctx>>,
+    fp8_a8_prefill: Option<Function<'m, 'ctx>>,
+    fp8_prefill_schedule: fp8_prefill_schedule::Schedule,
+    fp8_prefill_compatible: bool,
+    fp8_a8_prefill_selected: Cell<usize>,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
     pub(super) gdn_qk_norm: Function<'m, 'ctx>,
@@ -292,6 +300,34 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         report
     }
 
+    pub(super) fn fp8_a8_prefill(
+        &self,
+        shape: [usize; 3],
+        pointers: [u64; 3],
+    ) -> Option<&Function<'m, 'ctx>> {
+        if !self.fp8_prefill_compatible || !self.fp8_prefill_schedule.admits(shape, pointers) {
+            return None;
+        }
+        let function = self.fp8_a8_prefill.as_ref()?;
+        self.fp8_a8_prefill_selected
+            .set(self.fp8_a8_prefill_selected.get().saturating_add(1));
+        Some(function)
+    }
+
+    pub(super) fn fp8_prefill_report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested": self.fp8_prefill_schedule.name(),
+            "env": fp8_prefill_schedule::ENV,
+            "kernel": fp8_prefill_schedule::KERNEL,
+            "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+            "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_ninfer": self.fp8_a8_prefill_selected.get(),
+            "handle_resolved": self.fp8_a8_prefill.is_some(),
+            "profile_compatible": self.fp8_prefill_compatible,
+        })
+    }
+
     pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
         let get = |name: &str| {
             module
@@ -349,7 +385,26 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "nvfp4_linear" => None,
             kernel => Some(get(kernel)?),
         };
-        let fp8_prefill_native = crate::kernels::fp8_profile::current()?
+        let nvfp4_prefill_schedule = super::nvfp4_prefill_schedule::current()?;
+        let nvfp4_a4_prefill = match nvfp4_prefill_schedule {
+            super::nvfp4_prefill_schedule::Schedule::Wide => None,
+            super::nvfp4_prefill_schedule::Schedule::Ninfer => {
+                let function = get(super::nvfp4_prefill_schedule::KERNEL)?;
+                function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
+                Some(function)
+            }
+        };
+        let fp8_prefill_profile = crate::kernels::fp8_profile::current()?;
+        let fp8_prefill_schedule = fp8_prefill_schedule::current()?;
+        let fp8_a8_prefill = fp8_prefill_schedule
+            .is_ninfer()
+            .then(|| get(fp8_prefill_schedule::KERNEL))
+            .transpose()?;
+        let fp8_prefill_compatible = matches!(
+            fp8_prefill_profile,
+            Profile::NativePrefill | Profile::NativePrefillAudit
+        );
+        let fp8_prefill_native = fp8_prefill_profile
             .native_kernel()
             .map(get)
             .transpose()?;
@@ -398,7 +453,13 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_linear: get("nvfp4_linear")?,
             nvfp4_prefill,
             nvfp4_profile,
+            nvfp4_a4_prefill,
+            nvfp4_prefill_schedule,
             fp8_prefill_native,
+            fp8_a8_prefill,
+            fp8_prefill_schedule,
+            fp8_prefill_compatible,
+            fp8_a8_prefill_selected: Cell::new(0),
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get("causal_conv4_bf16")?,
             gdn_qk_norm: get("gdn_qk_norm")?,

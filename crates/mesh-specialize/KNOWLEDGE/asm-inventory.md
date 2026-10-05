@@ -20,6 +20,10 @@ failed attempts in a findings/dead-ends entry before promoting these rows.
 
 | Source symbol | Operation | Required target | Reference | Status |
 | --- | --- | --- | --- | --- |
+| `kernels/nvptx/nvfp4_a4_prefill.rs::nvfp4_a4_prefill` and `nvfp4_a4_prefill/staging.rs` | 256x128x128 three-stage cooperative GEMM; dynamic shared window, CTA/thread reads, XOR code staging, `cvta.to.global`, `cp.async.ca` 16B/8B with zero fill, commit/wait2/wait0, CTA barriers, `ld.shared.b32`; reused `nvfp4_linear::mma_nvfp4` m16n8k64 block-scaled FP4 and FP32-scale/BF16 epilogue | SM120a | NInfer Apache-2.0 e31bc99b `nvfp4_a4_mma.cuh`, `nvfp4_a4_tma.cuh`, `nvfp4_schedule.cuh`; independent logical `reference/nvfp4_linear.rs` and unchanged `nvfp4_prefill_wide` control | Unbuilt, unqualified; stream-only opt-in `MESH_SPECIALIZE_NVFP4_PREFILL_SCHEDULE=ninfer`; [source contract](findings/nvfp4-a4-prefill-port.md) |
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
 | `kernels/nvptx/embedding_norm.rs` | Thread/block coordinates, shared 256-thread reduction and barriers, explicit rounded FP32 add/multiply/divide/square-root | SM120a | Independent scalar real-weight embedding and zero-centered RMSNorm in `reference/embedding_norm.rs` | 696,320 values pass; memory/race/sync checks clean; see [entry trial](findings/qwen-entry.md) |
 
 | Source symbol | Operation | Required target | Reference | Status |
@@ -644,3 +648,9 @@ Split-K stays inside each CTA (no second kernel, no atomics): odd warps publish 
 fragment, each even warp adds its odd partner, even warps 2..14 publish, then warp 0
 adds slots 2, 4, ..., 14 in order, multiplies by the BF16 row scale once, and stores.
 kb: no findings file yet; this inventory row is the only record.
+
+## Opt-in NInfer A8 prefill
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `kernels/nvptx/fp8_a8_prefill.rs::fp8_a8_prefill_ninfer` and child modules | 64x128x128 E4M3 A8 GEMM, 2x4 warps, two `cp.async.cg` stages with zero fill, XOR16 swizzle, x4/x2 `ldmatrix`, m16n8k32 FP32 MMA, ping-pong K32 fragments, explicit RN row/weight scale multiplies, shared BF16 pairs and global vector16 stores, extra FP32 output | SM120a | NInfer e31bc99b `fp8_a8_mma.cuh`, `fp8_instances.cuh`, shape crossovers; existing independent FP8 logical-dot oracle for parent qualification | Unbuilt, unqualified. Opt-in `MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE=ninfer`; [contract](findings/fp8-a8-prefill-port.md). PTX local-depot, GPU, sanitizer, quality, and timing checks NOT RUN |
