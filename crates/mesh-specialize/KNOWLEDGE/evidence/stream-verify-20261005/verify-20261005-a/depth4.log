@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/verify-20261005-a/depth4.json"
+}
+error: stream verify check failed; inspect saved report
