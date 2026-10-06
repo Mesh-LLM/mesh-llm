@@ -10,8 +10,8 @@
 //! executor in `layers.rs` must issue operations in this order and touch only
 //! the named buffers declared here.
 
-use super::gdn_chunked;
 use super::plan::{ArenaPlan, BufferSpec, Program};
+use super::{gdn_chunked, gdn_chunked_ninfer};
 use crate::kernels::DecoderConfig;
 use crate::kernels::fp8_quantize_schedule::{Schedule as Fp8QuantizeSchedule, SharedInputGroup};
 use crate::kernels::gdn_prefill_schedule::Schedule as GdnPrefillSchedule;
@@ -122,6 +122,8 @@ pub(super) fn forward_program_with(
     };
     let chunk_scratch = if gdn_prefill.select(rows).is_chunked() {
         gdn_chunked::buffers(shapes)?.to_vec()
+    } else if gdn_prefill.select(rows).is_ninfer() {
+        gdn_chunked_ninfer::buffers(shapes, rows)?.to_vec()
     } else {
         Vec::new()
     };
@@ -270,8 +272,14 @@ fn gdn_section(
         ("gdn.rec.raw", m * inner * 4),
     ];
     recurrence.extend_from_slice(chunk_scratch);
+    // The NInfer schedule reads the log decay instead of its exponential.
+    let decay = if gdn_chunked_ninfer::owns(chunk_scratch) {
+        "gdn.g"
+    } else {
+        "gdn.decay"
+    };
     p.op(
-        &["gdn.q", "gdn.k", "gdn.conv.values", "gdn.beta", "gdn.decay"],
+        &["gdn.q", "gdn.k", "gdn.conv.values", "gdn.beta", decay],
         &recurrence,
     )?;
     p.op(
@@ -484,6 +492,8 @@ pub(super) struct Slots {
     pub(super) result: u64,
     /// Chunked-GDN prefill scratch; `None` unless the plan includes it.
     pub(super) gdn_chunk: Option<gdn_chunked::Scratch>,
+    /// NInfer chunked-GDN workspace; `None` unless the plan includes it.
+    pub(super) gdn_chunk_ninfer: Option<gdn_chunked_ninfer::Scratch>,
     /// Arena byte offsets for host readback.
     pub(super) logits_offset: usize,
     pub(super) result_offset: usize,
@@ -601,6 +611,7 @@ impl Slots {
             partials: r.at("greedy.partials")?,
             result: r.at("greedy.result")?,
             gdn_chunk: gdn_chunked::resolve(plan, base)?,
+            gdn_chunk_ninfer: gdn_chunked_ninfer::resolve(plan, base)?,
             logits_offset: plan.get("head.values")?.offset,
             result_offset: plan.get("greedy.result")?.offset,
             hidden_offset: plan.get("hidden")?.offset,

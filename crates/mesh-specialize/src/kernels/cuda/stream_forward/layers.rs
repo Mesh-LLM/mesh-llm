@@ -3,7 +3,7 @@
 
 use super::{
     ab_schedule::PairedAb,
-    gdn_chunked,
+    gdn_chunked, gdn_chunked_ninfer,
     graph_position::past_argument,
     kv_fp8::KvFp8,
     ops::{Args, EPSILON, Enqueue, to_u32},
@@ -168,6 +168,13 @@ pub(super) fn gdn(
             rows,
         };
         gdn_chunked::enqueue(e, shapes, &io)?;
+    } else if k.gdn_prefill_schedule.select(rows).is_ninfer() {
+        let io = gdn_chunked_ninfer::Io {
+            slots: s,
+            state: recurrent,
+            rows,
+        };
+        gdn_chunked_ninfer::enqueue(e, shapes, &io)?;
     } else {
         let recurrence = Args::new()
             .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])

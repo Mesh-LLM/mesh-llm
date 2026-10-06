@@ -701,3 +701,23 @@ only by fully unrolled constant-trip loops (SIMT); any `st.local`/`ld.local` or 
 has no Rust equivalent; check the JIT register count stays at or below 128 for the 512-thread
 entry. No PTX build, GPU case, sanitizer, quality, or timing evidence exists. See
 [stream verify small-T](findings/stream-verify-small-t.md).
+
+## NInfer chunked GDN prefill (unqualified)
+
+`kernels/nvptx/gdn_chunked_ninfer.rs` (children `gdn_chunked_ninfer/{instructions,prepare,recurrence}.rs`) ports
+NInfer's chunked Gated DeltaNet prefill (Apache-2.0, pin e31bc99b,
+`src/ops/linear_attention/gated_delta_net/chunked/{launch.h,prepare.cu,recurrence.cu}`, `prepare_kernel<false>` and
+`chunk_recurrence_kernel<64>`). Chunk 16, state dim 128, 256 threads. Entries:
+
+| Entry | Grid / block | Shared | ABI |
+| --- | --- | --- | --- |
+| `gdn_chunk_ninfer_prepare` | `[value_heads * ceil(tokens/16)]` / 256 | static 11,648 | `(q f32, k f32, g f32, beta u16, qk_workspace, control_workspace, tokens, qk_heads, value_heads)` |
+| `gdn_chunk_ninfer_recurrence` | `[value_heads * 2]` / 256 | dynamic 61,952 (`RECURRENCE_SHARED_BYTES`, 48 KiB opt-in) | `(qk_workspace, control_workspace, v u16, state_in f32, state_out f32, out u16, tokens, qk_heads, value_heads)` |
+
+Workspace: `qk_heads*chunks*8192` B QkChunk region then `value_heads*chunks*2304` B ControlChunk region, 256-aligned.
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `gdn_chunked_ninfer/instructions.rs` | `mov.u32 %tid.x/%ctaid.x`, `bar.sync 0`, `bar.warp.sync`, `ex2.approx.f32` (NInfer `exp2_approx`), `fma.rn.f32`, `cvt.rn.bf16x2.f32`, `shfl.sync.up.b32`/`shfl.sync.idx.b32` (16-lane segments, mask 0xffff), `ld.shared.{f32,u32,v4.u32}`, `st.shared.{f32,u32,v2.f32,v4.u32}`, `ld.global.{v4,v2}.f32`, `st.global.{v2.f32,v4.u32,b32}`, `ldmatrix` m8n8 x2/x4/x4.trans, `mma.sync` m16n8k16 BF16 and m16n8k8 TF32 (FP32 accumulate), `cvta.to.global` + `cp.async.cg.shared.global` 16 B with and without zero fill, `cp.async.commit_group`, `wait_group 1/0` | SM120a | NInfer `mma.cuh`, `memory.cuh`, `math.cuh`, `warp.cuh` | Unbuilt, unqualified |
+| `gdn_chunked_ninfer/prepare.rs::gdn_chunk_ninfer_prepare` | static `.shared .align 16 .b8 gdn_chunk_ninfer_prepare_tile[11648]`; BF16 RN Q/K staging, 16-lane inclusive scan, K.K^T and Q.K^T BF16 MMA, exp2-weighted lower/mqk, forward substitution, global vector16 workspace stores | SM120a | `prepare.cu`; independent scalar chunk-solve oracle for parent qualification | Unbuilt, unqualified. PTX local-depot/spill, GPU, sanitizer, quality, timing NOT RUN |
+| `gdn_chunked_ninfer/recurrence.rs::gdn_chunk_ninfer_recurrence` | `.extern .shared .align 16 .b8 gdn_chunk_ninfer_recurrence_shared[]` via `global_asm!`; two-stage cp.async.cg pipeline; TF32/BF16 MMA with register-resident FP32 state; BF16 RNE output stores | SM120a | `recurrence.cu`; independent scalar recurrence with tolerance (TF32/BF16 MMA rounding) | Unbuilt, unqualified. Same checks NOT RUN |

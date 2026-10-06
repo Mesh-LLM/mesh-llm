@@ -26,6 +26,7 @@ mod fp8_prefill_schedule;
 mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
+mod gdn_chunked_ninfer;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
 mod gdn_record;
@@ -320,6 +321,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "gdn_prefill_schedule": self.kernels.gdn_prefill_schedule.name(),
             "gdn_decode_schedule": self.kernels.gdn_decode_schedule.name(),
             "gdn_chunked": self.kernels.gdn_chunked.as_ref().map(|_| gdn_chunked::report(&self.shapes)),
+            "gdn_chunked_ninfer": self.kernels.gdn_chunked_ninfer.as_ref().map(|_| gdn_chunked_ninfer::report()),
             "ab_schedule": self.ab_schedule.name(),
             "ab_decode": self.ab_schedule.report(1, self.shapes.gdn_value_heads, self.shapes.hidden),
             "ab_max_rows": self.ab_schedule.report(self.max_rows, self.shapes.gdn_value_heads, self.shapes.hidden),

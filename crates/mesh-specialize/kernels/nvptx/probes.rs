@@ -41,6 +41,7 @@ mod fp8_swiglu_exact;
 mod fp8_verify_exact;
 mod gated_rms_norm;
 mod gdn_chunked;
+mod gdn_chunked_ninfer;
 mod gdn_gates_f32_params;
 mod gdn_norm_gating_ninfer;
 mod gdn_prepare;
