@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [NInfer chunked GDN prefill port](findings/stream-gdn-ninfer-prefill-20261006.md) | Default since 2026-10-06 (`GDN_PREFILL_SCHEDULE=ninfer`, 16+ rows): two launches per layer instead of three per 16-row chunk; decode-mode gate PASS (NLL -0.353%, -0.313% vs NInfer); prefill 1045/1613 at 106/512 (+26%/+41%), 1740/1710 at 2K/8K (+44%); launches 6038 -> 1526 at 512 |
 | [Stream prefill per-kernel profile 2026-10-06](findings/stream-prefill-profile-20261006.md) | Opt-in `MESH_SPECIALIZE_STREAM_PROFILE=prefill`, untimed pass: at 512 tokens gdn_chunk_finish 24%, GDN a/b BF16 GEMV 13%, SwiGLU product 8.5%, native FP8 prefill shapes 21%; 2K/8K not covered (bench caps at 512) |
 | [NInfer A8 prefill port](findings/fp8-a8-prefill-port.md) | Default since 2026-10-05: 64x128x128 two-stage cp.async E4M3 MMA, token-identical to native FP8 prefill in timing runs, prefill +5-7% alone |
 | [NVFP4 A4 prefill source port](findings/nvfp4-a4-prefill-port.md) | Default since 2026-10-05: 256x128x128 three-stage cp.async adaptation, token-identical to wide, prefill +12% alone |
