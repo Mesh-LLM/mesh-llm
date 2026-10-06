@@ -856,11 +856,16 @@ impl<'ctx> Event<'ctx> {
     }
     /// Record this event on CUDA's default stream.
     pub(super) fn record(&self) -> Result<()> {
+        self.record_on(ptr::null_mut())
+    }
+    /// Record this event on `stream` (null selects the default stream); `stream` must be live
+    /// in this event's context and not capturing.
+    pub(super) fn record_on(&self, stream: CuStream) -> Result<()> {
         graph::ensure_driver_operation_allowed("record event")?;
         let _current_context = self.context.activate()?;
-        // SAFETY: The event and its context are live; a null stream selects the default stream.
+        // SAFETY: The event and its context are live; the caller passes a live stream or null.
         check_cuda(
-            unsafe { (self.context.api.cu_event_record)(self.raw, ptr::null_mut()) },
+            unsafe { (self.context.api.cu_event_record)(self.raw, stream) },
             "cuEventRecord",
         )
     }

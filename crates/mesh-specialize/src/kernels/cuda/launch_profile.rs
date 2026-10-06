@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    ffi::c_void,
     ptr,
 };
 
@@ -48,6 +49,18 @@ pub(super) fn begin<'a>(
     block: [u32; 3],
     dynamic_shared_bytes: u32,
 ) -> Result<Option<LaunchTimer<'a>>> {
+    begin_on(context, ptr::null_mut(), name, grid, block, dynamic_shared_bytes)
+}
+
+/// Like [`begin`], recording both events on a live, non-capturing `stream` of `context`.
+pub(super) fn begin_on<'a>(
+    context: &'a Context,
+    stream: *mut c_void,
+    name: &str,
+    grid: [u32; 3],
+    block: [u32; 3],
+    dynamic_shared_bytes: u32,
+) -> Result<Option<LaunchTimer<'a>>> {
     let Some((capture_context, capture_id)) = active_capture()? else {
         return Ok(None);
     };
@@ -62,13 +75,14 @@ pub(super) fn begin<'a>(
     let end =
         Event::new(context).map_err(|error| anyhow!(error).context("create launch end event"))?;
     start
-        .record()
+        .record_on(stream)
         .map_err(|error| anyhow!(error).context("record launch start event"))?;
     reserve_launch(capture_context, capture_id)?;
 
     Ok(Some(LaunchTimer {
         context,
         capture_id,
+        stream,
         name: name.to_owned(),
         grid,
         block,
@@ -82,6 +96,7 @@ pub(super) fn begin<'a>(
 pub(super) struct LaunchTimer<'ctx> {
     context: &'ctx Context,
     capture_id: u64,
+    stream: *mut c_void,
     name: String,
     grid: [u32; 3],
     block: [u32; 3],
@@ -94,7 +109,7 @@ impl LaunchTimer<'_> {
     /// Complete the event interval and add it to the active capture.
     pub(super) fn finish(self) -> Result<()> {
         self.end
-            .record()
+            .record_on(self.stream)
             .map_err(|error| anyhow!(error).context("record launch end event"))?;
         self.end
             .synchronize()

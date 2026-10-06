@@ -1,6 +1,7 @@
 //! Fixed-length raw-token timing for the resident decoder model.
 
 mod speculation;
+mod stream_profile;
 
 use super::{
     driver::{Context, Module},
@@ -82,6 +83,11 @@ pub(in crate::kernels) fn run(
     let speculation_mode = speculation_selector::current()?;
     let execution = Execution::current()?;
     speculation::admit(speculation_mode, execution)?;
+    let profile_prefill = stream_profile::enabled()?;
+    ensure!(
+        !profile_prefill || matches!(speculation_mode, Mode::Off),
+        "stream prefill profile does not cover speculation"
+    );
     let context = Context::new(device)?;
     let info = context.info();
     ensure!(
@@ -103,6 +109,7 @@ pub(in crate::kernels) fn run(
 
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     memory.record(&context, "after_weights_loaded", None, None)?;
+    let mut prefill_profile = Value::Null;
     let (execution_report, warmup, repetitions) = match speculation_mode {
         Mode::Off => {
             let model = Model::new(&weights, config)?;
@@ -136,6 +143,16 @@ pub(in crate::kernels) fn run(
                 )?);
             }
 
+            if profile_prefill {
+                prefill_profile = stream_profile::prefill(
+                    &context,
+                    &module,
+                    &runner,
+                    execution,
+                    config,
+                    request.tokens,
+                )?;
+            }
             let execution_report = runner.report();
             drop(runner);
             drop(model);
@@ -213,6 +230,7 @@ pub(in crate::kernels) fn run(
             "memory_note": "CUDA memory values are checkpoints, not a transient peak measurement.",
         },
         "requested_final_cursor_past": final_cursor,
+        "stream_prefill_profile": prefill_profile,
     }))
 }
 

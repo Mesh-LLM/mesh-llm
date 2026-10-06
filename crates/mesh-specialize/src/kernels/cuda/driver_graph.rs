@@ -147,7 +147,9 @@ pub(in super::super) fn ensure_driver_operation_allowed(operation: &str) -> Resu
 /// Guard used by the existing default-stream launch path before profiling or launch.
 ///
 /// The parent driver module should call this at the start of `Function::launch`; the
-/// stream launch method below never touches the launch profiler or default stream.
+/// stream launch method below never touches the default stream. It times launches
+/// with stream-recorded events only when a launch profile capture is active and the
+/// stream is not capturing a graph.
 pub(in super::super) fn ensure_default_stream_launch_allowed(_context: &Context) -> Result<()> {
     ensure_driver_operation_allowed("launch on the default stream")
 }
@@ -623,6 +625,18 @@ impl ActiveStream<'_, '_> {
         } else {
             args.as_mut_ptr()
         };
+        let timing = if self.stream.capturing.get() {
+            None
+        } else {
+            super::super::launch_profile::begin_on(
+                context,
+                self.stream.raw,
+                function.name.to_str()?,
+                grid,
+                block,
+                shared_bytes,
+            )?
+        };
         // SAFETY: The guard keeps this stream's context current; the caller upholds the
         // argument, retention and dimension contracts; function and stream are live.
         let result = unsafe {
@@ -640,14 +654,13 @@ impl ActiveStream<'_, '_> {
                 ptr::null_mut(),
             )
         };
-        if result == super::CUDA_SUCCESS {
-            Ok(())
-        } else {
-            check_cuda(
+        if result != super::CUDA_SUCCESS {
+            return check_cuda(
                 result,
                 &format!("cuLaunchKernel ({})", function.name.to_str()?),
-            )
+            );
         }
+        timing.map_or(Ok(()), |timing| timing.finish())
     }
 
     /// Enqueue a stream-ordered device-to-device copy.
