@@ -371,3 +371,51 @@ and the decode graph are untouched.
 Evidence: `evidence/stream-verify-graph-20261005`. Verify graph replay (`MESH_SPECIALIZE_VERIFY_GRAPH`, default `auto`) and the unsynchronized fold give identical speculative tokens with the graph off (trial h) and on (trial i). Speculative decode, off then auto, in tok/s: story-128 d1 66.11 / 66.51, d4 58.71 / 58.86; pg19-512 d1 73.02 / 73.48, d4 88.31 / 88.52. Verify-graph replays in trial i were 150, 115, 135 and 76. The gain is 0.2-0.6%.
 
 Exact-profile `qwen-stream-verify-check` failed in trials f (graph on) and g (graph off): folded GDN and KV state differed from the M=1 reference. The exact env did not override the new small-T verify default, so those differences came from verify-row arithmetic. With `MESH_SPECIALIZE_VERIFY_SCHEDULE=baseline` added, trials j (graph on) and k (graph off) pass bit for bit. The exact check script must pin the verify schedule.
+
+## Bench wiring (2026-10-05)
+
+Status: built and GPU-run 2026-10-06 (trial `perf-spec-20261005-aa`, evidence
+`evidence/stream-spec-bench-20261005/`, xtask c60d3e20, PTX 0cd1f4ca). Opt-in;
+`off` stays the default.
+
+`MESH_SPECIALIZE_SPECULATION=off|mtp1|mtp4` (absent = `off`) selects the decode
+path of `xtask specialize qwen-model-bench`. `off` runs the plain path unchanged;
+the only report difference is a new top-level `speculation_mode: "off"`.
+`mtp1`/`mtp4` require `MESH_SPECIALIZE_EXECUTION=stream` (legacy and graph are
+rejected before any GPU work) and BF16 KV.
+
+- Selector: `kernels/stream_verify_check/speculation/mode.rs` (`Mode::{Off,
+  Mtp(VerifyDepth)}`, `current()` with `OnceLock`). It sits outside the CUDA
+  tree because the package sizes capacity from it (`prompt + output` under
+  speculation, `prompt + output - 1` otherwise).
+- Shared entry: `stream_forward::speculation::{load_native, recorded_stream,
+  Speculator}`. `Speculator::decode(prompt, depth, output_tokens)` runs
+  `Engines::prefill` then `Engines::speculate`, the same loop the
+  `qwen-native-mtp-stream-spec` check runs, without the reference fork. The
+  check now builds its draft, stream and engines through the same helpers.
+- Bench driver: `cuda/resident_model_bench/speculation.rs`. It loads the native
+  MTP draft from the same artifact on the bench context and module, builds one
+  recorded stream, runs one short warmup decode (`min(output, depth + 2)` tokens),
+  then one fresh prefill and speculative decode per repetition.
+- Per-repetition report: `generated_token_ids` (exactly `output_tokens`; the loop
+  never overshoots because `proposal_count` stops one short of the remaining
+  output), `decode_total_seconds` (first round to final stream drain),
+  `decode_tokens_per_second = (output_tokens - 1) / decode_total_seconds`,
+  `draft_prefill_seconds` (excluded from decode, also reported in an inclusive
+  rate) and `speculation {mode, depth, rounds, drafted, accepted,
+  acceptance_rate, verify_argmax_chain_equal, ...}`. No `decode_intervals`: a
+  round emits 1..=depth+1 tokens.
+- Not compared against plain greedy here; use the check CLI for token equality.
+
+### Bench results (2026-10-06)
+
+256 outputs, 2 repetitions, forward and reverse order, default stack. Decode
+tok/s medians; every speculative repetition had `verify_argmax_chain_equal`.
+
+| Prompt | Plain | mtp1 (accept) | mtp4 (accept) |
+|---|---|---|---|
+| story-128 (106) | 62.38 | 65.08 (0.645) | 58.97 (0.297) |
+| pg19-512 | 62.23 | 73.85 (0.868) | 88.86 (0.573) |
+
+Matches the check CLI (64.9/58.6/73.6/88.2). Prefill is unchanged at ~828/1142.
+NInfer d44ab584 MTP4 FP8 KV reached 150.0/195.8 on the same prompts.
