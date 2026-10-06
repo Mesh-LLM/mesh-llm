@@ -19,6 +19,7 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 
 mod stream;
+mod verify;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env::VarError, ops::Range, time::Instant};
@@ -33,6 +34,8 @@ const DEFAULT_FORWARD_ROWS: usize = 512;
 enum ScoreMode {
     Prefill,
     Decode,
+    /// Stream only: prefill through the first scored row, then teacher-forced verify chunks.
+    Verify,
 }
 
 impl ScoreMode {
@@ -40,6 +43,7 @@ impl ScoreMode {
         match self {
             Self::Prefill => "prefill",
             Self::Decode => "decode",
+            Self::Verify => "verify",
         }
     }
 }
@@ -160,10 +164,7 @@ pub(in crate::kernels) fn run(
     let hash_logits = logit_hash_enabled()?;
     let forward_rows = parse_forward_rows(std::env::var(FORWARD_ROWS_ENV))?;
     let score_mode = parse_score_mode(std::env::var(SCORE_MODE_ENV))?;
-    ensure!(
-        !use_stream || score_mode == ScoreMode::Decode,
-        "stream scoring requires {SCORE_MODE_ENV}=decode"
-    );
+    verify::validate_mode(use_stream, score_mode)?;
     let mlp_schedule = crate::kernels::nvfp4_mlp_schedule::current()?;
     ensure!(
         mlp_schedule != crate::kernels::nvfp4_mlp_schedule::Schedule::A16SwiGlu
@@ -206,9 +207,15 @@ pub(in crate::kernels) fn run(
     let load_started = Instant::now();
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     let model = Model::new(&weights, config)?;
-    let stream = use_stream
-        .then(|| StreamForward::new(&weights, &module, config, forward_rows))
+    let mut stream = use_stream
+        .then(|| {
+            let rows = verify::stream_rows(forward_rows, score_mode);
+            StreamForward::new(&weights, &module, config, rows)
+        })
         .transpose()?;
+    if let Some(forward) = stream.as_mut().filter(|_| score_mode == ScoreMode::Verify) {
+        forward.enable_verify_logits()?;
+    }
     let load_seconds = load_started.elapsed().as_secs_f64();
     let mut runner = Runner {
         context: &context,
@@ -274,11 +281,12 @@ pub(in crate::kernels) fn run(
         "stride_tokens": request.stride,
         "metric": {"name": "fixed-window truncated-context causal perplexity", "log_base": "natural"},
         "state_policy": "fresh zeroed ResidentState and cursor per window; no carry-over between windows or streams",
-        "record_format": record_format(use_stream),
+        "record_format": record_format(use_stream, score_mode),
         "profiles": profiles()?,
         "environment": environment(),
         "head_chunk_rows": chunk_rows,
         "forward_rows": forward_rows,
+        "verify_chunk_rows": (score_mode == ScoreMode::Verify).then_some(verify::VERIFY_CHUNK_ROWS),
         "score_mode": score_mode.name(),
         "full_logit_hash": {"enabled": hash_logits,
             "scope": "SHA-256 of every little-endian BF16 vocabulary value at scored positions, in window order"},
@@ -418,13 +426,23 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
                     "note": "records come from the independent FP64 oracle over downloaded stream logits; no device reduction exists to compare"})
             });
             let mut session = Session::new(self.context, self.config)?;
-            let records = stream::score(
-                stream_forward,
-                &mut session,
-                &stream::Window::new(tokens, window),
-                self.forward_rows,
-                logit_hash,
-            )?;
+            let stream_window = stream::Window::new(tokens, window);
+            let records = match self.score_mode {
+                ScoreMode::Verify => verify::score(
+                    stream_forward,
+                    &mut session,
+                    &stream_window,
+                    self.forward_rows,
+                    logit_hash,
+                )?,
+                ScoreMode::Prefill | ScoreMode::Decode => stream::score(
+                    stream_forward,
+                    &mut session,
+                    &stream_window,
+                    self.forward_rows,
+                    logit_hash,
+                )?,
+            };
             return encode(&records, &tokens[window.target_begin..window.target_end]);
         }
         let inputs = &tokens[window.input_begin..window.input_end];
@@ -435,7 +453,7 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
                 window.first_row(),
                 inputs.len(),
             ),
-            ScoreMode::Decode => (
+            ScoreMode::Decode | ScoreMode::Verify => (
                 self.forward_decode_window(inputs, window)?,
                 0,
                 window.scored(),
@@ -451,7 +469,7 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
                 targets,
             )?);
         }
-        if self.score_mode == ScoreMode::Decode && rows > 1 && self.decode_check.is_none() {
+        if self.score_mode != ScoreMode::Prefill && rows > 1 && self.decode_check.is_none() {
             let mut check =
                 self.scorer
                     .check(self.context, self.module, &hidden, rows, 1, &targets[1..])?;
@@ -563,7 +581,8 @@ fn window_execution_plan(window: &Window, mode: ScoreMode) -> WindowExecutionPla
             decode_scored_hidden_rows: 0..0,
             decode_input_rows: input_rows..input_rows,
         },
-        ScoreMode::Decode => WindowExecutionPlan {
+        // Verify feeds the same decode input rows, chunked; see `verify::plan_chunks`.
+        ScoreMode::Decode | ScoreMode::Verify => WindowExecutionPlan {
             prefill_context_rows: 0..window.first_row() + 1,
             prefill_scored_input_rows: window.first_row()..window.first_row() + 1,
             decode_scored_hidden_rows: 1..window.scored(),
@@ -589,11 +608,13 @@ fn validate_admission(layout: &Layout, config: &DecoderConfig, free_bytes: usize
     Ok(())
 }
 
-fn record_format(use_stream: bool) -> Value {
-    let arithmetic = if use_stream {
-        stream::RECORD_ARITHMETIC
-    } else {
-        "BF16 head logits; FP32 exp of (x - max), FP64 accumulation and log, FP32 outputs"
+fn record_format(use_stream: bool, mode: ScoreMode) -> Value {
+    let arithmetic = match (use_stream, mode) {
+        (_, ScoreMode::Verify) => verify::RECORD_ARITHMETIC,
+        (true, ScoreMode::Prefill | ScoreMode::Decode) => stream::RECORD_ARITHMETIC,
+        (false, ScoreMode::Prefill | ScoreMode::Decode) => {
+            "BF16 head logits; FP32 exp of (x - max), FP64 accumulation and log, FP32 outputs"
+        }
     };
     json!({
         "byte_order": "little-endian",
@@ -660,7 +681,8 @@ fn parse_score_mode(value: Result<String, VarError>) -> Result<ScoreMode> {
         Err(VarError::NotPresent) => Ok(ScoreMode::Prefill),
         Ok(value) if value == "prefill" => Ok(ScoreMode::Prefill),
         Ok(value) if value == "decode" => Ok(ScoreMode::Decode),
-        _ => anyhow::bail!("{SCORE_MODE_ENV} must be prefill or decode"),
+        Ok(value) if value == "verify" => Ok(ScoreMode::Verify),
+        _ => anyhow::bail!("{SCORE_MODE_ENV} must be prefill, decode or verify"),
     }
 }
 

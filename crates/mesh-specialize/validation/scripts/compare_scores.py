@@ -148,14 +148,16 @@ def forward_rows(manifest):
 def require_forward_schedule(control, candidate):
     if forward_rows(control) != forward_rows(candidate):
         sys.exit("forward_rows differs; internal comparisons require the same forward schedule")
-    if score_mode(control) != score_mode(candidate):
+    modes = (score_mode(control), score_mode(candidate))
+    # Verify mode reuses the decode window plan, so it may be scored against a decode control.
+    if modes[0] != modes[1] and modes != ("decode", "verify"):
         sys.exit("score_mode differs; internal comparisons require the same scoring mode")
 
 
 def score_mode(manifest):
     mode = manifest.get("score_mode", "prefill")
-    if not isinstance(mode, str) or mode not in ("prefill", "decode"):
-        sys.exit("score_mode must be prefill or decode")
+    if not isinstance(mode, str) or mode not in ("prefill", "decode", "verify"):
+        sys.exit("score_mode must be prefill, decode or verify")
     decode_rows = 0
     for stream in manifest.get("streams", []):
         for window in stream.get("windows", []):
@@ -169,7 +171,7 @@ def score_mode(manifest):
                 sys.exit("window bounds do not describe a scored target suffix")
             input_rows = input_end - input_begin
             first_row = target_begin - 1 - input_begin
-            decode = mode == "decode"
+            decode = mode in ("decode", "verify")
             expected = {
                 "prefill_context_rows": (0, first_row + 1 if decode else input_rows),
                 "prefill_scored_input_rows": (first_row, first_row + (1 if decode else scored)),
@@ -191,8 +193,8 @@ def score_mode(manifest):
                     sys.exit(f"{key}: execution range disagrees with window plan")
             if decode:
                 decode_rows += scored - 1
-    if mode == "decode" and decode_rows == 0:
-        sys.exit("score_mode=decode manifest contains no decode-scored hidden rows")
+    if mode in ("decode", "verify") and decode_rows == 0:
+        sys.exit(f"score_mode={mode} manifest contains no decode-scored hidden rows")
     return mode
 
 
@@ -314,7 +316,7 @@ def gate_rows(overall, domains, checks):
     if checks.get("decode_required"):
         mode = checks.get("score_mode")
         result.append({"gate": "Decode-mode scoring", "value": mode, "op": "==", "threshold": "decode",
-                       "status": status(mode, mode == "decode")})
+                       "status": status(mode, mode in ("decode", "verify"))})
     return result
 
 

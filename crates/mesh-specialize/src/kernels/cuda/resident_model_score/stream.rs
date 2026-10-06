@@ -39,12 +39,7 @@ pub(super) fn score(
     max_rows: usize,
     mut logit_hash: Option<&mut Sha256>,
 ) -> Result<Vec<Record>> {
-    let prefix = &window.inputs[..=window.first_row];
-    let mut logits = None;
-    for chunk in prefix.chunks(max_rows) {
-        let last = chunk.as_ptr_range().end == prefix.as_ptr_range().end;
-        logits = stream.forward(chunk, session, last)?.logits;
-    }
+    let mut logits = Some(prefill(stream, session, window, max_rows)?);
     let mut records = Vec::with_capacity(window.targets.len());
     for (index, &target) in window.targets.iter().enumerate() {
         if index > 0 {
@@ -52,14 +47,42 @@ pub(super) fn score(
             logits = stream.forward(&[input], session, true)?.logits;
         }
         let row = logits.take().context("stream forward returned no logits")?;
-        if let Some(hash) = logit_hash.as_deref_mut() {
-            for value in &row {
-                hash.update(value.to_le_bytes());
-            }
-        }
-        records.push(record(&row, target)?);
+        push(&mut records, &row, target, logit_hash.as_deref_mut())?;
     }
     Ok(records)
+}
+
+/// Prefill inputs through the first scored row in chunks of at most `max_rows`;
+/// returns the first scored row's BF16 logits.
+pub(super) fn prefill(
+    stream: &StreamForward<'_, '_, '_>,
+    session: &mut Session<'_>,
+    window: &Window<'_>,
+    max_rows: usize,
+) -> Result<Vec<u16>> {
+    let prefix = &window.inputs[..=window.first_row];
+    let mut logits = None;
+    for chunk in prefix.chunks(max_rows) {
+        let last = chunk.as_ptr_range().end == prefix.as_ptr_range().end;
+        logits = stream.forward(chunk, session, last)?.logits;
+    }
+    logits.context("stream prefill returned no logits")
+}
+
+/// Hash one row's little-endian BF16 logits, then append its host-oracle record.
+pub(super) fn push(
+    records: &mut Vec<Record>,
+    logits: &[u16],
+    target: u32,
+    logit_hash: Option<&mut Sha256>,
+) -> Result<()> {
+    if let Some(hash) = logit_hash {
+        for value in logits {
+            hash.update(value.to_le_bytes());
+        }
+    }
+    records.push(record(logits, target)?);
+    Ok(())
 }
 
 fn record(logits: &[u16], target: u32) -> Result<Record> {

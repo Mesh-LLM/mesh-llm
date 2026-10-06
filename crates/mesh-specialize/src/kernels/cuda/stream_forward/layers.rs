@@ -474,7 +474,7 @@ pub(super) fn head_rows(
 }
 
 /// One `[hidden row, result record]` head: norm, projection, device greedy.
-fn head_row(
+pub(super) fn head_row(
     e: &Enqueue<'_, '_, '_, '_>,
     w: &ModelWeights,
     s: &Slots,

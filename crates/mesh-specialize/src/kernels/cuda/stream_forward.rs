@@ -52,6 +52,7 @@ mod verify;
 pub(in crate::kernels) mod verify_check;
 mod verify_graph;
 mod verify_graph_exec;
+mod verify_logits;
 mod verify_schedule;
 mod weights;
 
@@ -128,6 +129,9 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     verify_export: Option<VerifyExport<'ctx>>,
     /// Rows the last forward exported to `verify_export`; 0 after any other forward.
     verify_exported: Cell<usize>,
+    /// `[VERIFY_ROWS, vocabulary]` BF16 per-row logits; allocated only by
+    /// `enable_verify_logits` (teacher-forced verify scoring).
+    verify_logits: Option<Buffer<'ctx>>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -137,6 +141,8 @@ enum Head {
     Last,
     /// Verify: every row `r` into record `r`.
     EveryRow,
+    /// `EveryRow` that also copies each row's logits out (eager only, opt-in).
+    EveryRowLogits,
 }
 
 /// Selected token, committed cursor, and optional diagnostic logits.
@@ -279,6 +285,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             recording: Cell::new(false),
             verify_export: None,
             verify_exported: Cell::new(0),
+            verify_logits: None,
         })
     }
 
@@ -326,7 +333,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
                 "selection: 16-byte DtoH after one stream synchronize",
                 "logits: optional diagnostic DtoH of vocabulary*2 bytes",
+                "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes",
             ],
+            "verify_logits_enabled": self.verify_logits.is_some(),
         })
     }
 
@@ -548,6 +557,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         match head {
             Head::Last => layers::head(&e, &self.bound, &self.slots, &self.shapes, rows),
             Head::EveryRow => layers::head_rows(&e, &self.bound, &self.slots, &self.shapes, rows),
+            Head::EveryRowLogits => self.enqueue_head_logits(&e, rows),
         }
     }
 
