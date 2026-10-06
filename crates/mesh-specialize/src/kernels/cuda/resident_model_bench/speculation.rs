@@ -4,6 +4,8 @@
 //! module, builds one recorded target stream, warms once, then per repetition
 //! prefills a fresh session and decodes exactly `output_tokens` with the stream
 //! speculative loop shared with `qwen-native-mtp-stream-spec` (no reference decode).
+//! `MESH_SPECIALIZE_SPECULATION_STOP=eos` opts the timed repetitions into the
+//! same EOS stop; the warmup always runs without a stop.
 
 use super::{MemoryTracker, rate};
 use crate::{
@@ -25,7 +27,7 @@ use crate::{
                 OutputTokens,
                 mode::{ENV, Mode},
                 required_capacity,
-                stop::Stop,
+                stop::{self, Stop},
             },
         },
     },
@@ -34,7 +36,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::time::Instant;
 
-const TIMING_SCOPE: &str = "prefill_seconds: target stream prefill plus the final-residual export the draft reads. draft_prefill_seconds: native MTP prefill over the shifted prompt, excluded from decode. decode_total_seconds: host Instant from the first speculative round to the final stream drain, covering every draft, verify, fold and teacher step plus first-use decode/verify graph capture or rebind for this fresh session. decode_tokens_per_second = (output_tokens - 1) / decode_total_seconds, the plain path's token count. No per-token intervals exist: a round emits 1..=depth+1 tokens.";
+const TIMING_SCOPE: &str = "prefill_seconds: target stream prefill plus the final-residual export the draft reads. draft_prefill_seconds: native MTP prefill over the shifted prompt, excluded from decode. decode_total_seconds: host Instant from the first speculative round to the final stream drain, covering every draft, verify, fold and teacher step plus first-use decode/verify graph capture or rebind for this fresh session. decode_tokens_per_second = (generated tokens - 1) / decode_total_seconds, the plain path's token count when no stop fires. No per-token intervals exist: a round emits 1..=depth+1 tokens.";
 
 /// Speculation runs only on the eager stream target; reject before any GPU work.
 pub(super) fn admit(mode: Mode, execution: Execution) -> Result<()> {
@@ -77,6 +79,7 @@ pub(super) fn run(
         depth,
     } = bench;
     let output_tokens = OutputTokens::try_from(request.output_tokens)?;
+    let stop = stop::current()?;
     let capacity = required_capacity(request.tokens.len(), output_tokens)?;
     ensure!(
         config.capacity >= capacity,
@@ -106,7 +109,7 @@ pub(super) fn run(
     for index in 0..request.repetitions {
         let repetition = index + 1;
         let sequence_start = Instant::now();
-        let decoded = speculator.decode(request.tokens, depth, output_tokens, Stop::None)?;
+        let decoded = speculator.decode(request.tokens, depth, output_tokens, stop)?;
         let sequence_wall_seconds = sequence_start.elapsed().as_secs_f64();
         memory.record(
             context,
@@ -124,6 +127,7 @@ pub(super) fn run(
     let execution = json!({
         "execution": Execution::Stream.name(),
         "speculation_mode": Mode::Mtp(depth).name(),
+        "speculation_stop": stop.name(),
         "stream_forward": speculator.report(),
     });
     Ok((execution, warmup, repetitions))
@@ -135,7 +139,8 @@ fn repetition_report(
     decoded: &SpeculativeDecode,
     sequence_wall_seconds: f64,
 ) -> Value {
-    let decoded_tokens = request.output_tokens - 1;
+    let generated = decoded.tokens.len();
+    let decoded_tokens = generated.saturating_sub(1);
     let with_draft_prefill = decoded.decode_seconds + decoded.draft_prefill_seconds;
     json!({
         "repetition": repetition,
@@ -150,7 +155,7 @@ fn repetition_report(
         "decode_including_draft_prefill_seconds": with_draft_prefill,
         "decode_including_draft_prefill_tokens_per_second": rate(decoded_tokens, with_draft_prefill),
         "sequence_wall_seconds": sequence_wall_seconds,
-        "sequence_output_tokens_per_second": rate(request.output_tokens, sequence_wall_seconds),
+        "sequence_output_tokens_per_second": rate(generated, sequence_wall_seconds),
         "timing_scope": TIMING_SCOPE,
         "wall_scope": "Sequence starts before target session allocation and prefill and ends after the speculative drain and context synchronize; excludes memory sampling.",
         "generated_token_ids": decoded.tokens,
