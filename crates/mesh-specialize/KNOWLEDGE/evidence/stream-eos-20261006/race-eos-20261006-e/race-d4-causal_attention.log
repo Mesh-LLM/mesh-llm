@@ -1,0 +1,7 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/race-eos-20261006-e/race-d4-causal_attention.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

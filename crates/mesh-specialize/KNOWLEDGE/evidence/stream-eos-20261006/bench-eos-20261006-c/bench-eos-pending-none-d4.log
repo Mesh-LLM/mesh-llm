@@ -1,0 +1,5 @@
+Running as unit: run-p1457530-i14048384.scope; invocation ID: 45199b4c58404bcdb364270e7b755a11
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/bench-eos-20261006-c/bench-eos-pending-none-d4.json"
+}

@@ -1,0 +1,7 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/race-eos-20261006-f/race-d1-fp8_a16_small_t.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

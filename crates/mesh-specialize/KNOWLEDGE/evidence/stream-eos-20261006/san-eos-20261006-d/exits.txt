@@ -1,0 +1,6 @@
+eos-short-d1-normal 0
+eos-short-d1-memcheck 0
+eos-short-d1-synccheck 0
+eos-short-d4-normal 0
+eos-short-d4-memcheck 0
+eos-short-d4-synccheck 0

@@ -1,0 +1,7 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/race-eos-20261006-f/race-d4-gdn_norm_gating_ninfer.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

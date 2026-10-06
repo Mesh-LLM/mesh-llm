@@ -1,0 +1,7 @@
+========= COMPUTE-SANITIZER
+{
+  "all_passed": true,
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/san-eos-20261006-d/eos-short-d1-memcheck.json"
+}
+========= ERROR SUMMARY: 0 errors
