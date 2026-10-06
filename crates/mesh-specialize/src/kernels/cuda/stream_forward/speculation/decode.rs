@@ -78,6 +78,23 @@ fn seconds_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64()
 }
 
+impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
+    /// Engines on the context and module the target stream was built with.
+    pub(super) fn for_stream(
+        stream: &'a StreamForward<'m, 'w, 'ctx>,
+        draft: Draft<'a, 'dw, 'ctx>,
+        config: &'a DecoderConfig,
+    ) -> Self {
+        Self {
+            context: stream.context,
+            module: stream.module,
+            stream,
+            draft,
+            config,
+        }
+    }
+}
+
 impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     pub(super) fn prefill(&self, prompt: &[u32]) -> Result<Prefilled<'ctx>> {
         let mut target = Session::new(self.context, self.config)?;

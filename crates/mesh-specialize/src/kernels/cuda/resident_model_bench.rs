@@ -1,5 +1,7 @@
 //! Fixed-length raw-token timing for the resident decoder model.
 
+mod speculation;
+
 use super::{
     driver::{Context, Module},
     resident_model::{Model, SelectedOutput, Session},
@@ -9,7 +11,10 @@ use super::{
 use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
     engine::layout::Layout,
-    kernels::{DecoderConfig, ModelBenchRequest},
+    kernels::{
+        DecoderConfig, ModelBenchRequest,
+        stream_verify_check::speculation::mode::{self as speculation_selector, Mode},
+    },
 };
 use anyhow::{Context as _, Result, ensure};
 use serde::Serialize;
@@ -74,6 +79,9 @@ pub(in crate::kernels) fn run(
         ptx.contains(".target sm_120a"),
         "model bench requires SM120a PTX"
     );
+    let speculation_mode = speculation_selector::current()?;
+    let execution = Execution::current()?;
+    speculation::admit(speculation_mode, execution)?;
     let context = Context::new(device)?;
     let info = context.info();
     ensure!(
@@ -95,41 +103,57 @@ pub(in crate::kernels) fn run(
 
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     memory.record(&context, "after_weights_loaded", None, None)?;
-    let model = Model::new(&weights, config)?;
-    let execution = Execution::current()?;
-    let mut runner = Runner::new(
-        execution,
-        &model,
-        &weights,
-        &module,
-        config,
-        request.tokens.len(),
-    )?;
-    let warmup = run_warmup(
-        &context,
-        &module,
-        &mut runner,
-        config,
-        request.tokens,
-        &mut memory,
-    )?;
+    let (execution_report, warmup, repetitions) = match speculation_mode {
+        Mode::Off => {
+            let model = Model::new(&weights, config)?;
+            let mut runner = Runner::new(
+                execution,
+                &model,
+                &weights,
+                &module,
+                config,
+                request.tokens.len(),
+            )?;
+            let warmup = run_warmup(
+                &context,
+                &module,
+                &mut runner,
+                config,
+                request.tokens,
+                &mut memory,
+            )?;
 
-    let mut repetitions = Vec::with_capacity(request.repetitions);
-    for index in 0..request.repetitions {
-        repetitions.push(run_repetition(
-            &context,
-            &module,
-            &mut runner,
-            config,
-            request,
-            index + 1,
+            let mut repetitions = Vec::with_capacity(request.repetitions);
+            for index in 0..request.repetitions {
+                repetitions.push(run_repetition(
+                    &context,
+                    &module,
+                    &mut runner,
+                    config,
+                    request,
+                    index + 1,
+                    &mut memory,
+                )?);
+            }
+
+            let execution_report = runner.report();
+            drop(runner);
+            drop(model);
+            (execution_report, serde_json::to_value(warmup)?, repetitions)
+        }
+        Mode::Mtp(depth) => speculation::run(
+            speculation::Bench {
+                context: &context,
+                module: &module,
+                weights: &weights,
+                artifact,
+                config,
+                request,
+                depth,
+            },
             &mut memory,
-        )?);
-    }
-
-    let execution_report = runner.report();
-    drop(runner);
-    drop(model);
+        )?,
+    };
     drop(weights);
     context.synchronize()?;
     let memory_after_release = memory.record(&context, "after_model_release", None, None)?;
@@ -156,6 +180,7 @@ pub(in crate::kernels) fn run(
         "ab_prompt_shape":crate::kernels::ab_schedule::current()?.report(request.tokens.len(), config.gdn_shape.value_heads, config.gdn_shape.hidden),
         "ab_decode_shape":crate::kernels::ab_schedule::current()?.report(1, config.gdn_shape.value_heads, config.gdn_shape.hidden),
         "execution": execution_report,
+        "speculation_mode": speculation_mode.name(),
         "gpu_greedy": execution != Execution::Legacy || super::model_greedy::enabled()?,
         "configured_gpu_greedy": super::model_greedy::enabled()?, "mlp_workspace":super::model_workspace::enabled()?, "fp8_split_k":super::resident_fp8_splitk::configured_splits()?,
         "configured_capacity": config.capacity,

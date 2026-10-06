@@ -1,5 +1,8 @@
 //! Bounded fixed-length raw-token performance experiment for the resident decoder.
-use crate::{artifact::model_source::ModelArtifact, kernels::ModelBenchRequest};
+use crate::{
+    artifact::model_source::ModelArtifact,
+    kernels::{ModelBenchRequest, stream_verify_check::speculation},
+};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
@@ -15,11 +18,17 @@ pub fn run(
             && (1..=3).contains(&request.repetitions),
         "benchmark request exceeds bounds"
     );
-    let capacity = request
-        .tokens
-        .len()
-        .checked_add(request.output_tokens - 1)
-        .context("benchmark capacity overflow")?;
+    let capacity = match speculation::mode::current()? {
+        speculation::mode::Mode::Off => request
+            .tokens
+            .len()
+            .checked_add(request.output_tokens - 1)
+            .context("benchmark capacity overflow")?,
+        speculation::mode::Mode::Mtp(_) => speculation::required_capacity(
+            request.tokens.len(),
+            speculation::OutputTokens::try_from(request.output_tokens)?,
+        )?,
+    };
     let mut artifact = ModelArtifact::open(path)?;
     super::inventory::validate(artifact.directory())?;
     let objects = super::schedule::text_objects(artifact.directory())?;

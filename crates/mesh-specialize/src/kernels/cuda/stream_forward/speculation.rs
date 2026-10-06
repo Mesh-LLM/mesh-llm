@@ -8,12 +8,16 @@
 //! It admits nothing.
 
 mod accounting;
+mod bench;
 mod decode;
+
+pub(in crate::kernels::cuda) use bench::{SpeculativeDecode, Speculator};
 
 use super::{StreamForward, program::VERIFY_ROWS, verify_check::profile_env};
 use crate::{
     artifact::model_source::ModelArtifact,
     kernels::{
+        DecoderConfig,
         cuda::{
             driver::{Context, Module},
             resident_native_mtp::ResidentNativeMtp,
@@ -56,21 +60,10 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     );
     let module = Module::load(&context, request.ptx)?;
     let weights = ResidentWeights::load(&context, request.artifact, request.objects)?;
-    let native = match &mut *request.artifact {
-        ModelArtifact::Ninfer(source) => ResidentNativeMtp::load(&context, source)?,
-        ModelArtifact::Mspec(_) => bail!("stream speculation requires a verified NInfer source"),
-    };
+    let native = load_native(&context, request.artifact)?;
     let draft = NativeModel::new(&weights, &native, request.config)?;
-    let max_rows = request.tokens.len().max(VERIFY_ROWS);
-    let mut stream = StreamForward::new(&weights, &module, request.config, max_rows)?;
-    stream.enable_gdn_record()?;
-    let engines = Engines {
-        context: &context,
-        module: &module,
-        stream: &stream,
-        draft: Draft::Native(&draft),
-        config: request.config,
-    };
+    let stream = recorded_stream(&weights, &module, request.config, request.tokens.len())?;
+    let engines = Engines::for_stream(&stream, Draft::Native(&draft), request.config);
     let base = engines.prefill(request.tokens)?;
     let reference_session = base.target.fork(&context)?;
     let prefill_seconds = base.seconds;
@@ -89,6 +82,30 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
         reference: &reference,
         speculated: &speculated,
     }))
+}
+
+/// Native MTP draft weights from the same verified NInfer source as the target.
+pub(in crate::kernels::cuda) fn load_native<'ctx>(
+    context: &'ctx Context,
+    artifact: &mut ModelArtifact,
+) -> Result<ResidentNativeMtp<'ctx>> {
+    match artifact {
+        ModelArtifact::Ninfer(source) => ResidentNativeMtp::load(context, source),
+        ModelArtifact::Mspec(_) => bail!("stream speculation requires a verified NInfer source"),
+    }
+}
+
+/// Target stream sized for the prompt and every verify window, with the GDN
+/// record and per-prefix verify export the speculative loop needs.
+pub(in crate::kernels::cuda) fn recorded_stream<'m, 'w, 'ctx>(
+    weights: &'w ResidentWeights<'ctx>,
+    module: &'m Module<'ctx>,
+    config: &DecoderConfig,
+    prompt_rows: usize,
+) -> Result<StreamForward<'m, 'w, 'ctx>> {
+    let mut stream = StreamForward::new(weights, module, config, prompt_rows.max(VERIFY_ROWS))?;
+    stream.enable_gdn_record()?;
+    Ok(stream)
 }
 
 const TIMING_METHOD: &str = "host Instant intervals; every stream forward ends in a stream synchronize and every draft forward downloads proposal logits; the GDN fold is enqueued without a synchronize and completes before the next target forward or the final drain (inside the timed decode), so fold phase seconds are enqueue time; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward and each verify graph key captures on its first use (see stream_forward.decode_graph and verify_graph counters)";

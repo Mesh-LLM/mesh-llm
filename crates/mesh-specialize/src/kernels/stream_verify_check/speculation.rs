@@ -5,6 +5,8 @@
 //! loop where the native MTP draft proposes `depth` tokens per round and one
 //! stream multi-row verify forward accepts the longest greedy-matching prefix.
 
+pub mod mode;
+
 use super::VerifyDepth;
 use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
