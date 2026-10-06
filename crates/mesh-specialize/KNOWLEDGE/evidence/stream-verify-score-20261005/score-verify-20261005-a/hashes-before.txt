@@ -1,0 +1,3 @@
+d47fe3bd365adede8b655ee19a21b60ebc2ce690ee86db19a664b08b9474356a  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+0cd1f4caa17a2eaad28719bd352d7a10317ee7672b569fb2f9289706a241e4f6  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70  /home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json
