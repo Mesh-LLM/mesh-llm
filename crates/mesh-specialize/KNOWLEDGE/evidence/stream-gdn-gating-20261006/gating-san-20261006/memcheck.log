@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/gating-san-20261006/memcheck.json"
+}
+========= ERROR SUMMARY: 0 errors
