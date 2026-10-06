@@ -422,7 +422,7 @@ NInfer d44ab584 MTP4 FP8 KV reached 150.0/195.8 on the same prompts.
 
 ### Increment 5: EOS stop (2026-10-06)
 
-`MESH_SPECIALIZE_SPECULATION_STOP=none|eos` (absent means `none`) applies to `qwen-native-mtp-stream-spec`. With `eos`, both the reference decode and the speculative loop stop after emitting Qwen EOS 248044 or 248046. A speculative round keeps tokens up to and including the first stop token and discards the rest. The report records `speculative_discarded_after_stop`, and the cursor check accounts for those rows, because the target forward already consumed them. The model bench passes `none` and keeps fixed-length output.
+`MESH_SPECIALIZE_SPECULATION_STOP=none|eos` (absent means `none`) applies to `qwen-native-mtp-stream-spec`. With `eos`, both the reference decode and the speculative loop stop after emitting Qwen EOS 248044 or 248046. A speculative round keeps tokens up to and including the first stop token and discards the rest. The report records `speculative_discarded_after_stop`, and the cursor check accounts for those rows, because the target forward already consumed them. `qwen-model-bench` honors the same variable for timed repetitions only (close-out below).
 
 GPU trial `spec-eos-20261006-a` (xtask `76fbb3a9`, PTX `0cd1f4ca`, 64 outputs). Evidence: `evidence/stream-eos-20261006/`.
 
@@ -433,4 +433,36 @@ GPU trial `spec-eos-20261006-a` (xtask `76fbb3a9`, PTX `0cd1f4ca`, 64 outputs). 
 | story-128 | 1 | no | 64 | 0 | yes | yes |
 | story-128 | 4 | no | 64 | 0 | yes | yes |
 
-Output-length bounds were already handled (`proposal_count` caps drafts at the remaining output minus one). Not covered: EOS inside the bench, EOS emitted as the pending token after prefill (handled in code, not GPU-run), and sanitizer runs for this path.
+Output-length bounds were already handled (`proposal_count` caps drafts at the remaining output minus one). The first trial did not cover EOS inside the bench, EOS emitted as the pending token after prefill, or sanitizer runs. The close-out below covers all three.
+
+#### Close-out (2026-10-06)
+
+The bench speculation path (`resident_model_bench/speculation.rs`) reads `MESH_SPECIALIZE_SPECULATION_STOP`. Timed repetitions use it, and warmup always runs `none`. The execution JSON reports `speculation_stop`. Repetition rates use the generated token count: decode intervals are `generated - 1`, and the sequence rate divides `generated` by wall time. Without a stop, output is unchanged.
+
+Trials ran with xtask `e5500b69` and PTX `0cd1f4ca`. Evidence: `evidence/stream-eos-20261006/`.
+
+`eos-pending` is `eos-short` plus 26108. The pending token after prefill is therefore 248046.
+
+`spec-eos-20261006-b` (check CLI, 16 outputs, stop `eos`):
+
+| Prompt | Depth | Tokens | Rounds | Discarded | Chain equal |
+|---|---|---|---|---|---|
+| eos-pending | 1 | [248046] | 0 | 0 | yes |
+| eos-pending | 4 | [248046] | 0 | 0 | yes |
+| eos-short | 1 | [26108, 248046] | - | 1 | yes |
+| eos-short | 4 | [26108, 248046] | - | 4 | yes |
+
+`bench-eos-20261006-c` (`qwen-model-bench`, 16 outputs, 2 repetitions, both repetitions agree):
+
+| Prompt | Stop | Depth | Generated | Decode intervals | Discarded |
+|---|---|---|---|---|---|
+| eos-pending | eos | 1, 4 | 1 | 0 (rate reported 0.0) | 0 |
+| eos-short | eos | 1 | 2 | 1 | 1 |
+| eos-short | eos | 4 | 2 | 1 | 4 |
+| both | none | 1, 4 | 16 | 15 | 0 |
+
+`san-eos-20261006-d` ran `eos-short` with stop `eos` and 8 outputs at depths 1 and 4, under no sanitizer, memcheck and synccheck. Every run exited 0. Memcheck and synccheck each reported `ERROR SUMMARY: 0 errors`. Tokens and the verify chain were equal, and `stopped` was true.
+
+Whole-model racecheck exhausts host RAM, so `race-eos-20261006-e` ran it one kernel group at a time with `--kernel-name regex=`. The run covered nine groups, together covering every PTX entry that uses shared memory, at depths 1 and 4. Six groups (`attention`, `causal_attention`, the FP8 prefill/quantize group, `kv_fp8_`, `native_mtp_`, and the norm/logprob/misc group) reported `RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)` at both depths. The `fp8_a16_`, `gdn_` and `nvfp4_` groups hit the 5400 s timeout (exit 143) without a summary.
+
+`race-eos-20261006-f` reran those three groups as eleven single-kernel regexes with 2 outputs and a 10800 s timeout. Ten reported 0 hazards at both depths: `fp8_a16_head`, `fp8_a16_simt`, `fp8_a16_small_t`, `gdn_gated_rms_norm`, `gdn_norm_gating_ninfer`, `gdn_qk_norm`, `nvfp4_a16_small_t`, `nvfp4_prefill_tiled`, `nvfp4_prefill_wide` and `nvfp4_swiglu_small_t`. `nvfp4_a4_prefill` timed out again at both depths (exit 143). Racecheck for that kernel is still not covered and needs a smaller standalone case. No run reported a hazard.
