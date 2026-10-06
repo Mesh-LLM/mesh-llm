@@ -78,6 +78,27 @@ comparator requires matching `score_mode` for control/candidate and repeat runs
 (old missing fields mean `prefill`); decode manifests also need at least one
 reported decoded scored row.
 
+Verify mode (status: run 2026-10-05; trial `score-verify-20261005-a` in `evidence/stream-verify-score-20261005/` passed the current gate against the stream decode control: NLL -0.451% overall, every domain lower, 0.0163% of targets lose more than 2 nats, -0.412% vs NInfer BF16, full-logit hashes repeat; small-T verify dispatch counters are nonzero; about 17 minutes per pass on Carrack).
+`MESH_SPECIALIZE_SCORE_MODE=verify` requires `MESH_SPECIALIZE_EXECUTION=stream`
+(`resident_model_score/verify.rs`). Each window prefills through the first
+scored row exactly as stream decode mode, then feeds the remaining scored inputs
+in consecutive teacher-forced chunks of up to 5 real input tokens (what a fully
+accepted MTP round feeds) through the multi-row verify forward, so the 2..=5-row
+small-T/SIMT projections are graded. A 1-row tail uses the ordinary M=1
+forward. Per-row logits come from an opt-in `Head::EveryRowLogits` head
+(`stream_forward/verify_logits.rs`): the unchanged per-row decode head, plus a
+stream-ordered device copy of `head.values` into a `[5, vocabulary]` BF16
+buffer after each row, then one download. Those forwards are always eager and
+never write the verify export; default verify, verify graphs and speculation
+neither allocate the buffer nor copy. Records use the same host FP64 oracle and
+logit hash order as decode mode and cover the same targets; window execution
+ranges equal decode mode's. The stream arena is sized for at least 5 rows
+(`forward_rows` still sets prefill chunks). `compare_scores.py` still accepts
+only `prefill`/`decode` and requires equal modes, so a verify-vs-decode-control
+comparison needs a comparator change first. Check the report's
+`stream_forward.verify_schedule` counters (`selected_fp8_simt` and sliced-K
+counts above 0) before treating a run as small-T evidence.
+
 ## Head and statistics
 
 `src/kernels/cuda/resident_score.rs` copies chunks of hidden rows and runs the
