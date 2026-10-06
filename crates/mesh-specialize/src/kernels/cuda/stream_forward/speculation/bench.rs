@@ -10,7 +10,7 @@ use crate::kernels::{
     },
     stream_verify_check::{
         VerifyDepth,
-        speculation::{OutputTokens, mode::Mode},
+        speculation::{OutputTokens, mode::Mode, stop::Stop},
     },
 };
 use anyhow::{Result, ensure};
@@ -23,7 +23,8 @@ pub(in crate::kernels::cuda) struct Speculator<'a, 'm, 'w, 'dw, 'ctx> {
 
 /// One prefill plus speculative decode from fresh target and draft sessions.
 pub(in crate::kernels::cuda) struct SpeculativeDecode {
-    /// Exactly `output_tokens` IDs; the first is the prefill selection.
+    /// `output_tokens` IDs, fewer only when the stop set ended the decode; the
+    /// first is the prefill selection.
     pub(in crate::kernels::cuda) tokens: Vec<u32>,
     /// Target prefill forward plus the hidden export the draft prefill reads.
     pub(in crate::kernels::cuda) prefill_seconds: f64,
@@ -51,15 +52,17 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         prompt: &[u32],
         depth: VerifyDepth,
         output_tokens: OutputTokens,
+        stop: Stop,
     ) -> Result<SpeculativeDecode> {
         let output_tokens = output_tokens.get();
         let base = self.engines.prefill(prompt)?;
         let prefill_seconds = base.seconds;
-        let speculated = self
-            .engines
-            .speculate(base, prompt, depth.get(), output_tokens)?;
+        let speculated =
+            self.engines
+                .speculate(base, prompt, depth.get(), output_tokens, stop.tokens())?;
         self.engines.context.synchronize()?;
-        let expected_past = prompt.len() + output_tokens - 1;
+        let expected_past =
+            prompt.len() + speculated.tokens.len() - 1 + speculated.discarded_after_stop;
         ensure!(
             speculated.target_past == expected_past,
             "speculative decode cursor ended at {}, expected {expected_past}",
@@ -81,6 +84,9 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "fold_rows": totals.fold_rows,
             "phase_seconds": totals.phase_seconds,
             "draft_past": speculated.draft_past,
+            "stop": stop.name(),
+            "stopped": speculated.stopped,
+            "discarded_after_stop": speculated.discarded_after_stop,
         });
         Ok(SpeculativeDecode {
             tokens: speculated.tokens,

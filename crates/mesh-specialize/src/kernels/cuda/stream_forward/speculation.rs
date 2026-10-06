@@ -26,7 +26,10 @@ use crate::{
             resident_weights::ResidentWeights,
         },
         kv_dtype::{self, KvDtype},
-        stream_verify_check::speculation::{StreamSpeculationLoadRequest, required_capacity},
+        stream_verify_check::speculation::{
+            StreamSpeculationLoadRequest, required_capacity,
+            stop::{self, Stop},
+        },
     },
 };
 use accounting::{Totals, first_divergence, per_second};
@@ -47,6 +50,7 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
         kv.name()
     );
     let output_tokens = request.output_tokens.get();
+    let stop = stop::current()?;
     let capacity = required_capacity(request.tokens.len(), request.output_tokens)?;
     ensure!(
         request.config.capacity >= capacity,
@@ -67,9 +71,15 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     let base = engines.prefill(request.tokens)?;
     let reference_session = base.target.fork(&context)?;
     let prefill_seconds = base.seconds;
-    let reference = engines.reference(reference_session, base.pending, output_tokens)?;
+    let reference = engines.reference(
+        reference_session,
+        base.pending,
+        output_tokens,
+        stop.tokens(),
+    )?;
     let depth = request.depth.get();
-    let speculated = engines.speculate(base, request.tokens, depth, output_tokens)?;
+    let speculated =
+        engines.speculate(base, request.tokens, depth, output_tokens, stop.tokens())?;
     context.synchronize()?;
     Ok(report(&Summary {
         device: serde_json::to_value(info)?,
@@ -77,6 +87,7 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
         prompt: request.tokens,
         depth,
         output_tokens,
+        stop,
         record_bytes: stream.gdn_record_bytes(),
         prefill_seconds,
         reference: &reference,
@@ -124,6 +135,7 @@ struct Summary<'a> {
     prompt: &'a [u32],
     depth: usize,
     output_tokens: usize,
+    stop: Stop,
     record_bytes: usize,
     prefill_seconds: f64,
     reference: &'a Decoded,
@@ -146,8 +158,13 @@ fn report(summary: &Summary<'_>) -> Value {
     let totals: &Totals = &speculated.totals;
     let divergence = first_divergence(&reference.tokens, &speculated.tokens);
     let tokens_equal = divergence.is_none();
-    let expected_past = summary.prompt.len() + summary.output_tokens - 1;
-    let cursors_equal = reference.past == expected_past && speculated.target_past == expected_past;
+    // The last kept token is never consumed; a mid-round stop leaves the target
+    // past the rows it consumed after the stop token.
+    let reference_past = summary.prompt.len() + reference.tokens.len() - 1;
+    let speculative_past =
+        summary.prompt.len() + speculated.tokens.len() - 1 + speculated.discarded_after_stop;
+    let cursors_equal =
+        reference.past == reference_past && speculated.target_past == speculative_past;
     let speedup = (speculated.seconds > 0.0).then_some(reference.seconds / speculated.seconds);
     let chain_equal = totals.chain_mismatched_rounds == 0;
     let tokens_equal_to_greedy = tokens_equal;
@@ -165,8 +182,8 @@ fn report(summary: &Summary<'_>) -> Value {
     let timing = json!({
         "prefill_seconds": summary.prefill_seconds,
         "draft_prefill_seconds": speculated.draft_prefill_seconds,
-        "reference_decode": throughput(summary.output_tokens, reference.seconds),
-        "speculative_decode": throughput(summary.output_tokens, speculated.seconds),
+        "reference_decode": throughput(reference.tokens.len(), reference.seconds),
+        "speculative_decode": throughput(speculated.tokens.len(), speculated.seconds),
         "reference_over_speculative_seconds": speedup,
         "speculative_phase_seconds": totals.phase_seconds,
         "gdn_record_bytes": summary.record_bytes,
@@ -186,6 +203,11 @@ fn report(summary: &Summary<'_>) -> Value {
         "prompt_tokens": summary.prompt.len(),
         "prompt_token_ids": summary.prompt,
         "output_tokens": summary.output_tokens,
+        "stop": summary.stop.name(),
+        "stop_token_ids": summary.stop.tokens(),
+        "reference_stopped": reference.stopped,
+        "speculative_stopped": speculated.stopped,
+        "speculative_discarded_after_stop": speculated.discarded_after_stop,
         "reference_tokens": reference.tokens,
         "speculative_tokens": speculated.tokens,
         "verify_argmax_chain_equal": chain_equal,

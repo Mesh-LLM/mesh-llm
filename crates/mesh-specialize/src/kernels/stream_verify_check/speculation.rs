@@ -6,6 +6,7 @@
 //! stream multi-row verify forward accepts the longest greedy-matching prefix.
 
 pub mod mode;
+pub mod stop;
 
 use super::VerifyDepth;
 use crate::{

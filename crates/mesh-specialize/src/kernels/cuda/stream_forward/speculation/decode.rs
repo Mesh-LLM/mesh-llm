@@ -47,6 +47,7 @@ pub(super) struct Prefilled<'ctx> {
 
 pub(super) struct Decoded {
     pub(super) tokens: Vec<u32>,
+    pub(super) stopped: bool,
     pub(super) seconds: f64,
     pub(super) past: usize,
 }
@@ -59,6 +60,10 @@ pub(super) struct Speculated {
     pub(super) seconds: f64,
     pub(super) target_past: usize,
     pub(super) draft_past: usize,
+    pub(super) stopped: bool,
+    /// Emitted tokens after the stop token in its round; the target consumed
+    /// them, so its cursor sits this many rows past the kept output.
+    pub(super) discarded_after_stop: usize,
 }
 
 /// The draft's next proposal and the hidden row it came from.
@@ -121,17 +126,22 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         mut session: Session<'_>,
         pending: u32,
         output_tokens: usize,
+        stop: &[u32],
     ) -> Result<Decoded> {
         let mut tokens = Vec::with_capacity(output_tokens);
         tokens.push(pending);
         self.context.synchronize()?;
         let start = Instant::now();
-        while tokens.len() < output_tokens {
+        let mut stopped = stop.contains(&pending);
+        while !stopped && tokens.len() < output_tokens {
             let input = *tokens.last().context("reference decode lost its tokens")?;
-            tokens.push(self.stream.forward(&[input], &mut session, false)?.token);
+            let token = self.stream.forward(&[input], &mut session, false)?.token;
+            tokens.push(token);
+            stopped = stop.contains(&token);
         }
         Ok(Decoded {
             tokens,
+            stopped,
             seconds: seconds_since(start),
             past: session.cursor.past(),
         })
@@ -143,6 +153,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         prompt: &[u32],
         depth: usize,
         output_tokens: usize,
+        stop: &[u32],
     ) -> Result<Speculated> {
         let mut draft = resident_mtp::Session::new(self.context, self.config)?;
         self.context.synchronize()?;
@@ -170,11 +181,13 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             cache,
         };
         let mut tokens = vec![base.pending];
+        let mut stopped = stop.contains(&base.pending);
+        let mut discarded_after_stop = 0;
         let mut rounds = Vec::new();
         let mut totals = Totals::default();
         let start = Instant::now();
         let looped = (|| -> Result<()> {
-            while tokens.len() < output_tokens {
+            while !stopped && tokens.len() < output_tokens {
                 let count = accounting::proposal_count(depth, output_tokens - tokens.len());
                 let round = if count == 0 {
                     self.final_step(&mut state)?
@@ -182,7 +195,10 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                     self.round(&mut state, count)?
                 };
                 totals.record(&round)?;
-                tokens.extend_from_slice(&round.emitted);
+                let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
+                tokens.extend_from_slice(kept);
+                stopped = kept.last().is_some_and(|token| stop.contains(token));
+                discarded_after_stop = discarded;
                 rounds.push(round);
             }
             Ok(())
@@ -192,8 +208,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         super::super::complete(looped, self.stream.drain())?;
         let seconds = seconds_since(start);
         ensure!(
-            tokens.len() == output_tokens,
-            "speculative decode overshot the requested output"
+            tokens.len() == output_tokens || (stopped && tokens.len() < output_tokens),
+            "speculative decode produced {} tokens for a {output_tokens}-token request",
+            tokens.len()
         );
         Ok(Speculated {
             tokens,
@@ -203,6 +220,8 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             seconds,
             target_past: state.target.cursor.past(),
             draft_past: state.draft.cursor.past(),
+            stopped,
+            discarded_after_stop,
         })
     }
 

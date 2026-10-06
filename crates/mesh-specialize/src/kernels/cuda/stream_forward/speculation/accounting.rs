@@ -9,6 +9,15 @@ pub(super) fn proposal_count(depth: usize, remaining: usize) -> usize {
     depth.min(remaining.saturating_sub(1))
 }
 
+/// Emitted tokens kept from a round under a stop set: up to and including the
+/// first stop token, plus how many trailing emitted tokens were discarded.
+pub(super) fn kept_until_stop<'t>(emitted: &'t [u32], stop: &[u32]) -> (&'t [u32], usize) {
+    match emitted.iter().position(|token| stop.contains(token)) {
+        Some(index) => (&emitted[..=index], emitted.len() - index - 1),
+        None => (emitted, 0),
+    }
+}
+
 /// First index where the two sequences differ, including a length difference.
 pub(super) fn first_divergence(left: &[u32], right: &[u32]) -> Option<usize> {
     left.iter()
@@ -129,7 +138,18 @@ pub(super) fn per_second(tokens: usize, seconds: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PhaseSeconds, Round, Totals, first_divergence, per_second, proposal_count, ratio};
+    use super::{
+        PhaseSeconds, Round, Totals, first_divergence, kept_until_stop, per_second, proposal_count,
+        ratio,
+    };
+
+    #[test]
+    fn stop_keeps_the_first_stop_token_and_discards_the_rest() {
+        assert_eq!(kept_until_stop(&[1, 2, 3], &[]), (&[1, 2, 3][..], 0));
+        assert_eq!(kept_until_stop(&[1, 2, 3], &[9]), (&[1, 2, 3][..], 0));
+        assert_eq!(kept_until_stop(&[1, 9, 3, 9], &[9, 8]), (&[1, 9][..], 2));
+        assert_eq!(kept_until_stop(&[8], &[9, 8]), (&[8][..], 0));
+    }
 
     fn round(proposals: &[u32], accepted: usize, fold_rows: usize) -> Round {
         let mut emitted = proposals[..accepted].to_vec();

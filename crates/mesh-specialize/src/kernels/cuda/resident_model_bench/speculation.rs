@@ -25,6 +25,7 @@ use crate::{
                 OutputTokens,
                 mode::{ENV, Mode},
                 required_capacity,
+                stop::Stop,
             },
         },
     },
@@ -90,7 +91,7 @@ pub(super) fn run(
     let speculator = Speculator::new(&stream, &draft, config);
 
     let warmup_tokens = OutputTokens::try_from(request.output_tokens.min(depth.get() + 2))?;
-    let warm = speculator.decode(request.tokens, depth, warmup_tokens)?;
+    let warm = speculator.decode(request.tokens, depth, warmup_tokens, Stop::None)?;
     let warmup = json!({
         "protocol": "full-requested-prompt-plus-one-short-speculative-decode-v1",
         "input_token_ids": request.tokens,
@@ -105,7 +106,7 @@ pub(super) fn run(
     for index in 0..request.repetitions {
         let repetition = index + 1;
         let sequence_start = Instant::now();
-        let decoded = speculator.decode(request.tokens, depth, output_tokens)?;
+        let decoded = speculator.decode(request.tokens, depth, output_tokens, Stop::None)?;
         let sequence_wall_seconds = sequence_start.elapsed().as_secs_f64();
         memory.record(
             context,
