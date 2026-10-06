@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Stream prefill per-kernel profile 2026-10-06](findings/stream-prefill-profile-20261006.md) | Opt-in `MESH_SPECIALIZE_STREAM_PROFILE=prefill`, untimed pass: at 512 tokens gdn_chunk_finish 24%, GDN a/b BF16 GEMV 13%, SwiGLU product 8.5%, native FP8 prefill shapes 21%; 2K/8K not covered (bench caps at 512) |
 | [NInfer A8 prefill port](findings/fp8-a8-prefill-port.md) | Default since 2026-10-05: 64x128x128 two-stage cp.async E4M3 MMA, token-identical to native FP8 prefill in timing runs, prefill +5-7% alone |
 | [NVFP4 A4 prefill source port](findings/nvfp4-a4-prefill-port.md) | Default since 2026-10-05: 256x128x128 three-stage cp.async adaptation, token-identical to wide, prefill +12% alone |
 | [Ninfer d44ab584 rebaseline 2026-10-04](evidence/ninfer-d44ab584-rebase-20261004/) | Shared GPU, serial greedy, 256 outputs: MTP0 BF16 decode 76.9/76.8/76.4/74.9/69.7 at 106/512/2K/8K/32K, prefill 3453-3555/10590/15200/14400/10797; MTP4 FP8 decode 150.0/195.8/223.0/184.3/235.5 |
