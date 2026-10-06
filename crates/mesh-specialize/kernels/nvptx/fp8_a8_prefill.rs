@@ -16,7 +16,9 @@ mod epilogue;
 /// # Safety
 /// Launch grid `[n/128 * ceil(m/64),1,1]`, block `[256,1,1]`, dynamic shared 0.
 /// Static shared memory is 49152 bytes. Require 9<=m<=2048 and (n,k) one of
-/// (14336,5120), (16384,5120), (34816,5120), (5120,17408), (5120,6144).
+/// (14336,5120), (16384,5120), (34816,5120), (5120,17408), (5120,6144), or the
+/// unfused parts of those projections: n in {12288, 1024, 10240, 6144, 17408}
+/// with k 5120. Every admitted n is a multiple of 128.
 /// `a` and `w` cover row-major E4M3FN [m,k] and [n,k], are 16-byte aligned,
 /// and contain finite codes. Scales cover m FP32 and n BF16 finite values.
 /// `out` and `unrounded` cover m*n BF16 and FP32 elements; out is 16-byte aligned.
@@ -36,7 +38,11 @@ pub unsafe extern "ptx-kernel" fn fp8_a8_prefill_ninfer(
     k: u32,
 ) {
     if !(9..=2048).contains(&m)
-        || !matches!((n, k), (14336 | 16384 | 34816, 5120) | (5120, 17408 | 6144))
+        || !matches!(
+            (n, k),
+            (14336 | 12288 | 1024 | 16384 | 10240 | 6144 | 34816 | 17408, 5120)
+                | (5120, 17408 | 6144)
+        )
     {
         return;
     }

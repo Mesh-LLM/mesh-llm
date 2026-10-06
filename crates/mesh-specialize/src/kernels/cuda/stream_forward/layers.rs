@@ -3,7 +3,7 @@
 
 use super::{
     ab_schedule::PairedAb,
-    gdn_chunked, gdn_chunked_ninfer,
+    gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer,
     graph_position::past_argument,
     kv_fp8::KvFp8,
     ops::{Args, EPSILON, Enqueue, to_u32},
@@ -101,7 +101,11 @@ pub(super) fn gdn(
         e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, shared_fp8)?;
         e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
     }
-    match (fused_gating, paired_ab.filter(|_| rows == 1)) {
+    let ninfer_gating = !fused_gating
+        && w.f32_params
+        && s.gdn_gating.is_some()
+        && k.gdn_gating_schedule.applies(shapes, rows);
+    match (fused_gating || ninfer_gating, paired_ab.filter(|_| rows == 1)) {
         (true, _) => {}
         (false, Some(paired)) => paired.enqueue(
             e,
@@ -141,7 +145,9 @@ pub(super) fn gdn(
         [256, 1, 1],
         dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
     )?;
-    if !fused_gating {
+    if ninfer_gating {
+        gdn_gating_ninfer::enqueue(e, s, [w.a, w.b, w.a_log, w.dt_bias], w.f32_params, rows)?;
+    } else if !fused_gating {
         let gates = Args::new()
             .ptrs(&[g.a[0], g.b[0], w.a_log, w.dt_bias])
             .ptrs(&g.gates)

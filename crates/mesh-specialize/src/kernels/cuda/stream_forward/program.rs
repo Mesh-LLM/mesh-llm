@@ -11,6 +11,7 @@
 //! the named buffers declared here.
 
 use super::plan::{ArenaPlan, BufferSpec, Program};
+use super::gdn_gating_ninfer::{self, Schedule as GdnGatingSchedule};
 use super::{gdn_chunked, gdn_chunked_ninfer};
 use crate::kernels::DecoderConfig;
 use crate::kernels::fp8_quantize_schedule::{Schedule as Fp8QuantizeSchedule, SharedInputGroup};
@@ -86,7 +87,13 @@ pub(super) fn forward_program(
     rows: usize,
     reuse_fp8_input: bool,
 ) -> Result<Vec<BufferSpec>> {
-    forward_program_with(shapes, rows, reuse_fp8_input, GdnPrefillSchedule::Recurrent)
+    forward_program_with(
+        shapes,
+        rows,
+        reuse_fp8_input,
+        GdnPrefillSchedule::Recurrent,
+        GdnGatingSchedule::Split,
+    )
 }
 
 /// As `forward_program`, adding chunked-GDN scratch when `gdn_prefill` admits `rows`.
@@ -95,6 +102,7 @@ pub(super) fn forward_program_with(
     rows: usize,
     reuse_fp8_input: bool,
     gdn_prefill: GdnPrefillSchedule,
+    gdn_gating: GdnGatingSchedule,
 ) -> Result<Vec<BufferSpec>> {
     ensure!(
         (1..=MAX_ROWS).contains(&rows),
@@ -127,7 +135,10 @@ pub(super) fn forward_program_with(
     } else {
         Vec::new()
     };
-    gdn_section(&mut p, shapes, rows, quantize_schedule, &chunk_scratch)?;
+    let gating = gdn_gating
+        .applies(shapes, rows)
+        .then(|| gdn_gating_ninfer::buffer(rows));
+    gdn_section(&mut p, shapes, rows, quantize_schedule, &chunk_scratch, gating)?;
     attention_section(&mut p, shapes, rows, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp8", false, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp4", true, quantize_schedule)?;
@@ -231,6 +242,7 @@ fn gdn_section(
     m: usize,
     quantize_schedule: Fp8QuantizeSchedule,
     chunk_scratch: &[(&str, usize)],
+    gating: Option<(&str, usize)>,
 ) -> Result<()> {
     let (h, qkv, inner, vh) = (s.hidden, s.gdn_qkv(), s.gdn_inner(), s.gdn_value_heads);
     let qk = m * s.gdn_key_heads * s.gdn_head_width * 4;
@@ -257,14 +269,20 @@ fn gdn_section(
     )?;
     p.op(&["gdn.conv.next"], &[])?; // stream copy into persistent history
     p.op(&["gdn.conv.values"], &[("gdn.q", qk), ("gdn.k", qk)])?;
-    p.op(
-        &["gdn.a.values", "gdn.b.values"],
-        &[
-            ("gdn.beta", m * vh * 2),
-            ("gdn.g", m * vh * 4),
-            ("gdn.decay", m * vh * 4),
-        ],
-    )?;
+    let gates = [
+        ("gdn.beta", m * vh * 2),
+        ("gdn.g", m * vh * 4),
+        ("gdn.decay", m * vh * 4),
+    ];
+    match gating {
+        // NInfer gating reads the normalized input here; a/b stay planned for
+        // forwards below its row threshold.
+        Some(partials) => p.op(
+            &["gdn.norm.out", "gdn.a.values", "gdn.b.values"],
+            &[partials, gates[0], gates[1], gates[2]],
+        )?,
+        None => p.op(&["gdn.a.values", "gdn.b.values"], &gates)?,
+    }
     // The chunked schedule's per-chunk launches share this one template step,
     // so its scratch is live exactly while the recurrence outputs are written.
     let mut recurrence = vec![
@@ -494,6 +512,8 @@ pub(super) struct Slots {
     pub(super) gdn_chunk: Option<gdn_chunked::Scratch>,
     /// NInfer chunked-GDN workspace; `None` unless the plan includes it.
     pub(super) gdn_chunk_ninfer: Option<gdn_chunked_ninfer::Scratch>,
+    /// NInfer GDN gating split-K partials; present when the plan admits it.
+    pub(super) gdn_gating: Option<u64>,
     /// Arena byte offsets for host readback.
     pub(super) logits_offset: usize,
     pub(super) result_offset: usize,
@@ -612,6 +632,7 @@ impl Slots {
             result: r.at("greedy.result")?,
             gdn_chunk: gdn_chunked::resolve(plan, base)?,
             gdn_chunk_ninfer: gdn_chunked_ninfer::resolve(plan, base)?,
+            gdn_gating: gdn_gating_ninfer::resolve(plan, base)?,
             logits_offset: plan.get("head.values")?.offset,
             result_offset: plan.get("greedy.result")?.offset,
             hidden_offset: plan.get("hidden")?.offset,

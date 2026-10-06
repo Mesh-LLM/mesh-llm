@@ -2,7 +2,7 @@
 
 use super::super::driver::{Function, Module};
 use super::{
-    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer,
+    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer,
     gdn_fusion_schedule, head_schedule, verify_schedule::Verify,
 };
 use crate::kernels::{
@@ -70,6 +70,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) gdn_prefill_schedule: gdn_prefill_schedule::Schedule,
     pub(super) gdn_chunked: Option<gdn_chunked::Kernels<'m, 'ctx>>,
     pub(super) gdn_chunked_ninfer: Option<gdn_chunked_ninfer::Kernels<'m, 'ctx>>,
+    pub(super) gdn_gating_schedule: gdn_gating_ninfer::Schedule,
+    pub(super) gdn_gating_ninfer: Option<gdn_gating_ninfer::Kernels<'m, 'ctx>>,
     pub(super) gdn_gated_rms_norm: Function<'m, 'ctx>,
     pub(super) attention_qk_prepare: Function<'m, 'ctx>,
     pub(super) attention_kv_append: Function<'m, 'ctx>,
@@ -427,6 +429,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .is_chunked()
             .then(|| gdn_chunked::Kernels::resolve(module))
             .transpose()?;
+        let gdn_gating_schedule = gdn_gating_ninfer::current()?;
+        let gdn_gating_ninfer = (gdn_gating_schedule == gdn_gating_ninfer::Schedule::Ninfer)
+            .then(|| gdn_gating_ninfer::Kernels::resolve(module))
+            .transpose()?;
         let gdn_chunked_ninfer = gdn_prefill_schedule
             .is_ninfer()
             .then(|| gdn_chunked_ninfer::Kernels::resolve(module))
@@ -486,6 +492,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             gdn_prefill_schedule,
             gdn_chunked,
             gdn_chunked_ninfer,
+            gdn_gating_schedule,
+            gdn_gating_ninfer,
             gdn_gated_rms_norm: get("gdn_gated_rms_norm")?,
             attention_qk_prepare: get("attention_qk_prepare")?,
             attention_kv_append: get("attention_kv_append")?,

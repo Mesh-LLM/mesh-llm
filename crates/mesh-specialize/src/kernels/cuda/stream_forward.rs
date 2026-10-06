@@ -27,6 +27,7 @@ mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
 mod gdn_chunked_ninfer;
+mod gdn_gating_ninfer;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
 mod gdn_record;
@@ -214,6 +215,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             max_rows,
             crate::kernels::fp8_quantize_schedule::current()?.reuses_inputs(),
             crate::kernels::gdn_prefill_schedule::current()?,
+            gdn_gating_ninfer::current()?,
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
@@ -291,7 +293,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     }
 
     pub(super) fn report(&self) -> Value {
-        json!({
+        let mut report = json!({
             "max_rows": self.max_rows,
             "stream_max_rows": self.stream_max_rows,
             "weight_representations": self.bound.representation_report(),
@@ -338,7 +340,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes",
             ],
             "verify_logits_enabled": self.verify_logits.is_some(),
-        })
+        });
+        report["gdn_gating"] = json!({
+            "schedule": self.kernels.gdn_gating_schedule.name(),
+            "ninfer": self.kernels.gdn_gating_ninfer.as_ref().map(|_| gdn_gating_ninfer::report(self.kernels.gdn_gating_schedule)),
+        });
+        report
     }
 
     /// Run one forward of `tokens` against `session`.

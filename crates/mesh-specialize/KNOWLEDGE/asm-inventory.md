@@ -721,3 +721,28 @@ Workspace: `qk_heads*chunks*8192` B QkChunk region then `value_heads*chunks*2304
 | `gdn_chunked_ninfer/instructions.rs` | `mov.u32 %tid.x/%ctaid.x`, `bar.sync 0`, `bar.warp.sync`, `ex2.approx.f32` (NInfer `exp2_approx`), `fma.rn.f32`, `cvt.rn.bf16x2.f32`, `shfl.sync.up.b32`/`shfl.sync.idx.b32` (16-lane segments, mask 0xffff), `ld.shared.{f32,u32,v4.u32}`, `st.shared.{f32,u32,v2.f32,v4.u32}`, `ld.global.{v4,v2}.f32`, `st.global.{v2.f32,v4.u32,b32}`, `ldmatrix` m8n8 x2/x4/x4.trans, `mma.sync` m16n8k16 BF16 and m16n8k8 TF32 (FP32 accumulate), `cvta.to.global` + `cp.async.cg.shared.global` 16 B with and without zero fill, `cp.async.commit_group`, `wait_group 1/0` | SM120a | NInfer `mma.cuh`, `memory.cuh`, `math.cuh`, `warp.cuh` | Unbuilt, unqualified |
 | `gdn_chunked_ninfer/prepare.rs::gdn_chunk_ninfer_prepare` | static `.shared .align 16 .b8 gdn_chunk_ninfer_prepare_tile[11648]`; BF16 RN Q/K staging, 16-lane inclusive scan, K.K^T and Q.K^T BF16 MMA, exp2-weighted lower/mqk, forward substitution, global vector16 workspace stores | SM120a | `prepare.cu`; independent scalar chunk-solve oracle for parent qualification | Unbuilt, unqualified. PTX local-depot/spill, GPU, sanitizer, quality, timing NOT RUN |
 | `gdn_chunked_ninfer/recurrence.rs::gdn_chunk_ninfer_recurrence` | `.extern .shared .align 16 .b8 gdn_chunk_ninfer_recurrence_shared[]` via `global_asm!`; two-stage cp.async.cg pipeline; TF32/BF16 MMA with register-resident FP32 state; BF16 RNE output stores | SM120a | `recurrence.cu`; independent scalar recurrence with tolerance (TF32/BF16 MMA rounding) | Unbuilt, unqualified. Same checks NOT RUN |
+
+## NInfer BF16 GDN gating projection prefill (unqualified)
+
+`kernels/nvptx/gdn_gating_ninfer.rs` (children `gdn_gating_ninfer/{instructions,mainloop}.rs`) ports
+NInfer's Qwen 27B BF16 GDN gating MMA (Apache-2.0, pin e31bc99b,
+`src/ops/gdn_gating_proj/bf16/{bf16_gdn_gating_proj_gemm_mma.cuh,bf16_gdn_gating_proj_kernels.cu,bf16_gdn_gating_proj_plan.cpp}`,
+`launch_bf16_prefill_mma<Bf16Gdn27Geometry, 8|4>`) as a non-cooperative two-kernel pair. 48 heads, hidden 5120,
+rows 1..=2048 (NInfer routes MMA from 9 rows: split 8 up to 1024, split 4 above). Entries:
+
+| Entry | Grid / block | Shared | ABI |
+| --- | --- | --- | --- |
+| `gdn_gating_ninfer_partial_split8` | `[ceil(rows/128), 3, 8]` / 256 | static 40,960 (`PARTIAL_SHARED_BYTES`) | `(x u16, a_weight u16, b_weight u16, workspace f32, rows u32)` |
+| `gdn_gating_ninfer_partial_split4` | `[ceil(rows/128), 3, 4]` / 512 | static 40,960 | same |
+| `gdn_gating_ninfer_finish` | `[ceil(rows*48/256)]` / 256 | none | `(workspace f32, a_log f32, dt_bias f32, beta u16, gate f32, decay f32, rows u32, splits u32)` |
+
+Workspace `splits * rows * 96 * 4` B, `[split][token][96]` f32 (A rows 0..48, B rows 48..96), every element written once.
+
+| Source symbol | Operation | Required target | Reference | Status |
+| --- | --- | --- | --- | --- |
+| `gdn_gating_ninfer/instructions.rs::{coordinates_split8,coordinates_split4}` | per-entry `.shared .align 16 .b8 gdn_gating_ninfer_tile_w8/_w16[40960]`; `mov.u32 %tid.x/%ctaid.x/%ctaid.y/%ctaid.z` | SM120a | n/a | Unbuilt, unqualified |
+| `gdn_gating_ninfer/instructions.rs::{barrier,commit,wait_one}` | `bar.sync 0`, `cp.async.commit_group`, `cp.async.wait_group 1` | SM80+ | NInfer `cp_commit`/`cp_wait<1>` | Unbuilt, unqualified |
+| `gdn_gating_ninfer/instructions.rs::cp_async_16` | `cvta.to.global.u64` + `cp.async.cg.shared.global ..., 16, {bytes}` (zero fill for token tails, bytes 16/0) | SM80+ | NInfer `cp_async_zfill<16, Cache::cg>` | Unbuilt, unqualified |
+| `gdn_gating_ninfer/instructions.rs::{ldmatrix_x2,ldmatrix_x4}` | `ldmatrix.sync.aligned.m8n8.x2/.x4.shared.b16` | SM75+ | NInfer `ldmatrix_x2/x4` | Unbuilt, unqualified |
+| `gdn_gating_ninfer/instructions.rs::mma_bf16` | `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | SM80+ | NInfer `mma_bf16`; independent FP64 logical dot of BF16 `x`/weights with tolerance (FP32 MMA accumulation, split-K reassociated) | Unbuilt, unqualified |
+| `gdn_gating_ninfer.rs::gdn_gating_ninfer_finish` | `mov.u32 %ctaid.x/%tid.x`; shared `add.rn.f32` (`fp8_a16_decode.rs`) fixed split-order sum; shared `gate_values` `mul.rn`/`ex2.approx`/`lg2.approx`/`div.rn`/`cvt.rn.bf16.f32` sites | SM120a | Existing `gdn_gates_f32_params` fed with BF16-rounded dots as control; new path gates from the FP32 sums (arithmetic change) | Unbuilt, unqualified. PTX local-depot/spill, GPU, sanitizer, quality, timing NOT RUN |

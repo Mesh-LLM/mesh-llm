@@ -231,6 +231,7 @@ fn arena_bytes(config: &DecoderConfig, rows: usize) -> Result<u64> {
         rows,
         crate::kernels::fp8_quantize_schedule::current()?.reuses_inputs(),
         crate::kernels::gdn_prefill_schedule::current()?,
+        super::gdn_gating_ninfer::current()?,
     )?)?;
     Ok(u64::try_from(plan.total_bytes)?)
 }

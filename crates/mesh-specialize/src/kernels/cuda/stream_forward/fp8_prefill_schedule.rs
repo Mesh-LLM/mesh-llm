@@ -33,10 +33,13 @@ impl Schedule {
             return false;
         }
         // Pinned shapes' uses_a8 crossovers; one fixed large tile, not their full autotuning table.
+        // Split projections take the crossover of the NInfer fused shape they belong to:
+        // attention q/k/v (12288/1024) from 14336, GDN qkv/z (10240/6144) from 16384, gate/up
+        // (17408) from 34816.
         match (n, k) {
-            (14336, 5120) => m >= 12,
-            (16384, 5120) => m >= 11,
-            (34816, 5120) => true,
+            (14336 | 12288 | 1024, 5120) => m >= 12,
+            (16384 | 10240 | 6144, 5120) => m >= 11,
+            (34816 | 17408, 5120) => true,
             (5120, 17408 | 6144) => m >= 25,
             _ => false,
         }
@@ -93,7 +96,8 @@ mod tests {
     #[test]
     fn admits_tail_rows_when_shape_crosses_a8_threshold() {
         for (n, k, threshold) in [(14336, 5120, 12), (16384, 5120, 11),
-            (34816, 5120, 9), (5120, 17408, 25), (5120, 6144, 25)] {
+            (34816, 5120, 9), (5120, 17408, 25), (5120, 6144, 25), (12288, 5120, 12),
+            (1024, 5120, 12), (10240, 5120, 11), (6144, 5120, 11), (17408, 5120, 9)] {
             for m in [threshold, 63, 65, 2048] {
                 let admitted = Schedule::Ninfer.admits([m, n, k], [256; 3]);
                 assert!(admitted, "{m}/{n}/{k}");
@@ -105,7 +109,8 @@ mod tests {
     fn falls_back_when_outside_row_shape_or_alignment_admission() {
         for shape in [[8, 34816, 5120], [2049, 34816, 5120], [11, 14336, 5120],
             [10, 16384, 5120], [24, 5120, 17408], [24, 5120, 6144],
-            [64, 248320, 5120], [64, 14336, 5121]] {
+            [64, 248320, 5120], [64, 14336, 5121], [11, 12288, 5120], [11, 1024, 5120],
+            [10, 10240, 5120], [10, 6144, 5120], [8, 17408, 5120]] {
             let admitted = Schedule::Ninfer.admits(shape, [256; 3]);
             assert!(!admitted, "{shape:?}");
         }
