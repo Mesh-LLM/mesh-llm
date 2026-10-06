@@ -419,3 +419,18 @@ tok/s medians; every speculative repetition had `verify_argmax_chain_equal`.
 
 Matches the check CLI (64.9/58.6/73.6/88.2). Prefill is unchanged at ~828/1142.
 NInfer d44ab584 MTP4 FP8 KV reached 150.0/195.8 on the same prompts.
+
+### Increment 5: EOS stop (2026-10-06)
+
+`MESH_SPECIALIZE_SPECULATION_STOP=none|eos` (absent means `none`) applies to `qwen-native-mtp-stream-spec`. With `eos`, both the reference decode and the speculative loop stop after emitting Qwen EOS 248044 or 248046. A speculative round keeps tokens up to and including the first stop token and discards the rest. The report records `speculative_discarded_after_stop`, and the cursor check accounts for those rows, because the target forward already consumed them. The model bench passes `none` and keeps fixed-length output.
+
+GPU trial `spec-eos-20261006-a` (xtask `76fbb3a9`, PTX `0cd1f4ca`, 64 outputs). Evidence: `evidence/stream-eos-20261006/`.
+
+| Prompt | Depth | Stopped | Tokens kept | Discarded | Chain equal | Cursors equal |
+|---|---|---|---|---|---|---|
+| eos-short (25-token chat prompt) | 1 | yes, 248046 | 2 | 1 | yes | yes |
+| eos-short | 4 | yes, 248046 | 2 | 4 | yes | yes |
+| story-128 | 1 | no | 64 | 0 | yes | yes |
+| story-128 | 4 | no | 64 | 0 | yes | yes |
+
+Output-length bounds were already handled (`proposal_count` caps drafts at the remaining output minus one). Not covered: EOS inside the bench, EOS emitted as the pending token after prefill (handled in code, not GPU-run), and sanitizer runs for this path.
