@@ -1,0 +1,4 @@
+e356ab8719e99b18102ec78aa2b1a940583eb389bb8041a552e5011b26de3420  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+87973e67cf5c673a785f168539580890e60c2f7c661232512ab21dec1d669307  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23  /home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json
+2beb51b5fbfda3ac9c14ba0d46e85c6db4bcb16e6cc47523dac45e62096f8e11  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/chunk-bench-20261006-swig.sh
