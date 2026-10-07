@@ -117,7 +117,11 @@ pub(super) fn gdn(
             e.bf16_linear([g.norm.out, w.b], g.b, rows, [vh, h])?;
         }
     }
-    if !fused_conv {
+    let prefill_conv = !fused_conv
+        && e.conv_prefill([g.qkv.values, w.conv, history, g.conv[0], g.conv[1]], rows, qkv)?;
+    if prefill_conv {
+        e.copy(history, g.conv[0], qkv * 6)?;
+    } else if !fused_conv {
         let conv = Args::new()
             .ptrs(&[g.qkv.values, w.conv, history])
             .ptrs(&g.conv)
@@ -214,7 +218,13 @@ pub(super) fn gdn(
         .u32(groups)
         .u32(to_u32(width)?)
         .f32(EPSILON);
-    e.launch(&k.gdn_gated_rms_norm, [groups, 1, 1], [256, 1, 1], gated)?;
+    if !e.gated_norm_prefill(
+        [g.recurrent[0], g.z.values, w.gated_norm, g.gated[0]],
+        [rows, rows * vh, width],
+        EPSILON,
+    )? {
+        e.launch(&k.gdn_gated_rms_norm, [groups, 1, 1], [256, 1, 1], gated)?;
+    }
     if e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)? {
         return e.post_norm(s, [w.post_norm, g.post_raw], rows, h);
     }

@@ -53,6 +53,10 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_prefill_schedule: super::nvfp4_prefill_schedule::Schedule,
     pub(super) nvfp4_swiglu_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_swiglu_prefill_schedule: super::nvfp4_swiglu_prefill::Schedule,
+    pub(super) conv_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) conv_prefill_schedule: super::conv_prefill::Schedule,
+    pub(super) gated_norm_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) gated_norm_prefill_schedule: super::gated_norm_prefill::Schedule,
     pub(super) fp8_prefill_native: Option<Function<'m, 'ctx>>,
     fp8_a8_prefill: Option<Function<'m, 'ctx>>,
     fp8_prefill_schedule: fp8_prefill_schedule::Schedule,
@@ -417,6 +421,15 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
                 Some(function)
             }
         };
+        let conv_prefill_schedule = super::conv_prefill::current()?;
+        let conv_prefill = (conv_prefill_schedule == super::conv_prefill::Schedule::Ninfer)
+            .then(|| get(super::conv_prefill::KERNEL))
+            .transpose()?;
+        let gated_norm_prefill_schedule = super::gated_norm_prefill::current()?;
+        let gated_norm_prefill = (gated_norm_prefill_schedule
+            == super::gated_norm_prefill::Schedule::Ninfer)
+            .then(|| get(super::gated_norm_prefill::KERNEL))
+            .transpose()?;
         let fp8_prefill_profile = crate::kernels::fp8_profile::current()?;
         let fp8_prefill_schedule = fp8_prefill_schedule::current()?;
         let fp8_a8_prefill = fp8_prefill_schedule
@@ -488,6 +501,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_prefill_schedule,
             nvfp4_swiglu_prefill,
             nvfp4_swiglu_prefill_schedule,
+            conv_prefill,
+            conv_prefill_schedule,
+            gated_norm_prefill,
+            gated_norm_prefill_schedule,
             fp8_prefill_native,
             fp8_a8_prefill,
             fp8_prefill_schedule,

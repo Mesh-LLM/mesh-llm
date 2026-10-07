@@ -19,6 +19,7 @@ mod ab_schedule;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
+mod conv_prefill;
 mod decode_graph;
 mod decode_graph_exec;
 mod fp8_a16;
@@ -28,6 +29,7 @@ mod functions;
 mod gdn_chunked;
 mod gdn_chunked_ninfer;
 mod gdn_gating_ninfer;
+mod gated_norm_prefill;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
 mod gdn_record;
@@ -347,6 +349,16 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),
             "env": nvfp4_swiglu_prefill::ENV,
             "kernel": self.kernels.nvfp4_swiglu_prefill.as_ref().map(|_| nvfp4_swiglu_prefill::KERNEL),
+        });
+        report["gdn_gated_norm_prefill"] = json!({
+            "schedule": self.kernels.gated_norm_prefill_schedule.name(),
+            "env": gated_norm_prefill::ENV,
+            "kernel": self.kernels.gated_norm_prefill.as_ref().map(|_| gated_norm_prefill::KERNEL),
+        });
+        report["gdn_conv_prefill"] = json!({
+            "schedule": self.kernels.conv_prefill_schedule.name(),
+            "env": conv_prefill::ENV,
+            "kernel": self.kernels.conv_prefill.as_ref().map(|_| conv_prefill::KERNEL),
         });
         report["gdn_gating"] = json!({
             "schedule": self.kernels.gdn_gating_schedule.name(),
