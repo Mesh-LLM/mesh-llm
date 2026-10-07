@@ -42,6 +42,7 @@ mod layers;
 mod max_rows;
 mod nvfp4_prefill_schedule;
 mod nvfp4_swiglu_a16;
+mod nvfp4_swiglu_prefill;
 mod ops;
 mod plan;
 mod program;
@@ -218,6 +219,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             gdn_gating_ninfer::current()?,
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
+        nvfp4_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
@@ -340,6 +342,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes",
             ],
             "verify_logits_enabled": self.verify_logits.is_some(),
+        });
+        report["nvfp4_swiglu_prefill"] = json!({
+            "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),
+            "env": nvfp4_swiglu_prefill::ENV,
+            "kernel": self.kernels.nvfp4_swiglu_prefill.as_ref().map(|_| nvfp4_swiglu_prefill::KERNEL),
         });
         report["gdn_gating"] = json!({
             "schedule": self.kernels.gdn_gating_schedule.name(),

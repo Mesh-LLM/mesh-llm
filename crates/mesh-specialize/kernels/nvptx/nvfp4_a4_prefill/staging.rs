@@ -6,7 +6,7 @@
 use core::arch::{asm, global_asm};
 
 global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_shared[];");
-pub(super) const STAGE_BYTES: u32 = 27648;
+pub(crate) const STAGE_BYTES: u32 = 27648;
 
 #[derive(Clone, Copy)]
 pub(super) struct Inputs {
@@ -21,7 +21,7 @@ pub(super) struct Inputs {
 }
 
 #[inline(always)]
-pub(super) fn coordinates() -> (u32, u32, u32, u32) {
+pub(crate) fn coordinates() -> (u32, u32, u32, u32) {
     let (thread, x, y, base): (u32, u32, u32, u32);
     // SAFETY: Special registers and a launch-sized dynamic shared window.
     unsafe {
@@ -34,32 +34,32 @@ pub(super) fn coordinates() -> (u32, u32, u32, u32) {
 }
 
 #[inline(always)]
-pub(super) fn barrier() {
+pub(crate) fn barrier() {
     // SAFETY: All 256 threads reach each barrier, including M-tail threads.
     unsafe { asm!("bar.sync 0;", options(nostack)) };
 }
 
 #[inline(always)]
-pub(super) fn commit() {
+pub(crate) fn commit() {
     // SAFETY: Copies own distinct destinations; empty groups are legal at drain.
     unsafe { asm!("cp.async.commit_group;", options(nostack)) };
 }
 
 #[inline(always)]
-pub(super) fn wait() {
+pub(crate) fn wait() {
     // SAFETY: Exactly three committed groups precede each wait. Complete oldest.
     unsafe { asm!("cp.async.wait_group 2;", options(nostack)) };
     barrier();
 }
 
 #[inline(always)]
-pub(super) fn drain() {
+pub(crate) fn drain() {
     // SAFETY: Finish the remaining empty tail groups before kernel return.
     unsafe { asm!("cp.async.wait_group 0;", options(nostack)) };
 }
 
 #[inline(always)]
-unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8, valid: bool) {
+pub(crate) unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8, valid: bool) {
     let size = if valid { BYTES } else { 0 };
     // SAFETY: Caller supplies aligned full source chunks and distinct shared
     // destinations. Invalid rows pass the live allocation base with source size 0.

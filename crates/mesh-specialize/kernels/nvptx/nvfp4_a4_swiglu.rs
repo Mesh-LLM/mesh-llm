@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer contributors at e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d:
+// src/ops/linear_swiglu/nvfp4/{nvfp4_linear_swiglu_a4.cu,nvfp4_linear_swiglu_epilogue.cuh},
+// src/ops/linear_swiglu/token_major_mma_epilogue.cuh.
+// Modification notice: Rust NVPTX fusion of two nvfp4_a4_prefill mainloops (gate and
+// up as separate tensors, 256x128x128 tile, 64 output channels per CTA) with the
+// SwiGLU epilogue; reuses that kernel's staging and MMA helpers.
+use crate::nvfp4_a4_prefill::{accumulate, activation, staging as base, ZERO};
+#[path = "nvfp4_a4_swiglu/epilogue.rs"]
+mod epilogue;
+#[path = "nvfp4_a4_swiglu/staging.rs"]
+mod staging;
+
+/// Dynamic shared bytes: three 27,648-byte stages (82,944); the epilogue tile
+/// (256 x 72 BF16 = 36,864) aliases them after the last MMA read.
+pub const SHARED_BYTES: u32 = 3 * base::STAGE_BYTES;
+const _: () = assert!(SHARED_BYTES <= 99 * 1024 && 256 * 72 * 2 <= SHARED_BYTES);
+
+// Each expansion names literal indices, so LLVM need not materialize a local
+// accumulator array. JIT register/spill qualification remains the parent's gate.
+macro_rules! columns {
+    ($action:ident, $($args:tt),*) => {
+        $action!($($args),*, 0);
+        $action!($($args),*, 1);
+        $action!($($args),*, 2);
+        $action!($($args),*, 3);
+        $action!($($args),*, 4);
+        $action!($($args),*, 5);
+        $action!($($args),*, 6);
+        $action!($($args),*, 7);
+    };
+}
+macro_rules! channels {
+    ($action:ident, $($args:tt),*) => {
+        $action!($($args),*, 0);
+        $action!($($args),*, 1);
+        $action!($($args),*, 2);
+        $action!($($args),*, 3);
+    };
+}
+macro_rules! update {
+    ($acc:ident, $a:ident, $base:ident, $col:ident, $lane:ident, $half:ident, $r:literal, $c:literal) => {
+        $acc[$r][$c] = accumulate($a, [$base, $col + $c * 8, $lane, $half], $acc[$r][$c]);
+    };
+}
+macro_rules! row {
+    ($acc:ident, $base:ident, $rm:ident, $cn:ident, $lane:ident, $half:ident, $r:literal) => {
+        let a = activation($base, [$rm + $r * 16, $lane, $half]);
+        columns!(update, $acc, a, $base, $cn, $lane, $half, $r);
+    };
+}
+// Fragment c (columns 0..4) is gate, fragment c + 4 the up rows of the same channels.
+macro_rules! stage {
+    ($acc:ident, $epilogue:ident, $rm:ident, $cn:ident, $r:literal, $c:literal) => {
+        // SAFETY: The MMA loop ended with a barrier; each lane owns four distinct elements.
+        unsafe {
+            $epilogue.stage([$rm + $r * 16, $cn + $c * 8], [$acc[$r][$c], $acc[$r][$c + 4]])
+        };
+    };
+}
+
+/// Fused NVFP4 A4 gate/up GEMM with SwiGLU, from NInfer's 256x128x128 schedule.
+///
+/// `out[t * n + c] = bf16_rne(silu(gate(t, c) * f) * (up(t, c) * f))` where
+/// `gate(t, c) = sum_k A[t][k] * gate_w[c][k]` (block-scaled MMA) and `f` is
+/// `global_factor`. A CTA's 128 W rows yield 64 channels: per 64-row warp block, rows
+/// 0..32 are gate channels `64*x + 32*w + 0..32` and rows 32..64 the same up channels.
+///
+/// # Safety
+/// SM120a. Grid `[n/64, ceil(m/256), 1]`, block `[256,1,1]`, dynamic shared
+/// 82,944 bytes (`SHARED_BYTES`) with the function's dynamic shared limit raised
+/// before launch. Returns without work when `m == 0`, `n % 64 != 0`, `k % 256 != 0`
+/// or `k < 384`. Otherwise `a`/`sa` hold m*k/2 and m*k/16 bytes, `gate_w`/`up_w` hold
+/// n*k/2 and `gate_sw`/`up_sw` n*k/16 bytes, in `nvfp4_a4_prefill`'s layouts and
+/// alignments (codes 16-byte, scales 8-byte). `out` covers m*n BF16, 16-byte aligned.
+/// All allocations are disjoint and live until completion. Factor is positive finite.
+/// Numeric casts below widen u32 to NVPTX usize under these bounded extents.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill(
+    a: *const u8, sa: *const u8, gate_w: *const u8, gate_sw: *const u8,
+    up_w: *const u8, up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    let (thread, tile_n, tile_m, shared) = base::coordinates();
+    // Uniform across the CTA, so no thread skips a later barrier.
+    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 64 >= n || tile_m * 256 >= m {
+        return;
+    }
+    let inputs = staging::Inputs { a, sa, w: [gate_w, up_w], sw: [gate_sw, up_sw], m, k,
+        row: tile_m * 256, channel: tile_n * 64 };
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let rm = (warp / 2) * 64 + lane / 4;
+    let cn = (warp % 2) * 64 + lane / 4;
+    let mut acc = [[ZERO; 8]; 4];
+    // SAFETY: k >= 384 gives at least three K128 tiles; slots have no readers.
+    unsafe {
+        staging::issue(inputs, [0, thread, shared]);
+        staging::issue(inputs, [1, thread, shared + base::STAGE_BYTES]);
+        staging::issue(inputs, [2, thread, shared + 2 * base::STAGE_BYTES]);
+    }
+    for tile in 0..k / 128 {
+        base::wait();
+        let stage_base = shared + (tile % 3) * base::STAGE_BYTES;
+        for half in 0..2 {
+            row!(acc, stage_base, rm, cn, lane, half, 0);
+            row!(acc, stage_base, rm, cn, lane, half, 1);
+            row!(acc, stage_base, rm, cn, lane, half, 2);
+            row!(acc, stage_base, rm, cn, lane, half, 3);
+        }
+        base::barrier();
+        if tile + 3 < k / 128 {
+            // SAFETY: All readers retired; refill only the just-consumed slot.
+            unsafe { staging::issue(inputs, [tile + 3, thread, stage_base]) };
+        } else {
+            // Keep three groups in flight, including empty tail groups.
+            base::commit();
+        }
+    }
+    base::drain();
+    let epilogue = epilogue::Epilogue { shared, factor: global_factor, out,
+        shape: [m, n], origin: [inputs.row, inputs.channel] };
+    let token = rm;
+    let channel = (warp % 2) * 32 + (lane & 3) * 2;
+    channels!(stage, acc, epilogue, token, channel, 0);
+    channels!(stage, acc, epilogue, token, channel, 1);
+    channels!(stage, acc, epilogue, token, channel, 2);
+    channels!(stage, acc, epilogue, token, channel, 3);
+    base::barrier();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish(thread) };
+}

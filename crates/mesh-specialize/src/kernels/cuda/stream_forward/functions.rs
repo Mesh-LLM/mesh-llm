@@ -51,6 +51,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_profile: crate::kernels::nvfp4_profile::Profile,
     pub(super) nvfp4_a4_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_prefill_schedule: super::nvfp4_prefill_schedule::Schedule,
+    pub(super) nvfp4_swiglu_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) nvfp4_swiglu_prefill_schedule: super::nvfp4_swiglu_prefill::Schedule,
     pub(super) fp8_prefill_native: Option<Function<'m, 'ctx>>,
     fp8_a8_prefill: Option<Function<'m, 'ctx>>,
     fp8_prefill_schedule: fp8_prefill_schedule::Schedule,
@@ -406,6 +408,15 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
                 Some(function)
             }
         };
+        let nvfp4_swiglu_prefill_schedule = super::nvfp4_swiglu_prefill::current()?;
+        let nvfp4_swiglu_prefill = match nvfp4_swiglu_prefill_schedule {
+            super::nvfp4_swiglu_prefill::Schedule::Split => None,
+            super::nvfp4_swiglu_prefill::Schedule::Ninfer => {
+                let function = get(super::nvfp4_swiglu_prefill::KERNEL)?;
+                function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
+                Some(function)
+            }
+        };
         let fp8_prefill_profile = crate::kernels::fp8_profile::current()?;
         let fp8_prefill_schedule = fp8_prefill_schedule::current()?;
         let fp8_a8_prefill = fp8_prefill_schedule
@@ -475,6 +486,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_profile,
             nvfp4_a4_prefill,
             nvfp4_prefill_schedule,
+            nvfp4_swiglu_prefill,
+            nvfp4_swiglu_prefill_schedule,
             fp8_prefill_native,
             fp8_a8_prefill,
             fp8_prefill_schedule,

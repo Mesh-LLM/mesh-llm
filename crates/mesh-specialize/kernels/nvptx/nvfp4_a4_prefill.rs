@@ -8,10 +8,10 @@
 use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
 use core::arch::asm;
 #[path = "nvfp4_a4_prefill/staging.rs"]
-mod staging;
+pub(crate) mod staging;
 
-type Acc = (f32, f32, f32, f32);
-const ZERO: Acc = (0.0, 0.0, 0.0, 0.0);
+pub(crate) type Acc = (f32, f32, f32, f32);
+pub(crate) const ZERO: Acc = (0.0, 0.0, 0.0, 0.0);
 
 #[inline(always)]
 fn word(address: u32) -> u32 {
@@ -26,18 +26,18 @@ fn word(address: u32) -> u32 {
 
 /// XOR each row's four 16-byte segments, as in NInfer's cp.async MMA schedule.
 #[inline(always)]
-fn code_address(base: u32, row: u32, byte: u32) -> u32 {
+pub(crate) fn code_address(base: u32, row: u32, byte: u32) -> u32 {
     base + row * 64 + (((byte / 16) ^ (row & 3)) * 16) + byte % 16
 }
 
 #[derive(Clone, Copy)]
-struct Fragment {
+pub(crate) struct Fragment {
     codes: [u32; 4],
     scale: u32,
 }
 
 #[inline(always)]
-fn activation(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
+pub(crate) fn activation(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
     let byte = half * 32 + (lane & 3) * 4;
     let scale = match lane & 3 {
         0 => word(base + 24576 + row * 8 + half * 4),
@@ -54,7 +54,7 @@ fn activation(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
 }
 
 #[inline(always)]
-fn accumulate(a: Fragment, [address, column, lane, half]: [u32; 4], acc: Acc) -> Acc {
+pub(crate) fn accumulate(a: Fragment, [address, column, lane, half]: [u32; 4], acc: Acc) -> Acc {
     let byte = half * 32 + (lane & 3) * 4;
     let scale = if lane & 3 == 0 {
         word(address + 26624 + column * 8 + half * 4)

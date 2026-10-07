@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer contributors at e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d:
+// src/ops/linear_swiglu/token_major_mma_epilogue.cuh (SwiGluTokenMajorMmaRows)
+// and src/ops/linear/nvfp4/nvfp4_a4_mma.cuh.
+// Modification notice: the nvfp4_a4_prefill stage layout with the 128 W rows taken
+// from two tensors: per 64-row warp block, 32 gate rows then the 32 matching up rows.
+use crate::nvfp4_a4_prefill::staging::{commit, copy};
+
+#[derive(Clone, Copy)]
+pub(super) struct Inputs {
+    pub a: *const u8,
+    pub sa: *const u8,
+    /// `[gate, up]` packed codes, `[channels][k / 2]`.
+    pub w: [*const u8; 2],
+    /// `[gate, up]` row-major E4M3 scales, `[channels][k / 16]`.
+    pub sw: [*const u8; 2],
+    pub m: u32,
+    pub k: u32,
+    pub row: u32,
+    pub channel: u32,
+}
+
+/// Map a CTA-local weight row (0..128) to `(is_up, channel)`. Rows `64*w + 0..32`
+/// are gate channels `channel + 32*w + 0..32`; rows `64*w + 32..64` are the up rows
+/// of the same channels (NInfer `SwiGluTokenMajorMmaRows::weight_row`).
+#[inline(always)]
+fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
+    let within = local % 64;
+    (within >= 32, channel_base + (local / 64) * 32 + within % 32)
+}
+
+/// Publish one stage. Caller proves slot retirement and tile < K/128.
+///
+/// # Safety
+/// Same contract as `nvfp4_a4_prefill`'s staging: full K128 tile, aligned sources,
+/// `channel + 64 <= channels` for both weight tensors, M guarded by `p.m`.
+#[inline(always)]
+pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
+    // 1536 distinct vector chunks: A 0..16384 and W 16384..24576.
+    let mut task = thread;
+    while task < 1536 {
+        let activation = task < 1024;
+        let local = if activation { task } else { task - 1024 };
+        let row = local / 4;
+        let segment = local % 4;
+        let (up, channel) = weight_row(row, p.channel);
+        let global_row = if activation { p.row + row } else { channel };
+        let valid = !activation || global_row < p.m;
+        let source_base = if activation { p.a } else if up { p.w[1] } else { p.w[0] };
+        let source = if valid {
+            // SAFETY: Admitted full N/K tiles and the M guard bound this 16B chunk.
+            unsafe { source_base.add((global_row * (p.k / 2) + tile * 64 + segment * 16) as usize) }
+        } else { source_base };
+        let destination = base + if activation { 0 } else { 16384 }
+            + row * 64 + (segment ^ (row & 3)) * 16;
+        // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
+        unsafe { copy::<16>(destination, source, valid) };
+        task += 256;
+    }
+    // Eight consecutive K16 scales per row, with no persistent scale repack.
+    let mut task = thread;
+    while task < 384 {
+        let activation = task < 256;
+        let row = if activation { task } else { task - 256 };
+        let (up, channel) = weight_row(row, p.channel);
+        let global_row = if activation { p.row + row } else { channel };
+        let valid = !activation || global_row < p.m;
+        let source_base = if activation { p.sa } else if up { p.sw[1] } else { p.sw[0] };
+        let source = if valid {
+            // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
+            unsafe { source_base.add((global_row * (p.k / 16) + tile * 8) as usize) }
+        } else { source_base };
+        let destination = base + if activation { 24576 } else { 26624 } + row * 8;
+        // SAFETY: Each producer owns one disjoint aligned scale word pair.
+        unsafe { copy::<8>(destination, source, valid) };
+        task += 256;
+    }
+    commit();
+}
