@@ -3,7 +3,7 @@
 use core::arch::asm;
 
 #[inline(always)]
-pub(super) fn coordinates() -> (u32, u32, u32) {
+pub(crate) fn coordinates() -> (u32, u32, u32) {
     let (thread, block, shared): (u32, u32, u32);
     // SAFETY: Declares exactly one aligned static CTA scratch buffer.
     unsafe {
@@ -19,13 +19,13 @@ pub(super) fn coordinates() -> (u32, u32, u32) {
 }
 
 #[inline(always)]
-pub(super) fn barrier() {
+pub(crate) fn barrier() {
     // SAFETY: Every CTA thread reaches barriers in the same order.
     unsafe { asm!("bar.sync 0;", options(nostack)) };
 }
 
 #[inline(always)]
-pub(super) fn wait(two_groups: bool) {
+pub(crate) fn wait(two_groups: bool) {
     // SAFETY: Uniform K loop; wait_group 0 drains the final outstanding copies.
     unsafe {
         if two_groups {
@@ -37,17 +37,17 @@ pub(super) fn wait(two_groups: bool) {
 }
 
 #[inline(always)]
-pub(super) const fn swizzle(row: u32, byte: u32) -> u32 {
+pub(crate) const fn swizzle(row: u32, byte: u32) -> u32 {
     ((byte / 16) ^ (row & 7)) * 16 + (byte & 15)
 }
 
-pub(super) struct Layout {
+pub(crate) struct Layout {
     pub lane: u32,
     pub warp_token: u32,
     pub warp_row: u32,
 }
 
-pub(super) struct Fragments {
+pub(crate) struct Fragments {
     pub a0: [u32; 4],
     pub a1: [u32; 4],
     pub b0: [u32; 2],
@@ -88,7 +88,7 @@ impl Layout {
     }
 
     #[inline(always)]
-    pub(super) fn load(&self, activation: u32, weight: u32, step: u32) -> Fragments {
+    pub(crate) fn load(&self, activation: u32, weight: u32, step: u32) -> Fragments {
         Fragments {
             a0: self.a::<0>(activation, step), a1: self.a::<1>(activation, step),
             b0: self.b::<0>(weight, step), b1: self.b::<1>(weight, step),
@@ -98,7 +98,7 @@ impl Layout {
 }
 
 #[inline(always)]
-pub(super) fn mma(a: [u32; 4], b: [u32; 2], c: [f32; 4]) -> [f32; 4] {
+pub(crate) fn mma(a: [u32; 4], b: [u32; 2], c: [f32; 4]) -> [f32; 4] {
     let [mut d0, mut d1, mut d2, mut d3] = c;
     // SAFETY: Complete warp executes the SM120 E4M3 m16n8k32 mapping.
     unsafe {

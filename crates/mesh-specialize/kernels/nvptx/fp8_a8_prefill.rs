@@ -5,7 +5,7 @@
 // guarded token tails, existing runtime A8 quantization, and extra FP32 output.
 
 #[path = "fp8_a8_prefill/instructions.rs"]
-mod instructions;
+pub(crate) mod instructions;
 #[path = "fp8_a8_prefill/staging.rs"]
 mod staging;
 #[path = "fp8_a8_prefill/epilogue.rs"]

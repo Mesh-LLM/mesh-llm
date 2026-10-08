@@ -45,6 +45,7 @@ mod max_rows;
 mod nvfp4_prefill_schedule;
 mod nvfp4_quantize_schedule;
 mod nvfp4_swiglu_a16;
+mod fp8_swiglu_prefill;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
 mod ops;
@@ -224,6 +225,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         )?;
         nvfp4_swiglu_a16::prepare_selected(&mut specs)?;
         nvfp4_swiglu_prefill::prepare_selected(&mut specs)?;
+        fp8_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
@@ -351,6 +353,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),
             "env": nvfp4_quantize_schedule::ENV,
             "ninfer_kernel": self.kernels.nvfp4_quantize.ninfer.as_ref().map(|_| nvfp4_quantize_schedule::KERNEL),
+        });
+        report["fp8_swiglu_prefill"] = json!({
+            "schedule": self.kernels.fp8_swiglu_prefill_schedule.name(),
+            "env": fp8_swiglu_prefill::ENV,
+            "kernel": self.kernels.fp8_swiglu_prefill.as_ref().map(|_| fp8_swiglu_prefill::KERNEL),
         });
         report["nvfp4_swiglu_prefill"] = json!({
             "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),

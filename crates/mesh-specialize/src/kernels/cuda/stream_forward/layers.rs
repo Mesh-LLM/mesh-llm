@@ -448,6 +448,13 @@ pub(super) fn mlp(
         && (e.nvfp4_swiglu_a16(w, s.post_x, m, rows)?
             || e.nvfp4_swiglu_verify(w, s.post_x, m, rows)?
             || e.nvfp4_swiglu_prefill(w, s.post_x, m, rows)?);
+    if !w.nvfp4 && e.fp8_swiglu_prefill(w, s.post_x, m, rows)? {
+        if e.fp8_linear_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+            return Ok(());
+        }
+        e.projection(&w.down, m.activation[0], &m.down, rows)?;
+        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+    }
     if fused {
         if e.nvfp4_linear_add_prefill(
             &w.down,

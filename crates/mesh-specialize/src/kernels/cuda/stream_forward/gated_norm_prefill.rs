@@ -55,6 +55,13 @@ pub(super) fn current() -> Result<Schedule> {
         .map_err(|error| anyhow!(error))
 }
 
+/// Read the schedule and resolve the prefill gated norm kernel when it is selected.
+pub(super) fn resolve<T>(get: impl Fn(&str) -> Result<T>) -> Result<(Schedule, Option<T>)> {
+    let schedule = current()?;
+    let function = (schedule == Schedule::Ninfer).then(|| get(KERNEL)).transpose()?;
+    Ok((schedule, function))
+}
+
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch the prefill gated norm when admitted; report whether it did.
     /// `[x, z, weight, output]` are BF16 buffers; `groups` is rows times value heads.
