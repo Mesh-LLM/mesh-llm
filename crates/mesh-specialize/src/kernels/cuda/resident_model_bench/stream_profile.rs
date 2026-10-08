@@ -23,12 +23,16 @@ const ENV: &str = "MESH_SPECIALIZE_STREAM_PROFILE";
 const DECODE_GRAPH_ENV: &str = "MESH_SPECIALIZE_DECODE_GRAPH";
 /// Greedy M=1 forwards profiled after the prefill in `decode` mode.
 const DECODE_TOKENS: usize = 8;
+const VERIFY_GRAPH_ENV: &str = "MESH_SPECIALIZE_VERIFY_GRAPH";
+/// Verify widths profiled in `verify` mode: mtp1 and mtp4 rounds.
+const VERIFY_ROWS: [usize; 2] = [2, 5];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
     Off,
     Prefill,
     Decode,
+    Verify,
 }
 
 impl Phase {
@@ -50,7 +54,8 @@ fn parse(value: Option<&str>) -> Result<Phase, String> {
         None | Some("off") => Ok(Phase::Off),
         Some("prefill") => Ok(Phase::Prefill),
         Some("decode") => Ok(Phase::Decode),
-        Some(_) => Err(format!("{ENV} must be off, prefill or decode")),
+        Some("verify") => Ok(Phase::Verify),
+        Some(_) => Err(format!("{ENV} must be off, prefill, decode or verify")),
     }
 }
 
@@ -114,6 +119,36 @@ pub(super) fn run(
                 "kernels": profile,
             }))
         }
+        Phase::Verify => {
+            for env in [DECODE_GRAPH_ENV, VERIFY_GRAPH_ENV] {
+                ensure!(
+                    std::env::var(env).as_deref() == Ok("off"),
+                    "{ENV}=verify times eager launches; set {env}=off"
+                );
+            }
+            let token = runner
+                .forward_selected(context, module, tokens, &mut session)?
+                .token;
+            context.synchronize()?;
+            let mut forwards = serde_json::Map::new();
+            for rows in VERIFY_ROWS {
+                let inputs = vec![token; rows];
+                let (output, profile) = launch_profile::capture(context, || {
+                    runner.forward_verify(&inputs, &mut session)
+                })?;
+                context.synchronize()?;
+                forwards.insert(
+                    format!("rows{rows}"),
+                    json!({"verify_token_ids": output, "kernels": profile}),
+                );
+            }
+            Ok(json!({
+                "phase": "verify",
+                "prompt_tokens": tokens.len(),
+                "timed": false,
+                "forwards": forwards,
+            }))
+        }
     }
 }
 
@@ -127,6 +162,7 @@ mod tests {
         assert_eq!(parse(Some("off")), Ok(Phase::Off));
         assert_eq!(parse(Some("prefill")), Ok(Phase::Prefill));
         assert_eq!(parse(Some("decode")), Ok(Phase::Decode));
-        assert!(parse(Some("verify")).is_err());
+        assert_eq!(parse(Some("verify")), Ok(Phase::Verify));
+        assert!(parse(Some("draft")).is_err());
     }
 }

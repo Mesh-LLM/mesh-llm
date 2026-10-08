@@ -183,9 +183,10 @@ pub(in crate::kernels) fn run(
         .checked_add(config.state_layout.bytes)
         .context("persistent allocation byte count overflows u64")?;
 
-    let (prefill_profile, decode_profile) = match profile_phase {
-        stream_profile::Phase::Decode => (Value::Null, profile),
-        _ => (profile, Value::Null),
+    let (prefill_profile, decode_profile, verify_profile) = match profile_phase {
+        stream_profile::Phase::Decode => (Value::Null, profile, Value::Null),
+        stream_profile::Phase::Verify => (Value::Null, Value::Null, profile),
+        _ => (profile, Value::Null, Value::Null),
     };
     Ok(json!({
         "schema_version": 1,
@@ -237,6 +238,7 @@ pub(in crate::kernels) fn run(
         "requested_final_cursor_past": final_cursor,
         "stream_prefill_profile": prefill_profile,
         "stream_decode_profile": decode_profile,
+        "stream_verify_profile": verify_profile,
     }))
 }
 

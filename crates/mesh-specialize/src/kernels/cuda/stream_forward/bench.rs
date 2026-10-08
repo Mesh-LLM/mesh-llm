@@ -107,6 +107,20 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
         }
     }
 
+    /// Eager or graph-replayed verify forward of `2..=5` rows; returns the
+    /// per-row selections. Used by the stream profiler's `verify` phase.
+    pub(in crate::kernels::cuda) fn forward_verify(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+    ) -> Result<Vec<u32>> {
+        let stream = self
+            .stream
+            .as_ref()
+            .ok_or_else(|| anyhow!("verify forward requires stream execution"))?;
+        Ok(stream.forward_verify(tokens, session)?.tokens)
+    }
+
     pub(in crate::kernels::cuda) fn forward_selected_decode(
         &self,
         ctx: &Context,
