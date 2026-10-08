@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [NVFP4 A4 SwiGLU 128-token prefill tile](findings/stream-nvfp4-a4-swiglu-tile-prefill-20261008.md) | Default since 2026-10-08 (`NVFP4_A4_TILE=auto` now also covers fused SwiGLU up to 1024 rows): tokens bit-identical to `t256`; prefill story-128 2641 -> 2915, pg19-512 6950 -> 7071 tok/s; sanitizers clean |
 | [NVFP4 A4 128-token prefill tile](findings/stream-nvfp4-a4-tile-prefill-20261008.md) | Default since 2026-10-08 (`NVFP4_A4_TILE=auto`: 128-token tile up to 1024 rows): tokens bit-identical to `t256`; prefill story-128 2249 -> 2641, pg19-512 6214 -> 6947 tok/s; pg19-512 profile 85.0 -> 76.0 ms |
 | [NInfer GDN recurrence for 2 to 15 rows](findings/stream-verify-gdn-recurrent-20261008.md) | Default since 2026-10-08 (`GDN_DECODE_SCHEDULE=ninfer` now covers verify rows 1..=15): verify-mode gate PASS (NLL -0.447%), verify chain equal; mtp1 69.6->76.3 / 65.2->70.9, mtp4 82.3->89.9 / 62.4->68.4 tok/s @512/106; decode unchanged. Graph-mode synccheck/racecheck exit 11 open. |
 | [Stream verify per-kernel profile](findings/stream-verify-profile-20261008.md) | Tooling, 2026-10-08 (`STREAM_PROFILE=verify`, needs `DECODE_GRAPH=off` and `VERIFY_GRAPH=off`): 2-row verify 986 launches / 24.1 ms eager, 5-row 998 / 30.3 ms vs 17.7 ms decode token; top gaps serial `gdn_recurrent` (2.9-4.3 ms), per-row head, unfused GDN a/b gating, 5-row attention. |
