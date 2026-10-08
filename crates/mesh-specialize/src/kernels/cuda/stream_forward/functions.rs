@@ -429,7 +429,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_linear_add_prefill_schedule == super::nvfp4_linear_add_prefill::Schedule::Ninfer,
             super::nvfp4_linear_add_prefill::KERNEL,
         )?;
-        let a4_enabled = [nvfp4_a4_prefill.is_some(), nvfp4_linear_add_prefill.is_some()];
+        let a4_enabled = [&nvfp4_a4_prefill, &nvfp4_linear_add_prefill, &nvfp4_swiglu_prefill].map(Option::is_some);
         let nvfp4_a4_tile = super::nvfp4_a4_tile::resolve(get, a4_enabled)?;
         let (fp8_swiglu_prefill_schedule, fp8_swiglu_prefill) =
             super::fp8_swiglu_prefill::resolve(get)?;

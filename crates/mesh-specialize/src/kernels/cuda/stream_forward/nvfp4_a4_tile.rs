@@ -1,4 +1,5 @@
-//! Process-fixed token tile for the NVFP4 A4 prefill and linear-add kernels.
+//! Process-fixed token tile for the NVFP4 A4 prefill, linear-add and SwiGLU
+//! kernels.
 //! NInfer picks smaller token tiles below its TMA route (1024 tokens), so
 //! `auto` (default) runs the 128-token variants up to 1024 rows and the
 //! 256-token kernels above; `t128` and `t256` pin one tile.
@@ -9,6 +10,7 @@ use std::sync::OnceLock;
 pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_A4_TILE";
 pub(super) const PREFILL_T128: &str = "nvfp4_a4_prefill_t128";
 pub(super) const LINEAR_ADD_T128: &str = "nvfp4_a4_linear_add_prefill_t128";
+pub(super) const SWIGLU_T128: &str = "nvfp4_a4_swiglu_prefill_t128";
 pub(super) const SHARED_BYTES_T128: u32 = 55_296;
 const AUTO_T128_MAX_ROWS: usize = 1024;
 
@@ -59,17 +61,18 @@ pub(super) fn current() -> Result<Tile> {
     }
 }
 
-/// The 128-token prefill and linear-add functions, resolved only when the
+/// The 128-token prefill, linear-add and SwiGLU functions, resolved only when the
 /// tile can select them and their 256-token counterparts are enabled.
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) tile: Tile,
     pub(super) prefill: Option<Function<'m, 'ctx>>,
     pub(super) linear_add: Option<Function<'m, 'ctx>>,
+    pub(super) swiglu: Option<Function<'m, 'ctx>>,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
     get: impl Fn(&str) -> Result<Function<'m, 'ctx>>,
-    [prefill, linear_add]: [bool; 2],
+    [prefill, linear_add, swiglu]: [bool; 3],
 ) -> Result<Kernels<'m, 'ctx>> {
     let tile = current()?;
     let load = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
@@ -84,6 +87,7 @@ pub(super) fn resolve<'m, 'ctx>(
         tile,
         prefill: load(prefill, PREFILL_T128)?,
         linear_add: load(linear_add, LINEAR_ADD_T128)?,
+        swiglu: load(swiglu, SWIGLU_T128)?,
     })
 }
 

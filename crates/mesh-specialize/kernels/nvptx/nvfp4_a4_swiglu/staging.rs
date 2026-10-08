@@ -4,7 +4,11 @@
 // and src/ops/linear/nvfp4/nvfp4_a4_mma.cuh.
 // Modification notice: the nvfp4_a4_prefill stage layout with the 128 W rows taken
 // from two tensors: per 64-row warp block, 32 gate rows then the 32 matching up rows.
-use crate::nvfp4_a4_prefill::staging::{commit, copy};
+// The activation tile is parameterized by token count (256, or the 128-token variant),
+// using nvfp4_a4_prefill's stage offsets.
+use crate::nvfp4_a4_prefill::staging::{
+    activation_scale_offset, commit, copy, weight_code_offset, weight_scale_offset,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct Inputs {
@@ -29,18 +33,20 @@ fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
     (within >= 32, channel_base + (local / 64) * 32 + within % 32)
 }
 
-/// Publish one stage. Caller proves slot retirement and tile < K/128.
+/// Publish one stage of a `tokens`-row activation tile (256 or 128). Caller proves
+/// slot retirement and tile < K/128; `tokens` is a multiple of 64 and at most 256.
 ///
 /// # Safety
 /// Same contract as `nvfp4_a4_prefill`'s staging: full K128 tile, aligned sources,
 /// `channel + 64 <= channels` for both weight tensors, M guarded by `p.m`.
 #[inline(always)]
-pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
-    // 1536 distinct vector chunks: A 0..16384 and W 16384..24576.
+pub(super) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+    // `tokens * 4` A chunks, then 512 W chunks (1536 distinct chunks for 256 tokens).
+    let activation_chunks = tokens * 4;
     let mut task = thread;
-    while task < 1536 {
-        let activation = task < 1024;
-        let local = if activation { task } else { task - 1024 };
+    while task < activation_chunks + 512 {
+        let activation = task < activation_chunks;
+        let local = if activation { task } else { task - activation_chunks };
         let row = local / 4;
         let segment = local % 4;
         let (up, channel) = weight_row(row, p.channel);
@@ -51,7 +57,7 @@ pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
             // SAFETY: Admitted full N/K tiles and the M guard bound this 16B chunk.
             unsafe { source_base.add((global_row * (p.k / 2) + tile * 64 + segment * 16) as usize) }
         } else { source_base };
-        let destination = base + if activation { 0 } else { 16384 }
+        let destination = base + if activation { 0 } else { weight_code_offset(tokens) }
             + row * 64 + (segment ^ (row & 3)) * 16;
         // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
         unsafe { copy::<16>(destination, source, valid) };
@@ -59,9 +65,9 @@ pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
     }
     // Eight consecutive K16 scales per row, with no persistent scale repack.
     let mut task = thread;
-    while task < 384 {
-        let activation = task < 256;
-        let row = if activation { task } else { task - 256 };
+    while task < tokens + 128 {
+        let activation = task < tokens;
+        let row = if activation { task } else { task - tokens };
         let (up, channel) = weight_row(row, p.channel);
         let global_row = if activation { p.row + row } else { channel };
         let valid = !activation || global_row < p.m;
@@ -70,7 +76,9 @@ pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
             // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
             unsafe { source_base.add((global_row * (p.k / 16) + tile * 8) as usize) }
         } else { source_base };
-        let destination = base + if activation { 24576 } else { 26624 } + row * 8;
+        let destination = base
+            + if activation { activation_scale_offset(tokens) } else { weight_scale_offset(tokens) }
+            + row * 8;
         // SAFETY: Each producer owns one disjoint aligned scale word pair.
         unsafe { copy::<8>(destination, source, valid) };
         task += 256;

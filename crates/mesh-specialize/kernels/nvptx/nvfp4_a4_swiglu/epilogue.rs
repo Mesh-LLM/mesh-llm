@@ -5,8 +5,8 @@
 // Modification notice: scales gate and up exactly as nvfp4_a4_prefill's
 // store_scaled_output (mul.rn.f32 by global_factor), evaluates NInfer's FP32
 // `x / (1 + expf(-x))` with ex2.approx.f32 standing in for CUDA expf, rounds the
-// product once to BF16 nearest-even, and stages a 256x64 tile through shared
-// memory (row stride 72).
+// product once to BF16 nearest-even, and stages a 256x64 tile (or 128x64 for the
+// 128-token variant) through shared memory (row stride 72).
 use crate::nvfp4_a4_prefill::Acc;
 use core::arch::asm;
 
@@ -84,7 +84,7 @@ impl Epilogue {
     /// Stage one fragment pair: gate `acc` and up `acc` of the same channels.
     ///
     /// # Safety
-    /// Every MMA stage read has retired, and `token < 256`, `channel + 8 <= 64` are
+    /// Every MMA stage read has retired, and `token + 8 < TOKENS`, `channel + 8 <= 64` are
     /// CTA-local with `channel` even; each lane owns four distinct elements.
     #[inline(always)]
     pub(super) unsafe fn stage(&self, [token, channel]: [u32; 2], [gate, up]: [Acc; 2]) {
@@ -98,15 +98,15 @@ impl Epilogue {
         }
     }
 
-    /// Copy the staged tile to `out` as 16-byte vectors, guarding M tails.
+    /// Copy the staged `TOKENS` x 64 tile to `out` as 16-byte vectors, guarding M tails.
     ///
     /// # Safety
     /// A CTA barrier separates all `stage` calls from this call; `out` covers
     /// `m * n` BF16 values, is 16-byte aligned, and `n % 64 == 0`.
     #[inline(always)]
-    pub(super) unsafe fn finish(&self, thread: u32) {
+    pub(super) unsafe fn finish<const TOKENS: u32>(&self, thread: u32) {
         let mut task = thread;
-        while task < 2048 {
+        while task < TOKENS * 8 {
             let token = task / 8;
             let vector = task % 8;
             let row = self.origin[0] + token;

@@ -75,18 +75,6 @@ pub(crate) fn accumulate_for<const TOKENS: u32>(
         word(code_address(weights, column, byte + 16)), a.scale, scale, acc)
 }
 
-/// 256-token-tile form of `activation_for`, used by the SwiGLU kernel.
-#[inline(always)]
-pub(crate) fn activation(base: u32, args: [u32; 3]) -> Fragment {
-    activation_for::<256>(base, args)
-}
-
-/// 256-token-tile form of `accumulate_for`, used by the SwiGLU kernel.
-#[inline(always)]
-pub(crate) fn accumulate(a: Fragment, args: [u32; 4], acc: Acc) -> Acc {
-    accumulate_for::<256>(a, args, acc)
-}
-
 /// CTA-local token row of this lane's first fragment row (four warps along tokens).
 #[inline(always)]
 pub(crate) fn token_row<const TOKENS: u32>(thread: u32) -> u32 {
