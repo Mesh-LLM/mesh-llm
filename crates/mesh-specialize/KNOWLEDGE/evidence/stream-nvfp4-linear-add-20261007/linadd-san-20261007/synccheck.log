@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/linadd-san-20261007/synccheck.json"
+}
+========= ERROR SUMMARY: 0 errors
