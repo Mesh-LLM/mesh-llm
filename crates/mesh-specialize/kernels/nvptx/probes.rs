@@ -55,6 +55,7 @@ mod greedy_bf16;
 mod kv_fp8;
 mod logprob_math;
 mod memory;
+mod nvfp4_a4_linear_add;
 mod nvfp4_a4_swiglu;
 mod nvfp4_gemm;
 mod ordinary_mma;

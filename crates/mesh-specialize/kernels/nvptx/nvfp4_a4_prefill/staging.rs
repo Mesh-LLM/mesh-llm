@@ -9,7 +9,7 @@ global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_shared[];");
 pub(crate) const STAGE_BYTES: u32 = 27648;
 
 #[derive(Clone, Copy)]
-pub(super) struct Inputs {
+pub(crate) struct Inputs {
     pub a: *const u8,
     pub w: *const u8,
     pub sa: *const u8,
@@ -74,7 +74,7 @@ pub(crate) unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8,
 
 /// Publish one stage. Caller proves slot retirement and tile < K/128.
 #[inline(always)]
-pub(super) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
+pub(crate) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
     // 1536 distinct vector chunks: A 0..16384 and W 16384..24576.
     let mut task = thread;
     while task < 1536 {

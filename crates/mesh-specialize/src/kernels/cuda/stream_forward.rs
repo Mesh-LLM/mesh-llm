@@ -44,6 +44,7 @@ mod layers;
 mod max_rows;
 mod nvfp4_prefill_schedule;
 mod nvfp4_swiglu_a16;
+mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
 mod ops;
 mod plan;
@@ -349,6 +350,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),
             "env": nvfp4_swiglu_prefill::ENV,
             "kernel": self.kernels.nvfp4_swiglu_prefill.as_ref().map(|_| nvfp4_swiglu_prefill::KERNEL),
+        });
+        report["nvfp4_linear_add_prefill"] = json!({
+            "schedule": self.kernels.nvfp4_linear_add_prefill_schedule.name(),
+            "env": nvfp4_linear_add_prefill::ENV,
+            "kernel": self.kernels.nvfp4_linear_add_prefill.as_ref().map(|_| nvfp4_linear_add_prefill::KERNEL),
         });
         report["gdn_gated_norm_prefill"] = json!({
             "schedule": self.kernels.gated_norm_prefill_schedule.name(),

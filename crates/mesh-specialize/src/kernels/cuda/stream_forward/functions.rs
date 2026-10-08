@@ -53,6 +53,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_prefill_schedule: super::nvfp4_prefill_schedule::Schedule,
     pub(super) nvfp4_swiglu_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_swiglu_prefill_schedule: super::nvfp4_swiglu_prefill::Schedule,
+    pub(super) nvfp4_linear_add_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) nvfp4_linear_add_prefill_schedule: super::nvfp4_linear_add_prefill::Schedule,
     pub(super) conv_prefill: Option<Function<'m, 'ctx>>,
     pub(super) conv_prefill_schedule: super::conv_prefill::Schedule,
     pub(super) gated_norm_prefill: Option<Function<'m, 'ctx>>,
@@ -403,24 +405,29 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "nvfp4_linear" => None,
             kernel => Some(get(kernel)?),
         };
+        let a4_shared = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
+            if !enabled {
+                return Ok(None);
+            }
+            let function = get(name)?;
+            function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
+            Ok(Some(function))
+        };
         let nvfp4_prefill_schedule = super::nvfp4_prefill_schedule::current()?;
-        let nvfp4_a4_prefill = match nvfp4_prefill_schedule {
-            super::nvfp4_prefill_schedule::Schedule::Wide => None,
-            super::nvfp4_prefill_schedule::Schedule::Ninfer => {
-                let function = get(super::nvfp4_prefill_schedule::KERNEL)?;
-                function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
-                Some(function)
-            }
-        };
+        let nvfp4_a4_prefill = a4_shared(
+            matches!(nvfp4_prefill_schedule, super::nvfp4_prefill_schedule::Schedule::Ninfer),
+            super::nvfp4_prefill_schedule::KERNEL,
+        )?;
         let nvfp4_swiglu_prefill_schedule = super::nvfp4_swiglu_prefill::current()?;
-        let nvfp4_swiglu_prefill = match nvfp4_swiglu_prefill_schedule {
-            super::nvfp4_swiglu_prefill::Schedule::Split => None,
-            super::nvfp4_swiglu_prefill::Schedule::Ninfer => {
-                let function = get(super::nvfp4_swiglu_prefill::KERNEL)?;
-                function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
-                Some(function)
-            }
-        };
+        let nvfp4_swiglu_prefill = a4_shared(
+            nvfp4_swiglu_prefill_schedule == super::nvfp4_swiglu_prefill::Schedule::Ninfer,
+            super::nvfp4_swiglu_prefill::KERNEL,
+        )?;
+        let nvfp4_linear_add_prefill_schedule = super::nvfp4_linear_add_prefill::current()?;
+        let nvfp4_linear_add_prefill = a4_shared(
+            nvfp4_linear_add_prefill_schedule == super::nvfp4_linear_add_prefill::Schedule::Ninfer,
+            super::nvfp4_linear_add_prefill::KERNEL,
+        )?;
         let conv_prefill_schedule = super::conv_prefill::current()?;
         let conv_prefill = (conv_prefill_schedule == super::conv_prefill::Schedule::Ninfer)
             .then(|| get(super::conv_prefill::KERNEL))
@@ -501,6 +508,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_prefill_schedule,
             nvfp4_swiglu_prefill,
             nvfp4_swiglu_prefill_schedule,
+            nvfp4_linear_add_prefill,
+            nvfp4_linear_add_prefill_schedule,
             conv_prefill,
             conv_prefill_schedule,
             gated_norm_prefill,
