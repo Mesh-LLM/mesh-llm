@@ -3,8 +3,9 @@
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d,
 // src/ops/linear_attention/gated_delta_net/recurrent.cuh.
 // Modification notice: Rust NVPTX port of the single-token batch-update schedule
-// (`recurrent_batch_update_kernel`) restricted to state dim 128, one row and one
-// state slot; reads this crate's `[value_head, key, column]` state layout,
+// (`recurrent_batch_update_kernel`) restricted to state dim 128 and one state
+// slot, looping 1..=15 time-major rows with the state tile held in registers
+// (NInfer runs its recurrent path below `kMinTokens = 16`); reads this crate's `[value_head, key, column]` state layout,
 // pre-normalized FP32 Q/K, precomputed decay and BF16 beta; writes FP32 and BF16
 // RNE outputs; explicit PTX loads, shuffles and rounded FP32 arithmetic.
 use core::arch::asm;
@@ -17,6 +18,8 @@ const DV_PER_WARP: usize = 4;
 const BLOCK_DV: usize = 16;
 /// Ninfer `kQkPerLane = kStateDim / kWarpSize`: keys owned by one lane.
 const QK_PER_LANE: usize = 4;
+/// Rows below NInfer's chunked `kMinTokens = 16` use this recurrent schedule.
+const MAX_ROWS: usize = 15;
 
 /// Ninfer `RecurrentCoordinates` subset for one row and one state slot.
 struct Coordinates {
@@ -273,7 +276,7 @@ fn readout(state: &[[f32; QK_PER_LANE]; DV_PER_WARP], query: &[f32; QK_PER_LANE]
     attention
 }
 
-/// Single-row GDN decode with Ninfer's register-resident schedule.
+/// GDN recurrence for 1..=15 rows with Ninfer's register-resident schedule.
 ///
 /// Argument list, input semantics and state layout match `gdn_recurrent`: state is
 /// `[value_heads, width, width]` FP32 indexed `[head][key][column]`; `q` and `k` are
@@ -285,13 +288,14 @@ fn readout(state: &[[f32; QK_PER_LANE]; DV_PER_WARP], query: &[f32; QK_PER_LANE]
 /// registers. Per Ninfer, the row first decays and predicts with a warp-reduced
 /// state-key dot, applies the delta update, then reads out with a warp-reduced
 /// state-query dot. Results are reassociated relative to `gdn_recurrent` and are
-/// not bit-identical to it.
+/// not bit-identical to it. Rows are applied in order; the state tile stays in
+/// registers between rows and is stored once.
 ///
 /// # Safety
 /// Launch `grid = [value_heads, 1, width / 16]` and `block = [32, 4, 1]`. `rows`
-/// must be 1, `width` must be 128, `key_heads` 1..=64, and `value_heads` 1..=256
+/// must be 1..=15, `width` must be 128, `key_heads` 1..=64, and `value_heads` 1..=256
 /// and divisible by `key_heads`; any other `rows` or `width` returns without
-/// effect. Extents are those of `gdn_recurrent` with `rows = 1`. `q`, `k` and
+/// effect. Extents are those of `gdn_recurrent`. `q`, `k` and
 /// `state` must be 16-byte aligned. Pointers must be mutually disjoint and live
 /// until completion. The host must validate finite inputs and reject non-finite
 /// or overflowing outputs.
@@ -311,7 +315,9 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer(
     width: u32,
 ) {
     let (value_head, state_tile, lane, warp) = coordinates();
-    if rows != 1 || width as usize != STATE_DIM || value_head >= value_heads {
+    let rows = rows as usize;
+    if !(1..=MAX_ROWS).contains(&rows) || width as usize != STATE_DIM || value_head >= value_heads
+    {
         return;
     }
     let (key_heads, value_heads) = (key_heads as usize, value_heads as usize);
@@ -325,38 +331,45 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer(
     }
     let key_head = at.value_head / (value_heads / key_heads);
     let qk_lane = key_head * STATE_DIM + at.dqk_base;
-    let gate_index = at.value_head;
+    let qk_stride = key_heads * STATE_DIM;
+    let qkv_stride = (2 * key_heads + value_heads) * STATE_DIM;
     let value_row = (2 * key_heads + at.value_head) * STATE_DIM + at.dv_base;
     let output_index = at.value_head * STATE_DIM + at.dv_base + lane as usize;
+    let output_stride = value_heads * STATE_DIM;
 
-    // SAFETY: Host-validated extents cover this head's state, Q/K lane slices, gates and V.
-    let (head, key, query, alpha, beta_value, v_local) = unsafe {
-        let head = state.add(at.value_head * STATE_DIM * STATE_DIM);
-        let v_local = if (lane as usize) < DV_PER_WARP {
-            decode_bf16(*qkv.add(value_row + lane as usize))
-        } else {
-            0.0
-        };
-        (
-            head,
-            load4(k.add(qk_lane)),
-            load4(q.add(qk_lane)),
-            *decay.add(gate_index),
-            decode_bf16(*beta.add(gate_index)),
-            v_local,
-        )
-    };
-
+    // SAFETY: `state` covers `value_heads` heads of `STATE_DIM * STATE_DIM` state.
+    let head = unsafe { state.add(at.value_head * STATE_DIM * STATE_DIM) };
     // SAFETY: `head` covers this value head's `STATE_DIM * STATE_DIM` state.
     let mut tile = unsafe { load_state_tile(head, &at) };
-    apply_gdn_transition(&mut tile, &key, v_local, alpha, beta_value);
-    let attention = readout(&tile, &query, lane);
-    if (lane as usize) < DV_PER_WARP {
-        // SAFETY: Each (head, column) output element has exactly one writing lane.
-        unsafe {
-            unrounded.add(output_index).write(attention);
-            out.add(output_index).write(encode_bf16_rne(attention));
+    let mut row = 0;
+    while row < rows {
+        let gate_index = row * value_heads + at.value_head;
+        // SAFETY: Host-validated extents cover this row's Q/K lane slices, gates and V.
+        let (key, query, alpha, beta_value, v_local) = unsafe {
+            let v_local = if (lane as usize) < DV_PER_WARP {
+                decode_bf16(*qkv.add(row * qkv_stride + value_row + lane as usize))
+            } else {
+                0.0
+            };
+            (
+                load4(k.add(row * qk_stride + qk_lane)),
+                load4(q.add(row * qk_stride + qk_lane)),
+                *decay.add(gate_index),
+                decode_bf16(*beta.add(gate_index)),
+                v_local,
+            )
+        };
+        apply_gdn_transition(&mut tile, &key, v_local, alpha, beta_value);
+        let attention = readout(&tile, &query, lane);
+        if (lane as usize) < DV_PER_WARP {
+            let index = row * output_stride + output_index;
+            // SAFETY: Each (row, head, column) output element has exactly one writing lane.
+            unsafe {
+                unrounded.add(index).write(attention);
+                out.add(index).write(encode_bf16_rne(attention));
+            }
         }
+        row += 1;
     }
     // SAFETY: This lane exclusively owns its keys for this warp's value columns.
     unsafe { store_state_tile(head, &at, &tile) };

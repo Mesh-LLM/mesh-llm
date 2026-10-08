@@ -1,6 +1,7 @@
 //! Process-fixed GDN decode scheduling. `baseline` is the per-column serial
 //! recurrence (`gdn_recurrent`). `ninfer`, the default, is a port of
-//! Ninfer's register-resident warp schedule for single-row forwards; its
+//! Ninfer's register-resident warp schedule for forwards of 1..=15 rows
+//! (decode and speculative verify; NInfer's recurrent range below `kMinTokens`); its
 //! warp-reduced dots are not bit-identical to the baseline.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
@@ -13,6 +14,8 @@ pub const NINFER_WIDTH: usize = 128;
 pub const NINFER_BLOCK_DV: usize = 16;
 /// Ninfer block `(kWarpSize, kNumWarps, 1)`.
 pub const NINFER_BLOCK: [u32; 3] = [32, 4, 1];
+/// Largest row count the ported recurrent schedule runs.
+pub const NINFER_MAX_ROWS: usize = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Schedule {
@@ -28,11 +31,11 @@ impl Schedule {
         }
     }
 
-    /// Whether this forward launches the Ninfer kernel: decode rows at its width.
+    /// Whether this forward launches the Ninfer kernel: 1..=15 rows at its width.
     pub fn uses_ninfer(self, rows: usize, width: usize) -> bool {
         match self {
             Self::Baseline => false,
-            Self::Ninfer => rows == 1 && width == NINFER_WIDTH,
+            Self::Ninfer => (1..=NINFER_MAX_ROWS).contains(&rows) && width == NINFER_WIDTH,
         }
     }
 }
@@ -76,9 +79,12 @@ mod tests {
     }
 
     #[test]
-    fn ninfer_applies_only_to_single_row_at_state_dim() {
+    fn ninfer_applies_below_sixteen_rows_at_state_dim() {
         assert!(Schedule::Ninfer.uses_ninfer(1, NINFER_WIDTH));
-        assert!(!Schedule::Ninfer.uses_ninfer(2, NINFER_WIDTH));
+        assert!(Schedule::Ninfer.uses_ninfer(5, NINFER_WIDTH));
+        assert!(Schedule::Ninfer.uses_ninfer(15, NINFER_WIDTH));
+        assert!(!Schedule::Ninfer.uses_ninfer(16, NINFER_WIDTH));
+        assert!(!Schedule::Ninfer.uses_ninfer(0, NINFER_WIDTH));
         assert!(!Schedule::Ninfer.uses_ninfer(1, 64));
         assert!(!Schedule::Baseline.uses_ninfer(1, NINFER_WIDTH));
     }
