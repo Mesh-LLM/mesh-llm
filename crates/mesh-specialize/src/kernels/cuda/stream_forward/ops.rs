@@ -504,6 +504,11 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         {
             (function, tile_rows, tile_columns, threads) = (prefill, 256, 128, 256);
             shared_bytes = super::nvfp4_prefill_schedule::SHARED_BYTES;
+            let tile = &self.kernels.nvfp4_a4_tile;
+            if let Some(t128) = tile.select(&tile.prefill, rows) {
+                (function, tile_rows) = (t128, 128);
+                shared_bytes = super::nvfp4_a4_tile::SHARED_BYTES_T128;
+            }
         }
         let grid = [
             to_u32(w.channels.div_ceil(tile_columns))?,

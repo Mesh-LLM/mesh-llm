@@ -4,8 +4,9 @@
 // plus our nvfp4_a4_prefill and nvfp4_a4_swiglu epilogue staging.
 // Modification notice: scales the accumulator exactly as nvfp4_a4_prefill's
 // store_scaled_output (mul.rn.f32 by global_factor), adds the decoded BF16 residual
-// with add.rn.f32, rounds once to BF16 nearest-even, and stages a 256x128 tile
-// through shared memory (row stride 136) for 16-byte global stores. No raw FP32 output.
+// with add.rn.f32, rounds once to BF16 nearest-even, and stages a 256x128 tile (or
+// 128x128 for the 128-token variant) through shared memory (row stride 136) for
+// 16-byte global stores. No raw FP32 output.
 use crate::nvfp4_a4_prefill::Acc;
 use core::arch::asm;
 
@@ -101,7 +102,7 @@ impl Epilogue {
     /// Fuse and stage one fragment: rows `token` and `token + 8`, columns `channel`, `+1`.
     ///
     /// # Safety
-    /// Every MMA stage read has retired, and `token + 8 < 256`, `channel + 2 <= 128`
+    /// Every MMA stage read has retired, and `token + 8 < TOKENS`, `channel + 2 <= 128`
     /// are CTA-local with `channel` even; each lane owns four distinct elements. The
     /// residual contract of the entry point holds.
     #[inline(always)]
@@ -115,15 +116,15 @@ impl Epilogue {
         }
     }
 
-    /// Copy the staged tile to `out` as 16-byte vectors, guarding M tails.
+    /// Copy the staged `TOKENS` x 128 tile to `out` as 16-byte vectors, guarding M tails.
     ///
     /// # Safety
     /// A CTA barrier separates all `stage` calls from this call; `out` covers
     /// `m * n` BF16 values, is 16-byte aligned, and `n % 128 == 0`.
     #[inline(always)]
-    pub(super) unsafe fn finish(&self, thread: u32) {
+    pub(super) unsafe fn finish<const TOKENS: u32>(&self, thread: u32) {
         let mut task = thread;
-        while task < 4096 {
+        while task < TOKENS * 16 {
             let token = task / 16;
             let vector = task % 16;
             let row = self.origin[0] + token;

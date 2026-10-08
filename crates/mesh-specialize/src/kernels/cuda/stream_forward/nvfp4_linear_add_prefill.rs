@@ -101,17 +101,21 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?)
             .f32(factor);
+        let tile = &self.kernels.nvfp4_a4_tile;
+        let (function, tile_tokens, shared_bytes) = match tile.select(&tile.linear_add, rows) {
+            Some(t128) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
+            None => (
+                function,
+                TILE_TOKENS,
+                super::nvfp4_prefill_schedule::SHARED_BYTES,
+            ),
+        };
         let grid = [
             to_u32(w.channels / TILE_CHANNELS)?,
-            to_u32(rows.div_ceil(TILE_TOKENS))?,
+            to_u32(rows.div_ceil(tile_tokens))?,
             1,
         ];
-        self.launch_shared(
-            function,
-            [grid, [THREADS, 1, 1]],
-            super::nvfp4_prefill_schedule::SHARED_BYTES,
-            args,
-        )?;
+        self.launch_shared(function, [grid, [THREADS, 1, 1]], shared_bytes, args)?;
         Ok(true)
     }
 }

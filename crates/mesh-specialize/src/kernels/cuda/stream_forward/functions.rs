@@ -54,6 +54,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_swiglu_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_swiglu_prefill_schedule: super::nvfp4_swiglu_prefill::Schedule,
     pub(super) nvfp4_linear_add_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) nvfp4_a4_tile: super::nvfp4_a4_tile::Kernels<'m, 'ctx>,
     pub(super) fp8_swiglu_prefill: Option<Function<'m, 'ctx>>,
     pub(super) fp8_swiglu_prefill_schedule: super::fp8_swiglu_prefill::Schedule,
     pub(super) nvfp4_linear_add_prefill_schedule: super::nvfp4_linear_add_prefill::Schedule,
@@ -408,12 +409,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             kernel => Some(get(kernel)?),
         };
         let a4_shared = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
-            if !enabled {
-                return Ok(None);
-            }
-            let function = get(name)?;
-            function.set_max_dynamic_shared(super::nvfp4_prefill_schedule::SHARED_BYTES)?;
-            Ok(Some(function))
+            let shared = super::nvfp4_prefill_schedule::SHARED_BYTES;
+            (enabled.then(|| get(name)).transpose()?)
+                .map(|f| f.set_max_dynamic_shared(shared).map(|()| f))
+                .transpose()
         };
         let nvfp4_prefill_schedule = super::nvfp4_prefill_schedule::current()?;
         let nvfp4_a4_prefill = a4_shared(
@@ -430,6 +429,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_linear_add_prefill_schedule == super::nvfp4_linear_add_prefill::Schedule::Ninfer,
             super::nvfp4_linear_add_prefill::KERNEL,
         )?;
+        let a4_enabled = [nvfp4_a4_prefill.is_some(), nvfp4_linear_add_prefill.is_some()];
+        let nvfp4_a4_tile = super::nvfp4_a4_tile::resolve(get, a4_enabled)?;
         let (fp8_swiglu_prefill_schedule, fp8_swiglu_prefill) =
             super::fp8_swiglu_prefill::resolve(get)?;
         let (conv_prefill_schedule, conv_prefill) = super::conv_prefill::resolve(get)?;
@@ -507,6 +508,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_swiglu_prefill,
             nvfp4_swiglu_prefill_schedule,
             nvfp4_linear_add_prefill,
+            nvfp4_a4_tile,
             nvfp4_linear_add_prefill_schedule,
             fp8_swiglu_prefill,
             fp8_swiglu_prefill_schedule,

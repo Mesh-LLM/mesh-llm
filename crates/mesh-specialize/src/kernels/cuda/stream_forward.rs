@@ -46,6 +46,7 @@ mod nvfp4_prefill_schedule;
 mod nvfp4_quantize_schedule;
 mod nvfp4_swiglu_a16;
 mod fp8_swiglu_prefill;
+mod nvfp4_a4_tile;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
 mod ops;
@@ -349,6 +350,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             ],
             "verify_logits_enabled": self.verify_logits.is_some(),
         });
+        report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
         report["nvfp4_quantize"] = json!({
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),
             "env": nvfp4_quantize_schedule::ENV,

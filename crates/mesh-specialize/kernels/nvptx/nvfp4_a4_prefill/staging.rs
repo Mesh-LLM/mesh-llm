@@ -2,11 +2,35 @@
 // Derived from NInfer contributors' nvfp4_a4_mma.cuh at
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d.
 // Modification notice: cooperative Rust cp.async staging, unswizzled global
-// scale planes, guarded M tails, and one dynamic shared window.
+// scale planes, guarded M tails, and one dynamic shared window. The stage layout
+// is parameterized by the CTA token tile (256 tokens, or the 128-token variant).
 use core::arch::{asm, global_asm};
 
 global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_shared[];");
-pub(crate) const STAGE_BYTES: u32 = 27648;
+
+// Stage layout for a `tokens`-row activation tile and 128 weight rows, K128 deep:
+// A codes (tokens * 64 B), W codes (8192 B), A scales (tokens * 8 B), W scales (1024 B).
+/// Byte offset of the weight codes inside a stage.
+pub(crate) const fn weight_code_offset(tokens: u32) -> u32 {
+    tokens * 64
+}
+
+/// Byte offset of the activation scales inside a stage.
+pub(crate) const fn activation_scale_offset(tokens: u32) -> u32 {
+    tokens * 64 + 8192
+}
+
+/// Byte offset of the weight scales inside a stage.
+pub(crate) const fn weight_scale_offset(tokens: u32) -> u32 {
+    tokens * 72 + 8192
+}
+
+/// Bytes of one pipeline stage (27,648 for 256 tokens, 18,432 for 128).
+pub(crate) const fn stage_bytes(tokens: u32) -> u32 {
+    tokens * 72 + 9216
+}
+
+pub(crate) const STAGE_BYTES: u32 = stage_bytes(256);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Inputs {
@@ -72,14 +96,16 @@ pub(crate) unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8,
     }
 }
 
-/// Publish one stage. Caller proves slot retirement and tile < K/128.
+/// Publish one stage of a `tokens`-row activation tile (256 or 128). Caller proves
+/// slot retirement and tile < K/128; `tokens` is a multiple of 64 and at most 256.
 #[inline(always)]
-pub(crate) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
-    // 1536 distinct vector chunks: A 0..16384 and W 16384..24576.
+pub(crate) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+    // `tokens * 4` A chunks, then 512 W chunks (1536 total for 256 tokens).
+    let activation_chunks = tokens * 4;
     let mut task = thread;
-    while task < 1536 {
-        let activation = task < 1024;
-        let local = if activation { task } else { task - 1024 };
+    while task < activation_chunks + 512 {
+        let activation = task < activation_chunks;
+        let local = if activation { task } else { task - activation_chunks };
         let row = local / 4;
         let segment = local % 4;
         let global_row = if activation { p.row + row } else { p.column + row };
@@ -89,7 +115,7 @@ pub(crate) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
             // SAFETY: Admitted full N/K tiles and the M guard bound this 16B chunk.
             unsafe { source_base.add((global_row * (p.k / 2) + tile * 64 + segment * 16) as usize) }
         } else { source_base };
-        let destination = base + if activation { 0 } else { 16384 }
+        let destination = base + if activation { 0 } else { weight_code_offset(tokens) }
             + row * 64 + (segment ^ (row & 3)) * 16;
         // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
         unsafe { copy::<16>(destination, source, valid) };
@@ -97,9 +123,9 @@ pub(crate) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
     }
     // Eight consecutive K16 scales per row, with no persistent scale repack.
     let mut task = thread;
-    while task < 384 {
-        let activation = task < 256;
-        let row = if activation { task } else { task - 256 };
+    while task < tokens + 128 {
+        let activation = task < tokens;
+        let row = if activation { task } else { task - tokens };
         let global_row = if activation { p.row + row } else { p.column + row };
         let valid = !activation || global_row < p.m;
         let source_base = if activation { p.sa } else { p.sw };
@@ -107,7 +133,9 @@ pub(crate) unsafe fn issue(p: Inputs, [tile, thread, base]: [u32; 3]) {
             // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
             unsafe { source_base.add((global_row * (p.k / 16) + tile * 8) as usize) }
         } else { source_base };
-        let destination = base + if activation { 24576 } else { 26624 } + row * 8;
+        let destination = base
+            + if activation { activation_scale_offset(tokens) } else { weight_scale_offset(tokens) }
+            + row * 8;
         // SAFETY: Each producer owns one disjoint aligned scale word pair.
         unsafe { copy::<8>(destination, source, valid) };
         task += 256;

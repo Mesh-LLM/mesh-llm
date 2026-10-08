@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from NInfer contributors at e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d:
 // src/ops/linear/nvfp4/{nvfp4_a4_mma.cuh,nvfp4_a4_tma.cuh,nvfp4_schedule.cuh}.
-// Modification notice: Rust NVPTX 256x128x128, three-stage port. Cooperative
-// cp.async replaces tensor maps and warp specialization; row-major global scales
-// replace M128/tiled scales. Preserve the runtime quantizer and raw FP32 output.
-// Constant-index accumulator expansion deliberately avoids runtime array indexing.
+// Modification notice: Rust NVPTX 256x128x128, three-stage port, plus a 128-token
+// (T128R128, 128x128x128) variant that shares one mainloop generic over the token
+// tile. Cooperative cp.async replaces tensor maps and warp specialization; row-major
+// global scales replace M128/tiled scales. Preserve the runtime quantizer and raw FP32
+// output. Constant-index accumulator expansion deliberately avoids runtime array indexing.
 use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
 use core::arch::asm;
 #[path = "nvfp4_a4_prefill/staging.rs"]
@@ -12,6 +13,10 @@ pub(crate) mod staging;
 
 pub(crate) type Acc = (f32, f32, f32, f32);
 pub(crate) const ZERO: Acc = (0.0, 0.0, 0.0, 0.0);
+
+/// Dynamic shared bytes of the 128-token variant: three 18,432-byte stages.
+pub const SHARED_BYTES_T128: u32 = 3 * staging::stage_bytes(128);
+const _: () = assert!(SHARED_BYTES_T128 == 55_296 && SHARED_BYTES_T128 <= 99 * 1024);
 
 #[inline(always)]
 fn word(address: u32) -> u32 {
@@ -36,12 +41,14 @@ pub(crate) struct Fragment {
     scale: u32,
 }
 
+/// Load one warp-row activation fragment from a stage of a `TOKENS`-row tile.
 #[inline(always)]
-pub(crate) fn activation(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
+pub(crate) fn activation_for<const TOKENS: u32>(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
     let byte = half * 32 + (lane & 3) * 4;
+    let scales = base + staging::activation_scale_offset(TOKENS);
     let scale = match lane & 3 {
-        0 => word(base + 24576 + row * 8 + half * 4),
-        1 => word(base + 24576 + (row + 8) * 8 + half * 4),
+        0 => word(scales + row * 8 + half * 4),
+        1 => word(scales + (row + 8) * 8 + half * 4),
         _ => 0,
     };
     Fragment {
@@ -53,15 +60,37 @@ pub(crate) fn activation(base: u32, [row, lane, half]: [u32; 3]) -> Fragment {
     }
 }
 
+/// Block-scaled MMA of one activation fragment against one 8-column weight group.
 #[inline(always)]
-pub(crate) fn accumulate(a: Fragment, [address, column, lane, half]: [u32; 4], acc: Acc) -> Acc {
+pub(crate) fn accumulate_for<const TOKENS: u32>(
+    a: Fragment, [address, column, lane, half]: [u32; 4], acc: Acc,
+) -> Acc {
     let byte = half * 32 + (lane & 3) * 4;
+    let weights = address + staging::weight_code_offset(TOKENS);
     let scale = if lane & 3 == 0 {
-        word(address + 26624 + column * 8 + half * 4)
+        word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4)
     } else { 0 };
     mma_nvfp4(a.codes[0], a.codes[1], a.codes[2], a.codes[3],
-        word(code_address(address + 16384, column, byte)),
-        word(code_address(address + 16384, column, byte + 16)), a.scale, scale, acc)
+        word(code_address(weights, column, byte)),
+        word(code_address(weights, column, byte + 16)), a.scale, scale, acc)
+}
+
+/// 256-token-tile form of `activation_for`, used by the SwiGLU kernel.
+#[inline(always)]
+pub(crate) fn activation(base: u32, args: [u32; 3]) -> Fragment {
+    activation_for::<256>(base, args)
+}
+
+/// 256-token-tile form of `accumulate_for`, used by the SwiGLU kernel.
+#[inline(always)]
+pub(crate) fn accumulate(a: Fragment, args: [u32; 4], acc: Acc) -> Acc {
+    accumulate_for::<256>(a, args, acc)
+}
+
+/// CTA-local token row of this lane's first fragment row (four warps along tokens).
+#[inline(always)]
+pub(crate) fn token_row<const TOKENS: u32>(thread: u32) -> u32 {
+    ((thread / 32) / 2) * (TOKENS / 4) + (thread & 31) / 4
 }
 
 #[derive(Clone, Copy)]
@@ -106,12 +135,12 @@ macro_rules! columns {
 }
 macro_rules! update {
     ($acc:ident, $a:ident, $base:ident, $col:ident, $lane:ident, $half:ident, $r:literal, $c:literal) => {
-        $acc[$r][$c] = accumulate($a, [$base, $col + $c * 8, $lane, $half], $acc[$r][$c]);
+        $acc[$r][$c] = accumulate_for::<TOKENS>($a, [$base, $col + $c * 8, $lane, $half], $acc[$r][$c]);
     };
 }
 macro_rules! row {
     ($acc:ident, $base:ident, $rm:ident, $cn:ident, $lane:ident, $half:ident, $r:literal) => {
-        let a = activation($base, [$rm + $r * 16, $lane, $half]);
+        let a = activation_for::<TOKENS>($base, [$rm + $r * 16, $lane, $half]);
         columns!(update, $acc, a, $base, $cn, $lane, $half, $r);
     };
 }
@@ -120,6 +149,76 @@ macro_rules! write {
         // SAFETY: Each literal tile and lane owns four distinct guarded outputs.
         unsafe { store($output, [$rm + $r * 16, $cn + $c * 8], $acc[$r][$c]) };
     };
+}
+
+/// Three-stage K128 mainloop of a `TOKENS` x 128 CTA tile: four warps along tokens
+/// times two along columns, each owning `TOKENS / 4` tokens x 64 columns as `ROWS`
+/// (= `TOKENS / 64`) fragment rows. Per-element K order is tile, half, independent of
+/// `TOKENS`. Ends after `staging::drain`; returns this thread's accumulators.
+///
+/// # Safety
+/// Every thread of the 256-thread CTA calls this uniformly; K is a multiple of 256
+/// and at least 384; `shared` is a dynamic window of three `stage_bytes(TOKENS)`
+/// stages; `inputs` satisfies the staging contract with `inputs.row` tile-aligned.
+#[inline(always)]
+pub(crate) unsafe fn mainloop<const TOKENS: u32, const ROWS: usize>(
+    inputs: staging::Inputs, thread: u32, shared: u32,
+) -> [[Acc; 8]; ROWS] {
+    const { assert!(ROWS as u32 * 64 == TOKENS) };
+    let stage = staging::stage_bytes(TOKENS);
+    let lane = thread & 31;
+    let rm = token_row::<TOKENS>(thread);
+    let cn = ((thread / 32) % 2) * 64 + lane / 4;
+    let mut acc = [[ZERO; 8]; ROWS];
+    // SAFETY: Admitted K contains at least three K128 tiles; slots have no readers.
+    unsafe {
+        staging::issue(inputs, TOKENS, [0, thread, shared]);
+        staging::issue(inputs, TOKENS, [1, thread, shared + stage]);
+        staging::issue(inputs, TOKENS, [2, thread, shared + 2 * stage]);
+    }
+    for tile in 0..inputs.k / 128 {
+        staging::wait();
+        let base = shared + (tile % 3) * stage;
+        for half in 0..2 {
+            row!(acc, base, rm, cn, lane, half, 0);
+            row!(acc, base, rm, cn, lane, half, 1);
+            if ROWS > 2 {
+                row!(acc, base, rm, cn, lane, half, 2);
+                row!(acc, base, rm, cn, lane, half, 3);
+            }
+        }
+        staging::barrier();
+        if tile + 3 < inputs.k / 128 {
+            // SAFETY: All readers retired; refill only the just-consumed slot.
+            unsafe { staging::issue(inputs, TOKENS, [tile + 3, thread, base]) };
+        } else {
+            // Keep three groups in flight, including empty tail groups, so wait2
+            // always completes the oldest real stage, even during pipeline drain.
+            staging::commit();
+        }
+    }
+    staging::drain();
+    acc
+}
+
+/// Mainloop plus the guarded scaled-output epilogue for one CTA tile.
+///
+/// # Safety
+/// The entry contracts of `nvfp4_a4_prefill` and `nvfp4_a4_prefill_t128` hold.
+#[inline(always)]
+unsafe fn run<const TOKENS: u32, const ROWS: usize>(
+    inputs: staging::Inputs, output: Output, [thread, shared]: [u32; 2],
+) {
+    // SAFETY: Forward the entry's uniform-call, K and shared-window contracts.
+    let acc = unsafe { mainloop::<TOKENS, ROWS>(inputs, thread, shared) };
+    let rm = inputs.row + token_row::<TOKENS>(thread);
+    let cn = inputs.column + ((thread / 32) % 2) * 64 + ((thread & 31) & 3) * 2;
+    columns!(write, acc, output, rm, cn, 0);
+    columns!(write, acc, output, rm, cn, 1);
+    if ROWS > 2 {
+        columns!(write, acc, output, rm, cn, 2);
+        columns!(write, acc, output, rm, cn, 3);
+    }
 }
 
 /// Cooperative-load adaptation of NInfer's 256x128x128 three-stage A4 GEMM.
@@ -141,42 +240,35 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_prefill(
     let (thread, tile_n, tile_m, shared) = staging::coordinates();
     let inputs = staging::Inputs { a, w, sa, sw, m, k,
         row: tile_m * 256, column: tile_n * 128 };
-    let lane = thread & 31;
-    let warp = thread / 32;
-    let rm = (warp / 2) * 64 + lane / 4;
-    let cn = (warp % 2) * 64 + lane / 4;
-    let mut acc = [[ZERO; 8]; 4];
-    // SAFETY: Admitted K contains at least three K128 tiles; slots have no readers.
-    unsafe {
-        staging::issue(inputs, [0, thread, shared]);
-        staging::issue(inputs, [1, thread, shared + staging::STAGE_BYTES]);
-        staging::issue(inputs, [2, thread, shared + 2 * staging::STAGE_BYTES]);
-    }
-    for tile in 0..k / 128 {
-        staging::wait();
-        let base = shared + (tile % 3) * staging::STAGE_BYTES;
-        for half in 0..2 {
-            row!(acc, base, rm, cn, lane, half, 0);
-            row!(acc, base, rm, cn, lane, half, 1);
-            row!(acc, base, rm, cn, lane, half, 2);
-            row!(acc, base, rm, cn, lane, half, 3);
-        }
-        staging::barrier();
-        if tile + 3 < k / 128 {
-            // SAFETY: All readers retired; refill only the just-consumed slot.
-            unsafe { staging::issue(inputs, [tile + 3, thread, base]) };
-        } else {
-            // Keep three groups in flight, including empty tail groups, so wait2
-            // always completes the oldest real stage, even during pipeline drain.
-            staging::commit();
-        }
-    }
-    staging::drain();
     let output = Output { bf16: out, raw, shape: [m, n], factor: global_factor };
-    let rm = inputs.row + rm;
-    let cn = inputs.column + (warp % 2) * 64 + (lane & 3) * 2;
-    columns!(write, acc, output, rm, cn, 0);
-    columns!(write, acc, output, rm, cn, 1);
-    columns!(write, acc, output, rm, cn, 2);
-    columns!(write, acc, output, rm, cn, 3);
+    // SAFETY: The contract above covers every `run` requirement.
+    unsafe { run::<256, 4>(inputs, output, [thread, shared]) };
+}
+
+/// 128-token-tile form of `nvfp4_a4_prefill` (NInfer T128R128): identical arguments,
+/// arithmetic and per-element results; only the CTA/warp partition differs (four warps
+/// along tokens x two along columns, each 32 tokens x 64 columns).
+///
+/// # Safety
+/// SM120a. Grid `[n/128, ceil(m/128), 1]`, block `[256,1,1]`, dynamic shared
+/// 55,296 bytes (`SHARED_BYTES_T128`) with the function's dynamic shared limit raised
+/// before launch. Returns without work (CTA-uniform) when `m == 0`, `n % 128 != 0`,
+/// `k % 256 != 0` or `k < 384`. Otherwise operand layouts, alignments, disjointness
+/// and numeric-cast bounds are those of `nvfp4_a4_prefill`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_prefill_t128(
+    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+    out: *mut u16, raw: *mut f32, m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    let (thread, tile_n, tile_m, shared) = staging::coordinates();
+    // Uniform across the CTA, so no thread skips a later barrier.
+    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 128 >= n || tile_m * 128 >= m {
+        return;
+    }
+    let inputs = staging::Inputs { a, w, sa, sw, m, k,
+        row: tile_m * 128, column: tile_n * 128 };
+    let output = Output { bf16: out, raw, shape: [m, n], factor: global_factor };
+    // SAFETY: The contract above covers every `run` requirement.
+    unsafe { run::<128, 2>(inputs, output, [thread, shared]) };
 }
