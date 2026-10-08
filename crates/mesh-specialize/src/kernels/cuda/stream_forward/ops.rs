@@ -461,17 +461,11 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             s.effective != 0,
             "NVFP4 projection lacks an effective-scale slot"
         );
-        let groups = rows * w.width / 16;
-        let quantize = Args::new()
-            .ptrs(&[input, s.codes, s.scales, s.effective])
-            .u32(to_u32(rows)?)
-            .u32(to_u32(w.width)?)
-            .f32(input_scale);
-        self.launch(
-            &self.kernels.nvfp4_quantize,
-            [to_u32(groups)?, 1, 1],
-            [32, 1, 1],
-            quantize,
+        self.nvfp4_quantize(
+            [input, s.codes, s.scales, s.effective],
+            rows,
+            w.width,
+            input_scale,
         )?;
         let (decode, mut tile_rows, mut tile_columns, mut threads) = nvfp4_schedule(rows);
         let mut shared_bytes = 0;

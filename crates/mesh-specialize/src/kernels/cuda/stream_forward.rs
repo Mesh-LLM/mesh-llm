@@ -43,6 +43,7 @@ mod kv_fp8;
 mod layers;
 mod max_rows;
 mod nvfp4_prefill_schedule;
+mod nvfp4_quantize_schedule;
 mod nvfp4_swiglu_a16;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
@@ -345,6 +346,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes",
             ],
             "verify_logits_enabled": self.verify_logits.is_some(),
+        });
+        report["nvfp4_quantize"] = json!({
+            "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),
+            "env": nvfp4_quantize_schedule::ENV,
+            "ninfer_kernel": self.kernels.nvfp4_quantize.ninfer.as_ref().map(|_| nvfp4_quantize_schedule::KERNEL),
         });
         report["nvfp4_swiglu_prefill"] = json!({
             "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),

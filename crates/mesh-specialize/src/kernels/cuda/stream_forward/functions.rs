@@ -3,7 +3,7 @@
 use super::super::driver::{Function, Module};
 use super::{
     fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer,
-    gdn_fusion_schedule, head_schedule, verify_schedule::Verify,
+    gdn_fusion_schedule, head_schedule, nvfp4_quantize_schedule, verify_schedule::Verify,
 };
 use crate::kernels::{
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
@@ -41,7 +41,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_linear_exact4: Function<'m, 'ctx>,
     pub(super) fp8_verify_exact: Function<'m, 'ctx>,
     pub(super) fp8_prefill_exact: Function<'m, 'ctx>,
-    pub(super) nvfp4_quantize: Function<'m, 'ctx>,
+    pub(super) nvfp4_quantize: nvfp4_quantize_schedule::Kernels<'m, 'ctx>,
     pub(super) nvfp4_decode_exact: Function<'m, 'ctx>,
     nvfp4_swiglu_a16: Option<Function<'m, 'ctx>>,
     nvfp4_swiglu_schedule: nvfp4_swiglu_schedule::Schedule,
@@ -496,7 +496,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_linear_exact4: get("fp8_linear_exact4")?,
             fp8_verify_exact: get("fp8_verify_exact")?,
             fp8_prefill_exact: get("fp8_prefill_exact")?,
-            nvfp4_quantize: get("nvfp4_quantize_bf16")?,
+            nvfp4_quantize: nvfp4_quantize_schedule::Kernels::resolve(module)?,
             nvfp4_decode_exact: get(crate::kernels::nvfp4_decode_schedule::current()?.kernel())?,
             nvfp4_swiglu_a16,
             nvfp4_swiglu_schedule,

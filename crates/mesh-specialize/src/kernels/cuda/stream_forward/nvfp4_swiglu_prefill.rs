@@ -112,16 +112,11 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let g = &s.gate;
-        let quantize = Args::new()
-            .ptrs(&[input, g.codes, g.scales, g.effective])
-            .u32(to_u32(rows)?)
-            .u32(to_u32(w.gate.width)?)
-            .f32(input_scale);
-        self.launch(
-            &self.kernels.nvfp4_quantize,
-            [to_u32(rows * w.gate.width / 16)?, 1, 1],
-            [32, 1, 1],
-            quantize,
+        self.nvfp4_quantize(
+            [input, g.codes, g.scales, g.effective],
+            rows,
+            w.gate.width,
+            input_scale,
         )?;
         let args = Args::new()
             .ptrs(&[

@@ -133,6 +133,7 @@ pub unsafe extern "ptx-kernel" fn probe_nvfp4_mma(
 }
 
 mod nvfp4_quantize;
+mod nvfp4_quantize_ninfer;
 
 mod nvfp4_decode;
 mod nvfp4_decode_exact;
