@@ -83,10 +83,10 @@ pub(in crate::kernels) fn run(
     let speculation_mode = speculation_selector::current()?;
     let execution = Execution::current()?;
     speculation::admit(speculation_mode, execution)?;
-    let profile_prefill = stream_profile::enabled()?;
+    let profile_phase = stream_profile::current()?;
     ensure!(
-        !profile_prefill || matches!(speculation_mode, Mode::Off),
-        "stream prefill profile does not cover speculation"
+        !profile_phase.is_on() || matches!(speculation_mode, Mode::Off),
+        "stream profile does not cover speculation"
     );
     let context = Context::new(device)?;
     let info = context.info();
@@ -109,7 +109,7 @@ pub(in crate::kernels) fn run(
 
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     memory.record(&context, "after_weights_loaded", None, None)?;
-    let mut prefill_profile = Value::Null;
+    let mut profile = Value::Null;
     let (execution_report, warmup, repetitions) = match speculation_mode {
         Mode::Off => {
             let model = Model::new(&weights, config)?;
@@ -143,8 +143,9 @@ pub(in crate::kernels) fn run(
                 )?);
             }
 
-            if profile_prefill {
-                prefill_profile = stream_profile::prefill(
+            if profile_phase.is_on() {
+                profile = stream_profile::run(
+                    profile_phase,
                     &context,
                     &module,
                     &runner,
@@ -182,6 +183,10 @@ pub(in crate::kernels) fn run(
         .checked_add(config.state_layout.bytes)
         .context("persistent allocation byte count overflows u64")?;
 
+    let (prefill_profile, decode_profile) = match profile_phase {
+        stream_profile::Phase::Decode => (Value::Null, profile),
+        _ => (profile, Value::Null),
+    };
     Ok(json!({
         "schema_version": 1,
         "kind": "resident-model-fixed-token-benchmark",
@@ -231,6 +236,7 @@ pub(in crate::kernels) fn run(
         },
         "requested_final_cursor_past": final_cursor,
         "stream_prefill_profile": prefill_profile,
+        "stream_decode_profile": decode_profile,
     }))
 }
 
