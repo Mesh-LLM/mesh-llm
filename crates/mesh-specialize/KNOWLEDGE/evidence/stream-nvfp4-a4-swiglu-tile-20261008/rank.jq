@@ -1,0 +1,1 @@
+.stream_prefill_profile.kernels as $k | "launches \($k.launch_count) total_ms \($k.total_gpu_ms)", ($k.groups[:12][] | "| `\(.kernel)` | \(.grid|tostring) | \(.count) | \(.total_gpu_ms*10|round/10) | \((.total_gpu_ms / $k.total_gpu_ms*1000|round)/10)% |")
