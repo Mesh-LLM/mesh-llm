@@ -1,29 +1,39 @@
 //! Process-fixed selector for the stream output-head projection.
 //!
-//! `mma` is the default, matching NInfer's decode head. `gemv` runs the head
-//! through the ordinary FP8 projection path (the `fp8_a16_decode` GEMV under the
-//! A16 decode schedule). `mma` launches `fp8_a16_head_mma`, a port of NInfer's FP8 A16 sliced-K Tensor Core schedule
-//! for [248320, 5120] at T=1 (e31bc99, `shapes/n248320_k5120.cu`, `launch_tile<8>`).
-//! It sums the dot product in a different order (BF16 MMA fragments, a 16-way
-//! in-CTA split-K reduction), so its logits are not bit-identical to the GEMV.
-//! Projections outside its fixed shape, alignment or single-row admission keep
-//! the ordinary path.
+//! `batched` is the default, matching NInfer's decode and target-verify heads.
+//! `mma` keeps the per-row verify head, and `gemv` runs the head through the
+//! ordinary FP8 projection path (the `fp8_a16_decode` GEMV under the A16 decode
+//! schedule). `mma` launches `fp8_a16_head_mma`, a port of NInfer's FP8 A16
+//! sliced-K Tensor Core schedule for [248320, 5120] at T=1 (e31bc99,
+//! `shapes/n248320_k5120.cu`, `launch_tile<8>`). It sums the dot product in a
+//! different order (BF16 MMA fragments, a 16-way in-CTA split-K reduction), so
+//! its logits are not bit-identical to the GEMV. `batched` uses the same kernel
+//! for one row and `fp8_a16_head_mma_rows` for 2..=8 rows: one launch projects
+//! every verify row, as NInfer's `target_verify_batch` does (d44ab584,
+//! `execution/text.cpp`). Each row keeps the single-row arithmetic, because the
+//! MMA B columns are independent tokens of the same 8-token tile.
+//! Projections outside the fixed shape, alignment or row admission keep the
+//! ordinary path.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_HEAD_SCHEDULE";
 pub(super) const MMA_KERNEL: &str = "fp8_a16_head_mma";
+pub(super) const ROWS_KERNEL: &str = "fp8_a16_head_mma_rows";
 /// Output rows and K compiled into the kernel.
 pub(super) const CHANNELS: usize = 248_320;
 pub(super) const WIDTH: usize = 5120;
 /// `Fp8A16SlicedKMmaSchedule<16, 8, 1>`: 16 rows per CTA, 16 K warps.
 pub(super) const ROWS_PER_BLOCK: usize = 16;
 pub(super) const THREADS: u32 = 512;
+/// Tokens in one MMA B tile; the most rows `fp8_a16_head_mma_rows` projects.
+pub(super) const MAX_ROWS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Schedule {
     Gemv,
     Mma,
+    Batched,
 }
 
 /// Device addresses the kernel's vector copies and element stores depend on.
@@ -41,23 +51,36 @@ impl Schedule {
         match self {
             Self::Gemv => "gemv",
             Self::Mma => "mma",
+            Self::Batched => "batched",
         }
     }
 
-    /// Whether this process resolves the MMA kernel at all.
+    /// Whether this process resolves the MMA kernels at all.
     pub(super) fn is_mma(self) -> bool {
         match self {
             Self::Gemv => false,
-            Self::Mma => true,
+            Self::Mma | Self::Batched => true,
         }
     }
 
-    /// Whether the MMA kernel admits this head projection. `cp.async` copies need
-    /// 16-byte aligned input and weight bases; outputs and scales need element
-    /// alignment.
+    /// Whether the verify head projects all rows in one launch.
+    pub(super) fn is_batched(self) -> bool {
+        match self {
+            Self::Gemv | Self::Mma => false,
+            Self::Batched => true,
+        }
+    }
+
+    /// Whether an MMA kernel admits this head projection. `cp.async` copies
+    /// need 16-byte aligned input and weight bases; outputs and scales need
+    /// element alignment.
     pub(super) fn admits(self, [rows, width, channels]: [usize; 3], p: Pointers) -> bool {
-        self.is_mma()
-            && rows == 1
+        let rows_admitted = match self {
+            Self::Gemv => false,
+            Self::Mma => rows == 1,
+            Self::Batched => (1..=MAX_ROWS).contains(&rows),
+        };
+        rows_admitted
             && width == WIDTH
             && channels == CHANNELS
             && p.input.is_multiple_of(16)
@@ -71,8 +94,9 @@ impl Schedule {
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
         Some("gemv") => Ok(Schedule::Gemv),
-        None | Some("mma") => Ok(Schedule::Mma),
-        Some(other) => bail!("{ENV} must be gemv or mma (found {other:?})"),
+        Some("mma") => Ok(Schedule::Mma),
+        None | Some("batched") => Ok(Schedule::Batched),
+        Some(other) => bail!("{ENV} must be gemv, mma or batched (found {other:?})"),
     }
 }
 
@@ -88,9 +112,20 @@ pub(super) fn current() -> Result<Schedule> {
     }
 }
 
+/// The schedule plus the single-row and multi-row kernel handles it needs:
+/// `mma` resolves the single-row kernel, `batched` resolves both.
+pub(super) fn resolve<T>(
+    get: impl Fn(&str) -> Result<T>,
+) -> Result<(Schedule, Option<T>, Option<T>)> {
+    let schedule = current()?;
+    let single = schedule.is_mma().then(|| get(MMA_KERNEL)).transpose()?;
+    let rows = schedule.is_batched().then(|| get(ROWS_KERNEL)).transpose()?;
+    Ok((schedule, single, rows))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CHANNELS, Pointers, Schedule, WIDTH, parse};
+    use super::{CHANNELS, MAX_ROWS, Pointers, Schedule, WIDTH, parse};
 
     const ALIGNED: Pointers = Pointers {
         input: 0x1000,
@@ -101,18 +136,18 @@ mod tests {
     };
 
     #[test]
-    fn defaults_to_mma_and_parses_gemv() {
-        assert_eq!(parse(None).unwrap(), Schedule::Mma);
+    fn defaults_to_batched_and_parses_every_schedule() {
+        assert_eq!(parse(None).unwrap(), Schedule::Batched);
         assert_eq!(parse(Some("gemv")).unwrap(), Schedule::Gemv);
         assert_eq!(parse(Some("mma")).unwrap(), Schedule::Mma);
-        for schedule in [Schedule::Gemv, Schedule::Mma] {
+        for schedule in [Schedule::Gemv, Schedule::Mma, Schedule::Batched] {
             assert_eq!(parse(Some(schedule.name())).unwrap(), schedule);
         }
     }
 
     #[test]
     fn rejects_empty_and_unknown_values() {
-        for junk in ["", "MMA", "mma ", "a16", "sliced-k", "1", "GEMV"] {
+        for junk in ["", "MMA", "mma ", "a16", "sliced-k", "1", "GEMV", "Batched"] {
             assert!(parse(Some(junk)).is_err(), "{junk:?}");
         }
     }
@@ -121,28 +156,41 @@ mod tests {
     fn gemv_never_admits_the_mma_kernel() {
         assert!(!Schedule::Gemv.admits([1, WIDTH, CHANNELS], ALIGNED));
         assert!(Schedule::Mma.admits([1, WIDTH, CHANNELS], ALIGNED));
+        assert!(Schedule::Batched.admits([1, WIDTH, CHANNELS], ALIGNED));
     }
 
     #[test]
-    fn mma_rejects_other_shapes_rows_and_misaligned_copies() {
-        let mma = Schedule::Mma;
-        assert!(!mma.admits([2, WIDTH, CHANNELS], ALIGNED));
-        assert!(!mma.admits([1, 4096, CHANNELS], ALIGNED));
-        assert!(!mma.admits([1, WIDTH, CHANNELS - 16], ALIGNED));
-        let input = Pointers {
-            input: 0x1008,
-            ..ALIGNED
-        };
-        let weight = Pointers {
-            weight: 0x2008,
-            ..ALIGNED
-        };
-        let raw = Pointers {
-            raw: 0x5002,
-            ..ALIGNED
-        };
-        for pointers in [input, weight, raw] {
-            assert!(!mma.admits([1, WIDTH, CHANNELS], pointers));
+    fn only_batched_admits_several_rows() {
+        assert!(!Schedule::Mma.admits([2, WIDTH, CHANNELS], ALIGNED));
+        for rows in 2..=MAX_ROWS {
+            assert!(Schedule::Batched.admits([rows, WIDTH, CHANNELS], ALIGNED));
+        }
+        assert!(!Schedule::Batched.admits([0, WIDTH, CHANNELS], ALIGNED));
+        assert!(!Schedule::Batched.admits([MAX_ROWS + 1, WIDTH, CHANNELS], ALIGNED));
+        assert!(Schedule::Batched.is_batched());
+        assert!(!Schedule::Mma.is_batched());
+    }
+
+    #[test]
+    fn mma_rejects_other_shapes_and_misaligned_copies() {
+        for mma in [Schedule::Mma, Schedule::Batched] {
+            assert!(!mma.admits([1, 4096, CHANNELS], ALIGNED));
+            assert!(!mma.admits([1, WIDTH, CHANNELS - 16], ALIGNED));
+            let input = Pointers {
+                input: 0x1008,
+                ..ALIGNED
+            };
+            let weight = Pointers {
+                weight: 0x2008,
+                ..ALIGNED
+            };
+            let raw = Pointers {
+                raw: 0x5002,
+                ..ALIGNED
+            };
+            for pointers in [input, weight, raw] {
+                assert!(!mma.admits([1, WIDTH, CHANNELS], pointers));
+            }
         }
     }
 }

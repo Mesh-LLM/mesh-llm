@@ -29,6 +29,7 @@ pub(super) struct Functions<'m, 'ctx> {
     fp8_residual_schedule: fp8_residual_schedule::Schedule,
     fp8_linear_add_selected: Cell<usize>,
     head_mma: Option<Function<'m, 'ctx>>,
+    head_rows: Option<Function<'m, 'ctx>>,
     head_schedule: head_schedule::Schedule,
     head_mma_selected: Cell<usize>,
     gdn_norm_gating: Option<Function<'m, 'ctx>>,
@@ -189,8 +190,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("fp8 linear-add handle was not resolved")
     }
 
-    /// The sliced-K MMA head kernel when the `mma` head schedule admits this
-    /// projection. Only admitted launches are counted.
+    /// The sliced-K MMA head kernel when the head schedule admits this
+    /// projection: `fp8_a16_head_mma` for one row, `fp8_a16_head_mma_rows`
+    /// (which takes a trailing `tokens` argument) for several. Only admitted
+    /// launches are counted.
     pub(super) fn head_mma(
         &self,
         shape: [usize; 3],
@@ -199,10 +202,18 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         if !self.head_schedule.admits(shape, pointers) {
             return None;
         }
-        let function = self.head_mma.as_ref()?;
+        let function = if shape[0] == 1 {
+            self.head_mma.as_ref()?
+        } else {
+            self.head_rows.as_ref()?
+        };
         self.head_mma_selected
             .set(self.head_mma_selected.get().saturating_add(1));
         Some(function)
+    }
+
+    pub(super) fn head_batched(&self) -> bool {
+        self.head_schedule.is_batched() && self.head_rows.is_some()
     }
 
     pub(super) fn head_report(&self) -> serde_json::Value {
@@ -210,10 +221,12 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "requested": self.head_schedule.name(),
             "env": head_schedule::ENV,
             "kernel": head_schedule::MMA_KERNEL,
-            "scope": "stream output head, M=1, N248320/K5120 FP8 with 16-byte aligned input and weight; otherwise the ordinary FP8 projection",
+            "rows_kernel": head_schedule::ROWS_KERNEL,
+            "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_mma": self.head_mma_selected.get(),
             "handle_resolved": self.head_mma.is_some(),
+            "rows_handle_resolved": self.head_rows.is_some(),
         })
     }
 
@@ -369,11 +382,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .is_fused()
             .then(|| get(fp8_residual_schedule::KERNEL))
             .transpose()?;
-        let head_schedule = head_schedule::current()?;
-        let head_mma = head_schedule
-            .is_mma()
-            .then(|| get(head_schedule::MMA_KERNEL))
-            .transpose()?;
+        let (head_schedule, head_mma, head_rows) = head_schedule::resolve(get)?;
         let gdn_fusion_schedule = gdn_fusion_schedule::current()?;
         let gdn_norm_gating = gdn_fusion_schedule
             .is_ninfer()
@@ -476,6 +485,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
             head_mma,
+            head_rows,
             head_schedule,
             head_mma_selected: Cell::new(0),
             gdn_norm_gating,

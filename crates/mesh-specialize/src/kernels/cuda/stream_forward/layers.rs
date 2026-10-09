@@ -496,9 +496,11 @@ pub(super) fn head(
     head_row(e, w, s, shapes, [rows - 1, 0])
 }
 
-/// Verify head: the decode head for each row `r` in turn, record `r` at
-/// `result + 16 * r`. Same M=1 kernels and arguments as `head`, so every row's
-/// selection is the arithmetic the decode path would apply to that row.
+/// Verify head, record `r` at `result + 16 * r`. Under the `batched` head
+/// schedule every row is normed in one launch, projected by one
+/// `fp8_a16_head_mma_rows` launch into row `r` of `head.values`, then
+/// selected per row. Otherwise each row runs the decode head in turn. The
+/// per-row arithmetic is the same either way.
 pub(super) fn head_rows(
     e: &Enqueue<'_, '_, '_, '_>,
     w: &ModelWeights,
@@ -510,7 +512,29 @@ pub(super) fn head_rows(
         (1..=VERIFY_ROWS).contains(&rows),
         "verify head rows must be in 1..={VERIFY_ROWS}"
     );
-    (0..rows).try_for_each(|row| head_row(e, w, s, shapes, [row, row]))
+    if !e.kernels.head_batched() {
+        return (0..rows).try_for_each(|row| head_row(e, w, s, shapes, [row, row]));
+    }
+    e.embedding_norm(
+        [s.hidden, s.row_ids, w.final_norm],
+        &s.head_norm,
+        rows,
+        shapes.hidden,
+    )?;
+    e.head_projection(&w.head, s.head_norm.out, &s.head, rows)?;
+    (0..rows).try_for_each(|row| {
+        let values = offset(s.head.values, row, shapes.vocabulary * 2)?;
+        let result = offset(s.result, row, SELECTION_BYTES)?;
+        e.greedy(values, s.partials, result, shapes.vocabulary)
+    })
+}
+
+fn offset(base: u64, index: usize, bytes: usize) -> Result<u64> {
+    index
+        .checked_mul(bytes)
+        .and_then(|delta| u64::try_from(delta).ok())
+        .and_then(|delta| base.checked_add(delta))
+        .context("head slot address overflow")
 }
 
 /// One `[hidden row, result record]` head: norm, projection, device greedy.
@@ -521,13 +545,6 @@ pub(super) fn head_row(
     shapes: &Shapes,
     [row, record]: [usize; 2],
 ) -> Result<()> {
-    let offset = |base: u64, index: usize, bytes: usize| {
-        index
-            .checked_mul(bytes)
-            .and_then(|delta| u64::try_from(delta).ok())
-            .and_then(|delta| base.checked_add(delta))
-            .context("head slot address overflow")
-    };
     let row_id = offset(s.row_ids, row, 4)?;
     let result = offset(s.result, record, SELECTION_BYTES)?;
     e.embedding_norm(
@@ -536,6 +553,6 @@ pub(super) fn head_row(
         1,
         shapes.hidden,
     )?;
-    e.head_projection(&w.head, s.head_norm.out, &s.head)?;
+    e.head_projection(&w.head, s.head_norm.out, &s.head, 1)?;
     e.greedy(s.head.values, s.partials, result, shapes.vocabulary)
 }

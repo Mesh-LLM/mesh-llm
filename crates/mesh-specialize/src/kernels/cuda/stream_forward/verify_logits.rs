@@ -73,6 +73,12 @@ impl StreamForward<'_, '_, '_> {
             "verify head rows must be in 1..={VERIFY_ROWS}"
         );
         let row_bytes = self.shapes.vocabulary * 2;
+        if e.kernels.head_batched() {
+            layers::head_rows(e, &self.bound, &self.slots, &self.shapes, rows)?;
+            // `head.values` holds one vocabulary row per verify row under the
+            // batched schedule; the owned buffer holds VERIFY_ROWS rows.
+            return e.copy(buffer.pointer(), self.slots.head.values, rows * row_bytes);
+        }
         for row in 0..rows {
             layers::head_row(e, &self.bound, &self.slots, &self.shapes, [row, row])?;
             let destination = buffer

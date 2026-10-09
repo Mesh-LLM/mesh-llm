@@ -142,12 +142,13 @@ pub(super) fn forward_program_with(
     attention_section(&mut p, shapes, rows, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp8", false, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp4", true, quantize_schedule)?;
-    norm(&mut p, "head.norm", "hidden", 1, h)?;
+    let head_rows = rows.min(VERIFY_ROWS);
+    norm(&mut p, "head.norm", "hidden", head_rows, h)?;
     projection(
         &mut p,
         "head",
         "head.norm.out",
-        [1, h, shapes.vocabulary],
+        [head_rows, h, shapes.vocabulary],
         false,
         None,
     )?;

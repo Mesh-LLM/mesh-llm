@@ -2,7 +2,7 @@
 // Derived from NInfer contributors' FP8 A16 sliced-K Tensor Core mainloop at
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d, src/ops/linear/fp8/fp8_a16_sliced_k_mma.cuh,
 // selected by src/ops/linear/fp8/shapes/n248320_k5120.cu (`launch_tile<8>`).
-// Modification notice: Rust NVPTX port restricted to N248320/K5120 and one token:
+// Modification notice: Rust NVPTX port restricted to N248320/K5120 and 1..=8 tokens:
 // Fp8ScheduleInstance<Fp8A16SlicedKMmaSchedule<16, 8, 1>, 5120, 8> with the default
 // ca activation / cg weight caches, ActiveOnly activation staging, one stage and
 // LinearIdentityEpilogue. Explicit PTX conversion, reduction and rounding; an extra
@@ -26,8 +26,8 @@ const BLOCK_ROWS: u32 = 16;
 const GROUPS: u32 = K / BLOCK_K;
 /// `kBlockTokens = kTokenCapacity = 8`: one m16n8k16 token MMA per k-step.
 const BLOCK_TOKENS: u32 = 8;
-/// `live_columns`: this entry serves single-row decode only.
-const LIVE_TOKENS: u32 = 1;
+/// Largest `live_columns` the 8-token B fragment serves in one CTA.
+const MAX_TOKENS: u32 = BLOCK_TOKENS;
 /// `codes[kStages][kBlockRows][kBlockK]` sits at byte zero of the staging union.
 const CODE_BYTES: u32 = BLOCK_ROWS * BLOCK_K;
 /// `activations[kStages][kWarps][kBlockTokens * kTileK]` BF16 after the codes.
@@ -45,6 +45,8 @@ struct Tile {
     row0: u32,
     warp: u32,
     lane: u32,
+    /// `live_columns`, 1..=8.
+    tokens: u32,
 }
 
 /// `fp8_a16_shared_col_64(row, col)`.
@@ -77,7 +79,7 @@ unsafe fn stage_activation(tile: &Tile, group_k0: u32) {
         let token = item / (TILE_K / 8);
         let k8 = item - token * (TILE_K / 8);
         let destination = warp_base + (token * TILE_K + shared_col(token, k8 * 8)) * 2;
-        let live = token < LIVE_TOKENS;
+        let live = token < tile.tokens;
         let source_token = if live { token } else { 0 };
         let element = u64::from(source_token) * u64::from(K)
             + u64::from(group_k0 + tile.warp * TILE_K + k8 * 8);
@@ -183,21 +185,71 @@ unsafe fn reduce_store(tile: &Tile, acc: [f32; 4], outputs: &Outputs) {
         sum = ptx::add4(sum, ptx::partial(partial_slot(tile, split)));
         split += 2;
     }
-    // `local_token = 2 * lid`; only token 0 is live, so lid 0 stores `sum.x * top`
-    // for row_a and `sum.z * bottom` for row_b. `sum.y`/`sum.w` are token 1.
-    if 2 * lid < LIVE_TOKENS {
-        let row_a = tile.row0 + gid;
-        let row_b = row_a + 8;
-        let value_a = ptx::mul(sum[0], top);
-        let value_b = ptx::mul(sum[2], bottom);
-        // SAFETY: Warp zero lane `gid * 4` exclusively owns rows row_a and row_b < N.
-        unsafe {
-            ptx::store_bf16(outputs.out, u64::from(row_a) * 2, value_a);
-            ptx::store_bf16(outputs.out, u64::from(row_b) * 2, value_b);
-            ptx::store_f32(outputs.unrounded, u64::from(row_a) * 4, value_a);
-            ptx::store_f32(outputs.unrounded, u64::from(row_b) * 4, value_b);
+    // `local_token = 2 * lid`: `sum.x`/`sum.z` are token 2*lid at row_a/row_b and
+    // `sum.y`/`sum.w` are token 2*lid+1. Each live token writes its own N-row plane.
+    let row_a = tile.row0 + gid;
+    let row_b = row_a + 8;
+    for (pair, (a, b)) in [(sum[0], sum[2]), (sum[1], sum[3])].into_iter().enumerate() {
+        let token = 2 * lid + pair as u32;
+        if token < tile.tokens {
+            let base = u64::from(token) * u64::from(N);
+            let value_a = ptx::mul(a, top);
+            let value_b = ptx::mul(b, bottom);
+            // SAFETY: Warp zero lane `gid * 4 + lid` exclusively owns token `token`
+            // at rows row_a and row_b < N; token < tokens keeps the plane in range.
+            unsafe {
+                ptx::store_bf16(outputs.out, (base + u64::from(row_a)) * 2, value_a);
+                ptx::store_bf16(outputs.out, (base + u64::from(row_b)) * 2, value_b);
+                ptx::store_f32(outputs.unrounded, (base + u64::from(row_a)) * 4, value_a);
+                ptx::store_f32(outputs.unrounded, (base + u64::from(row_b)) * 4, value_b);
+            }
         }
     }
+}
+
+/// Shared body of both entries; `tokens` is 1..=8.
+///
+/// # Safety
+/// The caller's launch contract covers `tokens` input rows and output planes.
+#[inline(always)]
+unsafe fn run(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    out: *mut u16,
+    unrounded: *mut f32,
+    tokens: u32,
+) {
+    let (thread, block) = ptx::coordinates();
+    let tile = Tile {
+        input,
+        weight,
+        shared: ptx::shared_base(),
+        row0: block * BLOCK_ROWS,
+        warp: thread >> 5,
+        lane: thread & 31,
+        tokens,
+    };
+    // SAFETY: Group zero is in range; the launch contract covers every copy.
+    unsafe { stage(&tile, 0) };
+    let mut acc = [0.0; 4];
+    for group in 0..GROUPS {
+        ptx::wait_all();
+        ptx::barrier();
+        acc = consume(&tile, acc);
+        ptx::barrier();
+        if group + 1 < GROUPS {
+            // SAFETY: Every consumer passed the barrier before the single stage is reused.
+            unsafe { stage(&tile, group + 1) };
+        }
+    }
+    let outputs = Outputs {
+        scales: weight_scale,
+        out,
+        unrounded,
+    };
+    // SAFETY: The launch contract covers the scale and output planes.
+    unsafe { reduce_store(&tile, acc, &outputs) };
 }
 
 /// Single-row FP8 A16 sliced-K head: `out[n] = bf16_rn(dot(input, W[n]) * scale[n])`.
@@ -224,33 +276,29 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_head_mma(
     out: *mut u16,
     unrounded: *mut f32,
 ) {
-    let (thread, block) = ptx::coordinates();
-    let tile = Tile {
-        input,
-        weight,
-        shared: ptx::shared_base(),
-        row0: block * BLOCK_ROWS,
-        warp: thread >> 5,
-        lane: thread & 31,
-    };
-    // SAFETY: Group zero is in range; the launch contract covers every copy.
-    unsafe { stage(&tile, 0) };
-    let mut acc = [0.0; 4];
-    for group in 0..GROUPS {
-        ptx::wait_all();
-        ptx::barrier();
-        acc = consume(&tile, acc);
-        ptx::barrier();
-        if group + 1 < GROUPS {
-            // SAFETY: Every consumer passed the barrier before the single stage is reused.
-            unsafe { stage(&tile, group + 1) };
-        }
-    }
-    let outputs = Outputs {
-        scales: weight_scale,
-        out,
-        unrounded,
-    };
-    // SAFETY: The launch contract covers the scale and output planes.
-    unsafe { reduce_store(&tile, acc, &outputs) };
+    // SAFETY: Forwards the single-token launch contract.
+    unsafe { run(input, weight, weight_scale, out, unrounded, 1) };
+}
+
+/// Multi-row FP8 A16 sliced-K head over `tokens` input rows in one pass
+/// (`live_columns = tokens` of the same `<16, 8, 1>` schedule). Each token's
+/// arithmetic matches [`fp8_a16_head_mma`] for that row: B columns are independent
+/// in the MMA and the split-K reduction order is unchanged.
+///
+/// # Safety
+/// As [`fp8_a16_head_mma`], with `1 <= tokens <= 8`, `input` covering `tokens x 5120`
+/// BF16 values (row stride 5,120) and `out`/`unrounded` covering `tokens x 248320`
+/// values (row stride 248,320).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_head_mma_rows(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    out: *mut u16,
+    unrounded: *mut f32,
+    tokens: u32,
+) {
+    let tokens = if tokens > MAX_TOKENS { MAX_TOKENS } else { tokens };
+    // SAFETY: Forwards the multi-token launch contract with tokens clamped to 8.
+    unsafe { run(input, weight, weight_scale, out, unrounded, tokens) };
 }
