@@ -1,0 +1,2195 @@
+{
+  "ab_decode_shape": {
+    "kernel": "bf16_ab_decode_fp64",
+    "launches_per_gdn_layer": 1,
+    "requested": "paired-fp64",
+    "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+    "selected": "paired-fp64",
+    "shape": [
+      1,
+      48,
+      5120
+    ]
+  },
+  "ab_prompt_shape": {
+    "kernel": "bf16_linear_decode",
+    "launches_per_gdn_layer": 2,
+    "requested": "paired-fp64",
+    "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+    "selected": "baseline",
+    "shape": [
+      106,
+      48,
+      5120
+    ]
+  },
+  "ab_schedule": "paired-fp64",
+  "allocation_bytes": {
+    "persistent_arena_payload": 20537552896,
+    "state_arena_payload": 161873920,
+    "weight_arena_payload": 20375678976
+  },
+  "arithmetic_profile": "native-fp8-prefill-v1",
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+  "completed": true,
+  "configured_capacity": 121,
+  "configured_gpu_greedy": false,
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "execution": {
+    "execution": "stream",
+    "stream_forward": {
+      "ab_decode": {
+        "kernel": "bf16_ab_decode_fp64",
+        "launches_per_gdn_layer": 1,
+        "requested": "paired-fp64",
+        "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+        "selected": "paired-fp64",
+        "shape": [
+          1,
+          48,
+          5120
+        ]
+      },
+      "ab_max_rows": {
+        "kernel": "bf16_linear_decode",
+        "launches_per_gdn_layer": 2,
+        "requested": "paired-fp64",
+        "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+        "selected": "baseline",
+        "shape": [
+          106,
+          48,
+          5120
+        ]
+      },
+      "ab_schedule": "paired-fp64",
+      "arena_bytes": 33324800,
+      "arena_peak_live_bytes": 33324360,
+      "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+      "attention_unrolled_fp64_handle_resolved": false,
+      "attention_warp_fp64_handle_resolved": false,
+      "attention_workspace_bytes": 396288,
+      "decode_graph": {
+        "mode": "off"
+      },
+      "fp8_decode_schedule": {
+        "a16_handle_resolved": true,
+        "a16_kernel": "fp8_a16_decode",
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "fallback_alignment": 0,
+        "fallback_width": 0,
+        "ineligible_profile_or_rows": 0,
+        "requested": "a16",
+        "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+        "selected_a16": 1024,
+        "selected_baseline": 0,
+        "selected_vector16": 0,
+        "vector16_handle_resolved": false,
+        "vector16_kernel": "fp8_linear_exact_vector16"
+      },
+      "fp8_prefill_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a8_prefill_ninfer",
+        "profile_compatible": true,
+        "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+        "requested": "ninfer",
+        "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+        "selected_ninfer": 648
+      },
+      "fp8_quantize_schedule": "baseline",
+      "fp8_residual_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a16_linear_add_decode",
+        "requested": "fused",
+        "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+        "selected_fused": 1152
+      },
+      "fp8_swiglu_prefill": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_PREFILL_SCHEDULE",
+        "kernel": "fp8_a8_swiglu_prefill",
+        "schedule": "ninfer"
+      },
+      "gdn_chunked": null,
+      "gdn_chunked_ninfer": {
+        "applies_to": "forward rows >= 16; shorter forwards keep gdn_recurrent",
+        "arithmetic": "NInfer chunk form: BF16/TF32 MMA, BF16 Q/K; not bit-identical to gdn_recurrent",
+        "chunk_rows": 16,
+        "kernels": [
+          "gdn_chunk_ninfer_prepare",
+          "gdn_chunk_ninfer_recurrence"
+        ],
+        "recurrence_shared_bytes": 61952,
+        "state": "persistent recurrent slot updated in place",
+        "value_tile": 64
+      },
+      "gdn_conv_prefill": {
+        "env": "MESH_SPECIALIZE_GDN_CONV_PREFILL_SCHEDULE",
+        "kernel": "causal_conv4_ninfer_prefill",
+        "schedule": "ninfer"
+      },
+      "gdn_decode_schedule": "ninfer",
+      "gdn_fusion_schedule": {
+        "conv_handle_resolved": true,
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+        "kernels": [
+          "gdn_norm_gating_ninfer",
+          "fp8_a16_gdn_conv_decode"
+        ],
+        "norm_gating_handle_resolved": true,
+        "requested": "ninfer",
+        "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+        "selected_conv": 768,
+        "selected_norm_gating": 768
+      },
+      "gdn_gated_norm_prefill": {
+        "env": "MESH_SPECIALIZE_GDN_NORM_PREFILL_SCHEDULE",
+        "kernel": "gdn_gated_rms_norm_ninfer",
+        "schedule": "ninfer"
+      },
+      "gdn_gating": {
+        "ninfer": {
+          "applies_to": "forward rows 2..=2048, hidden 5120, 48 value heads, FP32 a_log/dt_bias",
+          "arithmetic": "BF16 MMA, FP32 split-K partials reduced in fixed order; gate reads FP32 a/b",
+          "kernels": [
+            "gdn_gating_ninfer_partial_split8",
+            "gdn_gating_ninfer_partial_split4",
+            "gdn_gating_ninfer_finish",
+            "gdn_gating_small_t_partial"
+          ],
+          "schedule": "ninfer",
+          "splits": "10 (warp dot product) up to 8 rows when admitted, 8 (MMA) up to 1024, else 4"
+        },
+        "schedule": "ninfer"
+      },
+      "gdn_prefill_schedule": "ninfer",
+      "head_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a16_head_mma",
+        "requested": "batched",
+        "rows_handle_resolved": true,
+        "rows_kernel": "fp8_a16_head_mma_rows",
+        "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
+        "selected_mma": 21
+      },
+      "kernels": [
+        "fp8_embedding_gather",
+        "embedding_norm_bf16",
+        "residual_norm_bf16",
+        "residual_add_bf16",
+        "fp8_quantize_bf16",
+        "fp8_linear_exact",
+        "fp8_linear_exact4",
+        "fp8_verify_exact",
+        "fp8_prefill_exact",
+        "nvfp4_quantize_bf16",
+        "nvfp4_decode_exact",
+        "nvfp4_linear",
+        "bf16_linear_decode",
+        "causal_conv4_bf16",
+        "gdn_qk_norm",
+        "gdn_gates",
+        "gdn_gates_f32_params",
+        "gdn_recurrent",
+        "gdn_gated_rms_norm",
+        "attention_qk_prepare",
+        "attention_kv_append",
+        "causal_attention_bf16",
+        "attention_gate_bf16",
+        "mlp_silu_product",
+        "greedy_bf16_tiles",
+        "greedy_bf16_finish"
+      ],
+      "kv_dtype": "bf16",
+      "kv_fp8": null,
+      "kv_fp8_decode_launches": 0,
+      "kv_fp8_encode_launches": 0,
+      "max_rows": 106,
+      "nvfp4_a4_tile": "auto",
+      "nvfp4_linear_add_prefill": {
+        "env": "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE",
+        "kernel": "nvfp4_a4_linear_add_prefill",
+        "schedule": "ninfer"
+      },
+      "nvfp4_prefill_schedule": "ninfer",
+      "nvfp4_quantize": {
+        "env": "MESH_SPECIALIZE_NVFP4_QUANTIZE_SCHEDULE",
+        "ninfer_kernel": "nvfp4_quantize_ninfer",
+        "schedule": "ninfer"
+      },
+      "nvfp4_swiglu_prefill": {
+        "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_PREFILL_SCHEDULE",
+        "kernel": "nvfp4_a4_swiglu_prefill",
+        "schedule": "ninfer"
+      },
+      "nvfp4_swiglu_schedule": {
+        "a16_handle_resolved": true,
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+        "kernel": "nvfp4_swiglu_a16_act",
+        "requested": "a16",
+        "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+        "selected_a16": 896
+      },
+      "paired_ab": {
+        "additional_buffers": 0,
+        "block": [
+          128,
+          1,
+          1
+        ],
+        "graph_capture": "admitted: fixed pointers and dimensions at M=1",
+        "grid": [
+          48,
+          2,
+          1
+        ],
+        "kernel": "bf16_ab_decode_fp64",
+        "liveness": "four A/B outputs overlap both original A/B op steps; normalized input covers both",
+        "merged_template_steps": [
+          7,
+          8
+        ],
+        "other_rows": "unchanged two bf16_linear_decode launches",
+        "shape": [
+          1,
+          48,
+          5120
+        ],
+        "static_shared_bytes": 32
+      },
+      "per_forward_host_transfers": [
+        "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
+        "selection: 16-byte DtoH after one stream synchronize",
+        "logits: optional diagnostic DtoH of vocabulary*2 bytes",
+        "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes"
+      ],
+      "prompt_attention": {
+        "block": [
+          128,
+          1,
+          1
+        ],
+        "dynamic_shared_bytes": 98304,
+        "env": "MESH_SPECIALIZE_PROMPT_ATTENTION",
+        "kernel": "attention_prompt_bf16",
+        "min_rows": 9,
+        "schedule": "ninfer",
+        "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
+        "status": "unqualified opt-in"
+      },
+      "rope_positions": 121,
+      "rope_table_bytes": 15488,
+      "split_attention": {
+        "capacity": 121,
+        "kernels": [
+          "attention_split_decode_bf16",
+          "attention_split_bf16",
+          "attention_split_reduce_bf16"
+        ],
+        "max_rows": 8,
+        "position_abi": "by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode, (attention_split_bf16_position) under verify graph replay",
+        "prefill_kernel": "causal_attention_bf16",
+        "prefill_min_rows": 9,
+        "split_slots": 2,
+        "status": "unqualified model opt-in",
+        "workspace_bytes": 396288
+      },
+      "staged_attention": null,
+      "stream_max_rows": 2048,
+      "verify_graph": {
+        "mode": "off"
+      },
+      "verify_logits_enabled": false,
+      "verify_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_VERIFY_SCHEDULE",
+        "fallback_in_range": 0,
+        "handles_resolved": true,
+        "kernels": [
+          "fp8_a16_small_t_w16s1",
+          "fp8_a16_small_t_w8s2",
+          "nvfp4_a16_small_t_w4s2",
+          "nvfp4_swiglu_small_t_w8s2",
+          "fp8_a16_simt_r2v16s_t2",
+          "fp8_a16_simt_r2v16s_t3",
+          "fp8_a16_simt_r2v16s_t4",
+          "fp8_a16_simt_r2v16p_t2",
+          "fp8_a16_simt_r2v8p_t4",
+          "fp8_a16_simt_r1v16p_t2",
+          "fp8_a16_simt_r1v16p_t3",
+          "fp8_a16_simt_r1v16p_t4"
+        ],
+        "requested": "ninfer",
+        "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+        "selected_fp8_simt": {
+          "fp8_a16_simt_r1v16p_t2": 72,
+          "fp8_a16_simt_r1v16p_t3": 0,
+          "fp8_a16_simt_r1v16p_t4": 0,
+          "fp8_a16_simt_r2v16p_t2": 48,
+          "fp8_a16_simt_r2v16s_t2": 112,
+          "fp8_a16_simt_r2v16s_t3": 0,
+          "fp8_a16_simt_r2v16s_t4": 0,
+          "fp8_a16_simt_r2v8p_t4": 0
+        },
+        "selected_fp8_w16s1": 160,
+        "selected_fp8_w8s2": 72,
+        "selected_nvfp4_down": 112,
+        "selected_nvfp4_swiglu": 112
+      },
+      "weight_representations": {
+        "dispatch": "verified logical tensor dtype, independent of source container",
+        "embedding": "fp8_e4m3 + bf16 row scale",
+        "embedding_norm_input": "bf16",
+        "full_ninfer_arithmetic_parity": false,
+        "gdn_parameters": [
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 0
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 1
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 2
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 4
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 5
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 6
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 8
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 9
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 10
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 12
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 13
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 14
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 16
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 17
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 18
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 20
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 21
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 22
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 24
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 25
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 26
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 28
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 29
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 30
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 32
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 33
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 34
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 36
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 37
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 38
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 40
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 41
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 42
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 44
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 45
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 46
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 48
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 49
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 50
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 52
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 53
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 54
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 56
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 57
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 58
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 60
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 61
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 62
+          }
+        ]
+      }
+    }
+  },
+  "fixed_output_tokens": 16,
+  "fp8_split_k": null,
+  "gpu_greedy": true,
+  "harness_elapsed_seconds": 45.920404571,
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "kind": "resident-model-fixed-token-benchmark",
+  "memory": {
+    "after_release_free_bytes": 32746897408,
+    "arena_memory_release_observed": false,
+    "minimum_sampled_free_bytes": 12171739136,
+    "samples": [
+      {
+        "device_used_bytes_snapshot": 982253568,
+        "free_bytes": 32748994560,
+        "repetition": null,
+        "stage": "before_model_allocations",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21358182400,
+        "free_bytes": 12373065728,
+        "repetition": null,
+        "stage": "after_weights_loaded",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": null,
+        "stage": "warmup_session_allocated",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": null,
+        "stage": "warmup_prefill_completed",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": null,
+        "stage": "warmup_forward_completed",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21395931136,
+        "free_bytes": 12335316992,
+        "repetition": null,
+        "stage": "warmup_session_released",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "repetition_session_allocated",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "prefill_forward_completed",
+        "step": 0,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 1,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 2,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 3,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 4,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 5,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 6,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 7,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 8,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 9,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 10,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 11,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 12,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 13,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 14,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21559508992,
+        "free_bytes": 12171739136,
+        "repetition": 1,
+        "stage": "decode_forward_completed",
+        "step": 15,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 21395931136,
+        "free_bytes": 12335316992,
+        "repetition": 1,
+        "stage": "repetition_session_released",
+        "step": null,
+        "total_bytes": 33731248128
+      },
+      {
+        "device_used_bytes_snapshot": 984350720,
+        "free_bytes": 32746897408,
+        "repetition": null,
+        "stage": "after_model_release",
+        "step": null,
+        "total_bytes": 33731248128
+      }
+    ],
+    "transient_peak_measured": false
+  },
+  "mlp_workspace": false,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 33.179499977,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "nvfp4_decode_kernel": "nvfp4_decode_exact_prmt",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline",
+  "nvfp4_profile": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "profile": {
+    "eos_termination_ignored": true,
+    "kind": "fixed-length raw-token engineering measurement",
+    "memory_note": "CUDA memory values are checkpoints, not a transient peak measurement.",
+    "prefill_includes_final_logits_and_first_greedy_token": true,
+    "qualification_claim": false,
+    "serving_claim": false,
+    "timing_excludes": [
+      "weight loading",
+      "session allocation",
+      "memory sampling",
+      "JIT warmup",
+      "graph capture and instantiation (separately reported per repetition)"
+    ]
+  },
+  "prompt_token_ids": [
+    248045,
+    846,
+    198,
+    7734,
+    264,
+    1248,
+    11,
+    11346,
+    3255,
+    883,
+    264,
+    324,
+    55965,
+    51624,
+    852,
+    49296,
+    421,
+    279,
+    27056,
+    682,
+    20720,
+    87748,
+    310,
+    17199,
+    421,
+    635,
+    524,
+    2905,
+    13,
+    58737,
+    279,
+    12552,
+    11,
+    279,
+    51624,
+    579,
+    7071,
+    13618,
+    11,
+    279,
+    1118,
+    14457,
+    8028,
+    11,
+    321,
+    1204,
+    279,
+    21831,
+    86582,
+    888,
+    264,
+    12050,
+    13,
+    5272,
+    40630,
+    46368,
+    7472,
+    321,
+    20623,
+    13,
+    18037,
+    6849,
+    440,
+    279,
+    3255,
+    26,
+    635,
+    524,
+    884,
+    264,
+    2192,
+    466,
+    866,
+    829,
+    1509,
+    13,
+    561,
+    3255,
+    1220,
+    381,
+    506,
+    3140,
+    1330,
+    15706,
+    4105,
+    1248,
+    321,
+    1220,
+    809,
+    440,
+    279,
+    51624,
+    3154,
+    449,
+    89013,
+    5307,
+    13,
+    248046,
+    198,
+    248045,
+    74455,
+    198,
+    248068,
+    271,
+    248069,
+    271
+  ],
+  "prompt_tokens": 106,
+  "ptx_sha256": "d39da961dba8a313742c52caeeac568245083ed4f15b8b7fc2b5105f5dd50c83",
+  "repetition_count": 1,
+  "repetitions": [
+    {
+      "cursor_poisoned": false,
+      "decode_interval_count": 15,
+      "decode_intervals": [
+        0.016194789,
+        0.016189514,
+        0.016206818,
+        0.016206428,
+        0.01622578,
+        0.016216531,
+        0.016208856,
+        0.016205576,
+        0.016200865,
+        0.016192852,
+        0.016197729,
+        0.016221849,
+        0.01619775,
+        0.016209629,
+        0.016213135
+      ],
+      "decode_setup_inclusive_seconds": 0.243088325,
+      "decode_setup_inclusive_tokens_per_second": 61.70596633960105,
+      "decode_setup_seconds": 2.24e-7,
+      "decode_tokens_per_second": 61.70602320020592,
+      "decode_total_seconds": 0.243088101,
+      "decode_wall_seconds_including_setup": 0.245234163,
+      "decode_wall_tokens_per_second_including_setup": 61.16602930236926,
+      "final_cursor_past": 121,
+      "generated_token_ids": [
+        760,
+        9662,
+        383,
+        5068,
+        6451,
+        10404,
+        1467,
+        524,
+        15756,
+        11894,
+        26,
+        424,
+        58330,
+        13,
+        1049,
+        557
+      ],
+      "graph": null,
+      "prefill_cursor_past": 106,
+      "prefill_input_tokens": 106,
+      "prefill_input_tokens_per_second": 2901.942037102534,
+      "prefill_seconds": 0.036527263,
+      "repetition": 1,
+      "sequence_output_tokens_per_second": 56.77537346885024,
+      "sequence_wall_seconds": 0.281812325,
+      "wall_scope": "Sequence starts before eager prefill; decode wall starts before graph setup; both end after last decode memory checkpoint. Includes per-session capture/instantiate, host loop and memory sampling, excludes session/weight allocation and final graph destruction. Setup-inclusive interval rate excludes memory sampling, wall rate includes it."
+    }
+  ],
+  "requested_final_cursor_past": 121,
+  "schema_version": 1,
+  "speculation_mode": "off",
+  "stream_decode_profile": null,
+  "stream_prefill_profile": null,
+  "stream_verify_profile": {
+    "forwards": {
+      "rows2": {
+        "kernels": {
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 56,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_small_t_w8s2",
+              "max_gpu_ms": 0.07248000055551529,
+              "min_gpu_ms": 0.0692799985408783,
+              "total_gpu_ms": 3.94912002235651
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 56,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_a16_small_t_w4s2",
+              "max_gpu_ms": 0.04543999955058098,
+              "min_gpu_ms": 0.0427200011909008,
+              "total_gpu_ms": 2.491295974701643
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 72,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                640,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r1v16p_t2",
+              "max_gpu_ms": 0.05923200026154518,
+              "min_gpu_ms": 0.021983999758958817,
+              "total_gpu_ms": 1.8972480073571205
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                640,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r2v16s_t2",
+              "max_gpu_ms": 0.03683200106024742,
+              "min_gpu_ms": 0.03440000116825104,
+              "total_gpu_ms": 1.667839977890253
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                384,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r2v16s_t2",
+              "max_gpu_ms": 0.024639999493956566,
+              "min_gpu_ms": 0.022143999114632607,
+              "total_gpu_ms": 1.084032004699111
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2,
+                1,
+                1
+              ],
+              "kernel": "residual_norm_bf16",
+              "max_gpu_ms": 0.01756799966096878,
+              "min_gpu_ms": 0.012032000347971916,
+              "total_gpu_ms": 0.9753600135445595
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1088,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r2v16s_t2",
+              "max_gpu_ms": 0.05923200026154518,
+              "min_gpu_ms": 0.0570559985935688,
+              "total_gpu_ms": 0.9267519973218441
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 66,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16",
+              "max_gpu_ms": 0.014688000082969666,
+              "min_gpu_ms": 0.008576000109314919,
+              "total_gpu_ms": 0.8631999976933002
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 1,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma_rows",
+              "max_gpu_ms": 0.7532479763031006,
+              "min_gpu_ms": 0.7532479763031006,
+              "total_gpu_ms": 0.7532479763031006
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r2v16p_t2",
+              "max_gpu_ms": 0.040991999208927155,
+              "min_gpu_ms": 0.040511999279260635,
+              "total_gpu_ms": 0.6530240066349506
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                2,
+                1
+              ],
+              "kernel": "attention_split_bf16",
+              "max_gpu_ms": 0.0414079986512661,
+              "min_gpu_ms": 0.036639999598264694,
+              "total_gpu_ms": 0.6143679991364479
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.009119999594986439,
+              "min_gpu_ms": 0.006719999946653843,
+              "total_gpu_ms": 0.38160000229254365
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                80,
+                1,
+                1
+              ],
+              "kernel": "causal_conv4_bf16",
+              "max_gpu_ms": 0.007199999876320362,
+              "min_gpu_ms": 0.005632000043988228,
+              "total_gpu_ms": 0.28515199990943074
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 32,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                64,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_simt_r2v16p_t2",
+              "max_gpu_ms": 0.008352000266313553,
+              "min_gpu_ms": 0.007615999784320593,
+              "total_gpu_ms": 0.25721599999815226
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                96,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm",
+              "max_gpu_ms": 0.005919999908655882,
+              "min_gpu_ms": 0.003936000168323517,
+              "total_gpu_ms": 0.2562240003608167
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                40,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004095999989658594,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 0.21382400079164654
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                32,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.004095999989658594,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.1933440004941076
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                10,
+                1
+              ],
+              "kernel": "gdn_gating_small_t_partial",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.003648000070825219,
+              "total_gpu_ms": 0.19158400129526854
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "gdn_gating_ninfer_finish",
+              "max_gpu_ms": 0.006016000173985958,
+              "min_gpu_ms": 0.003008000086992979,
+              "total_gpu_ms": 0.19020800082944334
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.0046720001846551895,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.061952000949531794
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                8,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.004031999967992306,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.06188799999654293
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.003967999946326017,
+              "min_gpu_ms": 0.0030720001086592674,
+              "total_gpu_ms": 0.06147199962288141
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                136,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.007296000141650438,
+              "min_gpu_ms": 0.005727999843657017,
+              "total_gpu_ms": 0.04998400015756488
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.0038399999029934406,
+              "min_gpu_ms": 0.0018240000354126096,
+              "total_gpu_ms": 0.03955200023483485
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                8,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0036800000816583633,
+              "min_gpu_ms": 0.0017600000137463212,
+              "total_gpu_ms": 0.03084800043143332
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 1,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.012959999963641167,
+              "min_gpu_ms": 0.012959999963641167,
+              "total_gpu_ms": 0.012959999963641167
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 2,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.005696000065654516,
+              "total_gpu_ms": 0.011679999995976686
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 2,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.003903999924659729,
+              "min_gpu_ms": 0.003871999913826585,
+              "total_gpu_ms": 0.007775999838486314
+            }
+          ],
+          "launch_count": 936,
+          "scope": "per-launch synchronized CUDA events; instrumentation changes wall time; excludes host allocation/copies",
+          "throughput_claim": false,
+          "total_gpu_ms": 18.182751984801143
+        },
+        "verify_token_ids": [
+          9662,
+          9662
+        ]
+      },
+      "rows5": {
+        "kernels": {
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 56,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_small_t_w8s2",
+              "max_gpu_ms": 0.07171200215816498,
+              "min_gpu_ms": 0.0692799985408783,
+              "total_gpu_ms": 3.916448011994362
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                2,
+                1
+              ],
+              "kernel": "attention_split_bf16",
+              "max_gpu_ms": 0.1703999936580658,
+              "min_gpu_ms": 0.16739200055599213,
+              "total_gpu_ms": 2.7064959555864334
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 56,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_a16_small_t_w4s2",
+              "max_gpu_ms": 0.04713600128889084,
+              "min_gpu_ms": 0.04307200014591217,
+              "total_gpu_ms": 2.5336959809064865
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 72,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w8s2",
+              "max_gpu_ms": 0.05740800127387047,
+              "min_gpu_ms": 0.021983999758958817,
+              "total_gpu_ms": 1.8920320067554712
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                640,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w16s1",
+              "max_gpu_ms": 0.036959998309612274,
+              "min_gpu_ms": 0.03452799841761589,
+              "total_gpu_ms": 1.7335999943315983
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                384,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w16s1",
+              "max_gpu_ms": 0.024383999407291412,
+              "min_gpu_ms": 0.022112000733613968,
+              "total_gpu_ms": 1.0781120080500841
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "residual_norm_bf16",
+              "max_gpu_ms": 0.017343999817967415,
+              "min_gpu_ms": 0.01196799986064434,
+              "total_gpu_ms": 0.9808320086449385
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1088,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w16s1",
+              "max_gpu_ms": 0.06124800071120262,
+              "min_gpu_ms": 0.0589120015501976,
+              "total_gpu_ms": 0.953792005777359
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 66,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16",
+              "max_gpu_ms": 0.014271999709308147,
+              "min_gpu_ms": 0.009920000098645687,
+              "total_gpu_ms": 0.8760000010952353
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 1,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma_rows",
+              "max_gpu_ms": 0.7597759962081909,
+              "min_gpu_ms": 0.7597759962081909,
+              "total_gpu_ms": 0.7597759962081909
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w16s1",
+              "max_gpu_ms": 0.042847998440265656,
+              "min_gpu_ms": 0.04057599976658821,
+              "total_gpu_ms": 0.6620480008423328
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                200,
+                1,
+                1
+              ],
+              "kernel": "causal_conv4_bf16",
+              "max_gpu_ms": 0.010208000428974628,
+              "min_gpu_ms": 0.009727999567985535,
+              "total_gpu_ms": 0.48025599773973227
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.010591999627649784,
+              "min_gpu_ms": 0.008767999708652496,
+              "total_gpu_ms": 0.47628800105303526
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                240,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm",
+              "max_gpu_ms": 0.007071999832987785,
+              "min_gpu_ms": 0.005727999843657017,
+              "total_gpu_ms": 0.28515200037509203
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 32,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                64,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_small_t_w16s1",
+              "max_gpu_ms": 0.013024000450968742,
+              "min_gpu_ms": 0.007903999648988247,
+              "total_gpu_ms": 0.2830399991944432
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                100,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.0041600000113248825,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 0.22656000056304038
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                10,
+                1
+              ],
+              "kernel": "gdn_gating_small_t_partial",
+              "max_gpu_ms": 0.0058559998869895935,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.19443199946545064
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                80,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.004095999989658594,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.19152000080794096
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 48,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "gdn_gating_ninfer_finish",
+              "max_gpu_ms": 0.004511999897658825,
+              "min_gpu_ms": 0.003263999940827489,
+              "total_gpu_ms": 0.18931199912913144
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                340,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.00825599953532219,
+              "min_gpu_ms": 0.007935999892652035,
+              "total_gpu_ms": 0.0645439988002181
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                120,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.0041600000113248825,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.06400000001303852
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                120,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.0046720001846551895,
+              "min_gpu_ms": 0.003776000114157796,
+              "total_gpu_ms": 0.06304000038653612
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.00470399996265769,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 0.06297599943354726
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                120,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.003871999913826585,
+              "min_gpu_ms": 0.0018240000354126096,
+              "total_gpu_ms": 0.04915199999231845
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 16,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0036800000816583633,
+              "min_gpu_ms": 0.0017920000245794654,
+              "total_gpu_ms": 0.03408000024501234
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 5,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006240000016987324,
+              "min_gpu_ms": 0.005760000087320805,
+              "total_gpu_ms": 0.02982400031760335
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 5,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.003967999946326017,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 0.015968000050634146
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 1,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.011872000060975552,
+              "min_gpu_ms": 0.011872000060975552,
+              "total_gpu_ms": 0.011872000060975552
+            }
+          ],
+          "launch_count": 942,
+          "scope": "per-launch synchronized CUDA events; instrumentation changes wall time; excludes host allocation/copies",
+          "throughput_claim": false,
+          "total_gpu_ms": 20.814847967820242
+        },
+        "verify_token_ids": [
+          760,
+          760,
+          760,
+          760,
+          760
+        ]
+      }
+    },
+    "phase": "verify",
+    "prompt_tokens": 106,
+    "timed": false
+  },
+  "warmup": {
+    "decode_steps": 1,
+    "final_cursor_past": 107,
+    "graph": null,
+    "input_token_ids": [
+      248045,
+      846,
+      198,
+      7734,
+      264,
+      1248,
+      11,
+      11346,
+      3255,
+      883,
+      264,
+      324,
+      55965,
+      51624,
+      852,
+      49296,
+      421,
+      279,
+      27056,
+      682,
+      20720,
+      87748,
+      310,
+      17199,
+      421,
+      635,
+      524,
+      2905,
+      13,
+      58737,
+      279,
+      12552,
+      11,
+      279,
+      51624,
+      579,
+      7071,
+      13618,
+      11,
+      279,
+      1118,
+      14457,
+      8028,
+      11,
+      321,
+      1204,
+      279,
+      21831,
+      86582,
+      888,
+      264,
+      12050,
+      13,
+      5272,
+      40630,
+      46368,
+      7472,
+      321,
+      20623,
+      13,
+      18037,
+      6849,
+      440,
+      279,
+      3255,
+      26,
+      635,
+      524,
+      884,
+      264,
+      2192,
+      466,
+      866,
+      829,
+      1509,
+      13,
+      561,
+      3255,
+      1220,
+      381,
+      506,
+      3140,
+      1330,
+      15706,
+      4105,
+      1248,
+      321,
+      1220,
+      809,
+      440,
+      279,
+      51624,
+      3154,
+      449,
+      89013,
+      5307,
+      13,
+      248046,
+      198,
+      248045,
+      74455,
+      198,
+      248068,
+      271,
+      248069,
+      271
+    ],
+    "output_token_id": 9662,
+    "prefill_output_token_id": 760,
+    "protocol": "full-requested-prompt-plus-one-actual-decode-v1"
+  },
+  "warmup_protocol_change": "All executions now warm the full requested prompt plus one actual decode on a disposable fresh session; graph mode captures and replays during warmup. Former protocol warmed one token without decode. Timed repetitions still use fresh sessions and unchanged requested output sequences."
+}

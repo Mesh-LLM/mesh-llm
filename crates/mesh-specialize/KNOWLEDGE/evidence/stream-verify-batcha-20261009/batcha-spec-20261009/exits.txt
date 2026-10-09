@@ -1,0 +1,12 @@
+defspec4old-story-128-r1 exit=0
+defspec4a-story-128-r1 exit=0
+defspec1a-story-128-r1 exit=0
+defspec1a-story-128-r2 exit=0
+defspec4a-story-128-r2 exit=0
+defspec4old-story-128-r2 exit=0
+defspec4old-pg19-512-r1 exit=0
+defspec4a-pg19-512-r1 exit=0
+defspec1a-pg19-512-r1 exit=0
+defspec1a-pg19-512-r2 exit=0
+defspec4a-pg19-512-r2 exit=0
+defspec4old-pg19-512-r2 exit=0

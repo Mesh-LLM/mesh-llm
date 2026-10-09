@@ -1,0 +1,3 @@
+vera 0
+vera2 0
+verold 0

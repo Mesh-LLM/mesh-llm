@@ -1,0 +1,2 @@
+3597ef929133259e535cdce8402aea1d73e6b55023198fcb6df2f66487349614  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+79204d7bcd57ed2940328cbb784e2015466152efea0029d0e6a384f3b25dbf8f  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
