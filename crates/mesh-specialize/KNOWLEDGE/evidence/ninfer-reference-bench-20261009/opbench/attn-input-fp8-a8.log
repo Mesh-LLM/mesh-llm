@@ -1,0 +1,5 @@
+# gpu=NVIDIA GeForce RTX 5090 sm=120 cuda_runtime=13040
+entry=attn_input_proj format=fp8      policy=a8  cache=warm execution=graph graph_nodes=2 T= 106 workspace=   543144 capacity= 32776192 peak=   543144 median=   43.360 us min=   42.368 us p95=   45.024 us logical=  1788.6 GB/s math=  358.88 TFLOP/s
+entry=attn_input_proj format=fp8      policy=a8  cache=warm execution=graph graph_nodes=2 T= 128 workspace=   655872 capacity= 32776192 peak=   655872 median=   43.136 us min=   41.312 us p95=   43.360 us logical=  1817.7 GB/s math=  435.61 TFLOP/s
+entry=attn_input_proj format=fp8      policy=a8  cache=warm execution=graph graph_nodes=3 T= 512 workspace= 24905728 capacity= 32776192 peak= 24905728 median=  110.624 us min=  110.176 us p95=  112.768 us logical=   843.9 GB/s math=  679.44 TFLOP/s
+entry=attn_input_proj format=fp8      policy=a8  cache=warm execution=graph graph_nodes=3 T=2048 workspace= 32776192 capacity= 32776192 peak= 32776192 median=  395.168 us min=  392.928 us p95=  397.184 us logical=   387.5 GB/s math=  760.81 TFLOP/s

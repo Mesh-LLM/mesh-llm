@@ -1,0 +1,12 @@
+27b norm T=1 eager warm median=4.416 min=4.128 p95=4.64 us workspace=0 nodes=0 calls=1
+27b norm T=1 graph warm median=3.616 min=3.328 p95=4.416 us workspace=0 nodes=1 calls=1
+27b norm T=2 eager warm median=4.48 min=4.064 p95=4.576 us workspace=0 nodes=0 calls=1
+27b norm T=2 graph warm median=3.648 min=3.328 p95=3.712 us workspace=0 nodes=1 calls=1
+27b norm T=4 eager warm median=4.48 min=4.256 p95=4.608 us workspace=0 nodes=0 calls=1
+27b norm T=4 graph warm median=5.664 min=4.192 p95=5.728 us workspace=0 nodes=1 calls=1
+27b norm T=5 eager warm median=4.512 min=4.224 p95=5.76 us workspace=0 nodes=0 calls=1
+27b norm T=5 graph warm median=5.664 min=4.16 p95=5.728 us workspace=0 nodes=1 calls=1
+27b norm T=8 eager warm median=6.56 min=4.928 p95=8.64 us workspace=0 nodes=0 calls=1
+27b norm T=8 graph warm median=5.696 min=5.12 p95=6.56 us workspace=0 nodes=1 calls=1
+27b norm T=16 eager warm median=6.496 min=5.888 p95=6.624 us workspace=0 nodes=0 calls=1
+27b norm T=16 graph warm median=7.712 min=6.336 p95=7.776 us workspace=0 nodes=1 calls=1

@@ -1,0 +1,5 @@
+entry,format,policy,cache,T,workspace_bytes,logical_bytes,useful_flops,median_us,min_us,p95_us,execution,graph_nodes
+gdn_input_proj,fp8,a8,warm,106,543144,88477696,1.77838e+10,46.656,46.336,47.456,graph,2
+gdn_input_proj,fp8,a8,warm,128,655872,89423872,2.14748e+10,46.432,44.608,46.72,graph,2
+gdn_input_proj,fp8,a8,warm,512,24905728,105938944,8.58993e+10,129.152,128.96,131.168,graph,3
+gdn_input_proj,fp8,a8,warm,2048,32776192,171999232,3.43597e+11,444.48,442.208,444.544,graph,3

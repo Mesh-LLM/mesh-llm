@@ -1,0 +1,13 @@
+geometry,op,weights,T,execution,cache,graph_calls,graph_nodes,workspace_bytes,workspace_peak_bytes,median_us,min_us,p95_us
+27b,norm,parent,1,eager,warm,1,0,0,0,4.416,4.128,4.64
+27b,norm,parent,1,graph,warm,1,1,0,0,3.616,3.328,4.416
+27b,norm,parent,2,eager,warm,1,0,0,0,4.48,4.064,4.576
+27b,norm,parent,2,graph,warm,1,1,0,0,3.648,3.328,3.712
+27b,norm,parent,4,eager,warm,1,0,0,0,4.48,4.256,4.608
+27b,norm,parent,4,graph,warm,1,1,0,0,5.664,4.192,5.728
+27b,norm,parent,5,eager,warm,1,0,0,0,4.512,4.224,5.76
+27b,norm,parent,5,graph,warm,1,1,0,0,5.664,4.16,5.728
+27b,norm,parent,8,eager,warm,1,0,0,0,6.56,4.928,8.64
+27b,norm,parent,8,graph,warm,1,1,0,0,5.696,5.12,6.56
+27b,norm,parent,16,eager,warm,1,0,0,0,6.496,5.888,6.624
+27b,norm,parent,16,graph,warm,1,1,0,0,7.712,6.336,7.776

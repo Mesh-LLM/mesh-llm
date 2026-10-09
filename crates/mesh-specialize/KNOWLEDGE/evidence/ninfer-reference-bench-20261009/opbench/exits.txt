@@ -1,0 +1,30 @@
+== swiglu-a4: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_nvfp4_linear_swiglu_bench --policy a4 --t-sweep 1,2,4,5,8,16,106,128,512,2048 --warmup 10 --repeat 50 --csv-out swiglu-a4.csv
+swiglu-a4 exit=0
+== swiglu-a16: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_nvfp4_linear_swiglu_bench --policy a16 --t-sweep 1,2,4,5,8 --warmup 20 --repeat 200 --csv-out swiglu-a16.csv
+swiglu-a16 exit=0
+== add-a4-k17408: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_nvfp4_linear_add_bench --n 5120 --k 17408 --policy a4 --t-sweep 1,2,4,5,8,16,106,128,512,2048 --warmup 10 --repeat 50 --csv-out add-a4-k17408.csv
+add-a4-k17408 exit=0
+== add-a16-k17408: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_nvfp4_linear_add_bench --n 5120 --k 17408 --policy a16 --t-sweep 1,2,4,5,8 --warmup 20 --repeat 200 --csv-out add-a16-k17408.csv
+add-a16-k17408 exit=0
+== fp8add-a16-k6144: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_fp8_linear_add_bench --k 6144 --policy a16 --t-sweep 1,2,4,5,8 --warmup 20 --repeat 200 --csv-out fp8add-a16-k6144.csv
+fp8add-a16-k6144 exit=0
+== fp8add-a8-k6144: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_fp8_linear_add_bench --k 6144 --policy a8 --t-sweep 1,2,4,5,8,16,106,128,512,2048 --warmup 10 --repeat 50 --csv-out fp8add-a8-k6144.csv
+fp8add-a8-k6144 exit=0
+== gdn-input-fp8-a16: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_gdn_input_proj_bench --format fp8 --fp8-policy a16 --tokens 1,2,4,5,8 --cache warm --execution graph --warmup 20 --repeat 200 --csv-out gdn-input-fp8-a16.csv
+gdn-input-fp8-a16 exit=0
+== gdn-input-fp8-a8: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_gdn_input_proj_bench --format fp8 --fp8-policy a8 --tokens 106,128,512,2048 --cache warm --execution graph --warmup 10 --repeat 50 --csv-out gdn-input-fp8-a8.csv
+gdn-input-fp8-a8 exit=0
+== attn-input-fp8-a16: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_attn_input_proj_bench --format fp8 --fp8-policy a16 --tokens 1,2,4,5,8 --cache warm --execution graph --warmup 20 --repeat 200 --csv-out attn-input-fp8-a16.csv
+attn-input-fp8-a16 exit=0
+== attn-input-fp8-a8: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_attn_input_proj_bench --format fp8 --fp8-policy a8 --tokens 106,128,512,2048 --cache warm --execution graph --warmup 10 --repeat 50 --csv-out attn-input-fp8-a8.csv
+attn-input-fp8-a8 exit=0
+== gdn-gating-proj: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_gdn_gating_proj_bench --geometry 27b --weights parent --op norm --tokens 1,2,4,5,8,16 --execution both --cache warm --warmup 20 --repeat 200 --csv-out gdn-gating-proj.csv
+gdn-gating-proj exit=0
+== linear-topk: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_linear_topk_bench --profile all --warmup 20 --repeat 200
+linear-topk exit=0
+== rmsnorm: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_rmsnorm_bench
+rmsnorm exit=0
+== mtp-round-d4: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_qwen3_5_mtp_round_bench --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --warmup 5 --reps 50 --draft-tokens 4
+mtp-round-d4 exit=1
+== mtp-round-d4-eager: /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_qwen3_5_mtp_round_bench --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --warmup 3 --reps 20 --draft-tokens 4 --no-cuda-graph
+mtp-round-d4-eager exit=1

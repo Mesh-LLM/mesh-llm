@@ -1,0 +1,12 @@
+GPU=NVIDIA GeForce RTX 5090 CUDART=13040
+dflash2_hidden T=1 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.776 p95=4.096 us
+dflash2_hidden T=2 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=8 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=16 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=32 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.776 p95=4.096 us
+dflash2_hidden T=64 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=96 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=128 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=4.096 min=3.808 p95=4.096 us
+dflash2_hidden T=256 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=6.144 min=5.824 p95=6.144 us
+dflash2_hidden T=1024 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=10.240 min=9.920 p95=10.240 us
+dflash2_hidden T=2048 D=5120 H=1 execution=graph cache=cold nodes=1 calls=1 scratch=0 median=16.384 min=16.064 p95=18.400 us

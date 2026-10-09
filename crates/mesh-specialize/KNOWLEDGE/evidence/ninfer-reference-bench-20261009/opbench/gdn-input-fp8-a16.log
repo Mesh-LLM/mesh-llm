@@ -1,0 +1,5 @@
+entry=gdn_input_proj format=fp8    policy=a16 cache=warm execution=graph graph_nodes=1 T=   1 workspace=        0 median=   15.904 us min=   15.616 us p95=   16.768 us logical=  5279.3 GB/s (294.6% of 1792) math=   10.55 TFLOP/s
+entry=gdn_input_proj format=fp8    policy=a16 cache=warm execution=graph graph_nodes=1 T=   2 workspace=        0 median=   24.096 us min=   22.848 us p95=   24.768 us logical=  3486.3 GB/s (194.5% of 1792) math=   13.93 TFLOP/s
+entry=gdn_input_proj format=fp8    policy=a16 cache=warm execution=graph graph_nodes=1 T=   4 workspace=        0 median=   26.176 us min=   24.576 us p95=   26.208 us logical=  3212.5 GB/s (179.3% of 1792) math=   25.64 TFLOP/s
+entry=gdn_input_proj format=fp8    policy=a16 cache=warm execution=graph graph_nodes=1 T=   5 workspace=        0 median=   28.256 us min=   26.912 us p95=   28.928 us logical=  2977.6 GB/s (166.2% of 1792) math=   29.69 TFLOP/s
+entry=gdn_input_proj format=fp8    policy=a16 cache=warm execution=graph graph_nodes=1 T=   8 workspace=        0 median=   28.224 us min=   27.904 us p95=   28.576 us logical=  2985.5 GB/s (166.6% of 1792) math=   47.55 TFLOP/s
