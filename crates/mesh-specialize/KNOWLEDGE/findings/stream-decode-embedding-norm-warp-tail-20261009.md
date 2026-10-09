@@ -28,3 +28,23 @@ to NInfer (62.4 vs 76.8 tok/s at 512) sits in the weight kernels: in the same
 profile `nvfp4_swiglu_a16_act` 4.56 ms/token, `fp8_a16_gdn_conv_decode` 3.14,
 `fp8_a16_linear_add_decode` 2.0, `nvfp4_decode_exact_prmt` 1.95 (D1 to D3).
 Fusing the norm into its neighbours is the only route to a real saving here.
+
+## Synccheck failure and fix (1932263a5)
+
+The Batch B sanitizer run (`embedding_norm_bf16|nvfp4_swiglu_a16_act`, eager
+stream decode) passed memcheck and racecheck but synccheck failed with exit 97:
+4672 "Barrier error detected. Divergent thread(s) in block" at
+`embedding_norm_bf16+0x3d0`/`+0x4d0`. The 79d2b991e version wrapped the warp
+tail in `if thread < 32 { ... }` followed by a barrier. LLVM tail-duplicated the
+stride-32 tree `bar.sync 0` into both arms of that branch, which left six
+barrier sites, two of them under divergent control flow.
+
+The fix makes the tail branch-free. Every warp runs `warp_reduce_sum` on slots
+`thread % 32`, thread 0 stores the total in shared slot 32, then all threads
+pass one barrier and read slot 32. Warp 0 sums the same slots in the same
+order, so results are unchanged. ptxas reports 22 registers, no spills and
+five `bar.sync` sites. After the fix: synccheck 0, memcheck 0, 256-token tokens
+unchanged (rep0 md5 story-128 e3266aa9, pg19-512 44ce928a), decode 63.04 /
+62.90 tok/s, `embedding_norm_bf16` 8.35 ms per 8 tokens. `nvfp4_swiglu_a16_act`
+(9b4933090) passed all three sanitizers in the same run. Evidence:
+[synccheck-fix](../evidence/stream-decode-d4-20261009/synccheck-fix/).
