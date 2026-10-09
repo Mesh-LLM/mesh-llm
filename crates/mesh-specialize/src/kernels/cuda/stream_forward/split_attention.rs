@@ -1,4 +1,11 @@
 //! Persistent opt-in split attention state. No allocations, lookup or waits in enqueue.
+//!
+//! `MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE` picks the key granularity of
+//! verify (rows > 1) splits: `split` (default) gives each split at least 64
+//! keys; `fine` gives each split one 16-key tile, up to 85 splits, so a 5-row
+//! verify step over a short context fills more of the GPU. The split partition
+//! changes the online-softmax merge order, so `fine` is opt-in until the
+//! verify quality gate passes. M=1 decode keeps the 64-key splits.
 use super::{
     graph_position::split_dimensions,
     layers::Step,
@@ -6,10 +13,13 @@ use super::{
     program::Shapes,
 };
 use crate::kernels::{
-    attention_v2_plan::{Plan, SCALE, persistent_workspace_bytes, split_count, validate_geometry},
+    attention_v2_plan::{
+        MAX_SPLITS, PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, persistent_workspace_bytes,
+        split_count, validate_geometry,
+    },
     cuda::driver::{Buffer, Context, Function, Module},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 
 /// Owned by StreamForward alongside its stream and arena. Handles retain the
@@ -23,6 +33,29 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     max_rows: usize,
     capacity: usize,
     split_slots: usize,
+    /// `fine` verify kernels (eager, graph position) when that schedule is set.
+    fine: Option<[Function<'m, 'ctx>; 2]>,
+}
+
+const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
+const FINE_KEYS: usize = 16;
+const FINE_KERNELS: [&str; 2] = [
+    "attention_split_fine_bf16",
+    "attention_split_fine_bf16_position",
+];
+
+/// `true` for `fine`, `false` for `split` or unset.
+fn fine_requested(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("split") => Ok(false),
+        Some("fine") => Ok(true),
+        Some(other) => bail!("{ENV} must be split or fine (found {other:?})"),
+    }
+}
+
+/// Verify split count under `fine`: one 16-key tile per split, at most 85.
+fn fine_slots(capacity: usize) -> usize {
+    capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS)
 }
 
 impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
@@ -38,7 +71,20 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "stream split attention module/context mismatch"
         );
         validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
-        let bytes = persistent_workspace_bytes(max_rows, capacity)?;
+        let fine_value = std::env::var(ENV).ok();
+        let fine = fine_requested(fine_value.as_deref())?
+            .then(|| -> Result<_> {
+                Ok([
+                    module.function(FINE_KERNELS[0])?,
+                    module.function(FINE_KERNELS[1])?,
+                ])
+            })
+            .transpose()?;
+        let mut bytes = persistent_workspace_bytes(max_rows, capacity)?;
+        if fine.is_some() {
+            let floats = max_rows.min(8) * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
+            bytes = bytes.max(floats * size_of::<f32>());
+        }
         let split_slots = split_count(capacity)?;
         let decode = module.function("attention_split_decode_bf16")?;
         let verify = module.function("attention_split_bf16")?;
@@ -52,6 +98,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             max_rows: max_rows.min(8),
             capacity,
             split_slots,
+            fine,
         })
     }
 
@@ -66,6 +113,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         step: &Step,
     ) -> Result<()> {
         let plan = self.plan(step)?;
+        let fine = self.fine.as_ref().filter(|_| step.rows > 1);
         // Captured decode and verify read past on device. Grid and workspace stride
         // already cover capacity for every past; inactive splits write neutral records.
         let position = e.position;
@@ -79,11 +127,13 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             plan.dimensions(),
             position.map(|p| p.past),
         );
-        let partial = match position {
-            Some(position) if step.rows == 1 => &position.split_decode,
-            Some(position) => &position.split_rows,
-            None if step.rows == 1 => &self.decode,
-            None => &self.verify,
+        let partial = match (position, fine) {
+            (Some(_), Some(fine)) => &fine[1],
+            (None, Some(fine)) => &fine[0],
+            (Some(position), None) if step.rows == 1 => &position.split_decode,
+            (Some(position), None) => &position.split_rows,
+            (None, None) if step.rows == 1 => &self.decode,
+            (None, None) => &self.verify,
         };
         e.launch(
             partial,
@@ -94,7 +144,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         let arguments = Args::new()
             .ptrs(&[self.workspace.pointer(), pointers[3], pointers[4]])
             .u32(to_u32(step.rows)?)
-            .u32(to_u32(self.split_slots)?);
+            .u32(to_u32(plan.split_slots)?);
         e.launch(&self.reduce, plan.reduce_grid, [256, 1, 1], arguments)
     }
 
@@ -108,7 +158,13 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             step.capacity == self.capacity,
             "split attention session capacity differs from configured workspace"
         );
-        let plan = Plan::new(step.rows, step.past, step.capacity, self.capacity)?;
+        let mut plan = Plan::new(step.rows, step.past, step.capacity, self.capacity)?;
+        if self.fine.is_some() && step.rows > 1 {
+            plan.split_slots = fine_slots(self.capacity);
+            plan.partial_grid[1] = to_u32(plan.split_slots)?;
+            plan.workspace_bytes =
+                step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
+        }
         ensure!(
             plan.workspace_bytes <= self.workspace.len(),
             "split attention workspace extent mismatch"
@@ -126,6 +182,32 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],
             "prefill_kernel":"causal_attention_bf16","prefill_min_rows":9,
             "position_abi":"by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode, (attention_split_bf16_position) under verify graph replay",
+            "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
+            "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
             "status":"unqualified model opt-in"})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fine_requested, fine_slots};
+
+    #[test]
+    fn fine_schedule_is_opt_in_and_rejects_junk() {
+        assert!(!fine_requested(None).unwrap());
+        assert!(!fine_requested(Some("split")).unwrap());
+        assert!(fine_requested(Some("fine")).unwrap());
+        for junk in ["", "FINE", "fine ", "ninfer"] {
+            assert!(fine_requested(Some(junk)).is_err());
+        }
+    }
+
+    #[test]
+    fn fine_slots_use_one_tile_per_split_up_to_85() {
+        assert_eq!(fine_slots(16), 1);
+        assert_eq!(fine_slots(17), 2);
+        assert_eq!(fine_slots(576), 36);
+        assert_eq!(fine_slots(1360), 85);
+        assert_eq!(fine_slots(40960), 85);
     }
 }

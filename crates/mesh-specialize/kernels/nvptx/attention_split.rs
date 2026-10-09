@@ -177,7 +177,12 @@ unsafe fn compute<const M: usize>(
 }
 
 #[inline(always)]
-unsafe fn dispatch<const DECODE: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
+    input: Inputs,
+    qheads: u32,
+    kvheads: u32,
+    width: u32,
+) {
     if !(1..=8).contains(&input.rows)
         || qheads != 24
         || kvheads != 4
@@ -195,7 +200,7 @@ unsafe fn dispatch<const DECODE: bool>(input: Inputs, qheads: u32, kvheads: u32,
     if DECODE && input.rows != 1 {
         return;
     }
-    let active = (input.past + input.rows).div_ceil(64).min(85);
+    let active = (input.past + input.rows).div_ceil(KEYS).min(85);
     if input.slots < active {
         return;
     }
@@ -257,7 +262,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_bf16(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch::<false>(
+        dispatch::<false, 64>(
             Inputs {
                 q,
                 k,
@@ -303,7 +308,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_bf16_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch::<false>(
+        dispatch::<false, 64>(
             Inputs {
                 q,
                 k,
@@ -342,7 +347,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch::<true>(
+        dispatch::<true, 64>(
             Inputs {
                 q,
                 k,
@@ -383,7 +388,92 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch::<true>(
+        dispatch::<true, 64>(
+            Inputs {
+                q,
+                k,
+                v,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+/// Verify-row variant with one 16-key tile per split instead of 64 keys, so a
+/// short context launches enough CTAs to cover the GPU.
+///
+/// # Safety
+/// Same ABI and contract as attention_split_bf16, except
+/// slots>=min(85,ceil((past+rows)/16)).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16(
+    q: *const u16,
+    k: *const u16,
+    v: *const u16,
+    partial: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
+    unsafe {
+        dispatch::<false, TILE>(
+            Inputs {
+                q,
+                k,
+                v,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+/// Device-position form of attention_split_fine_bf16.
+///
+/// # Safety
+/// Same ABI and contract as attention_split_bf16_position, except
+/// slots>=min(85,ceil((past+rows)/16)) for every replayed past.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_position(
+    q: *const u16,
+    k: *const u16,
+    v: *const u16,
+    partial: *mut f32,
+    position: *const u32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+    let past = unsafe { position.read_volatile() };
+    // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+    unsafe {
+        dispatch::<false, TILE>(
             Inputs {
                 q,
                 k,
