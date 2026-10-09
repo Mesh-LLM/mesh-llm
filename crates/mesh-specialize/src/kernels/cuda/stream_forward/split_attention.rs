@@ -1,11 +1,11 @@
 //! Persistent opt-in split attention state. No allocations, lookup or waits in enqueue.
 //!
 //! `MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE` picks the key granularity of
-//! verify (rows > 1) splits: `split` (default) gives each split at least 64
-//! keys; `fine` gives each split one 16-key tile, up to 85 splits, so a 5-row
+//! verify (rows > 1) splits: `split` gives each split at least 64 keys; `fine`
+//! (default) gives each split one 16-key tile, up to 85 splits, so a 5-row
 //! verify step over a short context fills more of the GPU. The split partition
-//! changes the online-softmax merge order, so `fine` is opt-in until the
-//! verify quality gate passes. M=1 decode keeps the 64-key splits.
+//! changes the online-softmax merge order; `fine` passed the 2026-10-09 verify
+//! quality gate. M=1 decode keeps the 64-key splits.
 use super::{
     graph_position::split_dimensions,
     layers::Step,
@@ -47,8 +47,8 @@ const FINE_KERNELS: [&str; 2] = [
 /// `true` for `fine`, `false` for `split` or unset.
 fn fine_requested(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("split") => Ok(false),
-        Some("fine") => Ok(true),
+        Some("split") => Ok(false),
+        None | Some("fine") => Ok(true),
         Some(other) => bail!("{ENV} must be split or fine (found {other:?})"),
     }
 }
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn fine_schedule_is_opt_in_and_rejects_junk() {
-        assert!(!fine_requested(None).unwrap());
+        assert!(fine_requested(None).unwrap());
         assert!(!fine_requested(Some("split")).unwrap());
         assert!(fine_requested(Some("fine")).unwrap());
         for junk in ["", "FINE", "fine ", "ninfer"] {

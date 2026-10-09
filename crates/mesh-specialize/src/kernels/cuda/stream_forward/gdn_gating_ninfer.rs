@@ -1,8 +1,8 @@
 //! NInfer-shaped GDN gating projection for prefill
-//! (`MESH_SPECIALIZE_GDN_GATING_SCHEDULE`, default `prefill`; `split` keeps the
+//! (`MESH_SPECIALIZE_GDN_GATING_SCHEDULE`, default `ninfer`; `split` keeps the
 //! two `bf16_linear_decode` launches plus the gates kernel; `prefill` admits
 //! only 9..=2048 rows; `ninfer` also admits 2..=8 verify rows, which changes
-//! verify arithmetic and stays opt-in until its quality gate passes).
+//! verify arithmetic and passed the 2026-10-09 verify quality gate).
 //!
 //! For 2..=8 rows `ninfer` follows NInfer d44ab584's `SmallTSplit10` plan: one
 //! launch writes ten 512-wide split-K FP32 partials per token from a warp-per-row
@@ -82,8 +82,8 @@ impl Schedule {
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
         Some("split") => Ok(Schedule::Split),
-        None | Some("prefill") => Ok(Schedule::Prefill),
-        Some("ninfer") => Ok(Schedule::Ninfer),
+        Some("prefill") => Ok(Schedule::Prefill),
+        None | Some("ninfer") => Ok(Schedule::Ninfer),
         Some(other) => bail!("{ENV} must be split, prefill or ninfer (found {other:?})"),
     }
 }
@@ -277,8 +277,8 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_prefill_and_rejects_junk() {
-        assert_eq!(parse(None).expect("default"), Schedule::Prefill);
+    fn defaults_to_ninfer_and_rejects_junk() {
+        assert_eq!(parse(None).expect("default"), Schedule::Ninfer);
         assert_eq!(parse(Some("ninfer")).expect("ninfer"), Schedule::Ninfer);
         assert_eq!(parse(Some("split")).expect("split"), Schedule::Split);
         assert_eq!(parse(Some("prefill")).expect("prefill"), Schedule::Prefill);
