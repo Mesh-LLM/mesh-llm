@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [NInfer d44ab584 reference bench](findings/ninfer-reference-bench-20261009.md) | Reference, 2026-10-09: NInfer MTP4 acceptance on our prompts matches ours (0.54 pg19-512, 0.36 story); gap is per-round cost (16.1 ms vs ~35 ms). Op benches: batched FP8 LM head 5 columns 0.77 ms vs our 3.77 ms per-row; decode weight kernels flat T=1..8. |
 | [NVFP4 A4 SwiGLU 128-token prefill tile](findings/stream-nvfp4-a4-swiglu-tile-prefill-20261008.md) | Default since 2026-10-08 (`NVFP4_A4_TILE=auto` now also covers fused SwiGLU up to 1024 rows): tokens bit-identical to `t256`; prefill story-128 2641 -> 2915, pg19-512 6950 -> 7071 tok/s; sanitizers clean |
 | [NVFP4 A4 128-token prefill tile](findings/stream-nvfp4-a4-tile-prefill-20261008.md) | Default since 2026-10-08 (`NVFP4_A4_TILE=auto`: 128-token tile up to 1024 rows): tokens bit-identical to `t256`; prefill story-128 2249 -> 2641, pg19-512 6214 -> 6947 tok/s; pg19-512 profile 85.0 -> 76.0 ms |
 | [NInfer GDN recurrence for 2 to 15 rows](findings/stream-verify-gdn-recurrent-20261008.md) | Default since 2026-10-08 (`GDN_DECODE_SCHEDULE=ninfer` now covers verify rows 1..=15): verify-mode gate PASS (NLL -0.447%), verify chain equal; mtp1 69.6->76.3 / 65.2->70.9, mtp4 82.3->89.9 / 62.4->68.4 tok/s @512/106; decode unchanged. Graph-mode synccheck/racecheck exit 11 open. |
