@@ -469,7 +469,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| gdn_chunked::Kernels::resolve(module))
             .transpose()?;
         let gdn_gating_schedule = gdn_gating_ninfer::current()?;
-        let gdn_gating_ninfer = (gdn_gating_schedule == gdn_gating_ninfer::Schedule::Ninfer)
+        let gdn_gating_ninfer = gdn_gating_schedule
+            .resolves()
             .then(|| gdn_gating_ninfer::Kernels::resolve(module))
             .transpose()?;
         let gdn_chunked_ninfer = gdn_prefill_schedule

@@ -47,6 +47,7 @@ mod gdn_chunked;
 mod gdn_chunked_ninfer;
 mod gdn_gates_f32_params;
 mod gdn_gating_ninfer;
+mod gdn_gating_small_t;
 mod gdn_norm_gating_ninfer;
 mod gdn_prepare;
 mod gdn_recurrent;
