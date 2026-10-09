@@ -1,3 +1,4 @@
+use super::fp8_a16_decode::warp_reduce_sum;
 use core::arch::asm;
 
 const BLOCK_THREADS: u32 = 256;
@@ -208,8 +209,11 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
     store_partial(shared, thread, partial);
     reduction_barrier();
 
+    // Strides 128, 64 and 32 go through shared memory. Strides 16..1 run in warp 0
+    // with `shfl.sync.down`, which pairs lane `t` with lane `t + stride` and adds
+    // `left + right` exactly as the shared tree did, so the sum is bit-identical.
     let mut stride = BLOCK_THREADS / 2;
-    while stride > 0 {
+    while stride >= 32 {
         if thread < stride {
             let left = load_partial(shared, thread);
             let right = load_partial(shared, thread + stride);
@@ -218,6 +222,13 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
         reduction_barrier();
         stride /= 2;
     }
+    if thread < 32 {
+        let total = warp_reduce_sum(load_partial(shared, thread));
+        if thread == 0 {
+            store_partial(shared, 0, total);
+        }
+    }
+    reduction_barrier();
 
     let sum_squares = load_partial(shared, 0);
     let factor = inverse_rms_rn(sum_squares, width, epsilon);
