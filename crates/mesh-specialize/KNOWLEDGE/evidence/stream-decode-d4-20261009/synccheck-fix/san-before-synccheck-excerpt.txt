@@ -1,0 +1,20 @@
+========= Barrier error detected. Divergent thread(s) in block.
+=========     at embedding_norm_bf16+0x3d0
+=========     by thread (0,0,0) in block (0,0,0)
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+--
+========= Barrier error detected. Divergent thread(s) in block.
+=========     at embedding_norm_bf16+0x3d0
+=========     by thread (1,0,0) in block (0,0,0)
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+--
+========= Barrier error detected. Divergent thread(s) in block.
+=========     at embedding_norm_bf16+0x3d0
+=========     by thread (2,0,0) in block (0,0,0)
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+100
+========= ERROR SUMMARY: 4672 errors
+========= ERROR SUMMARY: 4572 errors were not printed. Use --print-limit option to adjust the number of printed errors
