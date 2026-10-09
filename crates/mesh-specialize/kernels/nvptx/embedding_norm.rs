@@ -2,6 +2,7 @@ use super::fp8_a16_decode::warp_reduce_sum;
 use core::arch::asm;
 
 const BLOCK_THREADS: u32 = 256;
+const TOTAL_SLOT: u32 = 32;
 
 #[inline(always)]
 pub(super) fn thread_and_row() -> (u32, u32) {
@@ -222,15 +223,17 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
         reduction_barrier();
         stride /= 2;
     }
-    if thread < 32 {
-        let total = warp_reduce_sum(load_partial(shared, thread));
-        if thread == 0 {
-            store_partial(shared, 0, total);
-        }
+    // Every warp runs the shuffle tail on slots 0..32 so no branch surrounds the
+    // last tree barrier; a branch let LLVM duplicate that `bar.sync` into both
+    // arms, which synccheck reports as a divergent barrier. Only warp 0's total
+    // is stored, in a slot nobody reads during the tail.
+    let total = warp_reduce_sum(load_partial(shared, thread % 32));
+    if thread == 0 {
+        store_partial(shared, TOTAL_SLOT, total);
     }
     reduction_barrier();
 
-    let sum_squares = load_partial(shared, 0);
+    let sum_squares = load_partial(shared, TOTAL_SLOT);
     let factor = inverse_rms_rn(sum_squares, width, epsilon);
     column = thread;
     while column < width {
