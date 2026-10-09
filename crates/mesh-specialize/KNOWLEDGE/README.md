@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Embedding norm warp-tail reduction](findings/stream-decode-embedding-norm-warp-tail-20261009.md) | Default since 2026-10-09 (exact, no switch): tokens bit-identical on story-128/pg19-512; barriers 9 -> 5; `embedding_norm_bf16` 1.06 -> 1.03 ms/token, decode unchanged at 62.4 tok/s. Launch-bound; fusion is the remaining lever. |
 | [Stream verify Batch A](findings/stream-verify-batch-a-20261009.md) | Default since 2026-10-09 (`HEAD_SCHEDULE=batched`, `GDN_GATING_SCHEDULE=ninfer` for 2..=8 rows, `VERIFY_ATTENTION_SCHEDULE=fine`): verify-mode gate PASS (NLL -0.46%), chain equal, sanitizers clean; mtp4 90.0 -> 109.5 / 68.5 -> 84.8 tok/s @512/106; 5-row verify 30.3 -> 19.2 ms; decode and prefill unchanged. |
 | [NInfer d44ab584 reference bench](findings/ninfer-reference-bench-20261009.md) | Reference, 2026-10-09: NInfer MTP4 acceptance on our prompts matches ours (0.54 pg19-512, 0.36 story); gap is per-round cost (16.1 ms vs ~35 ms). Op benches: batched FP8 LM head 5 columns 0.77 ms vs our 3.77 ms per-row; decode weight kernels flat T=1..8. |
 | [NVFP4 A4 SwiGLU 128-token prefill tile](findings/stream-nvfp4-a4-swiglu-tile-prefill-20261008.md) | Default since 2026-10-08 (`NVFP4_A4_TILE=auto` now also covers fused SwiGLU up to 1024 rows): tokens bit-identical to `t256`; prefill story-128 2641 -> 2915, pg19-512 6950 -> 7071 tok/s; sanitizers clean |
