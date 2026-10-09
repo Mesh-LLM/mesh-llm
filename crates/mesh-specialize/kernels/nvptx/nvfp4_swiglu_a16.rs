@@ -481,6 +481,34 @@ fn activation_product(gate: f32, up: f32) -> f32 {
     mul_rn(super::silu::silu(gate), up)
 }
 
+/// The model's hidden width, the K of Ninfer's static decode instance.
+const STATIC_WIDTH: usize = 5120;
+
+/// Ten full phases in order, written out so every load is a constant offset.
+///
+/// # Safety
+/// `rows` and `activations` cover K = `STATIC_WIDTH` for this lane.
+#[inline(always)]
+unsafe fn static_phases(
+    rows: [Row; 2],
+    activations: *const u16,
+    acc: Accumulators,
+) -> Accumulators {
+    // SAFETY: The caller guarantees K = 5120, so phases 0..10 are all in bounds.
+    unsafe {
+        let acc = phase(rows, activations, 0, acc);
+        let acc = phase(rows, activations, 1, acc);
+        let acc = phase(rows, activations, 2, acc);
+        let acc = phase(rows, activations, 3, acc);
+        let acc = phase(rows, activations, 4, acc);
+        let acc = phase(rows, activations, 5, acc);
+        let acc = phase(rows, activations, 6, acc);
+        let acc = phase(rows, activations, 7, acc);
+        let acc = phase(rows, activations, 8, acc);
+        phase(rows, activations, 9, acc)
+    }
+}
+
 /// Shared mainloop; constant-indexed chains and gate/up reduction order stay unchanged.
 #[inline(always)]
 unsafe fn paired_totals(
@@ -519,7 +547,14 @@ unsafe fn paired_totals(
     let phases = width / VALUES_PER_PHASE;
     let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; 2];
 
-    // Ninfer unrolls its static-K phase loop; dynamic K unrolls by two.
+    // Ninfer d44ab584 instantiates the decode schedule at static K = 5120 and fully
+    // unrolls its ten phases; the order of phases is unchanged, so the result is too.
+    if width == STATIC_WIDTH {
+        // SAFETY: All ten full phases end at K = 5120.
+        acc = unsafe { static_phases(rows, activations, acc) };
+        return Some((lane, channel, row_total(acc[0]), row_total(acc[1])));
+    }
+    // Other K unroll by two.
     let mut current = 0;
     while current + 2 <= phases {
         // SAFETY: Both full phases end at or below K because `current + 2 <= K / 512`.
