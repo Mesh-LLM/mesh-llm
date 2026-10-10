@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Native NInfer NVFP4 scale layout](findings/native-nvfp4-layout-20261010.md) | Default since 2026-10-10 (no switch; bit-identical): weight scales load unchanged in NInfer's M128x4 layout and every NVFP4 kernel indexes them; pg19-512 prefill 7840 -> 8235 tok/s; decode, chunk and MTP4 unchanged; sanitizers clean. |
 | [Hardware FP8 quantize encode](findings/stream-prefill-fp8-quantize-cvt-20261010.md) | Default since 2026-10-10 (no switch; bit-identical): `fp8_quantize_bf16` uses `cvt.rn.satfinite.e4m3x2.f32`; 4.37 -> 1.66 ms per pg19-512 prefill; wiki-2k 9218 -> 9500, pg19-8k 8430 -> 8664 tok/s; sanitizers clean. |
 | [MTP draft without per-op sync](findings/stream-mtp-draft-async-20261010.md) | Negative 2026-10-10, not committed: skipping 11 success-path synchronizations in the native draft forward kept tokens identical but moved MTP4 only 113.7 -> 114.1 / 88.4 -> 88.9 tok/s; per-op cuMemAlloc/cuMemFree still drains the device. |
 | [MTP teacher head skip](findings/stream-mtp-teacher-head-skip-20261010.md) | Default since 2026-10-10 (no switch; bit-identical): serial teacher rows before the last skip the Q4 proposal head; tokens identical; MTP4 256 tok pg19-512 111.3 -> 113.7, story-128 86.4 -> 88.3 tok/s. |

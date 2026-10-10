@@ -10,7 +10,7 @@ f85dead15, compared with the NInfer d44ab584 reference
 | Measure | Start of session | Now | NInfer | Gap |
 | --- | --- | --- | --- | --- |
 | Prefill story-128 (106 tok) | ~2,910 | 3,138 | 3,455-3,556 | -10% |
-| Prefill pg19-512 | ~7,070 | 7,842 | 10,588 | -26% |
+| Prefill pg19-512 | ~7,070 | 8,235 | 10,588 | -22% |
 | Prefill wiki-2k (2048 chunks) | ~7,800 | 9,217 | 15,218 | -39% |
 | Prefill pg19-8k (2048 chunks) | ~7,250 | 8,430 | 14,421 | -42% |
 | Plain decode, BF16 KV | 62.2 | 62.5-63.0 | 76.8 | -18% |
@@ -91,3 +91,9 @@ Still open after Batch D:
   noise ([stream-mtp-draft-async-20261010](stream-mtp-draft-async-20261010.md));
   per-op `cuMemAlloc`/`cuMemFree` still drains the device, so the real fix is
   persistent per-session buffers across those shared modules.
+
+Update 2026-10-10 (native layout): NVFP4 weight scales now load in NInfer's
+M128x4 layout without conversion and all kernels index it
+([native-nvfp4-layout-20261010.md](native-nvfp4-layout-20261010.md)).
+pg19-512 prefill rose to 8,235 tok/s; decode SwiGLU stayed at ~80 us, so the
+remaining decode gap is not the scale layout.
