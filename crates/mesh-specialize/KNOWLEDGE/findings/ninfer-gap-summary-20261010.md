@@ -1,0 +1,65 @@
+# NInfer gap summary, 2026-10-10
+
+Qwen3.8-27B NVFP4 on the RTX 5090 (Carrack GPU0), current defaults at
+f85dead15, compared with the NInfer d44ab584 reference
+([reference bench](ninfer-reference-bench-20261009.md)). Evidence:
+[final-comparison-20261010](../evidence/final-comparison-20261010/).
+
+## Whole model
+
+| Measure | Start of session | Now | NInfer | Gap |
+| --- | --- | --- | --- | --- |
+| Prefill story-128 (106 tok) | ~2,910 | 3,138 | 3,455-3,556 | -10% |
+| Prefill pg19-512 | ~7,070 | 7,842 | 10,588 | -26% |
+| Prefill wiki-2k (2048 chunks) | ~7,800 | 9,217 | 15,218 | -39% |
+| Prefill pg19-8k (2048 chunks) | ~7,250 | 8,430 | 14,421 | -42% |
+| Plain decode, BF16 KV | 62.2 | 62.5-63.0 | 76.8 | -18% |
+| MTP4 pg19-512, 256 tok | ~90.0 | 109.3 | 195.9 | -44% |
+| MTP4 story-128, 256 tok | ~68.5 | 84.6 | 150.0 | -44% |
+
+Units are tokens per second. Plain decode tokens are bit-identical to the
+session-start reference (story-128 e3266aa9, pg19-512 44ce928a). MTP4
+acceptance is 0.545 (pg19) and 0.365 (story), equal to NInfer on the same
+prompts, and `verify_argmax_chain_equal` is true. NInfer MTP4 runs with FP8 KV;
+ours runs with BF16 KV.
+
+## Why each gap remains
+
+**MTP4.** The acceptance rate matches, so the whole gap is round cost. NInfer
+spends about 16 ms per round. Ours spends about 19.2 ms on the five-row verify
+forward (down from 30.3 ms) plus about 7 ms of host-synchronized draft and
+teacher forwards. Moving drafts into the stream graph (V4) was not done. The
+verify forward is now dominated by NVFP4 small-T kernels that are already
+within 5% of NInfer's T=5 op bench, FP8 small-T projections, per-row norms and
+942 launches.
+
+**Plain decode.** Per-launch, cold-cache comparisons against NInfer op benches:
+
+| Kernel | Ours | NInfer | Launches/token |
+| --- | --- | --- | --- |
+| NVFP4 SwiGLU A16 | 79 us | 65 us | 56 |
+| FP8 GDN input + conv | 65 us | 53 us | 48 |
+| FP8 linear+add A16 | 27.8 us | 22.5 us | 72 |
+| NVFP4 linear+add A16 | 34.8 us | 36.5 us | 56 |
+
+These four account for about 2.3 ms of the 3.0 ms per-token difference. The
+FP8 kernels use the same schedule and arithmetic as NInfer; static-K unrolling,
+plain code loads and software prefetch were measured and did not help. The
+SwiGLU gap needs NInfer's weight layout (interleaved gate/up rows, swizzled
+scales), which is a weight repack.
+
+**Prefill.** The SwiGLU, linear+add and FP8 A8 tiles now use TMA and are
+bit-identical, but they still run about 1.6x NInfer per launch (SwiGLU 266 us
+vs 168 us at T512). Missing pieces: a dedicated producer warp with
+`setmaxnreg` (our kernels sit at 250-255 registers, so the register file
+cannot hold the extra warp), swizzled weight scales with `ldmatrix`, FP8 split-K
+schedules for long prompts, and fused RMSNorm + FP8 quantize
+(`fp8_quantize_bf16` is 4.4 ms over 224 launches at pg19-512).
+
+## Incident
+
+The Carrack mirror missed the Batch A default flip (30e036c58) until
+2026-10-10, so a first final MTP4 run read 97.9/74.9 tok/s. After syncing all
+changed files and rebuilding, the numbers match Batch A. The stale files
+affected only verify rows 2..=8, so prefill and plain-decode trials in between
+stay valid.
