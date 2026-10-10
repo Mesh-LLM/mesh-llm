@@ -31,8 +31,9 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE";
 pub(super) const KERNEL: &str = "nvfp4_a4_swiglu_prefill_tma";
 const LINEAR_ADD_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE";
 const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
-/// `on` routes 256..=1023-row down projections to NInfer's 128-token TMA
-/// schedule; `off` (default until checked) keeps the cooperative-copy tiles.
+/// `on` (default; token-identical, sanitizer-clean 2026-10-10) routes
+/// 256..=1023-row down projections to NInfer's 128-token TMA schedule; `off`
+/// keeps the cooperative-copy tiles.
 const LINEAR_ADD_128_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA128";
 const LINEAR_ADD_128_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma128";
 pub(super) const SHARED_BYTES_128: u32 = 83_008;
@@ -97,8 +98,8 @@ pub(super) fn current() -> Result<Schedule> {
 
 fn parse_linear_add_128(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{LINEAR_ADD_128_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -326,8 +327,8 @@ mod tests {
     use super::{Schedule, parse, parse_linear_add, parse_linear_add_128};
 
     #[test]
-    fn linear_add_128_is_opt_in() {
-        assert!(!parse_linear_add_128(None).unwrap());
+    fn linear_add_128_defaults_on() {
+        assert!(parse_linear_add_128(None).unwrap());
         assert!(parse_linear_add_128(Some("on")).unwrap());
         assert!(!parse_linear_add_128(Some("off")).unwrap());
         assert!(parse_linear_add_128(Some("1")).is_err());
