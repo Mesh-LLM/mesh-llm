@@ -149,9 +149,11 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(true);
         }
         let tile = &self.kernels.nvfp4_a4_tile;
-        let (function, tile_tokens, shared_bytes) = match tile.select(&tile.swiglu, rows) {
-            Some(t128) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
-            None => (
+        let small = tile.select_small(&tile.small_swiglu, rows);
+        let (function, tile_tokens, shared_bytes) = match (small, tile.select(&tile.swiglu, rows)) {
+            (Some(small), _) => small,
+            (None, Some(t128)) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
+            (None, None) => (
                 function,
                 TILE_TOKENS,
                 super::nvfp4_prefill_schedule::SHARED_BYTES,

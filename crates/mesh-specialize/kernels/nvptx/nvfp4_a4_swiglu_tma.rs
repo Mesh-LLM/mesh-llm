@@ -16,8 +16,17 @@
 // (6) tensor maps are 128-byte global-memory structs passed by pointer, loaded with
 // `.shared::cluster`, with `bar.warp.sync` before each empty-barrier arrival; (7)
 // shared base is rounded up to 1024 bytes for the 64B swizzle.
+// Modification notice (`nvfp4_a4_swiglu_prefill_tma_ws`): adds a 288-thread entry with a
+// dedicated producer warp (warp 8, lane 0 issues all TMA loads and waits on the empty
+// barriers; eight consumer warps only wait full / arrive empty), NInfer's
+// `setmaxnreg.dec 40` / `inc 232`, and `ldmatrix` x4 / x2 code-operand loads. The
+// `_tma` entry above is unchanged. Deviation: the producer is warp 8, not warp 0, so
+// each `setmaxnreg` value is uniform per warpgroup (consumers are warpgroups 0 and 1).
 use crate::nvfp4_a4_prefill::ZERO;
-use fragment::{accumulate, activation, weight_row, Tile, Who, WEIGHT_REGION_BYTES};
+use fragment::{
+    accumulate, accumulate_loaded, activation, activation_ldmatrix, weight_ldmatrix, weight_row,
+    Tile, Who, WEIGHT_REGION_BYTES,
+};
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
 mod epilogue;
 #[path = "nvfp4_a4_swiglu_tma/fragment.rs"]
@@ -96,7 +105,8 @@ fn tile_at(base: u32, k_tile: u32, channel: u32) -> Tile {
 /// (a scale box spans two K128 tiles).
 ///
 /// # Safety
-/// Called by consumer thread 0 only, after barriers are initialized and published,
+/// Called by one issuing thread only (consumer thread 0 in `consume`, producer lane 0
+/// in `produce`), after barriers are initialized and published,
 /// and (for `k_tile >= STAGES`) after the empty barrier of tile `k_tile - STAGES`
 /// completed; the maps are live, encoded as in the entry contract; `work.k % 256 == 0`.
 #[inline(always)]
@@ -234,6 +244,94 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
     unsafe { epilogue.finish::<256>(thread) };
 }
 
+macro_rules! weight_at {
+    ($tile:ident, $who:ident, $half:ident, $c:literal) => {
+        weight_ldmatrix($tile, [weight_row($who.warp_n, 0, $c), $who.lane, $half])
+    };
+}
+// All eight gate/up weight fragments of one K64 half: one `ldmatrix.x2` each.
+macro_rules! weights {
+    ($tile:ident, $who:ident, $half:ident) => {
+        [
+            weight_at!($tile, $who, $half, 0), weight_at!($tile, $who, $half, 1),
+            weight_at!($tile, $who, $half, 2), weight_at!($tile, $who, $half, 3),
+            weight_at!($tile, $who, $half, 4), weight_at!($tile, $who, $half, 5),
+            weight_at!($tile, $who, $half, 6), weight_at!($tile, $who, $half, 7),
+        ]
+    };
+}
+macro_rules! update_loaded {
+    ($acc:ident, $w:ident, $a:ident, $r:literal, $c:literal) => {
+        $acc[$r][$c] = accumulate_loaded($a, $w[$c], $acc[$r][$c]);
+    };
+}
+macro_rules! row_loaded {
+    ($acc:ident, $tile:ident, $who:ident, $half:ident, $w:ident, $r:literal) => {
+        let a = activation_ldmatrix($tile,
+            [$who.token - $who.lane / 4 + $r * 16, $who.lane, $half]);
+        columns!(update_loaded, $acc, $w, a, $r);
+    };
+}
+
+/// Producer loop of the `_ws` entry: lane 0 of the producer warp.
+///
+/// # Safety
+/// Called by exactly one thread (lane 0 of warp 8) after the CTA barrier that published
+/// the mbarrier initialization; `maps` and `work` satisfy `issue`'s contract.
+#[inline(always)]
+unsafe fn produce(maps: Maps, work: Work) {
+    for k_tile in 0..work.k / 128 {
+        if k_tile >= STAGES {
+            // Phase `k_tile / STAGES - 1` of this stage's empty barrier: the eight
+            // consumer warps released tile `k_tile - STAGES` (and thereby every older
+            // tile of the shared scale slot, as warps arrive in tile order).
+            ptx::wait_barrier(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
+        }
+        // SAFETY: The empty wait retired every reader of this stage.
+        unsafe { issue(maps, work, k_tile) };
+    }
+}
+
+/// Consumer loop of the `_ws` entry: waits full, reads with `ldmatrix`, arrives empty.
+/// Same tile/half order, MMA operands and epilogue as `consume`.
+///
+/// # Safety
+/// Called uniformly by the 256 consumer threads (`tid.x < 256`) after the CTA barrier;
+/// the entry contract covers `epilogue.out`.
+#[inline(always)]
+unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
+    let mut acc = [[ZERO; 8]; 4];
+    for k_tile in 0..work.k / 128 {
+        let stage = k_tile % STAGES;
+        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        ptx::sync_warp();
+        let tile = tile_at(work.base, k_tile, work.channel);
+        for half in 0..2 {
+            let w = weights!(tile, who, half);
+            row_loaded!(acc, tile, who, half, w, 0);
+            row_loaded!(acc, tile, who, half, w, 1);
+            row_loaded!(acc, tile, who, half, w, 2);
+            row_loaded!(acc, tile, who, half, w, 3);
+        }
+        ptx::sync_warp();
+        if lane == 0 {
+            ptx::arrive(empty(work.base, stage));
+        }
+    }
+    ptx::sync_consumers();
+    let channel = who.warp_n * 32 + (lane & 3) * 2;
+    channels!(stage_pair, acc, epilogue, who, channel, 0);
+    channels!(stage_pair, acc, epilogue, who, channel, 1);
+    channels!(stage_pair, acc, epilogue, who, channel, 2);
+    channels!(stage_pair, acc, epilogue, who, channel, 3);
+    ptx::sync_consumers();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish::<256>(thread) };
+}
+
 /// Warp-specialized TMA form of `nvfp4_a4_swiglu_prefill` (NInfer d44ab584
 /// `Nvfp4A4TmaMmaSchedule<256,3,1>`): identical arithmetic and output.
 ///
@@ -293,4 +391,63 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma(
         shape: [m, n], origin: [work.row, work.channel] };
     // SAFETY: Uniform call by all 256 threads; the contract covers maps and `out`.
     unsafe { consume(maps, work, epilogue, thread) };
+}
+
+/// Producer-warp form of `nvfp4_a4_swiglu_prefill_tma`: same operands, K order,
+/// MMAs and epilogue, so the output is bit-identical.
+///
+/// # Safety
+/// As `nvfp4_a4_swiglu_prefill_tma` (same arguments, grid, maps, dynamic shared
+/// `SHARED_BYTES` = 91,200 bytes with the limit raised), except: block `[288,1,1]` (warps
+/// 0..8 consume, warp 8 produces, lane 0 of warp 8 issues every TMA load), and the
+/// function must be loaded with 216..=224 registers per thread (`288 * 224 <= 65,536`
+/// bounds it above; the consumers' `inc` needs `256 * (232 - R) <= 32 * (R - 40)`, so
+/// `R >= 211`, below; set via the module JIT register limit and verified through the
+/// function's register-count attribute before launch). The producer then runs at 40
+/// registers and the consumers at 232 (`setmaxnreg`; `32 * 40 + 256 * 232 = 60,672`).
+/// Early return is CTA-uniform.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ws(
+    _a: *const u8, _sa: *const u8, _gate_w: *const u8, _gate_sw: *const u8,
+    _up_w: *const u8, _up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+    map_a: *const u8, map_sa: *const u8, map_gate: *const u8, map_gate_sw: *const u8,
+    map_up: *const u8, map_up_sw: *const u8,
+) {
+    let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
+    let linear = block_y * grid_x + block_x;
+    let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
+    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 64 >= n || tile_m * 256 >= m {
+        return;
+    }
+    let base = (ptx::shared_base() + 1023) & !1023;
+    let work = Work { base, row: tile_m * 256, channel: tile_n * 64, k };
+    if thread == 0 {
+        for stage in 0..STAGES {
+            ptx::init_barrier(full(base, stage), 1);
+            ptx::init_barrier(empty(base, stage), 8);
+        }
+        ptx::fence_barrier_init();
+    }
+    ptx::sync_all();
+    if ptx::is_producer(thread) {
+        // SAFETY: All 32 producer lanes are converged here and form a whole (partial)
+        // warpgroup; the entry contract fixes the allocation at 216..=224 >= 40 registers.
+        unsafe { ptx::release_registers() };
+        if thread % 32 == 0 {
+            let maps = Maps { a: map_a, sa: map_sa, w: [map_gate, map_up],
+                sw: [map_gate_sw, map_up_sw] };
+            // SAFETY: One thread after the init barrier; the contract covers the maps.
+            unsafe { produce(maps, work) };
+        }
+        return;
+    }
+    // SAFETY: All eight consumer warps (warpgroups 0 and 1) are converged after the
+    // CTA barrier; the allocation is 216..=224 <= 232 registers.
+    unsafe { ptx::acquire_registers() };
+    let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, out,
+        shape: [m, n], origin: [work.row, work.channel] };
+    // SAFETY: Uniform call by the 256 consumer threads; the contract covers `out`.
+    unsafe { consume_ws(work, epilogue, thread) };
 }

@@ -31,6 +31,12 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE";
 pub(super) const KERNEL: &str = "nvfp4_a4_swiglu_prefill_tma";
 const LINEAR_ADD_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE";
 const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
+/// `on` routes 256..=1023-row down projections to NInfer's 128-token TMA
+/// schedule; `off` (default until checked) keeps the cooperative-copy tiles.
+const LINEAR_ADD_128_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA128";
+const LINEAR_ADD_128_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma128";
+pub(super) const SHARED_BYTES_128: u32 = 83_008;
+pub(super) const TILE_TOKENS_128: usize = 128;
 pub(super) const THREADS: u32 = 256;
 pub(super) const TILE_TOKENS: usize = 256;
 /// The SwiGLU kernel's 91,200 bytes; linear+add uses 87,104 of it.
@@ -41,9 +47,10 @@ const MIN_ROWS: usize = 256;
 /// TMA down projection measured 3.8% slower than the cooperative-copy kernel.
 const LINEAR_ADD_MIN_ROWS: usize = 1024;
 const MAP_BYTES: usize = 128;
-/// Gate-input codes and scales, down-input codes and scales, then per layer
-/// gate codes, gate scales, up codes, up scales, down codes, down scales.
-const ACTIVATION_MAPS: usize = 4;
+/// Gate-input codes and scales, down-input codes and scales (256-row boxes),
+/// down-input codes and scales (128-row boxes), then per layer gate codes,
+/// gate scales, up codes, up scales, down codes, down scales.
+const ACTIVATION_MAPS: usize = 6;
 const LAYER_MAPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +95,25 @@ pub(super) fn current() -> Result<Schedule> {
         .map_err(anyhow::Error::msg)
 }
 
+fn parse_linear_add_128(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{LINEAR_ADD_128_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+fn linear_add_128() -> Result<bool> {
+    static VALUE: OnceLock<std::result::Result<bool, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_linear_add_128(std::env::var(LINEAR_ADD_128_ENV).ok().as_deref())
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
 fn current_linear_add() -> Result<Schedule> {
     static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
     VALUE
@@ -103,6 +129,7 @@ fn current_linear_add() -> Result<Schedule> {
 pub(super) struct Tma<'m, 'ctx> {
     pub(super) swiglu: Option<Function<'m, 'ctx>>,
     pub(super) linear_add: Option<Function<'m, 'ctx>>,
+    pub(super) linear_add_128: Option<Function<'m, 'ctx>>,
     maps: Buffer<'ctx>,
     /// Gate and down weight addresses of each mapped layer, in map order.
     layers: Vec<[u64; 2]>,
@@ -169,6 +196,7 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
     ) -> Result<Option<Self>> {
         let swiglu = current()? == Schedule::Tma;
         let linear_add = current_linear_add()? == Schedule::Tma;
+        let linear_add_128 = linear_add && linear_add_128()?;
         if !(swiglu || linear_add) || max_rows < MIN_ROWS {
             return Ok(None);
         }
@@ -187,6 +215,8 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 descriptors.push(scales(slots.gate.scales, max_rows, gate.width, 256));
                 descriptors.push(codes(slots.down.codes, max_rows, down.width, 256));
                 descriptors.push(scales(slots.down.scales, max_rows, down.width, 256));
+                descriptors.push(codes(slots.down.codes, max_rows, down.width, 128));
+                descriptors.push(scales(slots.down.scales, max_rows, down.width, 128));
             }
             layers.push([gate.weight, down.weight]);
             // NInfer promotes the N34816/K5120 weight-code loads to 128-byte L2 lines.
@@ -203,17 +233,19 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         }
         let maps = Buffer::new(context, bytes.len())?;
         maps.upload(&bytes)?;
-        let resolve = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
-            if !enabled {
-                return Ok(None);
-            }
-            let function = module.function(name)?;
-            function.set_max_dynamic_shared(SHARED_BYTES)?;
-            Ok(Some(function))
-        };
+        let resolve =
+            |enabled: bool, name: &str, shared: u32| -> Result<Option<Function<'m, 'ctx>>> {
+                if !enabled {
+                    return Ok(None);
+                }
+                let function = module.function(name)?;
+                function.set_max_dynamic_shared(shared)?;
+                Ok(Some(function))
+            };
         Ok(Some(Self {
-            swiglu: resolve(swiglu, KERNEL)?,
-            linear_add: resolve(linear_add, LINEAR_ADD_KERNEL)?,
+            swiglu: resolve(swiglu, KERNEL, SHARED_BYTES)?,
+            linear_add: resolve(linear_add, LINEAR_ADD_KERNEL, SHARED_BYTES)?,
+            linear_add_128: resolve(linear_add_128, LINEAR_ADD_128_KERNEL, SHARED_BYTES_128)?,
             maps,
             layers,
             max_rows,
@@ -264,7 +296,7 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         if self.swiglu.is_none() {
             return Ok(None);
         }
-        self.select([0, gate], rows, [0, 1, 4, 5, 6, 7])
+        self.select([0, gate], rows, [0, 1, 6, 7, 8, 9])
     }
 
     /// The four map addresses (activation codes, activation scales, weight
@@ -273,7 +305,16 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         if self.linear_add.is_none() || rows < LINEAR_ADD_MIN_ROWS {
             return Ok(None);
         }
-        self.select([1, down], rows, [2, 3, 8, 9])
+        self.select([1, down], rows, [2, 3, 10, 11])
+    }
+
+    /// The same four maps with 128-row activation boxes for the 128-token
+    /// kernel, for down projections of 256..1024 rows.
+    pub(super) fn linear_add_128_maps(&self, down: u64, rows: usize) -> Result<Option<[u64; 4]>> {
+        if self.linear_add_128.is_none() || rows >= LINEAR_ADD_MIN_ROWS {
+            return Ok(None);
+        }
+        self.select([1, down], rows, [4, 5, 10, 11])
     }
 }
 
@@ -282,7 +323,15 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse, parse_linear_add};
+    use super::{Schedule, parse, parse_linear_add, parse_linear_add_128};
+
+    #[test]
+    fn linear_add_128_is_opt_in() {
+        assert!(!parse_linear_add_128(None).unwrap());
+        assert!(parse_linear_add_128(Some("on")).unwrap());
+        assert!(!parse_linear_add_128(Some("off")).unwrap());
+        assert!(parse_linear_add_128(Some("1")).is_err());
+    }
 
     #[test]
     fn defaults_to_tma_and_rejects_junk() {
@@ -299,6 +348,9 @@ mod tests {
     #[test]
     fn linear_add_defaults_to_tma() {
         assert_eq!(parse_linear_add(None).unwrap(), Schedule::Tma);
-        assert_eq!(parse_linear_add(Some("cp-async")).unwrap(), Schedule::CpAsync);
+        assert_eq!(
+            parse_linear_add(Some("cp-async")).unwrap(),
+            Schedule::CpAsync
+        );
     }
 }

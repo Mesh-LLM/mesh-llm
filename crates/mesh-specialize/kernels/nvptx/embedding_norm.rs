@@ -37,7 +37,7 @@ fn embedding_partials_base() -> u32 {
 }
 
 #[inline(always)]
-fn store_partial(base: u32, index: u32, value: f32) {
+pub(super) fn store_partial(base: u32, index: u32, value: f32) {
     // SAFETY: The kernel uses indices 0..256 in this CTA's 1024-byte shared array.
     let address = base + index * 4;
     unsafe {
@@ -51,7 +51,7 @@ fn store_partial(base: u32, index: u32, value: f32) {
 }
 
 #[inline(always)]
-fn load_partial(base: u32, index: u32) -> f32 {
+pub(super) fn load_partial(base: u32, index: u32) -> f32 {
     let value: f32;
     // SAFETY: The kernel uses indices 0..256 in this CTA's 1024-byte shared array.
     let address = base + index * 4;
@@ -67,13 +67,13 @@ fn load_partial(base: u32, index: u32) -> f32 {
 }
 
 #[inline(always)]
-fn reduction_barrier() {
+pub(super) fn reduction_barrier() {
     // SAFETY: Every thread in the 256-thread CTA reaches each reduction barrier uniformly.
     unsafe { asm!("bar.sync 0;", options(nostack)) };
 }
 
 #[inline(always)]
-fn fp32_add_rn(left: f32, right: f32) -> f32 {
+pub(super) fn fp32_add_rn(left: f32, right: f32) -> f32 {
     let result: f32;
     // SAFETY: This scalar FP32 operation has no memory or stack effects.
     unsafe {
@@ -111,7 +111,7 @@ fn fp32_sum_square_rn(sum: f32, value: f32) -> f32 {
 }
 
 #[inline(always)]
-fn inverse_rms_rn(sum_squares: f32, width: u32, epsilon: f32) -> f32 {
+pub(super) fn inverse_rms_rn(sum_squares: f32, width: u32, epsilon: f32) -> f32 {
     let factor: f32;
     // SAFETY: Kernel preconditions make width nonzero and epsilon finite and positive.
     unsafe {
@@ -135,7 +135,7 @@ fn inverse_rms_rn(sum_squares: f32, width: u32, epsilon: f32) -> f32 {
 }
 
 #[inline(always)]
-fn decode_bf16(bits: u16) -> f32 {
+pub(super) fn decode_bf16(bits: u16) -> f32 {
     f32::from_bits((bits as u32) << 16)
 }
 

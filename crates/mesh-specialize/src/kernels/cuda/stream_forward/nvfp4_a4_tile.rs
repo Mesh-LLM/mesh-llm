@@ -3,6 +3,10 @@
 //! NInfer picks smaller token tiles below its TMA route (1024 tokens), so
 //! `auto` (default) runs the 128-token variants up to 1024 rows and the
 //! 256-token kernels above; `t128` and `t256` pin one tile.
+//! `MESH_SPECIALIZE_NVFP4_A4_SMALL=on` additionally routes linear-add and
+//! SwiGLU forwards of at most 32 or 64 rows to NInfer's M32/M64 tiles (default
+//! `on`, token-identical and sanitizer-clean on 2026-10-10; `off` is the control). The M96 kernel measured 5.7% slower than
+//! the 128-token tile at 96 rows on 2026-10-10, so it is not routed.
 use super::super::driver::Function;
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
@@ -13,6 +17,14 @@ pub(super) const LINEAR_ADD_T128: &str = "nvfp4_a4_linear_add_prefill_t128";
 pub(super) const SWIGLU_T128: &str = "nvfp4_a4_swiglu_prefill_t128";
 pub(super) const SHARED_BYTES_T128: u32 = 55_296;
 const AUTO_T128_MAX_ROWS: usize = 1024;
+const SMALL_ENV: &str = "MESH_SPECIALIZE_NVFP4_A4_SMALL";
+const SMALL_TOKENS: [usize; 2] = [32, 64];
+const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
+const SMALL_LINEAR_ADD: [&str; 2] = [
+    "nvfp4_a4_linear_add_prefill_t32",
+    "nvfp4_a4_linear_add_prefill_t64",
+];
+const SMALL_SWIGLU: [&str; 2] = ["nvfp4_a4_swiglu_prefill_t32", "nvfp4_a4_swiglu_prefill_t64"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tile {
@@ -49,6 +61,26 @@ fn parse(value: Option<&str>) -> Result<Tile> {
     }
 }
 
+fn parse_small(value: Option<&str>) -> Result<bool> {
+    match value {
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
+        _ => bail!("{SMALL_ENV} must be on or off"),
+    }
+}
+
+fn small_enabled() -> Result<bool> {
+    static SMALL: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SMALL.get_or_init(|| match std::env::var(SMALL_ENV) {
+        Ok(value) => parse_small(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => parse_small(None).map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
 pub(super) fn current() -> Result<Tile> {
     static TILE: OnceLock<Result<Tile, String>> = OnceLock::new();
     match TILE.get_or_init(|| match std::env::var(ENV) {
@@ -68,6 +100,9 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) prefill: Option<Function<'m, 'ctx>>,
     pub(super) linear_add: Option<Function<'m, 'ctx>>,
     pub(super) swiglu: Option<Function<'m, 'ctx>>,
+    /// M32/M64 linear-add and SwiGLU functions under the small-tile switch.
+    pub(super) small_linear_add: [Option<Function<'m, 'ctx>>; 2],
+    pub(super) small_swiglu: [Option<Function<'m, 'ctx>>; 2],
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -83,11 +118,28 @@ pub(super) fn resolve<'m, 'ctx>(
         function.set_max_dynamic_shared(SHARED_BYTES_T128)?;
         Ok(Some(function))
     };
+    let small = small_enabled()?;
+    let load_small = |enabled: bool, names: [&str; 2]| -> Result<[Option<Function<'m, 'ctx>>; 2]> {
+        let mut functions = [None, None];
+        if enabled && small {
+            for (slot, (name, bytes)) in functions
+                .iter_mut()
+                .zip(names.into_iter().zip(SMALL_SHARED))
+            {
+                let function = get(name)?;
+                function.set_max_dynamic_shared(bytes)?;
+                *slot = Some(function);
+            }
+        }
+        Ok(functions)
+    };
     Ok(Kernels {
         tile,
         prefill: load(prefill, PREFILL_T128)?,
         linear_add: load(linear_add, LINEAR_ADD_T128)?,
         swiglu: load(swiglu, SWIGLU_T128)?,
+        small_linear_add: load_small(linear_add, SMALL_LINEAR_ADD)?,
+        small_swiglu: load_small(swiglu, SMALL_SWIGLU)?,
     })
 }
 
@@ -99,13 +151,35 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         t128: &'a Option<Function<'m, 'ctx>>,
         rows: usize,
     ) -> Option<&'a Function<'m, 'ctx>> {
-        (self.tile.tokens(rows) == 128).then_some(t128.as_ref()).flatten()
+        (self.tile.tokens(rows) == 128)
+            .then_some(t128.as_ref())
+            .flatten()
+    }
+
+    /// The smallest resolved M32/M64 function covering `rows`, with its
+    /// token tile and dynamic shared bytes.
+    pub(super) fn select_small<'a>(
+        &'a self,
+        small: &'a [Option<Function<'m, 'ctx>>; 2],
+        rows: usize,
+    ) -> Option<(&'a Function<'m, 'ctx>, usize, u32)> {
+        let index = SMALL_TOKENS.iter().position(|&tokens| rows <= tokens)?;
+        let function = small[index].as_ref()?;
+        Some((function, SMALL_TOKENS[index], SMALL_SHARED[index]))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Tile, parse};
+    use super::{Tile, parse, parse_small};
+
+    #[test]
+    fn small_tiles_default_on() {
+        assert!(parse_small(None).unwrap());
+        assert!(parse_small(Some("on")).unwrap());
+        assert!(!parse_small(Some("off")).unwrap());
+        assert!(parse_small(Some("1")).is_err());
+    }
 
     #[test]
     fn defaults_to_auto_and_rejects_junk() {

@@ -117,10 +117,26 @@ impl Enqueue<'_, '_, '_, '_> {
             self.launch_shared(function, [grid, [TMA_THREADS, 1, 1]], SHARED_BYTES, args)?;
             return Ok(true);
         }
+        if let Some(tma) = self.tma
+            && let Some(function) = &tma.linear_add_128
+            && let Some(maps) = tma.linear_add_128_maps(w.weight, rows)?
+        {
+            use super::nvfp4_swiglu_tma::{SHARED_BYTES_128, THREADS as TMA_THREADS, TILE_TOKENS_128};
+            let grid = [
+                to_u32(w.channels / TILE_CHANNELS)?,
+                to_u32(rows.div_ceil(TILE_TOKENS_128))?,
+                1,
+            ];
+            let args = args.ptrs(&maps);
+            self.launch_shared(function, [grid, [TMA_THREADS, 1, 1]], SHARED_BYTES_128, args)?;
+            return Ok(true);
+        }
         let tile = &self.kernels.nvfp4_a4_tile;
-        let (function, tile_tokens, shared_bytes) = match tile.select(&tile.linear_add, rows) {
-            Some(t128) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
-            None => (
+        let small = tile.select_small(&tile.small_linear_add, rows);
+        let (function, tile_tokens, shared_bytes) = match (small, tile.select(&tile.linear_add, rows)) {
+            (Some(small), _) => small,
+            (None, Some(t128)) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
+            (None, None) => (
                 function,
                 TILE_TOKENS,
                 super::nvfp4_prefill_schedule::SHARED_BYTES,

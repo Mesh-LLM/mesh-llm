@@ -71,7 +71,7 @@ fn block_barrier() {
 }
 
 #[inline(always)]
-fn fp32_abs_max(left: f32, right: f32) -> f32 {
+pub(super) fn fp32_abs_max(left: f32, right: f32) -> f32 {
     // Both inputs are finite and nonnegative, so their positive IEEE bit patterns
     // have the same ordering as their FP32 values, including subnormals.
     if left.to_bits() >= right.to_bits() {
@@ -82,7 +82,7 @@ fn fp32_abs_max(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn fp32_div_rn(numerator: f32, denominator: f32) -> f32 {
+pub(super) fn fp32_div_rn(numerator: f32, denominator: f32) -> f32 {
     let quotient: f32;
     // SAFETY: Scalar FP32 division has no memory or stack effects.
     unsafe {
@@ -107,7 +107,7 @@ fn decode_bf16(bits: u16) -> f32 {
 /// The hardware conversion matches the former software search over finite
 /// codes: ties go to the even code and every magnitude above 448 maps to 126.
 #[inline(always)]
-fn encode_e4m3fn_rne(magnitude: f32) -> u8 {
+pub(super) fn encode_e4m3fn_rne(magnitude: f32) -> u8 {
     let pair: u32;
     // SAFETY: Register-only conversion; the low byte holds the second operand.
     unsafe {

@@ -58,7 +58,7 @@ pub(crate) struct Fragments {
 
 impl Layout {
     #[inline(always)]
-    fn a<const TOKEN: u32>(&self, base: u32, step: u32) -> [u32; 4] {
+    pub(crate) fn a<const TOKEN: u32>(&self, base: u32, step: u32) -> [u32; 4] {
         let matrix = self.lane >> 3;
         let row = self.warp_token * 32 + TOKEN * 16 + (self.lane & 7) + ((matrix & 1) * 8);
         let address = base + row * 128 + swizzle(row, step * 32 + (matrix >> 1) * 16);

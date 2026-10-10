@@ -9,7 +9,11 @@
 // (activations). Weight scales are read in NInfer's native M128x4 swizzled layout:
 // the 512-byte tiles arrive verbatim (four tiles = 16 K16 groups per 128-row block
 // per box) and are indexed with `swizzled_scale_offset`'s in-tile arithmetic.
-use super::ptx::word;
+// Modification notice (`_ws` entries): `activation_ldmatrix`/`weight_ldmatrix` fetch the
+// same 32-bit code words with `ldmatrix.x4`/`x2` (NInfer's lane mapping: `a_matrix =
+// lane >> 3`, `b_column_byte = ((lane >> 3) & 1) * 16`) from the same 64B-swizzled
+// addresses; scales stay `ld.shared.b32`. `activation`/`accumulate` keep their behavior.
+use super::ptx::{ldmatrix_x2, ldmatrix_x4, word};
 use crate::nvfp4_a4_prefill::Acc;
 use crate::nvfp4_linear::mma_nvfp4;
 
@@ -90,6 +94,57 @@ pub(crate) fn activation(tile: Tile, [row, lane, half]: [u32; 3]) -> Fragment {
         ],
         scale,
     }
+}
+
+/// Weight fragment of one 8-row group for K64 `half`: B words `b0`, `b1` and the scale word.
+#[derive(Clone, Copy)]
+pub(crate) struct Weight {
+    codes: [u32; 2],
+    scale: u32,
+}
+
+/// `activation` through one `ldmatrix.x4`. `row_base` is the tile row of fragment row 0
+/// (a multiple of 8, without the `lane / 4` offset). Matrix `i = lane >> 3` supplies the
+/// rows of lanes `8i..8i+8`: rows `row_base + (lane & 7) + 8 * (i & 1)` at byte
+/// `half * 32 + 16 * (i >> 1)`, so lane `l` receives word `l & 3` of row `l / 4` of matrix
+/// `i` in register `i`: exactly `codes[i]` of `activation` (`[row, b]`, `[row + 8, b]`,
+/// `[row, b + 16]`, `[row + 8, b + 16]`). Scales are the same `ld.shared.b32` words.
+#[inline(always)]
+pub(crate) fn activation_ldmatrix(tile: Tile, [row_base, lane, half]: [u32; 3]) -> Fragment {
+    let matrix = lane >> 3;
+    let source = row_base + (lane & 7) + ((matrix & 1) << 3);
+    let codes = ldmatrix_x4(swizzled(tile.a, source, half * 32 + (matrix >> 1) * 16));
+    let row = row_base + lane / 4;
+    let scale = match lane & 3 {
+        0 => word(tile.sa + row * 16 + half * 4),
+        1 => word(tile.sa + (row + 8) * 16 + half * 4),
+        _ => 0,
+    };
+    Fragment { codes, scale }
+}
+
+/// `accumulate`'s weight operands through one `ldmatrix.x2`: matrix `i = (lane >> 3) & 1`
+/// holds rows `row_base + (lane & 7)` at byte `half * 32 + 16 * i`, so lane `l` receives
+/// word `l & 3` of row `l / 4`: `b0` is `swizzled(b, row, byte)` and `b1` the word at
+/// `byte + 16`, with `row = row_base + lane / 4` as in `accumulate`. Lanes 16..32 pass
+/// valid in-tile addresses that the hardware ignores. The scale word is unchanged.
+#[inline(always)]
+pub(crate) fn weight_ldmatrix(tile: Tile, [row_base, lane, half]: [u32; 3]) -> Weight {
+    let matrix = (lane >> 3) & 1;
+    let codes = ldmatrix_x2(swizzled(tile.b, row_base + (lane & 7), half * 32 + matrix * 16));
+    let scale = if lane & 3 == 0 {
+        word(weight_scale(tile, row_base + lane / 4, half))
+    } else {
+        0
+    };
+    Weight { codes, scale }
+}
+
+/// `accumulate` with the weight operands already loaded: the same `mma_nvfp4` call.
+#[inline(always)]
+pub(crate) fn accumulate_loaded(a: Fragment, w: Weight, acc: Acc) -> Acc {
+    mma_nvfp4(a.codes[0], a.codes[1], a.codes[2], a.codes[3], w.codes[0], w.codes[1],
+        a.scale, w.scale, acc)
 }
 
 /// Block-scaled MMA of one activation fragment against one 8-row weight group.
