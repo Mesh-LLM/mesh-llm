@@ -109,6 +109,8 @@ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     pub(super) record: Option<(&'a GdnRecord<'m, 'ctx>, usize)>,
     /// Tensor maps for the TMA SwiGLU prefill; set only when that schedule is selected.
     pub(super) tma: Option<&'a super::nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
+    /// FP8 A8 prefill TMA route; set only when that schedule is selected.
+    pub(super) fp8_tma: Option<&'a super::fp8_prefill_tma::Fp8Tma<'m, 'ctx>>,
 }
 
 impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
@@ -127,6 +129,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             kernels,
             position: None,
             tma: None,
+            fp8_tma: None,
             record: None,
         }
     }
@@ -438,6 +441,16 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(rows)?)
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?);
+        if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma) {
+            let maps = [
+                tma.map(codes, rows, w.width, 64)?,
+                tma.map(w.weight, w.channels, w.width, 128)?,
+            ];
+            let grid = [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1];
+            let args = linear.ptrs(&maps);
+            let shared = super::fp8_prefill_tma::SHARED_BYTES;
+            return self.launch_shared(&tma.function, [grid, [256, 1, 1]], shared, args);
+        }
         let grid = match ninfer {
             Some(_) => [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1],
             None => [

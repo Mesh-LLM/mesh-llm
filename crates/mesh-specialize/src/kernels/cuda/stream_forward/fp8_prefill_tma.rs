@@ -1,0 +1,112 @@
+//! Tensor-map (TMA) form of the FP8 A8 prefill projection, after NInfer
+//! d44ab584 `Fp8A8TmaMmaSchedule<64, 128, 128, 2, 4, 3, 1>` (three TMA stages).
+//!
+//! `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=tma` launches `fp8_a8_prefill_tma`
+//! wherever `fp8_a8_prefill_ninfer` is admitted; the kernel keeps that tile,
+//! K order and epilogue, so outputs are bit-identical. `cp-async` (default)
+//! keeps the cooperative-copy kernel. Activation buffers differ between
+//! projections, so maps are encoded on first use per (address, rows, width)
+//! and cached; prefill forwards run eagerly, never under graph capture.
+
+use super::super::driver::{
+    Buffer, Context, Function, Module,
+    graph::tensor_map::{Promotion, Swizzle, Tiled2d},
+};
+use anyhow::{Result, bail};
+use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
+
+const ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE";
+const KERNEL: &str = "fp8_a8_prefill_tma";
+pub(super) const SHARED_BYTES: u32 = 74_816;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Schedule {
+    CpAsync,
+    Tma,
+}
+
+fn parse(value: Option<&str>) -> Result<Schedule> {
+    match value {
+        None | Some("cp-async") => Ok(Schedule::CpAsync),
+        Some("tma") => Ok(Schedule::Tma),
+        Some(other) => bail!("{ENV} must be cp-async or tma, got {other:?}"),
+    }
+}
+
+fn current() -> Result<Schedule> {
+    static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse(std::env::var(ENV).ok().as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
+/// TMA kernel handle plus the lazily encoded maps.
+pub(super) struct Fp8Tma<'m, 'ctx> {
+    pub(super) function: Function<'m, 'ctx>,
+    context: &'ctx Context,
+    maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
+}
+
+impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
+    /// `None` unless `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=tma`.
+    pub(super) fn new(context: &'ctx Context, module: &'m Module<'ctx>) -> Result<Option<Self>> {
+        if current()? != Schedule::Tma {
+            return Ok(None);
+        }
+        let function = module.function(KERNEL)?;
+        function.set_max_dynamic_shared(SHARED_BYTES)?;
+        Ok(Some(Self {
+            function,
+            context,
+            maps: RefCell::new(HashMap::new()),
+        }))
+    }
+
+    /// Device address of the map for a row-major `[rows, width]` FP8 matrix at
+    /// `address`, with a `[128, box_rows]` box and 128-byte swizzle.
+    pub(super) fn map(
+        &self,
+        address: u64,
+        rows: usize,
+        width: usize,
+        box_rows: u32,
+    ) -> Result<u64> {
+        let key = [address, rows as u64, width as u64];
+        if let Some(buffer) = self.maps.borrow().get(&key) {
+            return Ok(buffer.pointer());
+        }
+        let descriptor = Tiled2d {
+            address,
+            rows: rows as u64,
+            columns: width as u64,
+            row_bytes: width as u64,
+            box_rows,
+            box_columns: 128,
+            swizzle: Swizzle::Bytes128,
+            promotion: Promotion::None,
+        };
+        let encoded = descriptor.encode(self.context)?;
+        let buffer = Buffer::new(self.context, encoded.0.len())?;
+        buffer.upload(&encoded.0)?;
+        let pointer = buffer.pointer();
+        self.maps.borrow_mut().insert(key, buffer);
+        Ok(pointer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Schedule, parse};
+
+    #[test]
+    fn tma_is_opt_in_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), Schedule::CpAsync);
+        assert_eq!(parse(Some("tma")).unwrap(), Schedule::Tma);
+        for junk in ["", "TMA", "cp_async", "ninfer"] {
+            assert!(parse(Some(junk)).is_err());
+        }
+    }
+}

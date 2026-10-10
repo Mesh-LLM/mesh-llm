@@ -24,6 +24,7 @@ mod decode_graph;
 mod decode_graph_exec;
 mod fp8_a16;
 mod fp8_prefill_schedule;
+mod fp8_prefill_tma;
 mod fp8_residual_schedule;
 mod functions;
 mod gdn_chunked;
@@ -143,6 +144,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     /// `enable_verify_logits` (teacher-forced verify scoring).
     verify_logits: Option<Buffer<'ctx>>,
     swiglu_tma: Option<nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
+    fp8_tma: Option<fp8_prefill_tma::Fp8Tma<'m, 'ctx>>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -244,6 +246,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let kernels = Functions::new(module)?;
         let swiglu_tma =
             nvfp4_swiglu_tma::Tma::new(context, module, &bound, &slots.mlp_nvfp4, max_rows)?;
+        let fp8_tma = fp8_prefill_tma::Fp8Tma::new(context, module)?;
         let stream = Stream::new(context)?;
         let decode_graph = match decode_graph::current()? {
             decode_graph::Mode::Off => None,
@@ -303,6 +306,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             verify_exported: Cell::new(0),
             verify_logits: None,
             swiglu_tma,
+            fp8_tma,
         })
     }
 
@@ -559,6 +563,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.position = position;
         e.tma = self.swiglu_tma.as_ref();
+        e.fp8_tma = self.fp8_tma.as_ref();
         let recording = self
             .recording
             .get()

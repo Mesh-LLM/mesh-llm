@@ -14,6 +14,7 @@ pub(in super::super::super) struct TensorMap(pub(in super::super::super) [u8; 12
 pub(in super::super::super) enum Swizzle {
     None = 0,
     Bytes64 = 2,
+    Bytes128 = 3,
 }
 
 /// `CUtensorMapL2promotion`.
@@ -78,12 +79,16 @@ impl Tiled2d {
             self.box_columns.is_multiple_of(16),
             "tensor map box inner extent must be a multiple of 16 bytes"
         );
-        if self.swizzle == Swizzle::Bytes64 {
-            ensure!(
-                self.box_columns <= 64,
-                "64-byte swizzle needs an inner box of at most 64 bytes"
-            );
-        }
+        let limit = match self.swizzle {
+            Swizzle::None => 256,
+            Swizzle::Bytes64 => 64,
+            Swizzle::Bytes128 => 128,
+        };
+        ensure!(
+            self.box_columns <= limit,
+            "{:?} swizzle needs an inner box of at most {limit} bytes",
+            self.swizzle
+        );
         Ok(())
     }
 

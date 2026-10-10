@@ -29,6 +29,7 @@ mod fp8_a16_head;
 mod fp8_a16_head_mma;
 mod fp8_a16_linear_add;
 mod fp8_a8_prefill;
+mod fp8_a8_prefill_tma;
 mod fp8_a8_swiglu;
 mod fp8_embedding_gather;
 mod fp8_linear;
