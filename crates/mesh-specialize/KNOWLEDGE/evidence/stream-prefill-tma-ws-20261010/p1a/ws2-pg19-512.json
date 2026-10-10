@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "cuLaunchKernel (nvfp4_a4_swiglu_prefill_tma_ws) failed with CUDA result code 701",
+  "harness_elapsed_seconds": 39.927830335,
+  "ptx_sha256": "e43d8844aa591b7055d7736969fce7fead392db70cc34746da8feebafd82ea0c"
+}
