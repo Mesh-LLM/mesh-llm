@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [FP8 A8 TMA tile table](findings/stream-prefill-fp8-tile-table-20261010.md) | Opt-in since 2026-10-10 (`FP8_PREFILL_TMA_TILE`, default `t64r128`): four NInfer tiles token-identical but slower (pg19-512 7,297-8,161 vs 8,366 tok/s) |
 | [128-token TMA linear+add prefill](findings/stream-prefill-tma128-linear-add-20261010.md) | Default since 2026-10-10 (`NVFP4_LINEAR_ADD_TMA128=on`; `off` control; bit-identical): 256..1023-row down projections use NInfer 128-token TMA; pg19-512 prefill 8,234 -> 8,370 tok/s (+1.7%); sanitizers clean. |
 | [A4 small-token prefill tiles](findings/stream-prefill-a4-small-tiles-20261010.md) | Default since 2026-10-10 (`NVFP4_A4_SMALL=on`; `off` control; bit-identical): forwards of at most 32/64 rows use NInfer M32/M64 tiles; 32 rows +9.6%, 64 rows +1.3%; M96 was 5.7% slower and is not routed; sanitizers clean. |
 | [Native NInfer NVFP4 scale layout](findings/native-nvfp4-layout-20261010.md) | Default since 2026-10-10 (no switch; bit-identical): weight scales load unchanged in NInfer's M128x4 layout and every NVFP4 kernel indexes them; pg19-512 prefill 7840 -> 8235 tok/s; decode, chunk and MTP4 unchanged; sanitizers clean. |
