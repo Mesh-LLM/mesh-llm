@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/p3a-pprof-20261010/prof-wiki-2k.json"
+}
+error: model benchmark failed; inspect saved report
