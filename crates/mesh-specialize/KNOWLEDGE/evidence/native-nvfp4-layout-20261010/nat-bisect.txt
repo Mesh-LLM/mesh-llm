@@ -1,0 +1,4 @@
+defaults 0 [null,[760,9662,383,5068,6451,10404,1467,524]]
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 1203972, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
