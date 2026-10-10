@@ -36,6 +36,12 @@ const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
 /// keeps the cooperative-copy tiles.
 const LINEAR_ADD_128_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA128";
 const LINEAR_ADD_128_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma128";
+/// `on` swaps the 256- and 1024-row TMA kernels for NInfer's warp-specialized
+/// variants (producer warpgroup, `setmaxnreg`, `ldmatrix`; 384 threads, PTX capped
+/// at 168 registers by `just specialize-ptx`). Default `off`.
+const WS_ENV: &str = "MESH_SPECIALIZE_NVFP4_TMA_WS";
+const WS_THREADS: u32 = 384;
+const WS_MAX_REGISTERS: i32 = 168;
 pub(super) const SHARED_BYTES_128: u32 = 83_008;
 pub(super) const TILE_TOKENS_128: usize = 128;
 pub(super) const THREADS: u32 = 256;
@@ -115,6 +121,24 @@ fn linear_add_128() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
+fn parse_ws(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{WS_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+fn ws() -> Result<bool> {
+    static VALUE: OnceLock<std::result::Result<bool, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_ws(std::env::var(WS_ENV).ok().as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
 fn current_linear_add() -> Result<Schedule> {
     static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
     VALUE
@@ -131,6 +155,8 @@ pub(super) struct Tma<'m, 'ctx> {
     pub(super) swiglu: Option<Function<'m, 'ctx>>,
     pub(super) linear_add: Option<Function<'m, 'ctx>>,
     pub(super) linear_add_128: Option<Function<'m, 'ctx>>,
+    /// Block size of `swiglu` and `linear_add`.
+    pub(super) threads: u32,
     maps: Buffer<'ctx>,
     /// Gate and down weight addresses of each mapped layer, in map order.
     layers: Vec<[u64; 2]>,
@@ -243,10 +269,24 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 function.set_max_dynamic_shared(shared)?;
                 Ok(Some(function))
             };
+        let ws = ws()?;
+        let (threads, suffix) = if ws { (WS_THREADS, "_ws") } else { (THREADS, "") };
+        let swiglu = resolve(swiglu, &format!("{KERNEL}{suffix}"), SHARED_BYTES)?;
+        let linear_add = resolve(linear_add, &format!("{LINEAR_ADD_KERNEL}{suffix}"), SHARED_BYTES)?;
+        if ws {
+            for function in swiglu.iter().chain(&linear_add) {
+                let registers = function.resources()?.registers;
+                ensure!(
+                    registers <= WS_MAX_REGISTERS,
+                    "{WS_ENV}=on needs PTX capped at {WS_MAX_REGISTERS} registers, got {registers}"
+                );
+            }
+        }
         Ok(Some(Self {
-            swiglu: resolve(swiglu, KERNEL, SHARED_BYTES)?,
-            linear_add: resolve(linear_add, LINEAR_ADD_KERNEL, SHARED_BYTES)?,
+            swiglu,
+            linear_add,
             linear_add_128: resolve(linear_add_128, LINEAR_ADD_128_KERNEL, SHARED_BYTES_128)?,
+            threads,
             maps,
             layers,
             max_rows,
@@ -324,7 +364,14 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse, parse_linear_add, parse_linear_add_128};
+    use super::{Schedule, parse, parse_linear_add, parse_linear_add_128, parse_ws};
+
+    #[test]
+    fn warp_specialized_kernels_are_opt_in() {
+        assert!(!parse_ws(None).unwrap());
+        assert!(parse_ws(Some("on")).unwrap());
+        assert!(parse_ws(Some("ws")).is_err());
+    }
 
     #[test]
     fn linear_add_128_defaults_on() {

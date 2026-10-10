@@ -14,6 +14,8 @@ specialize-ptx:
     mkdir -p target/specialize
     RUSTC="$(rustup which --toolchain nightly-2026-09-25 rustc)" RUSTC_WRAPPER= RUSTFLAGS='-Ctarget-cpu=sm_120a' rustup run nightly-2026-09-25 cargo build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release --target-dir target/specialize/nvptx
     cp target/specialize/nvptx/nvptx64-nvidia-cuda/release/mesh_specialize_nvptx.ptx target/specialize/probes.ptx
+    # The 384-thread warp-specialized TMA entries must fit the register file.
+    perl -0pi -e 's/(\.entry nvfp4_a4_(?:swiglu|linear_add)_prefill_tma_ws\([^)]*\))/$1\n.maxnreg 168/g' target/specialize/probes.ptx
 
 # Offline inspection of Rust-emitted PTX; no CUDA C/C++ compilation.
 specialize-sass ptx="target/specialize/probes.ptx":

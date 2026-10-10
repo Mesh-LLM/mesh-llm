@@ -9,25 +9,20 @@
 // empty arrival. The dynamic shared symbol is 16-byte aligned; the kernel rounds
 // its base up to 1024 bytes for 64B swizzle and requests that slack. The `_ws`
 // entries add NInfer's `setmaxnreg.dec/inc` (40 / 232) and `ldmatrix` x4/x2 operand
-// loads; the producer is one warp of a 288-thread block, placed at `PRODUCER_WARP`
-// (NInfer: a 128-thread producer warpgroup in a 384-thread block).
+// loads; the producer is warpgroup 2 of a 384-thread block, as in NInfer.
 use core::arch::{asm, global_asm};
 
-/// Warp that issues every TMA load in the `_ws` entries. It is the last warp (8) so the
-/// eight consumer warps are exactly warpgroups 0 and 1: `setmaxnreg.sync.aligned` must be
-/// executed by all warps of a warpgroup with one value, and a producer in warp 0 would
-/// share warpgroup 0 with consumer warps 1..3. Consumer thread ids then equal `tid.x`.
-pub(crate) const PRODUCER_WARP: u32 = 8;
+/// Warpgroup that holds the producers in the `_ws` entries (thread 256 issues the TMA
+/// loads). Consumers are warpgroups 0 and 1, so their thread ids equal `tid.x`.
+pub(crate) const PRODUCER_WARPGROUP: u32 = 2;
 /// Registers per producer thread after `setmaxnreg.dec` (NInfer: 40).
 const PRODUCER_REGISTERS: u32 = 40;
 /// Registers per consumer thread after `setmaxnreg.inc` (NInfer: 232).
 const CONSUMER_REGISTERS: u32 = 232;
-/// Emit `setmaxnreg` in the `_ws` entries. A 288-thread block ends in a one-warp partial
-/// warpgroup (warps 8..), and PTX requires `setmaxnreg.sync.aligned` from every warp of
-/// a warpgroup: unproven on hardware. `false` measures the producer warp and `ldmatrix`
-/// alone (the entry allocation must still be capped at 224 registers by the host).
+/// Emit `setmaxnreg` in the `_ws` entries (`false` measures the producer warpgroup and
+/// `ldmatrix` alone at the 168-register entry cap).
 pub(crate) const SETMAXNREG: bool = true;
-const _: () = assert!(32 * PRODUCER_REGISTERS + 256 * CONSUMER_REGISTERS <= 65_536);
+const _: () = assert!(128 * PRODUCER_REGISTERS + 256 * CONSUMER_REGISTERS <= 65_536);
 const _: () = assert!(PRODUCER_REGISTERS % 8 == 0 && CONSUMER_REGISTERS % 8 == 0);
 
 global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_tma_shared[];");
@@ -170,19 +165,18 @@ pub(crate) fn word(address: u32) -> u32 {
     value
 }
 
-/// True for the 32 producer threads of a 288-thread `_ws` block; every other thread
+/// True for the 128 producer threads of a 384-thread `_ws` block; every other thread
 /// (`tid.x < 256`) is a consumer and its `tid.x` is its consumer index.
 #[inline(always)]
 pub(crate) fn is_producer(thread: u32) -> bool {
-    thread / 32 == PRODUCER_WARP
+    thread / 128 == PRODUCER_WARPGROUP
 }
 
 /// Producer warp gives back registers down to 40 per thread.
 ///
 /// # Safety
-/// All 32 lanes of the producer warp execute it converged, and every warp of the same
-/// warpgroup executes the same `setmaxnreg.dec` value; the kernel's entry allocation
-/// must be 216..=224 registers (see the entry contract).
+/// All four producer warps execute it converged with the same value; the entry allocation
+/// is 168 registers (see the entry contract).
 #[inline(always)]
 pub(crate) unsafe fn release_registers() {
     if SETMAXNREG {
@@ -195,11 +189,11 @@ pub(crate) unsafe fn release_registers() {
 }
 
 /// Consumer warps request registers up to 232 per thread; blocks until the pool of
-/// registers released by the producer warp covers the request.
+/// registers released by the producer warpgroup covers the request.
 ///
 /// # Safety
 /// All eight consumer warps (warpgroups 0 and 1, complete) execute it converged with
-/// the same value, after the CTA barrier, and the entry allocation is 216..=224.
+/// the same value, after the CTA barrier, and the entry allocation is 168.
 #[inline(always)]
 pub(crate) unsafe fn acquire_registers() {
     if SETMAXNREG {

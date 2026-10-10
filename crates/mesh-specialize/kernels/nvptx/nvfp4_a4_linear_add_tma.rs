@@ -8,7 +8,7 @@
 // covering two K128 tiles, weight scales read in NInfer's native M128x4 swizzled
 // layout (512-byte tiles loaded verbatim by a `[256, 8]` box), `ld.shared.b32` operands in the lane mapping of `nvfp4_a4_prefill`, and
 // the residual epilogue of `nvfp4_a4_linear_add` (one BF16 rounding).
-// Modification notice (`nvfp4_a4_linear_add_prefill_tma_ws`): adds a 288-thread entry
+// Modification notice (`nvfp4_a4_linear_add_prefill_tma_ws`): adds a 384-thread entry
 // with a dedicated producer warp (warp 8; lane 0 issues all TMA loads and waits on the
 // empty barriers, the eight consumer warps only wait full / arrive empty), NInfer's
 // `setmaxnreg.dec 40` / `inc 232`, and `ldmatrix` x4 / x2 code-operand loads. The `_tma`
@@ -342,12 +342,10 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma(
 /// # Safety
 /// As `nvfp4_a4_linear_add_prefill_tma` (same arguments, grid, maps, residual/out
 /// aliasing rule, dynamic shared `SHARED_BYTES` = 87,104 bytes with the limit raised),
-/// except: block `[288,1,1]` (warps 0..8 consume, warp 8 produces, its lane 0 issues
-/// every TMA load), and the function must be loaded with 216..=224 registers per thread
-/// (`288 * 224 <= 65,536` bounds it above; the consumers' `inc` needs
-/// `256 * (232 - R) <= 32 * (R - 40)`, so `R >= 211`, below; verified through the
-/// function's register-count attribute before launch). The producer then runs at 40
-/// registers and the consumers at 232 (`32 * 40 + 256 * 232 = 60,672`).
+/// except: block `[384,1,1]` (warps 0..8 consume, warpgroup 2 produces, thread 256 issues
+/// every TMA load), and the entry is capped at 168 registers (`.maxnreg 168`; verified
+/// through the register-count attribute before launch). The producers then run at 40
+/// registers and the consumers at 232 (`128 * 40 + 256 * 232 = 64,512`).
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
     _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
@@ -373,10 +371,10 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
     }
     ptx::sync_all();
     if ptx::is_producer(thread) {
-        // SAFETY: All 32 producer lanes are converged here and form a whole (partial)
-        // warpgroup; the entry contract fixes the allocation at 216..=224 >= 40 registers.
+        // SAFETY: All four producer warps (warpgroup 2) are converged here; the entry
+        // allocation is 168 >= 40 registers.
         unsafe { ptx::release_registers() };
-        if thread % 32 == 0 {
+        if thread == 256 {
             let maps = Maps { a: map_a, sa: map_sa, w: map_w, sw: map_sw };
             // SAFETY: One thread after the init barrier; the contract covers the maps.
             unsafe { produce(maps, work) };
@@ -384,7 +382,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
         return;
     }
     // SAFETY: All eight consumer warps (warpgroups 0 and 1) are converged after the
-    // CTA barrier; the allocation is 216..=224 <= 232 registers.
+    // CTA barrier; the allocation is 168 <= 232 registers.
     unsafe { ptx::acquire_registers() };
     let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, residual, out,
         shape: [m, n], origin: [work.row, work.column] };
