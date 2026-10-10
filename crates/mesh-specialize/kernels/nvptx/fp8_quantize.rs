@@ -102,46 +102,28 @@ fn decode_bf16(bits: u16) -> f32 {
     f32::from_bits((bits as u32) << 16)
 }
 
-#[inline(always)]
-fn decode_e4m3fn(code: u8) -> f32 {
-    let exponent = (code >> 3) as u32;
-    let mantissa = (code & 7) as u32;
-    if exponent == 0 {
-        mantissa as f32 * (1.0_f32 / 512.0_f32)
-    } else {
-        f32::from_bits(((exponent + 120) << 23) | (mantissa << 20))
-    }
-}
-
+/// Nearest-even E4M3FN code of a finite nonnegative magnitude, saturating at 448.
+///
+/// The hardware conversion matches the former software search over finite
+/// codes: ties go to the even code and every magnitude above 448 maps to 126.
 #[inline(always)]
 fn encode_e4m3fn_rne(magnitude: f32) -> u8 {
-    if magnitude >= 448.0_f32 {
-        return 126;
-    }
-
-    let mut low = 0_u32;
-    let mut high = 126_u32;
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if decode_e4m3fn(middle as u8) < magnitude {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    let upper = low as u8;
-    if upper == 0 {
-        return 0;
-    }
-    let lower = upper - 1;
-    let lower_distance = magnitude - decode_e4m3fn(lower);
-    let upper_distance = decode_e4m3fn(upper) - magnitude;
-    if lower_distance < upper_distance || (lower_distance == upper_distance && lower & 1 == 0) {
-        lower
-    } else {
-        upper
-    }
+    let pair: u32;
+    // SAFETY: Register-only conversion; the low byte holds the second operand.
+    unsafe {
+        asm!(
+            "{{",
+            ".reg .b16 packed;",
+            "cvt.rn.satfinite.e4m3x2.f32 packed, {zero}, {value};",
+            "cvt.u32.u16 {pair}, packed;",
+            "}}",
+            pair = out(reg32) pair,
+            zero = in(reg32) 0.0_f32,
+            value = in(reg32) magnitude,
+            options(nomem, nostack),
+        )
+    };
+    (pair & 0xff) as u8
 }
 
 /// Quantize one row-major BF16 row per block into finite E4M3 values.
