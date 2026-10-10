@@ -97,3 +97,15 @@ M128x4 layout without conversion and all kernels index it
 ([native-nvfp4-layout-20261010.md](native-nvfp4-layout-20261010.md)).
 pg19-512 prefill rose to 8,235 tok/s; decode SwiGLU stayed at ~80 us, so the
 remaining decode gap is not the scale layout.
+
+Update 2026-10-10 (prefill batch P-1..P-8): the M32/M64 A4 tiles (default,
++9.6% at 32 rows) and the 128-token TMA linear+add for 256..1023 rows
+(default, pg19-512 8,234 -> 8,370 tok/s) shipped token-identical and
+sanitizer-clean. Every other NInfer prefill feature ported in the batch measured
+slower on this model and stays opt-in: FP8 A8 tile table (all tiles slower than
+64x128), fused RMSNorm + FP8 quantize (-0.4%), 384-thread warp-specialized A4
+TMA (-19%, 168-register cap spills ~300 B), FP8 split-K (-5.6% to -12%,
+arithmetic changes). Prefill now: story-128 ~3,380, pg19-512 ~8,372,
+wiki-2k ~9,503, pg19-8k ~8,666 tok/s. Not ported: Tiled256 activation scales
+(our TMA kernels already fetch row-major activation scales with one 2D box per
+two K tiles) and fused-parent grouped projection launches.
