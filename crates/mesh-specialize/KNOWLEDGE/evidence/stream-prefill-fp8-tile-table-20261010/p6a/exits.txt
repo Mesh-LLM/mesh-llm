@@ -1,0 +1,12 @@
+base-pg19-512 0
+t32-pg19-512 0
+t64-pg19-512 0
+base2-pg19-512 0
+t96-pg19-512 0
+t192-pg19-512 0
+base-story-128 0
+t32-story-128 0
+t64-story-128 0
+base2-story-128 0
+t96-story-128 0
+t192-story-128 0
