@@ -68,3 +68,19 @@ Update 2026-10-10: device proposal selection and the teacher head skip raised
 MTP4 to 113.7 / 88.3 tok/s (table above); see
 [device proposal](stream-mtp-device-proposal-20261010.md) and
 [teacher head skip](stream-mtp-teacher-head-skip-20261010.md).
+
+Still open after Batch D:
+
+- Draft and teacher forwards cost about 6.5 ms per round (pg19-512: draft
+  0.267 s, teacher 0.252 s over 81 rounds). Each native draft forward runs on
+  the default stream, allocates fresh buffers per op and synchronizes after
+  nearly every launch: `resident_native_mtp_forward/activation.rs` (gate and
+  SiLU), `resident_norm/norm.rs`, `native_mtp_q4_operator/resident/launch.rs`,
+  `native_mtp_q8_fc_operator/launch.rs`, `resident_attention_core.rs`,
+  `resident_attention_prepare.rs` and `resident_attention_gate.rs`. Those
+  modules are shared with the resident trials, so removing the syncs, or moving
+  the draft into the stream graph as NInfer does, is a separate change. Even a
+  free draft and teacher would leave the round at the ~21 ms verify forward,
+  above NInfer's whole ~16 ms round.
+- Fused RMSNorm and FP8 quantize was not ported. `fp8_quantize_bf16` costs
+  4.4 ms over 224 launches at pg19-512 prefill, so the ceiling is about 3%.
