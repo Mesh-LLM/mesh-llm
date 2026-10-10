@@ -441,15 +441,18 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(rows)?)
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?);
-        if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma) {
+        if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
+            && w.channels.is_multiple_of(tma.rows)
+        {
             let maps = [
-                tma.map(codes, rows, w.width, 64)?,
-                tma.map(w.weight, w.channels, w.width, 128)?,
+                tma.map(codes, rows, w.width, to_u32(tma.tokens)?)?,
+                tma.map(w.weight, w.channels, w.width, to_u32(tma.rows)?)?,
             ];
-            let grid = [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1];
+            let tiles = (w.channels / tma.rows) * rows.div_ceil(tma.tokens);
+            let block = [tma.threads, 1, 1];
             let args = linear.ptrs(&maps);
-            let shared = super::fp8_prefill_tma::SHARED_BYTES;
-            return self.launch_shared(&tma.function, [grid, [256, 1, 1]], shared, args);
+            let grid = [to_u32(tiles)?, 1, 1];
+            return self.launch_shared(&tma.function, [grid, block], tma.shared, args);
         }
         let grid = match ninfer {
             Some(_) => [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1],

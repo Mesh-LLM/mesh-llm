@@ -7,6 +7,11 @@
 //! checked 2026-10-09). `cp-async` keeps the cooperative-copy kernel. Activation buffers differ between
 //! projections, so maps are encoded on first use per (address, rows, width)
 //! and cached; prefill forwards run eagerly, never under graph capture.
+//!
+//! `MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE` picks one of NInfer's other TMA tile
+//! shapes for every admitted projection (`t64r128` default; `t32r64`,
+//! `t64r256`, `t96r256`, `t192r128`). Same K order and epilogue, so outputs
+//! stay bit-identical; it exists to measure each shape per projection.
 
 use super::super::driver::{
     Buffer, Context, Function, Module,
@@ -17,7 +22,48 @@ use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 const ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE";
 const KERNEL: &str = "fp8_a8_prefill_tma";
-pub(super) const SHARED_BYTES: u32 = 74_816;
+const SHARED_BYTES: u32 = 74_816;
+const TILE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE";
+
+/// One TMA tile: kernel, shared bytes, tokens, weight rows, threads.
+const TILES: [(&str, &str, u32, usize, usize, u32); 5] = [
+    ("t64r128", KERNEL, SHARED_BYTES, 64, 128, 256),
+    ("t32r64", "fp8_a8_prefill_tma_t32r64", 37_952, 32, 64, 64),
+    (
+        "t64r256",
+        "fp8_a8_prefill_tma_t64r256",
+        83_008,
+        64,
+        256,
+        256,
+    ),
+    (
+        "t96r256",
+        "fp8_a8_prefill_tma_t96r256",
+        91_200,
+        96,
+        256,
+        384,
+    ),
+    (
+        "t192r128",
+        "fp8_a8_prefill_tma_t192r128",
+        83_008,
+        192,
+        128,
+        384,
+    ),
+];
+
+fn parse_tile(value: Option<&str>) -> Result<usize> {
+    let name = value.unwrap_or("t64r128");
+    match TILES.iter().position(|tile| tile.0 == name) {
+        Some(index) => Ok(index),
+        None => {
+            bail!("{TILE_ENV} must be t64r128, t32r64, t64r256, t96r256 or t192r128, got {name:?}")
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Schedule {
@@ -46,6 +92,10 @@ fn current() -> Result<Schedule> {
 /// TMA kernel handle plus the lazily encoded maps.
 pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) function: Function<'m, 'ctx>,
+    pub(super) shared: u32,
+    pub(super) tokens: usize,
+    pub(super) rows: usize,
+    pub(super) threads: u32,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
 }
@@ -56,10 +106,16 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         if current()? != Schedule::Tma {
             return Ok(None);
         }
-        let function = module.function(KERNEL)?;
-        function.set_max_dynamic_shared(SHARED_BYTES)?;
+        let tile = parse_tile(std::env::var(TILE_ENV).ok().as_deref())?;
+        let (_, name, shared, tokens, rows, threads) = TILES[tile];
+        let function = module.function(name)?;
+        function.set_max_dynamic_shared(shared)?;
         Ok(Some(Self {
             function,
+            shared,
+            tokens,
+            rows,
+            threads,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -99,7 +155,14 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse};
+    use super::{Schedule, parse, parse_tile};
+
+    #[test]
+    fn tile_defaults_to_t64r128_and_rejects_junk() {
+        assert_eq!(parse_tile(None).unwrap(), 0);
+        assert_eq!(parse_tile(Some("t192r128")).unwrap(), 4);
+        assert!(parse_tile(Some("t128r128")).is_err());
+    }
 
     #[test]
     fn tma_is_default_and_rejects_junk() {
