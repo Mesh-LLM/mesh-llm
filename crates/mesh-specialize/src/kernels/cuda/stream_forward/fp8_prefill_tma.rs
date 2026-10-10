@@ -12,6 +12,11 @@
 //! shapes for every admitted projection (`t64r128` default; `t32r64`,
 //! `t64r256`, `t96r256`, `t192r128`). Same K order and epilogue, so outputs
 //! stay bit-identical; it exists to measure each shape per projection.
+//!
+//! `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=<2..=8>` (default `off`) runs N=5120
+//! projections as NInfer-style split-K: `fp8_a8_prefill_splitk_partial` writes
+//! FP32 slices, `fp8_a8_prefill_splitk_reduce` sums them in split order. The sum
+//! order changes, so it stays opt-in until a quality score passes.
 
 use super::super::driver::{
     Buffer, Context, Function, Module,
@@ -24,6 +29,28 @@ const ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE";
 const KERNEL: &str = "fp8_a8_prefill_tma";
 const SHARED_BYTES: u32 = 74_816;
 const TILE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE";
+const SPLITK_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_SPLITK";
+const SPLITK_SHARED: u32 = 99_392;
+/// Output channels routed to split-K (the hidden-width projections).
+pub(super) const SPLITK_CHANNELS: usize = 5120;
+
+fn parse_splits(value: Option<&str>) -> Result<Option<u32>> {
+    match value {
+        None | Some("off") => Ok(None),
+        Some(text) => match text.parse::<u32>() {
+            Ok(splits @ 2..=8) => Ok(Some(splits)),
+            _ => bail!("{SPLITK_ENV} must be off or 2..=8, got {text:?}"),
+        },
+    }
+}
+
+/// Split-K partial and reduce kernels plus the grown FP32 workspace.
+pub(super) struct SplitK<'m, 'ctx> {
+    pub(super) partial: Function<'m, 'ctx>,
+    pub(super) reduce: Function<'m, 'ctx>,
+    pub(super) splits: u32,
+    workspace: RefCell<Option<Buffer<'ctx>>>,
+}
 
 /// One TMA tile: kernel, shared bytes, tokens, weight rows, threads.
 const TILES: [(&str, &str, u32, usize, usize, u32); 5] = [
@@ -96,6 +123,7 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) tokens: usize,
     pub(super) rows: usize,
     pub(super) threads: u32,
+    pub(super) splitk: Option<SplitK<'m, 'ctx>>,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
 }
@@ -110,12 +138,26 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         let (_, name, shared, tokens, rows, threads) = TILES[tile];
         let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
+        let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
+            Some(splits) => {
+                let partial = module.function("fp8_a8_prefill_splitk_partial")?;
+                partial.set_max_dynamic_shared(SPLITK_SHARED)?;
+                Some(SplitK {
+                    partial,
+                    reduce: module.function("fp8_a8_prefill_splitk_reduce")?,
+                    splits,
+                    workspace: RefCell::new(None),
+                })
+            }
+            None => None,
+        };
         Ok(Some(Self {
             function,
             shared,
             tokens,
             rows,
             threads,
+            splitk,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -153,9 +195,41 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
     }
 }
 
+impl<'m, 'ctx> SplitK<'m, 'ctx> {
+    /// Workspace of at least `bytes`, grown on demand (eager prefill only).
+    pub(super) fn workspace(&self, context: &'ctx Context, bytes: usize) -> Result<u64> {
+        let mut slot = self.workspace.borrow_mut();
+        if slot.as_ref().is_none_or(|buffer| buffer.len() < bytes) {
+            *slot = None;
+            *slot = Some(Buffer::new(context, bytes)?);
+        }
+        Ok(slot.as_ref().map_or(0, Buffer::pointer))
+    }
+
+    pub(super) const fn shared(&self) -> u32 {
+        SPLITK_SHARED
+    }
+}
+
+impl<'ctx> Fp8Tma<'_, 'ctx> {
+    pub(super) const fn context(&self) -> &'ctx Context {
+        self.context
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse, parse_tile};
+    use super::{Schedule, parse, parse_splits, parse_tile};
+
+    #[test]
+    fn splitk_is_opt_in_and_bounded() {
+        assert_eq!(parse_splits(None).unwrap(), None);
+        assert_eq!(parse_splits(Some("off")).unwrap(), None);
+        assert_eq!(parse_splits(Some("4")).unwrap(), Some(4));
+        for junk in ["1", "9", "", "on"] {
+            assert!(parse_splits(Some(junk)).is_err());
+        }
+    }
 
     #[test]
     fn tile_defaults_to_t64r128_and_rejects_junk() {

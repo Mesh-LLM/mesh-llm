@@ -442,6 +442,28 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?);
         if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
+            && let Some(splitk) = &tma.splitk
+            && w.channels == super::fp8_prefill_tma::SPLITK_CHANNELS
+        {
+            let bytes = 4 * splitk.splits as usize * rows * w.channels;
+            let workspace = splitk.workspace(tma.context(), bytes)?;
+            let maps = [
+                tma.map(codes, rows, w.width, 128)?,
+                tma.map(w.weight, w.channels, w.width, 128)?,
+            ];
+            let tiles = (w.channels / 128) * rows.div_ceil(128);
+            let args = linear.ptrs(&maps).ptr(workspace).u32(splitk.splits);
+            let grid = [to_u32(tiles)?, splitk.splits, 1];
+            self.launch_shared(&splitk.partial, [grid, [256, 1, 1]], splitk.shared(), args)?;
+            let args = Args::new()
+                .ptrs(&[workspace, scales, w.scale, s.values, s.raw])
+                .u32(to_u32(rows)?)
+                .u32(to_u32(w.channels)?)
+                .u32(splitk.splits);
+            let grid = [to_u32((rows * w.channels).div_ceil(1024))?, 1, 1];
+            return self.launch(&splitk.reduce, grid, [256, 1, 1], args);
+        }
+        if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
             && w.channels.is_multiple_of(tma.rows)
         {
             let maps = [
