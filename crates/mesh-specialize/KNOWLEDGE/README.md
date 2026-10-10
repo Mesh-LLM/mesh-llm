@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [TMA A4 linear+add prefill](findings/stream-prefill-tma-linear-add-20261009.md) | Default since 2026-10-09 (`NVFP4_LINEAR_ADD_TMA_SCHEDULE=tma`, 1024+ rows; `cp-async` control): tokens bit-identical; 2048 chunks wiki-2k 8570 -> 9068, pg19-8k 7880 -> 8275 tok/s; 512 rows 3.8% slower, so gated off there; memcheck/synccheck clean, racecheck clean on 4 launches. |
 | [TMA A4 SwiGLU prefill](findings/stream-prefill-tma-swiglu-20261009.md) | Default since 2026-10-09 (`NVFP4_SWIGLU_TMA_SCHEDULE=tma`, 256+ rows; `cp-async` control): tokens bit-identical; prefill pg19-512 7088 -> 7638, wiki-2k 7826 -> 8572, pg19-8k 7265 -> 7894 tok/s; SwiGLU 361 -> 266 us/launch (NInfer 168); sanitizers clean. |
 | [Decode static width and load-path trials](findings/stream-decode-static-width-20261009.md) | Default since 2026-10-09 (exact, no switch): NVFP4 decode SwiGLU static K=5120 path, 81 -> 79 us/launch, decode 62.5 -> 63.0 tok/s, tokens bit-identical. Reverted: plain code loads (no gain), next-phase prefetch (slower), static FP8 decode unroll (58.6 tok/s). Gaps vs NInfer: SwiGLU 79 vs 65 us, GDN conv 65 vs 53 us. |
 | [Embedding norm warp-tail reduction](findings/stream-decode-embedding-norm-warp-tail-20261009.md) | Default since 2026-10-09 (exact, no switch): tokens bit-identical on story-128/pg19-512; barriers 9 -> 5; `embedding_norm_bf16` 1.06 -> 1.03 ms/token, decode unchanged at 62.4 tok/s. Launch-bound; fusion is the remaining lever. |
