@@ -1,0 +1,6 @@
+defaults pg19-512 exit=0 [{"d":97.89822083186462,"c":null,"a":null},{"d":null,"c":true,"a":0.5537974683544303},{"d":null,"c":true,"a":0.6}]
+defaults story-128 exit=0 [{"d":74.91734468516195,"c":null,"a":null},{"d":null,"c":true,"a":0.3691931540342298},{"d":null,"c":true,"a":0.14285714285714285}]
+T=/tmp/final/spec
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 4105317, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

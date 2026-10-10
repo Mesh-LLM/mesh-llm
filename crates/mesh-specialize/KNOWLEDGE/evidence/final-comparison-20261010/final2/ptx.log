@@ -1,0 +1,8 @@
+    Finished `release` profile [optimized] target(s) in 6.46s
+79020178237ead0f1b924ac1a960137cf05797db2805065c26a41e79106c6765  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+-- nvfp4_a4_swiglu_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+-- nvfp4_a4_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
