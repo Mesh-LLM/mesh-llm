@@ -92,13 +92,23 @@ pub(super) fn gdn(
     }
     let ninfer = rows == 1 && k.gdn_fusion_schedule().is_ninfer();
     let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes)?;
-    if !fused_gating {
-        e.embedding_norm([s.hidden, s.row_ids, w.norm], &g.norm, rows, h)?;
+    let norm = [s.hidden, s.row_ids, w.norm];
+    let normalized = if ninfer {
+        None
+    } else {
+        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
+    };
+    if ninfer && !fused_gating {
+        e.embedding_norm(norm, &g.norm, rows, h)?;
     }
     let fused_conv = ninfer && e.gdn_conv_projection(w, g, history)?;
     if !fused_conv {
-        let shared_fp8 = e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?;
-        e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, shared_fp8)?;
+        let first = match normalized {
+            Some(first) => first,
+            None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
+        };
+        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+        e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
         e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
     }
     let ninfer_gating = !fused_gating
@@ -302,9 +312,11 @@ pub(super) fn attention(
             state.pointer(&w.value_state, cache_bytes)?,
         )
     };
-    e.embedding_norm([s.hidden, s.row_ids, w.norm], &a.norm, rows, h)?;
-    let shared_fp8 = e.prepare_projection_input(&w.q, a.norm.out, &a.q, rows)?;
-    e.projection_with_input(&w.q, a.norm.out, &a.q, rows, shared_fp8)?;
+    let norm = [s.hidden, s.row_ids, w.norm];
+    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
+    // Without input reuse the fused codes live in Q's own slots, so K and V quantize theirs.
+    let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+    e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
     e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
     e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;
     for (input, weight, outputs, heads, with_gate) in [

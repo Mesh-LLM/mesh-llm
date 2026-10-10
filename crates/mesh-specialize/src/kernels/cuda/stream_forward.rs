@@ -47,6 +47,7 @@ mod nvfp4_prefill_schedule;
 mod nvfp4_quantize_schedule;
 mod nvfp4_swiglu_a16;
 mod fp8_swiglu_prefill;
+mod fused_norm_fp8;
 mod nvfp4_a4_tile;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
@@ -232,6 +233,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         nvfp4_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
+        fused_norm_fp8::prepare_selected(&mut specs)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;

@@ -22,6 +22,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) residual_add: Function<'m, 'ctx>,
     pub(super) fp8_quantize: Function<'m, 'ctx>,
     pub(super) fp8_quantize_schedule: fp8_quantize_schedule::Schedule,
+    pub(super) fused_norm_fp8: Option<Function<'m, 'ctx>>,
     pub(super) fp8_linear_exact: Function<'m, 'ctx>,
     fp8_linear_exact_vector16: Option<Function<'m, 'ctx>>,
     fp8_a16_decode: Option<Function<'m, 'ctx>>,
@@ -383,6 +384,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| get(fp8_residual_schedule::KERNEL))
             .transpose()?;
         let (head_schedule, head_mma, head_rows) = head_schedule::resolve(get)?;
+        let fused_norm_fp8 = super::fused_norm_fp8::resolve(get)?;
         let gdn_fusion_schedule = gdn_fusion_schedule::current()?;
         let gdn_norm_gating = gdn_fusion_schedule
             .is_ninfer()
@@ -496,6 +498,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             gdn_conv_selected: Cell::new(0),
             fp8_decode_schedule,
             fp8_quantize_schedule,
+            fused_norm_fp8,
             fp8_decode_decisions: Decisions::default(),
             fp8_embedding_gather: get("fp8_embedding_gather")?,
             embedding_norm: get("embedding_norm_bf16")?,
