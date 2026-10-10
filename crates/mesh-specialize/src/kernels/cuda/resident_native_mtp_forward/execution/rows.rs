@@ -1,5 +1,5 @@
 use super::super::{BF16_BYTES, HIDDEN, Model, Output, Session};
-use super::run_rows;
+use super::{run_hidden, run_rows};
 use crate::kernels::cuda::driver::{Buffer, Context, Module};
 use anyhow::{Context as _, Result};
 
@@ -57,20 +57,36 @@ pub(super) fn forward_serial<'a>(
     )?;
     super::super::checks::validate_session_capacity(&session.cursor, rows)?;
     let transaction = session.cursor.begin(rows)?;
-    let mut output_rows = Vec::with_capacity(rows);
+    let mut hidden_rows = Vec::with_capacity(rows);
+    let mut last = None;
     for (row, &token) in tokens.iter().enumerate() {
         let target_row = select_row(context, target_hidden, row, HIDDEN)?;
-        output_rows.push(run_rows(
-            model,
-            context,
-            module,
-            &[token],
-            &target_row,
-            &mut session.state,
-            transaction.past() + row,
-        )?);
+        let past = transaction.past() + row;
+        // Only the last row's proposal is returned, so earlier rows skip the head.
+        if row + 1 < rows {
+            hidden_rows.push(run_hidden(
+                model,
+                context,
+                module,
+                &[token],
+                &target_row,
+                &mut session.state,
+                past,
+            )?);
+        } else {
+            last = Some(run_rows(
+                model,
+                context,
+                module,
+                &[token],
+                &target_row,
+                &mut session.state,
+                past,
+            )?);
+        }
     }
-    let (hidden, logits, proposal_row, token) = combine_last(context, rows, output_rows)?;
+    let last = last.context("native MTP serial fallback produced no rows")?;
+    let (hidden, logits, proposal_row, token) = combine_last(context, rows, hidden_rows, last)?;
     let past = transaction.commit();
     Ok(Output {
         hidden,
@@ -84,17 +100,15 @@ pub(super) fn forward_serial<'a>(
 fn combine_last<'a>(
     context: &'a Context,
     rows: usize,
-    mut output_rows: Vec<(Buffer<'_>, Vec<u16>, usize, u32)>,
+    hidden_rows: Vec<Buffer<'_>>,
+    last: (Buffer<'_>, Vec<u16>, usize, u32),
 ) -> Result<(Buffer<'a>, Vec<u16>, usize, u32)> {
-    let last = output_rows
-        .pop()
-        .context("native MTP serial fallback produced no rows")?;
     let extent = rows
         .checked_mul(HIDDEN)
         .and_then(|elements| elements.checked_mul(BF16_BYTES))
         .context("native MTP serial hidden extent overflow")?;
     let hidden = Buffer::new(context, extent)?;
-    for (row, (row_hidden, _, _, _)) in output_rows.into_iter().enumerate() {
+    for (row, row_hidden) in hidden_rows.into_iter().enumerate() {
         let destination_offset = row
             .checked_mul(HIDDEN * BF16_BYTES)
             .context("native MTP serial output offset overflow")?;

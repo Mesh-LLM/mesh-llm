@@ -50,8 +50,21 @@ fn run_rows<'a>(
     state: &mut ResidentState<'_>,
     past: usize,
 ) -> Result<(Buffer<'a>, Vec<u16>, usize, u32)> {
+    let hidden = run_hidden(model, context, module, tokens, target_hidden, state, past)?;
+    proposal::run(model, context, module, hidden)
+}
+
+/// The draft block without its proposal head.
+fn run_hidden<'a>(
+    model: &Model<'_, '_>,
+    context: &'a Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    state: &mut ResidentState<'_>,
+    past: usize,
+) -> Result<Buffer<'a>> {
     let attention =
         attention_block::run(model, context, module, tokens, target_hidden, state, past)?;
-    let hidden = feed_forward::run(model, context, module, &attention, tokens.len())?;
-    proposal::run(model, context, module, hidden)
+    feed_forward::run(model, context, module, &attention, tokens.len())
 }
