@@ -12,7 +12,7 @@ use crate::nvfp4_linear::mma_nvfp4;
 
 /// Shared addresses of the current K128 tile.
 #[derive(Clone, Copy)]
-pub(super) struct Tile {
+pub(crate) struct Tile {
     /// 256 activation code rows of 64 bytes (64B swizzle).
     pub a: u32,
     /// 128 weight code rows of 64 bytes: 64 gate rows then 64 up rows.
@@ -25,7 +25,7 @@ pub(super) struct Tile {
 
 /// Lane identity of a consumer thread.
 #[derive(Clone, Copy)]
-pub(super) struct Who {
+pub(crate) struct Who {
     pub lane: u32,
     /// Column warp (0 or 1): 32 gate and the matching 32 up channels.
     pub warp_n: u32,
@@ -41,19 +41,19 @@ fn swizzled(base: u32, row: u32, byte: u32) -> u32 {
 
 /// Tile row of weight fragment `fragment` (0..8): 0..4 gate, 4..8 the matching up rows.
 #[inline(always)]
-pub(super) fn weight_row(warp_n: u32, lane: u32, fragment: u32) -> u32 {
+pub(crate) fn weight_row(warp_n: u32, lane: u32, fragment: u32) -> u32 {
     (fragment / 4) * 64 + warp_n * 32 + (fragment % 4) * 8 + lane / 4
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Fragment {
+pub(crate) struct Fragment {
     codes: [u32; 4],
     scale: u32,
 }
 
 /// Load one 16-token activation fragment for K64 `half` of the tile.
 #[inline(always)]
-pub(super) fn activation(tile: Tile, [row, lane, half]: [u32; 3]) -> Fragment {
+pub(crate) fn activation(tile: Tile, [row, lane, half]: [u32; 3]) -> Fragment {
     let byte = half * 32 + (lane & 3) * 4;
     let scale = match lane & 3 {
         0 => word(tile.sa + row * 16 + half * 4),
@@ -73,7 +73,7 @@ pub(super) fn activation(tile: Tile, [row, lane, half]: [u32; 3]) -> Fragment {
 
 /// Block-scaled MMA of one activation fragment against one 8-row weight group.
 #[inline(always)]
-pub(super) fn accumulate(tile: Tile, a: Fragment, [row, lane, half]: [u32; 3], acc: Acc) -> Acc {
+pub(crate) fn accumulate(tile: Tile, a: Fragment, [row, lane, half]: [u32; 3], acc: Acc) -> Acc {
     let byte = half * 32 + (lane & 3) * 4;
     let scale = if lane & 3 == 0 { word(tile.sb + row * 16 + half * 4) } else { 0 };
     mma_nvfp4(a.codes[0], a.codes[1], a.codes[2], a.codes[3],

@@ -20,9 +20,9 @@ use fragment::{accumulate, activation, weight_row, Tile, Who};
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
 mod epilogue;
 #[path = "nvfp4_a4_swiglu_tma/fragment.rs"]
-mod fragment;
+pub(crate) mod fragment;
 #[path = "nvfp4_a4_swiglu_tma/ptx.rs"]
-mod ptx;
+pub(crate) mod ptx;
 
 const STAGES: u32 = 3;
 const STAGE_A: u32 = 256 * 64;

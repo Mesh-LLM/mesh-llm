@@ -14,7 +14,7 @@ global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_tma_shared[];");
 
 /// `[tid.x, ctaid.x, ctaid.y, nctaid.x, nctaid.y]`.
 #[inline(always)]
-pub(super) fn coordinates() -> [u32; 5] {
+pub(crate) fn coordinates() -> [u32; 5] {
     let (thread, x, y, grid_x, grid_y): (u32, u32, u32, u32, u32);
     // SAFETY: Special-register reads with no memory or stack effects.
     unsafe {
@@ -30,7 +30,7 @@ pub(super) fn coordinates() -> [u32; 5] {
 
 /// Start of the launch-sized dynamic shared window (shared-window address).
 #[inline(always)]
-pub(super) fn shared_base() -> u32 {
+pub(crate) fn shared_base() -> u32 {
     let base: u32;
     // SAFETY: Address-of an extern dynamic shared array; the launch supplies it.
     unsafe {
@@ -41,7 +41,7 @@ pub(super) fn shared_base() -> u32 {
 }
 
 #[inline(always)]
-pub(super) fn init_barrier(address: u32, arrivals: u32) {
+pub(crate) fn init_barrier(address: u32, arrivals: u32) {
     // SAFETY: Callers pass an 8-byte-aligned mbarrier slot inside the dynamic
     // window, initialized once by one thread before the CTA-wide barrier.
     unsafe {
@@ -52,33 +52,33 @@ pub(super) fn init_barrier(address: u32, arrivals: u32) {
 }
 
 #[inline(always)]
-pub(super) fn fence_barrier_init() {
+pub(crate) fn fence_barrier_init() {
     // SAFETY: Publishes mbarrier initialization to the async proxy; no operands.
     unsafe { asm!("fence.mbarrier_init.release.cluster;", options(nostack)) };
 }
 
 #[inline(always)]
-pub(super) fn sync_all() {
+pub(crate) fn sync_all() {
     // SAFETY: Reached by every thread of the CTA, including the producer warp.
     unsafe { asm!("bar.sync 0;", options(nostack)) };
 }
 
 /// Barrier 1 across the eight consumer warps only (producer warp never joins).
 #[inline(always)]
-pub(super) fn sync_consumers() {
+pub(crate) fn sync_consumers() {
     // SAFETY: Reached by exactly the 256 consumer threads, uniformly.
     unsafe { asm!("bar.sync 1, {threads};", threads = const 256u32, options(nostack)) };
 }
 
 #[inline(always)]
-pub(super) fn sync_warp() {
+pub(crate) fn sync_warp() {
     // SAFETY: Called with the full warp converged.
     unsafe { asm!("bar.warp.sync 0xffffffff;", options(nostack)) };
 }
 
 /// Spin until the mbarrier phase with `parity` has completed.
 #[inline(always)]
-pub(super) fn wait_barrier(address: u32, parity: u32) {
+pub(crate) fn wait_barrier(address: u32, parity: u32) {
     loop {
         let done: u32;
         // SAFETY: `address` is an initialized mbarrier in the dynamic window; the
@@ -99,7 +99,7 @@ pub(super) fn wait_barrier(address: u32, parity: u32) {
 }
 
 #[inline(always)]
-pub(super) fn arrive(address: u32) {
+pub(crate) fn arrive(address: u32) {
     // SAFETY: `address` is an initialized mbarrier; the arrival count was sized
     // for the arrivals each phase receives.
     unsafe {
@@ -109,7 +109,7 @@ pub(super) fn arrive(address: u32) {
 }
 
 #[inline(always)]
-pub(super) fn expect_tx(address: u32, bytes: u32) {
+pub(crate) fn expect_tx(address: u32, bytes: u32) {
     // SAFETY: `address` is an initialized full-barrier; `bytes` equals the sum of
     // the TMA boxes issued against it in this phase.
     unsafe {
@@ -127,7 +127,7 @@ pub(super) fn expect_tx(address: u32, bytes: u32) {
 /// that has no readers, `shared[1]` an initialized mbarrier, and
 /// `coordinates` are `[column, row]` of the box origin.
 #[inline(always)]
-pub(super) unsafe fn load_tile(shared: [u32; 2], map: *const u8, coordinates: [i32; 2]) {
+pub(crate) unsafe fn load_tile(shared: [u32; 2], map: *const u8, coordinates: [i32; 2]) {
     // SAFETY: Forwarded from the function contract.
     unsafe {
         asm!("cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes \
@@ -140,7 +140,7 @@ pub(super) unsafe fn load_tile(shared: [u32; 2], map: *const u8, coordinates: [i
 
 /// Read one aligned 32-bit word from the waited, CTA-published current stage.
 #[inline(always)]
-pub(super) fn word(address: u32) -> u32 {
+pub(crate) fn word(address: u32) -> u32 {
     let value: u32;
     // SAFETY: Aligned word inside a stage whose full barrier has completed.
     unsafe {

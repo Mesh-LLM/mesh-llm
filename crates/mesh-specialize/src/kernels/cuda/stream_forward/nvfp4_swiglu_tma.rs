@@ -9,6 +9,12 @@
 //! `max_rows` rows (masked rows past the forward's `m` are never stored), and
 //! every NVFP4 layer gets gate/up code and scale maps, all encoded once at
 //! construction into one device buffer.
+//!
+//! `MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE=tma` (default; `cp-async`
+//! keeps the cooperative-copy kernel) routes forwards of at least 1024 rows'
+//! NVFP4 down projection plus residual to `nvfp4_a4_linear_add_prefill_tma`
+//! (token-identical), with maps for the planned
+//! `mlp4.down.codes`/`.scales` slots and each layer's down weights.
 
 use super::{
     super::driver::{
@@ -23,15 +29,21 @@ use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE";
 pub(super) const KERNEL: &str = "nvfp4_a4_swiglu_prefill_tma";
+const LINEAR_ADD_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE";
+const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
 pub(super) const THREADS: u32 = 256;
 pub(super) const TILE_TOKENS: usize = 256;
 pub(super) const SHARED_BYTES: u32 = 87_104;
 /// NInfer routes 256 or more tokens to the TMA schedule.
 const MIN_ROWS: usize = 256;
+/// NInfer routes linear projections to TMA from 1024 tokens; at 512 rows the
+/// TMA down projection measured 3.8% slower than the cooperative-copy kernel.
+const LINEAR_ADD_MIN_ROWS: usize = 1024;
 const MAP_BYTES: usize = 128;
-/// Activation codes and scales, then gate codes, gate scales, up codes, up scales per layer.
-const ACTIVATION_MAPS: usize = 2;
-const LAYER_MAPS: usize = 4;
+/// Gate-input codes and scales, down-input codes and scales, then per layer
+/// gate codes, gate scales, up codes, up scales, down codes, down scales.
+const ACTIVATION_MAPS: usize = 4;
+const LAYER_MAPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Schedule {
@@ -57,6 +69,14 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
     }
 }
 
+fn parse_linear_add(value: Option<&str>) -> Result<Schedule> {
+    match value {
+        Some("cp-async") => Ok(Schedule::CpAsync),
+        None | Some("tma") => Ok(Schedule::Tma),
+        Some(other) => bail!("{LINEAR_ADD_ENV} must be cp-async or tma, got {other:?}"),
+    }
+}
+
 pub(super) fn current() -> Result<Schedule> {
     static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
     VALUE
@@ -67,12 +87,24 @@ pub(super) fn current() -> Result<Schedule> {
         .map_err(anyhow::Error::msg)
 }
 
+fn current_linear_add() -> Result<Schedule> {
+    static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_linear_add(std::env::var(LINEAR_ADD_ENV).ok().as_deref())
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
 /// Encoded maps and the TMA kernel handle for one stream forward.
 pub(super) struct Tma<'m, 'ctx> {
-    pub(super) function: Function<'m, 'ctx>,
+    pub(super) swiglu: Option<Function<'m, 'ctx>>,
+    pub(super) linear_add: Option<Function<'m, 'ctx>>,
     maps: Buffer<'ctx>,
-    /// Gate weight address of each mapped layer, in map order.
-    gates: Vec<u64>,
+    /// Gate and down weight addresses of each mapped layer, in map order.
+    layers: Vec<[u64; 2]>,
     max_rows: usize,
 }
 
@@ -104,15 +136,14 @@ fn scales(address: u64, rows: usize, width: usize, box_rows: u32) -> Tiled2d {
     }
 }
 
-fn weight_maps(w: &ProjectionWeights) -> [Tiled2d; 2] {
-    // NInfer promotes the N34816/K5120 weight-code loads to 128-byte L2 lines.
-    let mut code_map = codes(w.weight, w.channels, w.width, 64);
-    code_map.promotion = Promotion::Bytes128;
-    [code_map, scales(w.scale, w.channels, w.width, 64)]
+fn weight_maps(w: &ProjectionWeights, box_rows: u32, promotion: Promotion) -> [Tiled2d; 2] {
+    let mut code_map = codes(w.weight, w.channels, w.width, box_rows);
+    code_map.promotion = promotion;
+    [code_map, scales(w.scale, w.channels, w.width, box_rows)]
 }
 
 impl<'m, 'ctx> Tma<'m, 'ctx> {
-    /// `None` unless the `tma` schedule is selected and the model has NVFP4 MLPs.
+    /// `None` unless a `tma` schedule is selected and the model has NVFP4 MLPs.
     pub(super) fn new(
         context: &'ctx Context,
         module: &'m Module<'ctx>,
@@ -120,27 +151,34 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         slots: &MlpSlots,
         max_rows: usize,
     ) -> Result<Option<Self>> {
-        if current()? != Schedule::Tma || max_rows < MIN_ROWS {
+        let swiglu = current()? == Schedule::Tma;
+        let linear_add = current_linear_add()? == Schedule::Tma;
+        if !(swiglu || linear_add) || max_rows < MIN_ROWS {
             return Ok(None);
         }
-        let mut gates = Vec::new();
+        let mut layers = Vec::new();
         let mut descriptors = Vec::new();
         for layer in &bound.layers {
-            let (gate, up) = (&layer.mlp.gate, &layer.mlp.up);
-            let nvfp4 = matches!(gate.arithmetic, Arithmetic::Nvfp4 { .. })
-                && matches!(up.arithmetic, Arithmetic::Nvfp4 { .. });
+            let (gate, up, down) = (&layer.mlp.gate, &layer.mlp.up, &layer.mlp.down);
+            let nvfp4 = [gate, up, down]
+                .iter()
+                .all(|w| matches!(w.arithmetic, Arithmetic::Nvfp4 { .. }));
             if !layer.mlp.nvfp4 || !nvfp4 {
                 continue;
             }
-            if gates.is_empty() {
+            if layers.is_empty() {
                 descriptors.push(codes(slots.gate.codes, max_rows, gate.width, 256));
                 descriptors.push(scales(slots.gate.scales, max_rows, gate.width, 256));
+                descriptors.push(codes(slots.down.codes, max_rows, down.width, 256));
+                descriptors.push(scales(slots.down.scales, max_rows, down.width, 256));
             }
-            gates.push(gate.weight);
-            descriptors.extend(weight_maps(gate));
-            descriptors.extend(weight_maps(up));
+            layers.push([gate.weight, down.weight]);
+            // NInfer promotes the N34816/K5120 weight-code loads to 128-byte L2 lines.
+            descriptors.extend(weight_maps(gate, 64, Promotion::Bytes128));
+            descriptors.extend(weight_maps(up, 64, Promotion::Bytes128));
+            descriptors.extend(weight_maps(down, 128, Promotion::None));
         }
-        if gates.is_empty() {
+        if layers.is_empty() {
             return Ok(None);
         }
         let mut bytes = Vec::with_capacity(descriptors.len() * MAP_BYTES);
@@ -149,44 +187,77 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         }
         let maps = Buffer::new(context, bytes.len())?;
         maps.upload(&bytes)?;
-        let function = module.function(KERNEL)?;
-        function.set_max_dynamic_shared(SHARED_BYTES)?;
+        let resolve = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
+            if !enabled {
+                return Ok(None);
+            }
+            let function = module.function(name)?;
+            function.set_max_dynamic_shared(SHARED_BYTES)?;
+            Ok(Some(function))
+        };
         Ok(Some(Self {
-            function,
+            swiglu: resolve(swiglu, KERNEL)?,
+            linear_add: resolve(linear_add, LINEAR_ADD_KERNEL)?,
             maps,
-            gates,
+            layers,
             max_rows,
         }))
     }
 
-    /// The six map addresses (activation codes, activation scales, gate codes,
-    /// gate scales, up codes, up scales) for a forward of `rows` rows through
-    /// the layer whose gate weight is `gate`, when the TMA route admits it.
-    pub(super) fn maps(&self, gate: u64, rows: usize) -> Result<Option<[u64; 6]>> {
+    /// Map addresses at `indices` for the layer whose weight `slot` (0 gate,
+    /// 1 down) is `weight`, when a forward of `rows` rows takes the TMA route.
+    fn select<const N: usize>(
+        &self,
+        [slot, weight]: [u64; 2],
+        rows: usize,
+        indices: [usize; N],
+    ) -> Result<Option<[u64; N]>> {
         if !(MIN_ROWS..=self.max_rows).contains(&rows) {
             return Ok(None);
         }
-        let Some(layer) = self.gates.iter().position(|&address| address == gate) else {
+        let slot = usize::try_from(slot)?;
+        let Some(layer) = self.layers.iter().position(|pair| pair[slot] == weight) else {
             return Ok(None);
-        };
-        let at = |index: usize| -> Result<u64> {
-            let offset = u64::try_from(index * MAP_BYTES)?;
-            let address = self.maps.pointer().checked_add(offset);
-            address.ok_or_else(|| anyhow::anyhow!("tensor map address overflow"))
         };
         let base = ACTIVATION_MAPS + layer * LAYER_MAPS;
         ensure!(
             (base + LAYER_MAPS) * MAP_BYTES <= self.maps.len(),
             "tensor map index past the encoded buffer"
         );
-        Ok(Some([
-            at(0)?,
-            at(1)?,
-            at(base)?,
-            at(base + 1)?,
-            at(base + 2)?,
-            at(base + 3)?,
-        ]))
+        let mut addresses = [0; N];
+        for (address, index) in addresses.iter_mut().zip(indices) {
+            let index = if index < ACTIVATION_MAPS {
+                index
+            } else {
+                base + index - ACTIVATION_MAPS
+            };
+            let offset = u64::try_from(index * MAP_BYTES)?;
+            *address = self
+                .maps
+                .pointer()
+                .checked_add(offset)
+                .ok_or_else(|| anyhow::anyhow!("tensor map address overflow"))?;
+        }
+        Ok(Some(addresses))
+    }
+
+    /// The six map addresses (activation codes, activation scales, gate codes,
+    /// gate scales, up codes, up scales) for the SwiGLU of the layer whose gate
+    /// weight is `gate`, when the TMA route admits it.
+    pub(super) fn swiglu_maps(&self, gate: u64, rows: usize) -> Result<Option<[u64; 6]>> {
+        if self.swiglu.is_none() {
+            return Ok(None);
+        }
+        self.select([0, gate], rows, [0, 1, 4, 5, 6, 7])
+    }
+
+    /// The four map addresses (activation codes, activation scales, weight
+    /// codes, weight scales) for the down projection whose weight is `down`.
+    pub(super) fn linear_add_maps(&self, down: u64, rows: usize) -> Result<Option<[u64; 4]>> {
+        if self.linear_add.is_none() || rows < LINEAR_ADD_MIN_ROWS {
+            return Ok(None);
+        }
+        self.select([1, down], rows, [2, 3, 8, 9])
     }
 }
 
@@ -195,7 +266,7 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse};
+    use super::{Schedule, parse, parse_linear_add};
 
     #[test]
     fn defaults_to_tma_and_rejects_junk() {
@@ -205,6 +276,13 @@ mod tests {
         }
         for junk in ["", "TMA", "cp_async", "auto"] {
             assert!(parse(Some(junk)).is_err());
+            assert!(parse_linear_add(Some(junk)).is_err());
         }
+    }
+
+    #[test]
+    fn linear_add_defaults_to_tma() {
+        assert_eq!(parse_linear_add(None).unwrap(), Schedule::Tma);
+        assert_eq!(parse_linear_add(Some("cp-async")).unwrap(), Schedule::CpAsync);
     }
 }

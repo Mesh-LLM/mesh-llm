@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from NInfer d44ab584, src/ops/linear/nvfp4/nvfp4_a4_tma.cuh
+// (+ linear_add/nvfp4 TMA route, common/mbarrier.cuh)
+// Modification notice: Rust NVPTX port of `Nvfp4A4TmaMmaSchedule<256, 3, 1>` for the
+// residual-add projection, sharing the mbarrier/TMA asm and operand fragments of
+// `nvfp4_a4_swiglu_tma`. Deviations match that kernel: no producer warp (thread 0
+// issues tiles), row-major E4M3 K16 scale planes loaded by 16-byte boxes covering two
+// K128 tiles, `ld.shared.b32` operands in the lane mapping of `nvfp4_a4_prefill`, and
+// the residual epilogue of `nvfp4_a4_linear_add` (one BF16 rounding).
+use crate::nvfp4_a4_prefill::ZERO;
+use crate::nvfp4_a4_swiglu_tma::fragment::{accumulate, activation, Tile, Who};
+use crate::nvfp4_a4_swiglu_tma::ptx;
+#[path = "nvfp4_a4_linear_add/epilogue.rs"]
+mod epilogue;
+
+const STAGES: u32 = 3;
+const STAGE_A: u32 = 256 * 64;
+const STAGE_B: u32 = 128 * 64;
+const STAGE_BYTES: u32 = STAGE_A + STAGE_B;
+const SCALE_BASE: u32 = STAGES * STAGE_BYTES;
+const SCALE_A: u32 = 256 * 16;
+const SLOT_BYTES: u32 = SCALE_A + 128 * 16;
+const BARRIER_BASE: u32 = SCALE_BASE + 2 * SLOT_BYTES;
+
+/// Dynamic shared bytes: same layout as `nvfp4_a4_swiglu_tma` (87,104). The 256 x 136
+/// BF16 epilogue tile (69,632) aliases the stages after the last MMA read.
+pub const SHARED_BYTES: u32 = 1024 + BARRIER_BASE + 64;
+const _: () = assert!(SHARED_BYTES == 87_104 && 256 * 136 * 2 <= SCALE_BASE);
+
+#[derive(Clone, Copy)]
+struct Maps {
+    a: *const u8,
+    sa: *const u8,
+    w: *const u8,
+    sw: *const u8,
+}
+
+#[derive(Clone, Copy)]
+struct Work {
+    base: u32,
+    row: u32,
+    column: u32,
+    k: u32,
+}
+
+#[inline(always)]
+fn full(base: u32, stage: u32) -> u32 {
+    base + BARRIER_BASE + 8 * stage
+}
+
+#[inline(always)]
+fn empty(base: u32, stage: u32) -> u32 {
+    base + BARRIER_BASE + 8 * (STAGES + stage)
+}
+
+#[inline(always)]
+fn tile_at(base: u32, k_tile: u32) -> Tile {
+    let a = base + (k_tile % STAGES) * STAGE_BYTES;
+    let slot = base + SCALE_BASE + ((k_tile / 2) % 2) * SLOT_BYTES;
+    let half = (k_tile & 1) * 8;
+    Tile { a, b: a + STAGE_A, sa: slot + half, sb: slot + SCALE_A + half }
+}
+
+/// Issues K128 tile `k_tile`: A and W code boxes, plus both scale boxes on even tiles.
+///
+/// # Safety
+/// Thread 0 only, after barrier init, and (for `k_tile >= STAGES`) after the empty
+/// barrier of tile `k_tile - STAGES` completed; maps encoded per the entry contract.
+#[inline(always)]
+unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
+    let [row, column] = [work.row as i32, work.column as i32];
+    let barrier = full(work.base, k_tile % STAGES);
+    let scales = k_tile & 1 == 0;
+    ptx::expect_tx(barrier, if scales { STAGE_BYTES + SLOT_BYTES } else { STAGE_BYTES });
+    let tile = tile_at(work.base, k_tile);
+    let k = (k_tile * 64) as i32;
+    // SAFETY: The empty wait retired every reader of this stage; destinations are
+    // 1,024-aligned boxes inside the stage, `barrier` is its initialized full barrier.
+    unsafe {
+        ptx::load_tile([tile.a, barrier], maps.a, [k, row]);
+        ptx::load_tile([tile.b, barrier], maps.w, [k, column]);
+    }
+    if scales {
+        let group = ((k_tile / 2) * 16) as i32;
+        // SAFETY: The slot's previous pair of K tiles retired before this stage was
+        // released (two slots, three stages); destinations are 16-byte aligned.
+        unsafe {
+            ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
+            ptx::load_tile([tile.sa + SCALE_A, barrier], maps.sw, [group, column]);
+        }
+    }
+}
+
+// Literal indices keep the accumulators in registers, as in `nvfp4_a4_swiglu_tma`.
+macro_rules! columns {
+    ($action:ident, $($args:tt),*) => {
+        $action!($($args),*, 0);
+        $action!($($args),*, 1);
+        $action!($($args),*, 2);
+        $action!($($args),*, 3);
+        $action!($($args),*, 4);
+        $action!($($args),*, 5);
+        $action!($($args),*, 6);
+        $action!($($args),*, 7);
+    };
+}
+// Weight row `warp_n * 64 + c * 8 + lane / 4`: the cooperative kernel's column map.
+macro_rules! update {
+    ($acc:ident, $tile:ident, $who:ident, $half:ident, $a:ident, $r:literal, $c:literal) => {
+        $acc[$r][$c] = accumulate($tile, $a,
+            [$who.warp_n * 64 + $c * 8 + $who.lane / 4, $who.lane, $half], $acc[$r][$c]);
+    };
+}
+macro_rules! row {
+    ($acc:ident, $tile:ident, $who:ident, $half:ident, $r:literal) => {
+        let a = activation($tile, [$who.token + $r * 16, $who.lane, $half]);
+        columns!(update, $acc, $tile, $who, $half, a, $r);
+    };
+}
+macro_rules! stage {
+    ($acc:ident, $epilogue:ident, $who:ident, $column:ident, $r:literal, $c:literal) => {
+        // SAFETY: The consumer barrier ended every MMA read; each lane owns four elements.
+        unsafe { $epilogue.stage([$who.token + $r * 16, $column + $c * 8], $acc[$r][$c]) };
+    };
+}
+
+/// Eight warps: four along tokens times two along columns, each 64 tokens x 64
+/// columns. Per-element K order is tile, half, as `nvfp4_a4_linear_add`.
+///
+/// # Safety
+/// Called uniformly by all 256 threads after barrier initialization; thread 0 also
+/// issues the tiles. The entry contract covers `maps`, `residual` and `out`.
+#[inline(always)]
+unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
+    let mut acc = [[ZERO; 8]; 4];
+    let tiles = work.k / 128;
+    if thread == 0 {
+        for k_tile in 0..STAGES {
+            // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
+            unsafe { issue(maps, work, k_tile) };
+        }
+    }
+    ptx::sync_warp();
+    for k_tile in 0..tiles {
+        let stage = k_tile % STAGES;
+        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        let tile = tile_at(work.base, k_tile);
+        for half in 0..2 {
+            row!(acc, tile, who, half, 0);
+            row!(acc, tile, who, half, 1);
+            row!(acc, tile, who, half, 2);
+            row!(acc, tile, who, half, 3);
+        }
+        ptx::sync_warp();
+        if lane == 0 {
+            ptx::arrive(empty(work.base, stage));
+        }
+        // Thread 0 refills the stage once all eight warps released it (no register
+        // room for a producer warp); the warp sync reconverges warp 0.
+        if thread == 0 && k_tile + STAGES < tiles {
+            ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
+            // SAFETY: The empty wait retired every reader of tile `k_tile`.
+            unsafe { issue(maps, work, k_tile + STAGES) };
+        }
+        ptx::sync_warp();
+    }
+    // The epilogue tile aliases the stages: all warps finish reading first.
+    ptx::sync_consumers();
+    let column = who.warp_n * 64 + (lane & 3) * 2;
+    columns!(stage, acc, epilogue, who, column, 0);
+    columns!(stage, acc, epilogue, who, column, 1);
+    columns!(stage, acc, epilogue, who, column, 2);
+    columns!(stage, acc, epilogue, who, column, 3);
+    ptx::sync_consumers();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish::<256>(thread) };
+}
+
+/// TMA form of `nvfp4_a4_linear_add_prefill` (NInfer d44ab584
+/// `Nvfp4A4TmaMmaSchedule<256,3,1>`): identical arithmetic and output,
+/// `out[t * n + c] = bf16_rne(acc(t, c) * f + residual[t * n + c])`.
+///
+/// # Safety
+/// SM120a. Grid `[n/128, ceil(m/256), 1]` (re-rastered token tile fastest), block
+/// `[256,1,1]`, dynamic shared 87,104 bytes (`SHARED_BYTES`) with the function's limit
+/// raised. Returns (CTA-uniform) when `m == 0`, `n % 128 != 0`, `k % 256 != 0` or
+/// `k < 384`. Otherwise `residual` and `out` cover m*n BF16, 16-byte aligned (they may
+/// alias exactly: a CTA reads its residual tile before the barrier preceding its stores). The
+/// first four pointers are kept for ABI parity and unused. Maps are 64-byte-aligned,
+/// encoded 128-byte `CUtensorMap`s in global memory (u8, rank 2, dims `[columns,
+/// rows]`, zero OOB fill, element strides 1): `map_a` `[k/2, m]` box `[64, 256]`
+/// swizzle 64B; `map_w` `[k/2, n]` box `[64, 128]` swizzle 64B; `map_sa` `[k/16, m]`
+/// box `[16, 256]`; `map_sw` `[k/16, n]` box `[16, 128]`; scale maps unswizzled.
+/// All allocations live until completion. Factor is positive finite.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma(
+    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
+    residual: *const u16, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+) {
+    let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
+    let linear = block_y * grid_x + block_x;
+    let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
+    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 128 >= n || tile_m * 256 >= m {
+        return;
+    }
+    let base = (ptx::shared_base() + 1023) & !1023;
+    let work = Work { base, row: tile_m * 256, column: tile_n * 128, k };
+    if thread == 0 {
+        for stage in 0..STAGES {
+            ptx::init_barrier(full(base, stage), 1);
+            ptx::init_barrier(empty(base, stage), 8);
+        }
+        ptx::fence_barrier_init();
+    }
+    ptx::sync_all();
+    let maps = Maps { a: map_a, sa: map_sa, w: map_w, sw: map_sw };
+    let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, residual, out,
+        shape: [m, n], origin: [work.row, work.column] };
+    // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
+    unsafe { consume(maps, work, epilogue, thread) };
+}
