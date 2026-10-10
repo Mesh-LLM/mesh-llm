@@ -1,0 +1,57 @@
+{
+  "allocation_note": "one weight arena and one model arena reused across warmup and timed repetitions; a fresh zeroed session per repetition; diagnostic streams and sessions are separate",
+  "argv": [
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens-file",
+    "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/latma-chunk-20261009/wiki-2k.json",
+    "--chunk-size",
+    "2048",
+    "--output-tokens",
+    "4",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/latma-san2-20261009/racecheck.json"
+  ],
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "concurrency": 1,
+  "environment": {
+    "CUDA_VISIBLE_DEVICES": null,
+    "MESH_SPECIALIZE_ATTENTION_PROFILE": null,
+    "MESH_SPECIALIZE_EXECUTION": {
+      "value": "stream"
+    },
+    "MESH_SPECIALIZE_FP8_PROFILE": null,
+    "MESH_SPECIALIZE_FP8_SPLIT_K": null,
+    "MESH_SPECIALIZE_GPU_GREEDY": null,
+    "MESH_SPECIALIZE_MLP_WORKSPACE": null,
+    "MESH_SPECIALIZE_NVFP4_AUDIT": null,
+    "MESH_SPECIALIZE_NVFP4_PROFILE": null
+  },
+  "eos_stopping": false,
+  "execution": "stream",
+  "harness_version": "0.77.0",
+  "kind": "qwen-chunked-benchmark",
+  "memory_note": "checked admission plus 512 MiB margin, not a reserved budget or peak measurement; concurrent external GPU allocations can invalidate the free-memory snapshot",
+  "mode": "ordinary",
+  "partition_check": {
+    "passed": null,
+    "reason": "execution has not reached diagnostics",
+    "status": "not_run"
+  },
+  "phase": "input_validation",
+  "prefill_note": "one session across all chunks; every chunk computes a last-row vocabulary head and greedy selection, wasted and discarded on non-final chunks; only final prefill selection is output token 0",
+  "prefix_reuse": false,
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx",
+  "schema_version": 1,
+  "scope": "fixed-output raw token IDs, no EOS stopping, no tokenization, no serving or quality qualification",
+  "status": "started",
+  "timing_note": "host wall intervals include token upload, sequential forward, stream synchronization, greedy selection and readback; no diagnostic logits or state hashing; session initialization and warmup excluded",
+  "tokens_file": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/latma-chunk-20261009/wiki-2k.json"
+}

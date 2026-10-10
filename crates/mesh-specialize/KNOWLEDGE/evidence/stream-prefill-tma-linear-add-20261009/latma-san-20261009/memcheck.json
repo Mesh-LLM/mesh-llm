@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "benchmark request exceeds bounds",
+  "harness_elapsed_seconds": 0.000014141,
+  "ptx_sha256": "4dd1f22128af6fa2f8964c03bca4e0a1e4b8d484a99e9465105967553a053d92"
+}

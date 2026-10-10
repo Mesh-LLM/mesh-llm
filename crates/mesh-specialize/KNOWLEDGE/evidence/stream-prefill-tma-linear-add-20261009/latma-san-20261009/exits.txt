@@ -1,0 +1,3 @@
+memcheck 255
+synccheck 255
+racecheck 255

@@ -1,0 +1,7 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/latma-san-20261009/racecheck.json"
+}
+error: model benchmark failed; inspect saved report
+========= Error: Target application terminated before first instrumented API call
