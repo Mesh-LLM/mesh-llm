@@ -2,9 +2,9 @@
 //! d44ab584 `nvfp4_linear_swiglu_plan.cpp`, which sends 256 or more tokens to
 //! `Nvfp4A4TmaMmaSchedule<256, 3, 1>`.
 //!
-//! `MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE=tma` launches
-//! `nvfp4_a4_swiglu_prefill_tma` for forwards of at least 256 rows; the default
-//! `cp-async` keeps the cooperative-copy kernels. Tensor maps are static: the
+//! `MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE=tma` (default) launches
+//! `nvfp4_a4_swiglu_prefill_tma` for forwards of at least 256 rows; it is
+//! token-identical to the cooperative-copy kernels, which `cp-async` keeps. Tensor maps are static: the
 //! activation maps describe the planned `mlp4.gate.codes`/`.scales` slots for
 //! `max_rows` rows (masked rows past the forward's `m` are never stored), and
 //! every NVFP4 layer gets gate/up code and scale maps, all encoded once at
@@ -51,8 +51,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("cp-async") => Ok(Schedule::CpAsync),
-        Some("tma") => Ok(Schedule::Tma),
+        Some("cp-async") => Ok(Schedule::CpAsync),
+        None | Some("tma") => Ok(Schedule::Tma),
         Some(other) => bail!("{ENV} must be cp-async or tma, got {other:?}"),
     }
 }
@@ -198,8 +198,8 @@ mod tests {
     use super::{Schedule, parse};
 
     #[test]
-    fn defaults_to_cp_async_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), Schedule::CpAsync);
+    fn defaults_to_tma_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), Schedule::Tma);
         for schedule in [Schedule::CpAsync, Schedule::Tma] {
             assert_eq!(parse(Some(schedule.name())).unwrap(), schedule);
         }
