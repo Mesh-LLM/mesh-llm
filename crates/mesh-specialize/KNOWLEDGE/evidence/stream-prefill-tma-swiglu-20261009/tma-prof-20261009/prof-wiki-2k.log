@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/tma-prof-20261009/prof-wiki-2k.json"
+}
+error: model benchmark failed; inspect saved report
