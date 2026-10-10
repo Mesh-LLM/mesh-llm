@@ -82,5 +82,12 @@ Still open after Batch D:
   the draft into the stream graph as NInfer does, is a separate change. Even a
   free draft and teacher would leave the round at the ~21 ms verify forward,
   above NInfer's whole ~16 ms round.
-- Fused RMSNorm and FP8 quantize was not ported. `fp8_quantize_bf16` costs
-  4.4 ms over 224 launches at pg19-512 prefill, so the ceiling is about 3%.
+- Fused RMSNorm and FP8 quantize was not ported. The quantize itself now uses
+  the hardware E4M3 conversion
+  ([stream-prefill-fp8-quantize-cvt-20261010](stream-prefill-fp8-quantize-cvt-20261010.md)):
+  4.4 -> 1.66 ms per pg19-512 prefill, wiki-2k 9218 -> 9500 and pg19-8k
+  8430 -> 8664 tok/s. Fusion could save at most ~1.7 ms more (~2%).
+- Skipping the success-path syncs in the draft forward was measured and was
+  noise ([stream-mtp-draft-async-20261010](stream-mtp-draft-async-20261010.md));
+  per-op `cuMemAlloc`/`cuMemFree` still drains the device, so the real fix is
+  persistent per-session buffers across those shared modules.
