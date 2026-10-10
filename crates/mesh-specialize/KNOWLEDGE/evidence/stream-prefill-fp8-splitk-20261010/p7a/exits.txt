@@ -1,0 +1,8 @@
+off-pg19-512 0
+s2-pg19-512 0
+s4-pg19-512 0
+off2-pg19-512 0
+off-story-128 0
+s2-story-128 0
+s4-story-128 0
+off2-story-128 0
