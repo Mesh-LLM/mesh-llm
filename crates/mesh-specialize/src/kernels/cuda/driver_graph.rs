@@ -19,6 +19,9 @@ use std::rc::Rc;
 #[path = "driver_graph_update.rs"]
 pub(in super::super) mod update;
 
+#[path = "driver_tensor_map.rs"]
+pub(in super::super) mod tensor_map;
+
 type CuStream = *mut c_void;
 type CuGraph = *mut c_void;
 type CuGraphExec = *mut c_void;

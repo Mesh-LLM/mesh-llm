@@ -18,7 +18,7 @@ use crate::kernels::{
 use anyhow::{Result, ensure};
 use std::{ffi::c_void, ptr};
 
-const MAX_ARGS: usize = 16;
+const MAX_ARGS: usize = 20;
 pub(super) const EPSILON: f32 = 1.0e-6;
 
 // Scalars are stored in the low bytes of 8-byte slots; CUDA reads each parameter's
@@ -107,6 +107,8 @@ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     pub(super) position: Option<&'a Position<'m, 'ctx>>,
     /// GDN record and the current GDN layer's ordinal; set only for recorded verify forwards.
     pub(super) record: Option<(&'a GdnRecord<'m, 'ctx>, usize)>,
+    /// Tensor maps for the TMA SwiGLU prefill; set only when that schedule is selected.
+    pub(super) tma: Option<&'a super::nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
 }
 
 impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
@@ -124,6 +126,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             active,
             kernels,
             position: None,
+            tma: None,
             record: None,
         }
     }

@@ -49,6 +49,7 @@ mod fp8_swiglu_prefill;
 mod nvfp4_a4_tile;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
+mod nvfp4_swiglu_tma;
 mod ops;
 mod plan;
 mod program;
@@ -141,6 +142,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     /// `[VERIFY_ROWS, vocabulary]` BF16 per-row logits; allocated only by
     /// `enable_verify_logits` (teacher-forced verify scoring).
     verify_logits: Option<Buffer<'ctx>>,
+    swiglu_tma: Option<nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -240,6 +242,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         arena.upload_at(slots.row_ids_offset, &row_id_bytes(max_rows)?)?;
         let rope = Rope::new(context, config)?;
         let kernels = Functions::new(module)?;
+        let swiglu_tma =
+            nvfp4_swiglu_tma::Tma::new(context, module, &bound, &slots.mlp_nvfp4, max_rows)?;
         let stream = Stream::new(context)?;
         let decode_graph = match decode_graph::current()? {
             decode_graph::Mode::Off => None,
@@ -298,6 +302,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             verify_export: None,
             verify_exported: Cell::new(0),
             verify_logits: None,
+            swiglu_tma,
         })
     }
 
@@ -553,6 +558,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.position = position;
+        e.tma = self.swiglu_tma.as_ref();
         let recording = self
             .recording
             .get()

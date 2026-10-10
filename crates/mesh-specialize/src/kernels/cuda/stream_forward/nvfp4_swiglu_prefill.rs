@@ -132,6 +132,21 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.gate.channels)?)
             .u32(to_u32(w.gate.width)?)
             .f32(factor);
+        if let Some(tma) = self.tma
+            && let Some(maps) = tma.maps(w.gate.weight, rows)?
+        {
+            use super::nvfp4_swiglu_tma::{
+                SHARED_BYTES, THREADS as TMA_THREADS, TILE_TOKENS as TMA_TOKENS,
+            };
+            let grid = [
+                to_u32(w.gate.channels / TILE_CHANNELS)?,
+                to_u32(rows.div_ceil(TMA_TOKENS))?,
+                1,
+            ];
+            let args = args.ptrs(&maps);
+            self.launch_shared(&tma.function, [grid, [TMA_THREADS, 1, 1]], SHARED_BYTES, args)?;
+            return Ok(true);
+        }
         let tile = &self.kernels.nvfp4_a4_tile;
         let (function, tile_tokens, shared_bytes) = match tile.select(&tile.swiglu, rows) {
             Some(t128) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),

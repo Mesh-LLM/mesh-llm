@@ -59,6 +59,7 @@ mod logprob_math;
 mod memory;
 mod nvfp4_a4_linear_add;
 mod nvfp4_a4_swiglu;
+mod nvfp4_a4_swiglu_tma;
 mod nvfp4_gemm;
 mod ordinary_mma;
 mod register_budget;
