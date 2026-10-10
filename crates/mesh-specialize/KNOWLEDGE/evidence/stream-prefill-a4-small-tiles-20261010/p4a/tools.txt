@@ -1,0 +1,4 @@
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+warning: `xtask` (bin "xtask") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 57.41s
+0c4cf23ec4ffb856cf5af2d43b47fc94ba3c139002283b2ac93e471c1238f7d8  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
