@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [MTP draft without per-op sync](findings/stream-mtp-draft-async-20261010.md) | Negative 2026-10-10, not committed: skipping 11 success-path synchronizations in the native draft forward kept tokens identical but moved MTP4 only 113.7 -> 114.1 / 88.4 -> 88.9 tok/s; per-op cuMemAlloc/cuMemFree still drains the device. |
 | [MTP teacher head skip](findings/stream-mtp-teacher-head-skip-20261010.md) | Default since 2026-10-10 (no switch; bit-identical): serial teacher rows before the last skip the Q4 proposal head; tokens identical; MTP4 256 tok pg19-512 111.3 -> 113.7, story-128 86.4 -> 88.3 tok/s. |
 | [Device MTP proposal selection](findings/stream-mtp-device-proposal-20261010.md) | Default since 2026-10-10 (`MTP_PROPOSAL_SELECT=device`; `host` control): draft proposal argmax on device, 16-byte readback; tokens identical; MTP4 256 tok pg19-512 108.7 -> 111.3, story-128 84.5 -> 86.4 tok/s. |
 | [NInfer gap summary](findings/ninfer-gap-summary-20261010.md) | 2026-10-10 defaults vs NInfer d44ab584: prefill 3138/7842/9217/8430 vs 3.5K/10.6K/15.2K/14.4K tok/s; decode 63.0 vs 76.8; MTP4 109.3/84.6 vs 195.9/150.0 (same acceptance; round cost). Remaining causes measured per kernel; in-graph drafts and decode weight repack not done. |
