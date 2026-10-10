@@ -14,8 +14,8 @@ f85dead15, compared with the NInfer d44ab584 reference
 | Prefill wiki-2k (2048 chunks) | ~7,800 | 9,217 | 15,218 | -39% |
 | Prefill pg19-8k (2048 chunks) | ~7,250 | 8,430 | 14,421 | -42% |
 | Plain decode, BF16 KV | 62.2 | 62.5-63.0 | 76.8 | -18% |
-| MTP4 pg19-512, 256 tok | ~90.0 | 109.3 | 195.9 | -44% |
-| MTP4 story-128, 256 tok | ~68.5 | 84.6 | 150.0 | -44% |
+| MTP4 pg19-512, 256 tok | ~90.0 | 113.7 | 195.9 | -42% |
+| MTP4 story-128, 256 tok | ~68.5 | 88.3 | 150.0 | -41% |
 
 Units are tokens per second. Plain decode tokens are bit-identical to the
 session-start reference (story-128 e3266aa9, pg19-512 44ce928a). MTP4
@@ -63,3 +63,8 @@ The Carrack mirror missed the Batch A default flip (30e036c58) until
 changed files and rebuilding, the numbers match Batch A. The stale files
 affected only verify rows 2..=8, so prefill and plain-decode trials in between
 stay valid.
+
+Update 2026-10-10: device proposal selection and the teacher head skip raised
+MTP4 to 113.7 / 88.3 tok/s (table above); see
+[device proposal](stream-mtp-device-proposal-20261010.md) and
+[teacher head skip](stream-mtp-teacher-head-skip-20261010.md).
