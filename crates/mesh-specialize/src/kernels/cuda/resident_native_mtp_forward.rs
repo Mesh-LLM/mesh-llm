@@ -13,6 +13,7 @@ mod tests;
 use super::{
     driver::{Buffer, Context, Module},
     resident_attention_prepare::Preparation,
+    resident_greedy::Selector,
     resident_embedding::Embedding,
     resident_mtp,
     resident_native_mtp::ResidentNativeMtp,
@@ -20,7 +21,8 @@ use super::{
     resident_weights::ResidentWeights,
 };
 use crate::{engine::layout::Layout, engine::rope::TextRope, kernels::DecoderConfig};
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
+use std::{cell::RefCell, sync::OnceLock};
 
 pub(super) type Session<'ctx> = resident_mtp::Session<'ctx>;
 
@@ -36,6 +38,28 @@ const ROTARY_DIM: usize = 64;
 const VOCABULARY: usize = 248_320;
 const PROPOSAL_ROWS: usize = 131_072;
 const EPSILON: f32 = 1e-6;
+const SELECT_ENV: &str = "MESH_SPECIALIZE_MTP_PROPOSAL_SELECT";
+
+/// `device` (default) selects the first maximal proposal row with
+/// `greedy_bf16_tiles` and reads back 16 bytes, leaving `Output::logits` empty;
+/// tokens matched `host` on the 2026-10-10 MTP4 trial. `host` downloads the
+/// 131072 proposal logits and scans them on the host. The native MTP forward
+/// trial compares logits and always uses host selection.
+fn device_selection() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    let parsed = VALUE.get_or_init(|| {
+        parse_selection(std::env::var(SELECT_ENV).ok().as_deref()).map_err(|error| error.to_string())
+    });
+    parsed.clone().map_err(anyhow::Error::msg)
+}
+
+fn parse_selection(value: Option<&str>) -> Result<bool> {
+    match value {
+        Some("host") => Ok(false),
+        None | Some("device") => Ok(true),
+        Some(other) => bail!("{SELECT_ENV} must be host or device (found {other:?})"),
+    }
+}
 
 pub(super) struct Model<'w, 'ctx> {
     target_owner: &'w ResidentWeights<'ctx>,
@@ -51,6 +75,7 @@ pub(super) struct Model<'w, 'ctx> {
     rope: TextRope,
     layout: Layout,
     capacity: usize,
+    selector: Option<RefCell<Selector<'ctx>>>,
 }
 
 pub(super) struct Output<'ctx> {
@@ -106,6 +131,9 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             false,
         )?;
         selection::validate_views(views)?;
+        let selector = device_selection()?
+            .then(|| Selector::new(native.context(), PROPOSAL_ROWS).map(RefCell::new))
+            .transpose()?;
         Ok(Self {
             target_owner,
             native,
@@ -120,7 +148,14 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             rope: TextRope::new(ROTARY_DIM, config.attention_shape.rope_theta)?,
             layout: resident_mtp::mtp_state_layout(config)?,
             capacity: config.capacity,
+            selector,
         })
+    }
+
+    /// Host proposal selection, so every forward returns its proposal logits.
+    pub(super) fn with_host_selection(mut self) -> Self {
+        self.selector = None;
+        self
     }
 
     pub(super) fn target_hidden<'a>(

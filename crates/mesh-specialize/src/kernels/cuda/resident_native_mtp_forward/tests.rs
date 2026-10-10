@@ -1,4 +1,4 @@
-use super::{checks, execution, selection};
+use super::{checks, execution, parse_selection, selection};
 use crate::{
     engine::session::Cursor,
     kernels::DecoderConfig,
@@ -241,4 +241,14 @@ fn native_model_config_requires_fixed_attention_geometry() {
     let when = checks::validate_model_config(&config);
 
     assert!(when.is_err());
+}
+
+#[test]
+fn proposal_selection_defaults_to_device_and_rejects_junk() {
+    assert!(parse_selection(None).unwrap());
+    assert!(!parse_selection(Some("host")).unwrap());
+    assert!(parse_selection(Some("device")).unwrap());
+    for junk in ["", "Device", "gpu", "on"] {
+        assert!(parse_selection(Some(junk)).is_err());
+    }
 }

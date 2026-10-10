@@ -81,7 +81,7 @@ fn execute(request: &mut Request<'_>) -> Result<Value> {
         }
     };
     let target = TargetModel::new(&weights, request.config)?;
-    let draft = NativeModel::new(&weights, &native, request.config)?;
+    let draft = NativeModel::new(&weights, &native, request.config)?.with_host_selection();
     let engines = inputs::Engines {
         context: &context,
         module: &module,

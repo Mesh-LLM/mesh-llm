@@ -21,8 +21,17 @@ pub(super) fn run<'a>(
         view: &model.native.views().proposal_head,
         input: &proposal_input,
     })?;
-    let logits_words = download_words(&logits, PROPOSAL_ROWS)?;
-    let proposal_row = first_argmax(&logits_words)?;
+    let (logits_words, proposal_row) = match &model.selector {
+        Some(selector) => {
+            let selection = selector.borrow_mut().select(module, &logits)?;
+            (Vec::new(), usize::try_from(selection.token)?)
+        }
+        None => {
+            let words = download_words(&logits, PROPOSAL_ROWS)?;
+            let row = first_argmax(&words)?;
+            (words, row)
+        }
+    };
     let target = model
         .native
         .views()
