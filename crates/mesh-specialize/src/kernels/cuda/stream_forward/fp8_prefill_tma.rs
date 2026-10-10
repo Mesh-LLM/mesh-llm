@@ -1,10 +1,10 @@
 //! Tensor-map (TMA) form of the FP8 A8 prefill projection, after NInfer
 //! d44ab584 `Fp8A8TmaMmaSchedule<64, 128, 128, 2, 4, 3, 1>` (three TMA stages).
 //!
-//! `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=tma` launches `fp8_a8_prefill_tma`
-//! wherever `fp8_a8_prefill_ninfer` is admitted; the kernel keeps that tile,
-//! K order and epilogue, so outputs are bit-identical. `cp-async` (default)
-//! keeps the cooperative-copy kernel. Activation buffers differ between
+//! `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=tma` (default) launches
+//! `fp8_a8_prefill_tma` wherever `fp8_a8_prefill_ninfer` is admitted; the kernel
+//! keeps that tile, K order and epilogue, so outputs are bit-identical (tokens
+//! checked 2026-10-09). `cp-async` keeps the cooperative-copy kernel. Activation buffers differ between
 //! projections, so maps are encoded on first use per (address, rows, width)
 //! and cached; prefill forwards run eagerly, never under graph capture.
 
@@ -27,8 +27,8 @@ enum Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("cp-async") => Ok(Schedule::CpAsync),
-        Some("tma") => Ok(Schedule::Tma),
+        Some("cp-async") => Ok(Schedule::CpAsync),
+        None | Some("tma") => Ok(Schedule::Tma),
         Some(other) => bail!("{ENV} must be cp-async or tma, got {other:?}"),
     }
 }
@@ -51,7 +51,7 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
 }
 
 impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
-    /// `None` unless `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=tma`.
+    /// `None` under `MESH_SPECIALIZE_FP8_PREFILL_TMA_SCHEDULE=cp-async`.
     pub(super) fn new(context: &'ctx Context, module: &'m Module<'ctx>) -> Result<Option<Self>> {
         if current()? != Schedule::Tma {
             return Ok(None);
@@ -102,8 +102,9 @@ mod tests {
     use super::{Schedule, parse};
 
     #[test]
-    fn tma_is_opt_in_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), Schedule::CpAsync);
+    fn tma_is_default_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), Schedule::Tma);
+        assert_eq!(parse(Some("cp-async")).unwrap(), Schedule::CpAsync);
         assert_eq!(parse(Some("tma")).unwrap(), Schedule::Tma);
         for junk in ["", "TMA", "cp_async", "ninfer"] {
             assert!(parse(Some(junk)).is_err());
