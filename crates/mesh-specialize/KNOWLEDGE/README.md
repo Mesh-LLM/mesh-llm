@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Device MTP proposal selection](findings/stream-mtp-device-proposal-20261010.md) | Default since 2026-10-10 (`MTP_PROPOSAL_SELECT=device`; `host` control): draft proposal argmax on device, 16-byte readback; tokens identical; MTP4 256 tok pg19-512 108.7 -> 111.3, story-128 84.5 -> 86.4 tok/s. |
 | [NInfer gap summary](findings/ninfer-gap-summary-20261010.md) | 2026-10-10 defaults vs NInfer d44ab584: prefill 3138/7842/9217/8430 vs 3.5K/10.6K/15.2K/14.4K tok/s; decode 63.0 vs 76.8; MTP4 109.3/84.6 vs 195.9/150.0 (same acceptance; round cost). Remaining causes measured per kernel; in-graph drafts and decode weight repack not done. |
 | [TMA FP8 A8 prefill tile](findings/stream-prefill-tma-fp8-20261009.md) | Default since 2026-10-09 (`FP8_PREFILL_TMA_SCHEDULE=tma`; `cp-async` control): tokens bit-identical; pg19-512 7637 -> 7840, wiki-2k 9065 -> 9218, pg19-8k 8280 -> 8427 tok/s; memcheck/synccheck/racecheck clean. |
 | [TMA A4 linear+add prefill](findings/stream-prefill-tma-linear-add-20261009.md) | Default since 2026-10-09 (`NVFP4_LINEAR_ADD_TMA_SCHEDULE=tma`, 1024+ rows; `cp-async` control): tokens bit-identical; 2048 chunks wiki-2k 8570 -> 9068, pg19-8k 7880 -> 8275 tok/s; 512 rows 3.8% slower, so gated off there; memcheck/synccheck clean, racecheck clean on 4 launches. |
