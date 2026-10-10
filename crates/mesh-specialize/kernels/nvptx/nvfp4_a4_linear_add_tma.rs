@@ -4,11 +4,12 @@
 // Modification notice: Rust NVPTX port of `Nvfp4A4TmaMmaSchedule<256, 3, 1>` for the
 // residual-add projection, sharing the mbarrier/TMA asm and operand fragments of
 // `nvfp4_a4_swiglu_tma`. Deviations match that kernel: no producer warp (thread 0
-// issues tiles), row-major E4M3 K16 scale planes loaded by 16-byte boxes covering two
-// K128 tiles, `ld.shared.b32` operands in the lane mapping of `nvfp4_a4_prefill`, and
+// issues tiles), row-major E4M3 K16 activation scale planes loaded by 16-byte boxes
+// covering two K128 tiles, weight scales read in NInfer's native M128x4 swizzled
+// layout (512-byte tiles loaded verbatim by a `[256, 8]` box), `ld.shared.b32` operands in the lane mapping of `nvfp4_a4_prefill`, and
 // the residual epilogue of `nvfp4_a4_linear_add` (one BF16 rounding).
 use crate::nvfp4_a4_prefill::ZERO;
-use crate::nvfp4_a4_swiglu_tma::fragment::{accumulate, activation, Tile, Who};
+use crate::nvfp4_a4_swiglu_tma::fragment::{accumulate, activation, Tile, Who, WEIGHT_REGION_BYTES};
 use crate::nvfp4_a4_swiglu_tma::ptx;
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
 mod epilogue;
@@ -19,7 +20,7 @@ const STAGE_B: u32 = 128 * 64;
 const STAGE_BYTES: u32 = STAGE_A + STAGE_B;
 const SCALE_BASE: u32 = STAGES * STAGE_BYTES;
 const SCALE_A: u32 = 256 * 16;
-const SLOT_BYTES: u32 = SCALE_A + 128 * 16;
+const SLOT_BYTES: u32 = SCALE_A + WEIGHT_REGION_BYTES;
 const BARRIER_BASE: u32 = SCALE_BASE + 2 * SLOT_BYTES;
 
 /// Dynamic shared bytes: same layout as `nvfp4_a4_swiglu_tma` (87,104). The 256 x 136
@@ -57,8 +58,14 @@ fn empty(base: u32, stage: u32) -> u32 {
 fn tile_at(base: u32, k_tile: u32) -> Tile {
     let a = base + (k_tile % STAGES) * STAGE_BYTES;
     let slot = base + SCALE_BASE + ((k_tile / 2) % 2) * SLOT_BYTES;
-    let half = (k_tile & 1) * 8;
-    Tile { a, b: a + STAGE_A, sa: slot + half, sb: slot + SCALE_A + half }
+    Tile {
+        a,
+        b: a + STAGE_A,
+        sa: slot + (k_tile & 1) * 8,
+        sb: slot + SCALE_A + (k_tile & 1) * 1024,
+        region_shift: 7,
+        row_bias: 0,
+    }
 }
 
 /// Issues K128 tile `k_tile`: A and W code boxes, plus both scale boxes on even tiles.
@@ -82,11 +89,15 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
     }
     if scales {
         let group = ((k_tile / 2) * 16) as i32;
+        // Four consecutive 512-byte M128x4 tiles (groups `16*(k_tile/2)..+16`) of the
+        // 128-row block at `column`, as 8 rows of 256 bytes in the
+        // `[256, 2 * (n/128) * (k/64)]` map.
+        let scale_row = ((work.column / 128) * (work.k / 32) + (k_tile / 2) * 8) as i32;
         // SAFETY: The slot's previous pair of K tiles retired before this stage was
-        // released (two slots, three stages); destinations are 16-byte aligned.
+        // released (two slots, three stages); destinations are 128-byte aligned.
         unsafe {
             ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
-            ptx::load_tile([tile.sa + SCALE_A, barrier], maps.sw, [group, column]);
+            ptx::load_tile([tile.sb, barrier], maps.sw, [0, scale_row]);
         }
     }
 }
@@ -193,7 +204,9 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
 /// encoded 128-byte `CUtensorMap`s in global memory (u8, rank 2, dims `[columns,
 /// rows]`, zero OOB fill, element strides 1): `map_a` `[k/2, m]` box `[64, 256]`
 /// swizzle 64B; `map_w` `[k/2, n]` box `[64, 128]` swizzle 64B; `map_sa` `[k/16, m]`
-/// box `[16, 256]`; `map_sw` `[k/16, n]` box `[16, 128]`; scale maps unswizzled.
+/// box `[16, 256]` unswizzled; `map_sw` is NInfer's M128x4 swizzled weight-scale plane
+/// (`n` a multiple of 128) viewed as `[256, 2 * (n/128) * (k/64)]` bytes, stride 256,
+/// box `[256, 8]` (four 512-byte tiles, 2,048 bytes), swizzle none.
 /// All allocations live until completion. Factor is positive finite.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma(

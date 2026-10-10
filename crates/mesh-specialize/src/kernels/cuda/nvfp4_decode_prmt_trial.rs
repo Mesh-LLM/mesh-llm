@@ -324,7 +324,9 @@ fn expected(f: &Fixture, globals: [f32; 2], rows: &[usize]) -> Result<Snapshot> 
     let mut scales = Vec::with_capacity(rows.len() * f.k / 16);
     for &row in rows {
         packed.extend_from_slice(&f.weights[row * f.k / 2..(row + 1) * f.k / 2]);
-        scales.extend_from_slice(&f.weight_scales[row * f.k / 16..(row + 1) * f.k / 16]);
+        scales.extend((0..f.k / 16).map(|group| {
+            f.weight_scales[crate::nvfp4_linear_reference::swizzled_scale_offset(row, group, f.k)]
+        }));
     }
     let expected = oracle::run(
         Matrix {

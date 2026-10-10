@@ -19,6 +19,41 @@ pub struct Matrix<'a> {
     pub global: f32,
 }
 
+/// Byte offset of weight scale `(row, group)` in NInfer's M128x4 swizzled
+/// layout; same formula as the device `swizzled_scale_offset`.
+pub const fn swizzled_scale_offset(row: usize, group: usize, width: usize) -> usize {
+    ((row / 128) * (width / 64) + group / 4) * 512
+        + (row % 32) * 16
+        + ((row % 128) / 32) * 4
+        + group % 4
+}
+
+/// Swizzle row-major `[rows, width / 16]` weight scales; rows pad to 128.
+pub fn swizzle_weight_scales(rows: usize, width: usize, row_major: &[u8]) -> Result<Vec<u8>> {
+    let groups = width / 16;
+    ensure!(width.is_multiple_of(64), "swizzled scales need width % 64 == 0");
+    ensure!(row_major.len() == rows * groups, "row-major scale length mismatch");
+    let mut out = vec![0; rows.div_ceil(128) * 128 * groups];
+    for (index, &byte) in row_major.iter().enumerate() {
+        out[swizzled_scale_offset(index / groups, index % groups, width)] = byte;
+    }
+    Ok(out)
+}
+
+/// Gather swizzled weight scales back into row-major `[rows, width / 16]`.
+pub fn unswizzle_weight_scales(rows: usize, width: usize, swizzled: &[u8]) -> Result<Vec<u8>> {
+    let groups = width / 16;
+    ensure!(width.is_multiple_of(64), "swizzled scales need width % 64 == 0");
+    (0..rows * groups)
+        .map(|index| {
+            swizzled
+                .get(swizzled_scale_offset(index / groups, index % groups, width))
+                .copied()
+                .context("swizzled scale buffer too short")
+        })
+        .collect()
+}
+
 /// Multiply logical E2M1 matrices, then apply the reciprocal global-scale product.
 pub fn run(
     input: Matrix<'_>,

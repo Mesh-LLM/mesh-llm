@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 pub(super) fn run_synthetic(context: &Context, module: &Module<'_>) -> Result<Value> {
     let mut cases = Vec::new();
-    for width in [16, 80, 5120, 17408] {
+    for width in [64, 192, 5120, 17408] {
         let channels = 8;
         let input: Vec<u16> = (0..width)
             .map(|index| round_bf16(((index * 29 % 97) as f32 - 48.0) / 32.0))
@@ -23,9 +23,9 @@ pub(super) fn run_synthetic(context: &Context, module: &Module<'_>) -> Result<Va
         let gate_scales = scales(channels, width, 7);
         let up_scales = scales(channels, width, 13);
         let gate_codes = upload(context, &gate_packed)?;
-        let gate_scale_bytes = upload(context, &gate_scales)?;
+        let gate_scale_bytes = upload(context, &crate::nvfp4_linear_reference::swizzle_weight_scales(channels, width, &gate_scales)?)?;
         let up_codes = upload(context, &up_packed)?;
-        let up_scale_bytes = upload(context, &up_scales)?;
+        let up_scale_bytes = upload(context, &crate::nvfp4_linear_reference::swizzle_weight_scales(channels, width, &up_scales)?)?;
         let gate = Weight {
             address: [gate_codes.pointer(), gate_scale_bytes.pointer()],
             packed: &gate_packed,

@@ -64,6 +64,7 @@ fn bind(
     let mut scales = vec![0; channels * width / 16];
     weights.read_range(&packed_name, 0, &mut packed)?;
     weights.read_range(&scale_name, 0, &mut scales)?;
+    let scales = crate::nvfp4_linear_reference::unswizzle_weight_scales(channels, width, &scales)?;
     Ok(ResidentWeight {
         address: [projection.weight_pointer, projection.scale_pointer],
         packed,

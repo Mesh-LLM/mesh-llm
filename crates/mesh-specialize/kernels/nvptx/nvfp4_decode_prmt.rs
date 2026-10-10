@@ -5,7 +5,7 @@ use super::{
     fp8_linear_exact::{
         add_s64, e4m3fn_units, fp32_multiply_rn, i64_to_f32_rn, multiply_wide_s32, warp_reduce_s64,
     },
-    nvfp4_linear::store_scaled_output,
+    nvfp4_linear::{store_scaled_output, swizzled_scale_offset},
 };
 
 const WARP_SIZE: u32 = 32;
@@ -137,9 +137,10 @@ unsafe fn load_group16_words(
 ///
 /// # Safety
 /// Identical to `nvfp4_decode_exact`: grid `[ceil(n/4),1,1]`, block `[128,1,1]`,
-/// m=1, n in 1..=32768, k a multiple of 16 in 16..=32768. Disjoint a/w packed
+/// m=1, n in 1..=32768, k a multiple of 64 in 64..=32768. Disjoint a/w packed
 /// low-nibble-first rows cover k/2 and n*k/2 bytes and are four-byte aligned.
-/// Disjoint sa/sw cover k/16 and n*k/16 bytes with unsigned scale codes 0..=126.
+/// Disjoint sa (row-major) and sw (NInfer's M128x4 swizzle over n rounded up to 128
+/// rows) cover k/16 and ceil(n/128)*128*k/16 bytes with unsigned scale codes 0..=126.
 /// Disjoint naturally aligned out/unrounded cover n BF16/FP32 elements. All
 /// pointers remain live through completion and offsets fit the address space.
 /// global_factor is finite and positive; host rejects nonfinite output. The
@@ -173,7 +174,6 @@ pub unsafe extern "ptx-kernel" fn nvfp4_decode_exact_prmt(
     let mut partial = 0_i64;
 
     if channel_valid {
-        let weight_scale_start = output_channel * groups_per_row;
         let mut group = lane;
         while group < groups_per_row {
             // SAFETY: A valid output channel and in-range group select complete,
@@ -184,11 +184,12 @@ pub unsafe extern "ptx-kernel" fn nvfp4_decode_exact_prmt(
                     load_group16_words(w, output_channel, n, groups_per_row, group),
                 )
             };
-            // SAFETY: The group bounds above cover both scale bytes.
+            // SAFETY: The group bounds above cover the row-major activation scale
+            // byte and the weight scale byte in the swizzled 128-row-aligned span.
             let (activation_scale, weight_scale) = unsafe {
                 (
                     e4m3fn_units(*sa.add(group)),
-                    e4m3fn_units(*sw.add(weight_scale_start + group)),
+                    e4m3fn_units(*sw.add(swizzled_scale_offset(output_channel, group, k))),
                 )
             };
             let group_dot = dot_e2m1_group16(

@@ -75,7 +75,14 @@ pub(super) fn check<'a>(
         width,
     )?;
     let packed_weight = upload(context, &weights.packed)?;
-    let weight_scales = upload(context, &weights.scales)?;
+    let weight_scales = upload(
+        context,
+        &crate::nvfp4_linear_reference::swizzle_weight_scales(
+            weights.channels,
+            width,
+            &weights.scales,
+        )?,
+    )?;
     let count = rows * weights.channels;
     let output = upload(context, &vec![0xa5; count * 2])?;
     let unrounded = upload(context, &vec![0xff; count * 4])?;
@@ -200,11 +207,11 @@ pub(super) fn check<'a>(
 pub(super) fn fixtures(context: &Context, module: &Module<'_>) -> Result<Vec<Value>> {
     let mut reports = Vec::new();
     for [rows, channels, width] in [
-        [1, 1, 16],
-        [1, 13, 80],
+        [1, 1, 64],
+        [1, 13, 192],
         [1, 35, 5120],
         [1, 17, 17408],
-        [17, 13, 80],
+        [17, 13, 192],
     ] {
         let words: Vec<_> = (0..rows * width)
             .map(|i| round_bf16(((i * 7 % 37) as f32 - 18.0) / 8.0))

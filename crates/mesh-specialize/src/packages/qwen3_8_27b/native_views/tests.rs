@@ -69,30 +69,6 @@ fn rejects_wrong_parent_extent_and_missing_activation_divisor() {
 }
 
 #[test]
-fn nvfp4_scale_transform_round_trips_boundaries() {
-    for (rows, width) in [(128, 64), (256, 128), (384, 512)] {
-        let bytes = (0..rows * width / 16)
-            .map(|i| ((i * 73) ^ (i / 251)) as u8)
-            .collect::<Vec<_>>();
-        let transform = Transform::NvScales { rows, width };
-        let out = transforms::forward(&transform, &bytes).unwrap();
-        transforms::verify_inverse(&transform, &bytes, &out).unwrap();
-        for row in [0, 31, 32, 127, rows - 1] {
-            for g in [0, 3, width / 16 - 1] {
-                let j = ((row / 128) * (width / 64) + g / 4) * 512
-                    + (row % 32) * 16
-                    + ((row % 128) / 32) * 4
-                    + g % 4;
-                assert_eq!(out[row * (width / 16) + g], bytes[j]);
-            }
-        }
-        let mut bad = out;
-        bad[0] ^= 1;
-        assert!(transforms::verify_inverse(&transform, &bytes, &bad).is_err());
-    }
-}
-
-#[test]
 fn convolution_transpose_preserves_signed_zero_bits() {
     let bytes = [0, 0, 0, 128, 1, 0, 2, 128, 3, 0, 4, 128, 5, 0, 6, 128];
     let kind = Transform::Conv { channels: 2 };

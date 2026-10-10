@@ -5,9 +5,11 @@
 // Modification notice: the nvfp4_a4_prefill stage layout with the 128 W rows taken
 // from two tensors: per 64-row warp block, 32 gate rows then the 32 matching up rows.
 // The activation tile is parameterized by token count (256, or the 128-token variant),
-// using nvfp4_a4_prefill's stage offsets.
+// using nvfp4_a4_prefill's stage offsets. Gate/up weight scales are read in NInfer's
+// native M128x4 swizzled layout (two 4-byte cp.async copies per row per K128 tile).
 use crate::nvfp4_a4_prefill::staging::{
-    activation_scale_offset, commit, copy, weight_code_offset, weight_scale_offset,
+    activation_scale_offset, commit, copy, copy_weight_scales, weight_code_offset,
+    weight_scale_offset,
 };
 
 #[derive(Clone, Copy)]
@@ -16,7 +18,7 @@ pub(super) struct Inputs {
     pub sa: *const u8,
     /// `[gate, up]` packed codes, `[channels][k / 2]`.
     pub w: [*const u8; 2],
-    /// `[gate, up]` row-major E4M3 scales, `[channels][k / 16]`.
+    /// `[gate, up]` M128x4 swizzled E4M3 scales over `channels` rows (a multiple of 128).
     pub sw: [*const u8; 2],
     pub m: u32,
     pub k: u32,
@@ -63,24 +65,31 @@ pub(super) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3
         unsafe { copy::<16>(destination, source, valid) };
         task += 256;
     }
-    // Eight consecutive K16 scales per row, with no persistent scale repack.
+    // Eight consecutive K16 scales per row. Activation scales are row-major (one
+    // 8-byte copy); gate/up weight scales are M128x4 swizzled (two 4-byte copies),
+    // landing in the same row-major eight-byte shared slot.
     let mut task = thread;
     while task < tokens + 128 {
         let activation = task < tokens;
         let row = if activation { task } else { task - tokens };
-        let (up, channel) = weight_row(row, p.channel);
-        let global_row = if activation { p.row + row } else { channel };
-        let valid = !activation || global_row < p.m;
-        let source_base = if activation { p.sa } else if up { p.sw[1] } else { p.sw[0] };
-        let source = if valid {
-            // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
-            unsafe { source_base.add((global_row * (p.k / 16) + tile * 8) as usize) }
-        } else { source_base };
-        let destination = base
-            + if activation { activation_scale_offset(tokens) } else { weight_scale_offset(tokens) }
-            + row * 8;
-        // SAFETY: Each producer owns one disjoint aligned scale word pair.
-        unsafe { copy::<8>(destination, source, valid) };
+        if activation {
+            let global_row = p.row + row;
+            let valid = global_row < p.m;
+            let source = if valid {
+                // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
+                unsafe { p.sa.add((global_row * (p.k / 16) + tile * 8) as usize) }
+            } else { p.sa };
+            let destination = base + activation_scale_offset(tokens) + row * 8;
+            // SAFETY: Each producer owns one disjoint aligned scale word pair.
+            unsafe { copy::<8>(destination, source, valid) };
+        } else {
+            let (up, channel) = weight_row(row, p.channel);
+            let scales = if up { p.sw[1] } else { p.sw[0] };
+            let destination = base + weight_scale_offset(tokens) + row * 8;
+            // SAFETY: `channel + 64 <= channels` bounds both swizzled words; each
+            // producer owns one disjoint aligned shared scale slot.
+            unsafe { copy_weight_scales(destination, scales, channel, p.k, tile) };
+        }
         task += 256;
     }
     commit();

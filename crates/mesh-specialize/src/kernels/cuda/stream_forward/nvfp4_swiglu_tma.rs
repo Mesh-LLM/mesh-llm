@@ -33,7 +33,8 @@ const LINEAR_ADD_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE";
 const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
 pub(super) const THREADS: u32 = 256;
 pub(super) const TILE_TOKENS: usize = 256;
-pub(super) const SHARED_BYTES: u32 = 87_104;
+/// The SwiGLU kernel's 91,200 bytes; linear+add uses 87,104 of it.
+pub(super) const SHARED_BYTES: u32 = 91_200;
 /// NInfer routes 256 or more tokens to the TMA schedule.
 const MIN_ROWS: usize = 256;
 /// NInfer routes linear projections to TMA from 1024 tokens; at 512 rows the
@@ -136,10 +137,25 @@ fn scales(address: u64, rows: usize, width: usize, box_rows: u32) -> Tiled2d {
     }
 }
 
+/// NInfer's M128x4 weight-scale plane viewed as 256-byte rows: each box of
+/// eight rows is the four 512-byte tiles of one 128-row block and K128 pair.
+fn swizzled_scales(w: &ProjectionWeights) -> Tiled2d {
+    Tiled2d {
+        address: w.scale,
+        rows: (2 * w.channels.div_ceil(128) * (w.width / 64)) as u64,
+        columns: 256,
+        row_bytes: 256,
+        box_rows: 8,
+        box_columns: 256,
+        swizzle: Swizzle::None,
+        promotion: Promotion::None,
+    }
+}
+
 fn weight_maps(w: &ProjectionWeights, box_rows: u32, promotion: Promotion) -> [Tiled2d; 2] {
     let mut code_map = codes(w.weight, w.channels, w.width, box_rows);
     code_map.promotion = promotion;
-    [code_map, scales(w.scale, w.channels, w.width, box_rows)]
+    [code_map, swizzled_scales(w)]
 }
 
 impl<'m, 'ctx> Tma<'m, 'ctx> {

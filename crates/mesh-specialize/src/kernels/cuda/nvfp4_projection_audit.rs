@@ -226,11 +226,15 @@ fn oracle_samples(
             channel * k / 2,
             &mut packed[i * k / 2..(i + 1) * k / 2],
         )?;
-        c.owner.read_range(
-            &format!("{}.weight_scale", c.prefix),
-            channel * k / 16,
-            &mut weight_scales[i * k / 16..(i + 1) * k / 16],
-        )?;
+    }
+    let mut swizzled = vec![0; c.shape[1].div_ceil(128) * 128 * k / 16];
+    c.owner
+        .read_range(&format!("{}.weight_scale", c.prefix), 0, &mut swizzled)?;
+    for (i, &channel) in channels.iter().enumerate() {
+        for group in 0..k / 16 {
+            weight_scales[i * k / 16 + group] = swizzled
+                [crate::nvfp4_linear_reference::swizzled_scale_offset(channel, group, k)];
+        }
     }
     let reference = crate::nvfp4_linear_reference::run(
         crate::nvfp4_linear_reference::Matrix {

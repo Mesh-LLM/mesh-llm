@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from NInfer contributors' nvfp4_a4_mma.cuh at
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d.
-// Modification notice: cooperative Rust cp.async staging, unswizzled global
-// scale planes, guarded M tails, and one dynamic shared window. The stage layout
-// is parameterized by the CTA token tile (256 tokens, or the 128-token variant).
+// Modification notice: cooperative Rust cp.async staging, row-major activation
+// scale planes, weight scales read in NInfer's native M128x4 swizzled layout (two
+// 4-byte cp.async copies per row per K128 tile), guarded M tails, and one dynamic
+// shared window. The stage layout is parameterized by the CTA token tile (256
+// tokens, or the 128-token variant).
 use core::arch::{asm, global_asm};
+
+use crate::nvfp4_linear::swizzled_scale_offset;
 
 global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_shared[];");
 
@@ -96,6 +100,26 @@ pub(crate) unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8,
     }
 }
 
+/// Stage the eight K16 weight scales of `row` for K128 tile `tile` from NInfer's
+/// M128x4 swizzled plane as two 4-byte copies (groups `tile*8..+4`, `tile*8+4..+8`)
+/// into the row-major eight-byte shared slot at `destination`.
+///
+/// # Safety
+/// `scales` is four-byte aligned and covers the swizzled span of `row` rounded up
+/// to 128 rows by `k / 16` groups; `k` is a multiple of 128 and `tile < k / 128`.
+/// `destination` is an owned, eight-byte aligned shared slot.
+#[inline(always)]
+pub(crate) unsafe fn copy_weight_scales(destination: u32, scales: *const u8, row: u32, k: u32, tile: u32) {
+    let first = swizzled_scale_offset(row as usize, tile as usize * 8, k as usize);
+    let second = swizzled_scale_offset(row as usize, tile as usize * 8 + 4, k as usize);
+    // SAFETY: Each four-group half is four contiguous, four-byte-aligned swizzled
+    // bytes inside the span; the two shared words are disjoint and owned.
+    unsafe {
+        copy::<4>(destination, scales.add(first), true);
+        copy::<4>(destination + 4, scales.add(second), true);
+    }
+}
+
 /// Publish one stage of a `tokens`-row activation tile (256 or 128). Caller proves
 /// slot retirement and tile < K/128; `tokens` is a multiple of 64 and at most 256.
 #[inline(always)]
@@ -121,23 +145,29 @@ pub(crate) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3
         unsafe { copy::<16>(destination, source, valid) };
         task += 256;
     }
-    // Eight consecutive K16 scales per row, with no persistent scale repack.
+    // Eight consecutive K16 scales per row. Activation scales are row-major (one
+    // 8-byte copy); weight scales are M128x4 swizzled (two 4-byte copies), landing
+    // in the same row-major eight-byte shared slot.
     let mut task = thread;
     while task < tokens + 128 {
         let activation = task < tokens;
         let row = if activation { task } else { task - tokens };
-        let global_row = if activation { p.row + row } else { p.column + row };
-        let valid = !activation || global_row < p.m;
-        let source_base = if activation { p.sa } else { p.sw };
-        let source = if valid {
-            // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
-            unsafe { source_base.add((global_row * (p.k / 16) + tile * 8) as usize) }
-        } else { source_base };
-        let destination = base
-            + if activation { activation_scale_offset(tokens) } else { weight_scale_offset(tokens) }
-            + row * 8;
-        // SAFETY: Each producer owns one disjoint aligned scale word pair.
-        unsafe { copy::<8>(destination, source, valid) };
+        if activation {
+            let global_row = p.row + row;
+            let valid = global_row < p.m;
+            let source = if valid {
+                // SAFETY: Admitted row stride and tile provide an aligned eight-byte span.
+                unsafe { p.sa.add((global_row * (p.k / 16) + tile * 8) as usize) }
+            } else { p.sa };
+            let destination = base + activation_scale_offset(tokens) + row * 8;
+            // SAFETY: Each producer owns one disjoint aligned scale word pair.
+            unsafe { copy::<8>(destination, source, valid) };
+        } else {
+            let destination = base + weight_scale_offset(tokens) + row * 8;
+            // SAFETY: Admitted full N/K tiles bound both swizzled words; each
+            // producer owns one disjoint aligned shared scale slot.
+            unsafe { copy_weight_scales(destination, p.sw, p.column + row, p.k, tile) };
+        }
         task += 256;
     }
     commit();

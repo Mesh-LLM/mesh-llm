@@ -1,5 +1,6 @@
 use super::nvfp4_linear::{
-    load_e2m1x8, load_ue4m3x4, mma_nvfp4, store_scaled_output, warp_and_tile,
+    load_e2m1x8, load_ue4m3x4, load_weight_ue4m3x4, mma_nvfp4, store_scaled_output,
+    warp_and_tile,
 };
 
 const OUTPUT_ROWS_PER_TILE: usize = 16;
@@ -14,12 +15,13 @@ const SCALE_GROUP_K: usize = 16;
 ///
 /// # Safety
 /// Launch `grid = [ceil(n / 16), 1, 1]` and `block = [32, 1, 1]`. Require `m == 1`,
-/// `1 <= n <= 32768`, and `k` a multiple of 16 in `16..=32768`; dimension products,
+/// `1 <= n <= 32768`, and `k` a multiple of 64 in `64..=32768`; dimension products,
 /// padded K offsets, and launch dimensions must fit the device address space and
 /// hardware limits. `a` and `w` must cover respectively `m * (k / 2)` and
-/// `n * (k / 2)` readable bytes of low-first packed E2M1 values. `sa` and `sw` must
-/// cover respectively `m * (k / 16)` and `n * (k / 16)` readable unsigned E4M3
-/// bytes with codes in `0..=126`. The base addresses of `a`, `w`, `sa`, and `sw`
+/// `n * (k / 2)` readable bytes of low-first packed E2M1 values. `sa` (row-major)
+/// and `sw` (NInfer's M128x4 swizzled layout) must cover respectively `m * (k / 16)`
+/// and `ceil(n / 128) * 128 * (k / 16)` readable unsigned E4M3 bytes with codes in
+/// `0..=126`. The base addresses of `a`, `w`, `sa`, and `sw`
 /// must be four-byte aligned for packed loads. `global_factor` must be finite and
 /// positive. `out` and `unrounded` must cover `m * n` writable BF16 and FP32
 /// elements. All pointers must be correctly aligned, mutually disjoint, and live
@@ -72,8 +74,8 @@ pub unsafe extern "ptx-kernel" fn nvfp4_decode(
             let b0 = load_e2m1x8(a, lane_group, 1, k_usize, k_column0);
             let b1 = load_e2m1x8(a, lane_group, 1, k_usize, k_column1);
             let scale_a = match thread_in_group {
-                0 => load_ue4m3x4(sw, weight_row0, n_usize, groups_per_row, first_scale_group),
-                1 => load_ue4m3x4(sw, weight_row1, n_usize, groups_per_row, first_scale_group),
+                0 => load_weight_ue4m3x4(sw, weight_row0, n_usize, k_usize, first_scale_group),
+                1 => load_weight_ue4m3x4(sw, weight_row1, n_usize, k_usize, first_scale_group),
                 _ => 0,
             };
             let scale_b = if thread_in_group == 0 {

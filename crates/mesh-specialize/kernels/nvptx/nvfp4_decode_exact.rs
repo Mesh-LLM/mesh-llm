@@ -4,7 +4,7 @@ use super::{
     fp8_linear_exact::{
         add_s64, e4m3fn_units, fp32_multiply_rn, i64_to_f32_rn, multiply_wide_s32, warp_reduce_s64,
     },
-    nvfp4_linear::store_scaled_output,
+    nvfp4_linear::{store_scaled_output, swizzled_scale_offset},
 };
 
 const WARP_SIZE: u32 = 32;
@@ -137,8 +137,10 @@ unsafe fn load_group16_words(
 /// `1 <= n <= 32768`, and `k` a multiple of 16 in `16..=32768`. All dimension
 /// products and byte offsets must fit the device address space. `a` and `w` must
 /// cover respectively `m * (k / 2)` and `n * (k / 2)` readable bytes of row-major,
-/// low-nibble-first E2M1 data. `sa` and `sw` must cover respectively `m * (k / 16)`
-/// and `n * (k / 16)` readable unsigned UE4M3 scale bytes with codes in `0..=126`.
+/// low-nibble-first E2M1 data. `sa` (row-major) and `sw` (NInfer's M128x4 swizzled
+/// layout over `n` rounded up to 128 rows, so `k` must be a multiple of 64) must cover
+/// respectively `m * (k / 16)` and `ceil(n / 128) * 128 * (k / 16)` readable unsigned
+/// UE4M3 scale bytes with codes in `0..=126`.
 /// The bases of `a` and `w` must be four-byte aligned; scale pointers need byte
 /// alignment. `out` and `unrounded` must cover `m * n` writable BF16 and FP32
 /// elements with their natural alignment. All six pointers must be pairwise
@@ -175,7 +177,6 @@ pub unsafe extern "ptx-kernel" fn nvfp4_decode_exact(
     let mut partial = 0_i64;
 
     if channel_valid {
-        let weight_scale_start = output_channel * groups_per_row;
         let mut group = lane;
         while group < groups_per_row {
             // SAFETY: A valid output channel and in-range group select complete,
@@ -186,11 +187,12 @@ pub unsafe extern "ptx-kernel" fn nvfp4_decode_exact(
                     load_group16_words(w, output_channel, n, groups_per_row, group),
                 )
             };
-            // SAFETY: The group bounds above cover both scale bytes.
+            // SAFETY: The group bounds above cover the row-major activation scale
+            // byte and the weight scale byte in the swizzled 128-row-aligned span.
             let (activation_scale, weight_scale) = unsafe {
                 (
                     e4m3fn_units(*sa.add(group)),
-                    e4m3fn_units(*sw.add(weight_scale_start + group)),
+                    e4m3fn_units(*sw.add(swizzled_scale_offset(output_channel, group, k))),
                 )
             };
             let group_dot = dot_e2m1_group16(

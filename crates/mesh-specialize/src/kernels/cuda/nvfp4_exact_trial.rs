@@ -36,32 +36,32 @@ pub(super) fn run(ctx: &Context, module: &Module<'_>) -> Result<Value> {
     }
     let mut code_counts = CaseCounts::default();
     let weights = (0..16_u8)
-        .flat_map(|code| [code | (code << 4); 8])
+        .flat_map(|code| [code | (code << 4); 32])
         .collect::<Vec<_>>();
     for code in 0..16_u8 {
         check_fixture(
             ctx,
             module,
-            [16, 16],
-            [&[code | (code << 4); 8], &weights],
-            [&[0x38], &[0x38; 16]],
+            [16, 64],
+            [&[code | (code << 4); 32], &weights],
+            [&[0x38; 4], &[0x38; 64]],
             &mut code_counts,
         )?;
     }
 
     let mut scale_counts = CaseCounts::default();
     let scale_n = 127;
-    let scale_k = 16;
+    let scale_k = 64;
     let scale_activation = vec![0x11; scale_k / 2];
     let scale_weights = vec![0x33; scale_n * scale_k / 2];
-    let weight_scales = (0_u8..=126).collect::<Vec<_>>();
+    let weight_scales = (0_u8..=126).flat_map(|code| [code; 4]).collect::<Vec<_>>();
     for activation_scale in 0_u8..=126 {
         check_fixture(
             ctx,
             module,
             [scale_n, scale_k],
             [&scale_activation, &scale_weights],
-            [&[activation_scale], &weight_scales],
+            [&[activation_scale; 4], &weight_scales],
             &mut scale_counts,
         )?;
     }
@@ -178,7 +178,8 @@ fn execute(
     let activation = upload(ctx, activation)?;
     let weights = upload(ctx, weights)?;
     let activation_scales = upload(ctx, activation_scales)?;
-    let weight_scales = upload(ctx, weight_scales)?;
+    let weight_scales = crate::nvfp4_linear_reference::swizzle_weight_scales(n, k, weight_scales)?;
+    let weight_scales = upload(ctx, &weight_scales)?;
     let output = upload(ctx, &vec![0xa5; n * 2])?;
     let unrounded = upload(ctx, &vec![0xff; n * 4])?;
     let mut pointers = [

@@ -6,6 +6,7 @@
 // epilogue (BF16 out only, no raw FP32 output); reuses that kernel's staging and MMA
 // helpers exactly as nvfp4_a4_swiglu does. Also a 128-token (T128R128) variant that
 // shares the generic mainloop and epilogue, changing only the CTA/warp partition.
+// Weight scales are read in NInfer's native M128x4 swizzled layout.
 use crate::nvfp4_a4_prefill::{mainloop, staging, SHARED_BYTES_T128 as PREFILL_T128, token_row};
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
 mod epilogue;
@@ -79,7 +80,7 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
 /// 82,944 bytes (`SHARED_BYTES`) with the function's dynamic shared limit raised
 /// before launch. Returns without work (CTA-uniform) when `m == 0`, `n % 128 != 0`,
 /// `k % 256 != 0` or `k < 384`. Otherwise `a`/`sa` hold m*k/2 and m*k/16 bytes,
-/// `w`/`sw` n*k/2 and n*k/16 bytes, in `nvfp4_a4_prefill`'s layouts and alignments
+/// `w`/`sw` n*k/2 and n*k/16 bytes (`sw` M128x4 swizzled), in `nvfp4_a4_prefill`'s layouts and alignments
 /// (codes 16-byte, scales 8-byte). `residual` and `out` each cover m*n BF16, 16-byte
 /// aligned, and are distinct allocations (`residual` is still read before `out` is
 /// written for the same element). All allocations are disjoint and live until

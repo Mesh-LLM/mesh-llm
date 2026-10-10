@@ -4,7 +4,8 @@
 // Modification notice: Rust NVPTX 256x128x128, three-stage port, plus a 128-token
 // (T128R128, 128x128x128) variant that shares one mainloop generic over the token
 // tile. Cooperative cp.async replaces tensor maps and warp specialization; row-major
-// global scales replace M128/tiled scales. Preserve the runtime quantizer and raw FP32
+// activation scales replace M128/tiled scales, while weight scales are read in
+// NInfer's native M128x4 swizzled layout. Preserve the runtime quantizer and raw FP32
 // output. Constant-index accumulator expansion deliberately avoids runtime array indexing.
 use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
 use core::arch::asm;
@@ -216,8 +217,8 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
 /// 82,944 bytes with the function's dynamic shared limit raised before launch.
 /// M in 9..=2048; (N,K) is (17408,5120) or (5120,17408). A/W contain M*K/2
 /// and N*K/2 bytes of low-first E2M1 codes; SA/SW contain M*K/16 and N*K/16
-/// row-major unsigned finite E4M3 bytes. Codes are 16-byte aligned, scales
-/// 8-byte aligned. Outputs cover M*N u16/f32 items. All allocations are
+/// unsigned finite E4M3 bytes (SA row-major, SW NInfer's M128x4 swizzle, N a
+/// multiple of 128). Codes are 16-byte aligned, scales 8-byte aligned. Outputs cover M*N u16/f32 items. All allocations are
 /// aligned, disjoint, and live until completion. Factor is positive finite.
 /// Numeric casts below widen u32 to NVPTX usize under these bounded extents.
 #[unsafe(no_mangle)]

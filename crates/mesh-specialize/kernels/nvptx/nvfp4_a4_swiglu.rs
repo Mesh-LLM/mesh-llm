@@ -7,6 +7,7 @@
 // SwiGLU epilogue; reuses that kernel's staging and MMA helpers. Also a 128-token
 // (128x128x128) variant: the mainloop, staging and epilogue are generic over the token
 // tile, changing only the CTA/warp partition and not the per-element arithmetic.
+// Gate/up weight scales are read in NInfer's native M128x4 swizzled layout.
 use crate::nvfp4_a4_prefill::{
     accumulate_for, activation_for, staging as base, token_row,
     SHARED_BYTES_T128 as PREFILL_T128, ZERO,
@@ -141,7 +142,7 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
 /// 82,944 bytes (`SHARED_BYTES`) with the function's dynamic shared limit raised
 /// before launch. Returns without work when `m == 0`, `n % 64 != 0`, `k % 256 != 0`
 /// or `k < 384`. Otherwise `a`/`sa` hold m*k/2 and m*k/16 bytes, `gate_w`/`up_w` hold
-/// n*k/2 and `gate_sw`/`up_sw` n*k/16 bytes, in `nvfp4_a4_prefill`'s layouts and
+/// n*k/2 and `gate_sw`/`up_sw` n*k/16 bytes (M128x4 swizzled), in `nvfp4_a4_prefill`'s layouts and
 /// alignments (codes 16-byte, scales 8-byte). `out` covers m*n BF16, 16-byte aligned.
 /// All allocations are disjoint and live until completion. Factor is positive finite.
 /// Numeric casts below widen u32 to NVPTX usize under these bounded extents.

@@ -6,19 +6,24 @@
 // Modification notice: Rust NVPTX port of
 // Nvfp4A16GemvSchedule<8, 2, 16, 4, Direct, Default, 2> with the paired
 // Nvfp4SwiGluRows<1> policy, rewritten for two separate row-major gate/up matrices
-// with row-major K16 scales (no M128x4 scale swizzle or row permutation), one
-// reciprocal weight global scale per matrix, dynamic K (K % 16 == 0) unrolled by two
+// whose K16 scales are read in NInfer's native M128x4 swizzled layout (no row
+// permutation), one reciprocal weight global scale per matrix, dynamic K (K % 64 == 0)
+// unrolled by two
 // phases with a lane-guarded partial tail phase, guarded tail channels, explicit PTX
 // conversion and reduction, the repository SiLU arithmetic, and extra BF16/FP32
 // gate, up, and raw-product outputs in the legacy entry; a second activation-only
 // entry shares the same mainloop and writes only the final BF16 product.
 use core::arch::asm;
 
+use super::nvfp4_linear::swizzled_scale_offset;
+
 const WARP_SIZE: u32 = 32;
 /// Gate/up pairs per CTA: eight warps, each owning the two paired rows of one channel.
 const CHANNELS_PER_CTA: usize = 8;
 const VALUES_PER_LANE: usize = 16;
 const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
+/// Swizzled scale bytes advanced per phase: 32 K16 groups are eight 512-byte tiles.
+const SCALE_BYTES_PER_PHASE: usize = VALUES_PER_PHASE / 64 * 512;
 const CODE_BYTES_PER_LANE: usize = VALUES_PER_LANE / 2;
 const ACCUMULATOR_CHAINS: usize = 4;
 
@@ -315,9 +320,9 @@ unsafe fn phase(
     acc: Accumulators,
 ) -> Accumulators {
     let code_offset = index * (VALUES_PER_PHASE / 2);
-    let scale_offset = index * (VALUES_PER_PHASE / 16);
+    let scale_offset = index * SCALE_BYTES_PER_PHASE;
     // SAFETY: The caller keeps this lane's 16-value slice of phase `index` within K, so
-    // the code pack, scale byte, and activation span are in bounds for both rows.
+    // the code pack, swizzled scale byte, and activation span are in bounds for both rows.
     let (scales, codes, pairs) = unsafe {
         let scales = [
             load_scale(rows[0].scale.wrapping_add(scale_offset)),
@@ -368,15 +373,16 @@ fn row_total(chains: Chains) -> f32 {
 /// FMA chains per row, and phases unrolled by two. Chains are summed 0..3 and
 /// warp-reduced with down shuffles; lane 0 applies `silu(gate) * up`.
 ///
-/// Weights use canonical row-major low-nibble-first E2M1 and one row-major E4M3
-/// scale per K16 group; each coefficient is `e4m3(scale) * inverse_divisor`.
+/// Weights use canonical row-major low-nibble-first E2M1 and one E4M3 scale per K16
+/// group in NInfer's M128x4 swizzled layout (`swizzled_scale_offset`, base at a
+/// 128-row boundary); each coefficient is `e4m3(scale) * inverse_divisor`.
 ///
 /// # Safety
 /// Launch `grid = [ceil(channels / 8), 1, 1]`, `block = [256, 1, 1]`, with no
 /// dynamic shared memory. Require `1 <= channels <= 32768` and `width` a multiple
-/// of 16 in `16..=32768`. `input` covers `width` BF16 elements and is 16-byte
+/// of 64 in `64..=32768`. `input` covers `width` BF16 elements and is 16-byte
 /// aligned. Each packed matrix covers `channels * width / 2` bytes and is 8-byte
-/// aligned; each scale plane covers `channels * width / 16` bytes. Weights stay
+/// aligned; each scale plane covers `ceil(channels / 128) * 128 * width / 16` bytes. Weights stay
 /// unmodified during the launch. Both inverse weight divisors are finite and
 /// positive. The two BF16 outputs cover `channels` elements, both raw outputs cover
 /// `channels` FP32 elements, the raw product covers `channels` FP32 elements, and
@@ -527,7 +533,9 @@ unsafe fn paired_totals(
     }
     let width = width as usize;
     let code_row = channel * (width / 2) + lane * CODE_BYTES_PER_LANE;
-    let scale_row = channel * (width / 16) + lane;
+    // The lane is the K16 group within a phase: swizzled offset of group `lane`; each
+    // further phase adds 32 groups, i.e. eight 512-byte tiles (`SCALE_BYTES_PER_PHASE`).
+    let scale_row = swizzled_scale_offset(channel, lane, width);
     // Lane-relative bases may lie past the allocation for lanes with no slice when
     // K < 512; `wrapping_add` forms them without an in-bounds claim, and only slices
     // proven below K are dereferenced.

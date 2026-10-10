@@ -1,5 +1,5 @@
 //! Experimental two-stage 128x128 NVFP4 CTA. See the pipeline knowledge entry.
-use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
+use super::nvfp4_linear::{mma_nvfp4, store_scaled_output, swizzled_scale_offset};
 use core::arch::asm;
 const STAGE_BYTES: u32 = 9216;
 
@@ -90,6 +90,28 @@ unsafe fn copy_row_word(
     unsafe { copy_word(destination, source, valid) };
 }
 
+/// Copy groups `tile*4..+4` of one weight row from NInfer's M128x4 swizzled scale
+/// plane: four contiguous, four-byte-aligned bytes, zero-filled for tail rows.
+#[inline(always)]
+unsafe fn copy_swizzled_scale_word(
+    matrix: MatrixStage,
+    k: usize,
+    tile: usize,
+    row: usize,
+    destination: u32,
+) {
+    let valid = row < matrix.rows;
+    let source = if valid {
+        // SAFETY: The swizzled span is 128-row aligned and K % 64 == 0, so the
+        // four bytes at `swizzled_scale_offset` are in bounds and four-byte aligned.
+        unsafe { matrix.scales.add(swizzled_scale_offset(row, tile * 4, k)) }
+    } else {
+        matrix.scales
+    };
+    // SAFETY: The caller owns this shared word; the source is aligned and live.
+    unsafe { copy_word(destination, source, valid) };
+}
+
 /// Stage one 32-row code segment. Threads own distinct four-byte words.
 #[inline(always)]
 unsafe fn issue_codes(matrix: MatrixStage, k: usize, tile: usize, thread: usize, base: u32) {
@@ -162,12 +184,11 @@ unsafe fn issue_stage(inputs: StageInputs, tile: usize, thread: usize, base: u32
                 tile * 4,
                 base + 8192 + thread as u32 * 4,
             );
-            copy_row_word(
-                inputs.w.scales,
+            copy_swizzled_scale_word(
+                inputs.w,
+                inputs.k,
+                tile,
                 inputs.w.origin + thread,
-                inputs.w.rows,
-                inputs.k / 16,
-                tile * 4,
                 base + 8704 + thread as u32 * 4,
             );
         }
@@ -284,7 +305,7 @@ macro_rules! store_four_columns {
 /// SM120a, grid `[ceil(n/128), ceil(m/128), 1]`, block `[256, 1, 1]`.
 /// M in 1..=512; N a multiple of 8 in 8..=32768; K a multiple of 64
 /// in 64..=32768. A/W cover M*K/2 and N*K/2 bytes; SA/SW cover M*K/16 and
-/// N*K/16 bytes, all four-byte aligned. Codes are low-nibble-first E2M1 and
+/// ceil(N/128)*128*K/16 bytes (SW in NInfer's M128x4 swizzle), all four-byte aligned. Codes are low-nibble-first E2M1 and
 /// scales unsigned finite E4M3 codes 0..=126. Outputs cover M*N aligned u16/f32
 /// items. All allocations are disjoint and live through completion. Factor is
 /// positive finite; host acceptance rejects nonfinite results.

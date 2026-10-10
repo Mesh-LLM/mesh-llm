@@ -5,10 +5,11 @@
 // paired SwiGLU rows (K=5120 and 17408 rows in NInfer; here K is a runtime multiple of
 // 256). Deviations: (1) one producer warp (NInfer: four producer warps plus
 // `setmaxnreg`), eight consumer warps; (2) gate and up weights are separate row-major
-// tensors loaded by two 64-row code boxes, not one fused matrix; (3) scales are our
-// row-major E4M3 K16 planes `[rows, K/16]`, fetched by 16-byte-wide TMA boxes covering
-// two K128 tiles (NInfer: M128/M256-tiled scale planes and `ldmatrix`/vector scale
-// reads); (4) operand fragments use `ld.shared.b32` in the lane mapping of
+// tensors loaded by two 64-row code boxes, not one fused matrix; (3) activation scales
+// are our row-major E4M3 K16 planes `[rows, K/16]`, fetched by 16-byte-wide TMA boxes
+// covering two K128 tiles, while weight scales are NInfer's native M128x4 swizzled
+// planes whose 512-byte tiles are fetched verbatim (four tiles per `[256, 8]` box) and
+// indexed in shared memory (NInfer: `ldmatrix`/vector scale reads); (4) operand fragments use `ld.shared.b32` in the lane mapping of
 // `nvfp4_a4_prefill`, not `ldmatrix`, so every MMA operand is identical to the
 // cooperative kernel; (5) NInfer's `alpha` multiply and `silu(x) * up` run in the
 // existing `nvfp4_a4_swiglu` epilogue (factor on both branches, one BF16 rounding);
@@ -16,7 +17,7 @@
 // `.shared::cluster`, with `bar.warp.sync` before each empty-barrier arrival; (7)
 // shared base is rounded up to 1024 bytes for the 64B swizzle.
 use crate::nvfp4_a4_prefill::ZERO;
-use fragment::{accumulate, activation, weight_row, Tile, Who};
+use fragment::{accumulate, activation, weight_row, Tile, Who, WEIGHT_REGION_BYTES};
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
 mod epilogue;
 #[path = "nvfp4_a4_swiglu_tma/fragment.rs"]
@@ -28,20 +29,23 @@ const STAGES: u32 = 3;
 const STAGE_A: u32 = 256 * 64;
 const STAGE_B: u32 = 128 * 64;
 const STAGE_BYTES: u32 = STAGE_A + STAGE_B;
-/// Two scale slots; each holds 16 bytes per row (two K128 tiles) for A and for B.
+/// Two scale slots spanning two K128 tiles each: 16 bytes per activation row, then
+/// the gate and up weight-scale regions (four swizzled 512-byte tiles apiece).
 const SCALE_BASE: u32 = STAGES * STAGE_BYTES;
 const SCALE_A: u32 = 256 * 16;
-const SLOT_BYTES: u32 = SCALE_A + 128 * 16;
+const SLOT_BYTES: u32 = SCALE_A + 2 * WEIGHT_REGION_BYTES;
 const BARRIER_BASE: u32 = SCALE_BASE + 2 * SLOT_BYTES;
 /// Per-tile transaction bytes: A codes, gate and up codes (+ scales on even tiles).
 const CODE_BYTES: u32 = STAGE_BYTES;
 const SCALE_BYTES: u32 = SLOT_BYTES;
 
 /// Dynamic shared bytes: 1,024 alignment slack, three 24,576-byte stages (73,728),
-/// two 6,144-byte scale slots, and 64 bytes of mbarriers. The 256 x 72 BF16
-/// epilogue tile (36,864) aliases the first stages after the last MMA read.
+/// two 8,192-byte scale slots (4,096 activation scales, then the gate and up
+/// weight-scale regions of four 512-byte M128x4 tiles each), and 64 bytes of
+/// mbarriers. The 256 x 72 BF16 epilogue tile (36,864) aliases the first stages
+/// after the last MMA read.
 pub const SHARED_BYTES: u32 = 1024 + BARRIER_BASE + 64;
-const _: () = assert!(SHARED_BYTES == 87_104 && SHARED_BYTES <= 99 * 1024);
+const _: () = assert!(SHARED_BYTES == 91_200 && SHARED_BYTES <= 99 * 1024);
 const _: () = assert!(256 * 72 * 2 <= SCALE_BASE && STAGE_BYTES % 1024 == 0 && STAGE_A % 1024 == 0);
 
 #[derive(Clone, Copy)]
@@ -75,11 +79,17 @@ fn empty(base: u32, stage: u32) -> u32 {
 }
 
 #[inline(always)]
-fn tile_at(base: u32, k_tile: u32) -> Tile {
+fn tile_at(base: u32, k_tile: u32, channel: u32) -> Tile {
     let a = base + (k_tile % STAGES) * STAGE_BYTES;
     let slot = base + SCALE_BASE + ((k_tile / 2) % 2) * SLOT_BYTES;
-    let half = (k_tile & 1) * 8;
-    Tile { a, b: a + STAGE_A, sa: slot + half, sb: slot + SCALE_A + half }
+    Tile {
+        a,
+        b: a + STAGE_A,
+        sa: slot + (k_tile & 1) * 8,
+        sb: slot + SCALE_A + (k_tile & 1) * 1024,
+        region_shift: 6,
+        row_bias: channel % 128,
+    }
 }
 
 /// Issues K128 tile `k_tile`: three code boxes, plus three scale boxes on even tiles
@@ -97,7 +107,7 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
         let barrier = full(work.base, stage);
         let scales = k_tile & 1 == 0;
         ptx::expect_tx(barrier, if scales { CODE_BYTES + SCALE_BYTES } else { CODE_BYTES });
-        let tile = tile_at(work.base, k_tile);
+        let tile = tile_at(work.base, k_tile, work.channel);
         let column = (k_tile * 64) as i32;
         // SAFETY: The empty wait retired every reader of this stage; destinations are
         // 1,024-aligned boxes inside the stage, `barrier` is its initialized full barrier.
@@ -108,13 +118,16 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
         }
         if scales {
             let group = ((k_tile / 2) * 16) as i32;
-            let slot = tile.sa;
+            // Weight scales: four consecutive 512-byte M128x4 tiles (groups
+            // `16*(k_tile/2)..+16`) of the 128-row block holding this CTA's 64 channels,
+            // as 8 rows of 256 bytes in the `[256, 2 * (n/128) * (k/64)]` map.
+            let scale_row = ((work.channel / 128) * (work.k / 32) + (k_tile / 2) * 8) as i32;
             // SAFETY: The slot's previous pair of K tiles retired before this stage
-            // was released (two slots, three stages); destinations are 16-byte aligned.
+            // was released (two slots, three stages); destinations are 128-byte aligned.
             unsafe {
-                ptx::load_tile([slot, barrier], maps.sa, [group, row]);
-                ptx::load_tile([slot + SCALE_A, barrier], maps.sw[0], [group, channel]);
-                ptx::load_tile([slot + SCALE_A + 1024, barrier], maps.sw[1], [group, channel]);
+                ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
+                ptx::load_tile([tile.sb, barrier], maps.sw[0], [0, scale_row]);
+                ptx::load_tile([tile.sb + WEIGHT_REGION_BYTES, barrier], maps.sw[1], [0, scale_row]);
             }
         }
     }
@@ -188,7 +201,7 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
     for k_tile in 0..tiles {
         let stage = k_tile % STAGES;
         ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
-        let tile = tile_at(work.base, k_tile);
+        let tile = tile_at(work.base, k_tile, work.channel);
         for half in 0..2 {
             row!(acc, tile, who, half, 0);
             row!(acc, tile, who, half, 1);
@@ -240,8 +253,10 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
 /// `map_a` codes `[k/2, m]` stride `k/2` box `[64, 256]` swizzle 64B;
 /// `map_gate`/`map_up` codes `[k/2, n]` stride `k/2` box `[64, 64]` swizzle 64B;
 /// `map_sa` scales `[k/16, m]` stride `k/16` box `[16, 256]` swizzle none;
-/// `map_gate_sw`/`map_up_sw` scales `[k/16, n]` stride `k/16` box `[16, 64]` swizzle
-/// none; L2 promotion none for all. Map base addresses are 16-byte aligned. All
+/// `map_gate_sw`/`map_up_sw` NInfer's M128x4 swizzled scale planes (`n` rounded up to
+/// 128 rows) viewed as `[256, 2 * ceil(n/128) * (k/64)]` bytes, stride 256, box
+/// `[256, 8]` (four 512-byte tiles, 2,048 bytes) swizzle none; L2 promotion none for
+/// all. (A 512-byte inner box would exceed the 256-element TMA box limit.) Map base addresses are 16-byte aligned. All
 /// allocations are disjoint and live until completion. Factor is positive finite.
 /// Numeric casts below widen u32 to NVPTX usize under these bounded extents.
 #[unsafe(no_mangle)]

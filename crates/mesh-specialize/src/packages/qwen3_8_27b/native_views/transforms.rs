@@ -49,28 +49,6 @@ pub(super) fn forward(kind: &Transform, source: &[u8]) -> Result<Vec<u8>> {
             }
             Ok(out)
         }
-        Transform::NvScales { rows, width } => {
-            ensure!(
-                *rows > 0 && rows.is_multiple_of(128) && *width > 0 && width.is_multiple_of(64),
-                "invalid scale tile geometry"
-            );
-            let groups = width / 16;
-            ensure!(
-                rows.checked_mul(groups) == Some(source.len()),
-                "invalid scale transform extent"
-            );
-            let mut out = vec![0; source.len()];
-            for row in 0..*rows {
-                for g in 0..groups {
-                    let index = ((row / 128) * (width / 64) + g / 4) * 512
-                        + (row % 32) * 16
-                        + ((row % 128) / 32) * 4
-                        + g % 4;
-                    out[row * groups + g] = source[index];
-                }
-            }
-            Ok(out)
-        }
     }
 }
 
@@ -100,22 +78,6 @@ pub(super) fn verify_inverse(kind: &Transform, source: &[u8], output: &[u8]) -> 
                 ensure!(
                     source[index * 2..index * 2 + 2] == output[index_out..index_out + 2],
                     "inverse convolution mismatch"
-                );
-            }
-        }
-        Transform::NvScales { rows: _, width } => {
-            ensure!(
-                source.len() == output.len(),
-                "inverse scale extent mismatch"
-            );
-            for (j, &byte) in source.iter().enumerate() {
-                let tile = j / 512;
-                let lane = j % 512;
-                let row = 128 * (tile / (width / 64)) + lane / 16 + 32 * ((lane % 16) / 4);
-                let group = 4 * (tile % (width / 64)) + lane % 4;
-                ensure!(
-                    output[row * (width / 16) + group] == byte,
-                    "inverse NVFP4 scale permutation mismatch"
                 );
             }
         }

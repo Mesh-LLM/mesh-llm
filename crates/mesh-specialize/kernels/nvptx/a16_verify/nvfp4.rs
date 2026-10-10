@@ -5,11 +5,13 @@
 // `Nvfp4SwiGluRows<8>` row policy with `Nvfp4SwiGluEpilogue`
 // (src/ops/linear_swiglu/nvfp4/nvfp4_linear_swiglu_epilogue.cuh). E2M1 codes times their
 // raw E4M3 K16 scale are widened to BF16 A fragments (exact); the weight global divisor
-// is applied once to the complete FP32 reduction.
+// is applied once to the complete FP32 reduction. Weight scales are read in NInfer's
+// native M128x4 swizzled layout (the 4-byte cp.async groups stay contiguous).
 use super::{
     common::{self, ACTIVATION_WARP_BYTES, Planes, ROWS, TILE_K, Warp},
     extra_ptx, ptx,
 };
+use crate::nvfp4_linear::swizzled_scale_offset;
 
 /// Source of one CTA's sixteen A-fragment rows. Plain: rows `row0..row0 + 16` of one
 /// matrix. Paired: local rows 0..8 are gate channels `row0..row0 + 8` and 8..16 are the
@@ -77,7 +79,7 @@ unsafe fn stage_weights<const W: u32, const S: u32>(t: &Tile<'_>, stage: u32, gr
         let code_base = t.w.shared + (stage * ROWS + row) * code_row_bytes(W);
         let scale_slot = t.w.shared + scale_base(W, S) + (stage * ROWS + row) * scale_row_bytes(W);
         let code_source = u64::from(parent) * u64::from(t.k / 2) + u64::from(group_k0 / 2);
-        let scale_source = u64::from(parent) * u64::from(t.k / 16) + u64::from(group_k0 / 16);
+        let scale_group = (group_k0 / 16) as usize;
         if t.w.lane < chunks {
             // SAFETY: Forwarded range and alignment contract.
             unsafe {
@@ -89,14 +91,15 @@ unsafe fn stage_weights<const W: u32, const S: u32>(t: &Tile<'_>, stage: u32, gr
             }
         }
         if t.w.lane < tiles {
+            // Groups `scale_group + lane*4..+4` are four contiguous, four-byte-aligned
+            // bytes of NInfer's M128x4 swizzled plane.
+            let scale_source = swizzled_scale_offset(
+                parent as usize,
+                scale_group + t.w.lane as usize * 4,
+                t.k as usize,
+            ) as u64;
             // SAFETY: Forwarded range and alignment contract.
-            unsafe {
-                extra_ptx::copy_ca4(
-                    scale_slot + t.w.lane * 4,
-                    scales as *const u8,
-                    scale_source + u64::from(t.w.lane * 4),
-                );
-            }
+            unsafe { extra_ptx::copy_ca4(scale_slot + t.w.lane * 4, scales as *const u8, scale_source) };
         }
     }
 }
@@ -244,7 +247,8 @@ fn swiglu(gate: f32, up: f32) -> f32 {
 /// SM100a/SM120a device, with `n % 16 == 0`, `k % 256 == 0`, `1 <= tokens <= 8`. `input`
 /// covers `tokens * k` readable BF16 values and is 16-byte aligned. `codes` covers `n * k /
 /// 2` readable bytes (low nibble first), is 16-byte aligned, and `k / 2` is a multiple of
-/// 16. `scales` covers `n * k / 16` row-major E4M3 bytes and is 4-byte aligned. `out` and
+/// 16. `scales` covers `ceil(n / 128) * 128 * k / 16` E4M3 bytes in NInfer's M128x4
+/// swizzled layout (the paired entry's gate/up planes likewise) and is 4-byte aligned. `out` and
 /// `unrounded` cover `tokens * n` writable BF16 and FP32 values. `alpha` is finite and
 /// positive. Outputs are disjoint from every input and each other; allocations stay live.
 #[unsafe(no_mangle)]

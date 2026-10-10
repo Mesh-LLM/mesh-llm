@@ -65,7 +65,53 @@ pub(super) unsafe fn load_e2m1x8(
     packed
 }
 
-/// Pack four consecutive UE4M3 group scales in little-endian byte order.
+/// Byte offset of NInfer's native M128x4 swizzled weight scale for `(row, group)`.
+///
+/// `row` is relative to the projection's 128-row-aligned scale base, `group` is the
+/// K16 group index, and `k` is the matrix width (a multiple of 64). Each 512-byte
+/// tile covers 128 rows by four groups; four consecutive groups (`group % 4 == 0`)
+/// of one row are four contiguous, four-byte-aligned bytes.
+#[inline(always)]
+pub(crate) const fn swizzled_scale_offset(row: usize, group: usize, k: usize) -> usize {
+    ((row / 128) * (k / 64) + group / 4) * 512
+        + (row % 32) * 16
+        + ((row % 128) / 32) * 4
+        + group % 4
+}
+
+/// Pack four consecutive UE4M3 weight scales (groups `first_group..+4`, with
+/// `first_group % 4 == 0`) from the M128x4 swizzled layout in little-endian order.
+///
+/// # Safety
+/// If `row < row_count`, `scales` must cover the swizzled span of `row_count`
+/// rounded up to 128 rows by `k / 16` groups (`k` a multiple of 64); its base
+/// address must be four-byte aligned, and offset arithmetic must fit `usize`.
+#[inline(always)]
+pub(super) unsafe fn load_weight_ue4m3x4(
+    scales: *const u8,
+    row: usize,
+    row_count: usize,
+    k: usize,
+    first_group: usize,
+) -> u32 {
+    let groups_per_row = k / K_GROUP;
+    if row < row_count && first_group + 4 <= groups_per_row {
+        // SAFETY: The base is four-byte aligned, `first_group % 4 == 0` makes the
+        // swizzled offset a multiple of four, and its four bytes are contiguous.
+        return unsafe {
+            u32::from_le(
+                scales
+                    .add(swizzled_scale_offset(row, first_group, k))
+                    .cast::<u32>()
+                    .read(),
+            )
+        };
+    }
+    0x3838_3838
+}
+
+/// Pack four consecutive row-major UE4M3 activation scales in little-endian order.
+/// Activation scales come from our own quantizer and keep their row-major layout.
 ///
 /// # Safety
 /// If `row < row_count`, `scales` must cover `row_count * groups_per_row` readable
@@ -200,19 +246,22 @@ pub(super) unsafe fn store_scaled_output(
 /// Compute row-major `out = A * W^T * global_factor` from block-scaled NVFP4 data.
 ///
 /// A and W store two low-nibble-first E2M1 values per byte, with shapes `[m, k]`
-/// and `[n, k]`. `sa` and `sw` store one unsigned E4M3 scale per 16 values along K.
-/// The kernel reads the logical matrices directly, pads incomplete 64-value MMA
-/// tiles with zero data and unit scales, then stores FP32 diagnostics and BF16 RNE.
+/// and `[n, k]`. `sa` and `sw` store one unsigned E4M3 scale per 16 values along K;
+/// `sa` is row-major `[m, k / 16]` and `sw` is NInfer's native M128x4 swizzled layout
+/// (see `swizzled_scale_offset`) over `n` rounded up to 128 rows. The kernel reads
+/// the logical matrices directly, pads incomplete 64-value MMA tiles with zero
+/// data and unit scales, then stores FP32 diagnostics and BF16 RNE.
 ///
 /// # Safety
 /// Launch `grid = [ceil(n / 8), ceil(m / 16), 1]` and `block = [32, 1, 1]`.
-/// Require `1 <= m <= 2048`, `1 <= n <= 32768`, and `k` a multiple of 16 in
-/// `16..=32768`; dimension products, padded K offsets, and launch dimensions must
+/// Require `1 <= m <= 2048`, `1 <= n <= 32768`, and `k` a multiple of 64 in
+/// `64..=32768` (the swizzled weight scales require whole 64-wide K tiles);
+/// dimension products, padded K offsets, and launch dimensions must
 /// fit the device address space and hardware limits. `a` and `w` must each cover
 /// respectively `m * (k / 2)` and `n * (k / 2)` readable bytes of low-first packed
 /// E2M1 values. `sa` and `sw` must cover respectively `m * (k / 16)` and
-/// `n * (k / 16)` readable unsigned E4M3 bytes with codes in `0..=126`. The base
-/// addresses of `a`, `w`, `sa`, and `sw` must be four-byte aligned for packed loads.
+/// `ceil(n / 128) * 128 * (k / 16)` readable unsigned E4M3 bytes with codes in
+/// `0..=126`. The base addresses of `a`, `w`, `sa`, and `sw` must be four-byte aligned for packed loads.
 /// `global_factor` must be finite and positive. `out` and `unrounded` must each
 /// cover `m * n` writable BF16 and FP32 elements. All pointers must be correctly
 /// aligned, mutually disjoint, and live until completion. The host must reject
@@ -239,7 +288,6 @@ pub unsafe extern "ptx-kernel" fn nvfp4_linear(
     let n_usize = n as usize;
     let k_usize = k as usize;
     let groups_per_a_row = k_usize / K_GROUP;
-    let groups_per_b_row = groups_per_a_row;
     let mut accumulators = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
 
     for k_tile in 0..k.div_ceil(TILE_K as u32) {
@@ -266,7 +314,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_linear(
                 _ => 0,
             };
             let scale_b = if thread_in_group == 0 {
-                load_ue4m3x4(sw, b_row, n_usize, groups_per_b_row, first_scale_group)
+                load_weight_ue4m3x4(sw, b_row, n_usize, k_usize, first_scale_group)
             } else {
                 0
             };

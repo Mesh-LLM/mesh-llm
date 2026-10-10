@@ -1,5 +1,5 @@
 //! Experimental two-stage 32x32 NVFP4 CTA. See the pipeline knowledge entry.
-use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
+use super::nvfp4_linear::{mma_nvfp4, store_scaled_output, swizzled_scale_offset};
 use core::arch::asm;
 const STAGE_BYTES: u32 = 2304;
 
@@ -90,18 +90,11 @@ unsafe fn copy_row_word(
     unsafe { copy_word(destination, source, valid) };
 }
 
-/// One fixed producer path; every thread copies codes and the first warp scales.
+/// One fixed producer path; every thread copies the codes of one matrix.
 #[inline(always)]
-unsafe fn issue_matrix(
-    matrix: MatrixStage,
-    k: usize,
-    tile_k: usize,
-    thread: usize,
-    code_base: u32,
-    scale_base: u32,
-) {
-    // SAFETY: Threads 0..256 cover all 256 code words exactly once. K/2 and
-    // K/16 strides and tile offsets are four-byte aligned because K % 64 == 0.
+unsafe fn issue_codes(matrix: MatrixStage, k: usize, tile_k: usize, thread: usize, code_base: u32) {
+    // SAFETY: Threads 0..256 cover all 256 code words exactly once. K/2
+    // strides and tile offsets are four-byte aligned because K % 64 == 0.
     unsafe {
         copy_row_word(
             matrix.codes,
@@ -111,18 +104,29 @@ unsafe fn issue_matrix(
             tile_k * 32 + (thread % 8) * 4,
             code_base + thread as u32 * 4,
         );
-        if thread < 32 {
-            // These 32 words cover all scale rows, without runtime matrix indexing.
-            copy_row_word(
-                matrix.scales,
-                matrix.origin + thread,
-                matrix.rows,
-                k / 16,
-                tile_k * 4,
-                scale_base + thread as u32 * 4,
-            );
-        }
     }
+}
+
+/// Copy groups `tile_k*4..+4` of one weight row from NInfer's M128x4 swizzled scale
+/// plane: four contiguous, four-byte-aligned bytes, zero-filled for tail rows.
+#[inline(always)]
+unsafe fn copy_swizzled_scale_word(
+    matrix: MatrixStage,
+    k: usize,
+    tile_k: usize,
+    row: usize,
+    destination: u32,
+) {
+    let valid = row < matrix.rows;
+    let source = if valid {
+        // SAFETY: The swizzled span is 128-row aligned and K % 64 == 0, so the
+        // four bytes at `swizzled_scale_offset` are in bounds and four-byte aligned.
+        unsafe { matrix.scales.add(swizzled_scale_offset(row, tile_k * 4, k)) }
+    } else {
+        matrix.scales
+    };
+    // SAFETY: The caller owns this shared word; the source is aligned and live.
+    unsafe { copy_word(destination, source, valid) };
 }
 
 /// Caller supplies validated allocations and a stage with no remaining readers.
@@ -131,8 +135,27 @@ unsafe fn issue_stage(inputs: StageInputs, tile_k: usize, thread: usize, base: u
     // SAFETY: Named A/W regions are disjoint. Every thread copies one word from
     // each code matrix; the first warp additionally copies both scale words.
     unsafe {
-        issue_matrix(inputs.a, inputs.k, tile_k, thread, base, base + 2048);
-        issue_matrix(inputs.w, inputs.k, tile_k, thread, base + 1024, base + 2176);
+        issue_codes(inputs.a, inputs.k, tile_k, thread, base);
+        issue_codes(inputs.w, inputs.k, tile_k, thread, base + 1024);
+        if thread < 32 {
+            // These 32 words cover all scale rows, without runtime matrix indexing.
+            // Activation scales are row-major; weight scales are M128x4 swizzled.
+            copy_row_word(
+                inputs.a.scales,
+                inputs.a.origin + thread,
+                inputs.a.rows,
+                inputs.k / 16,
+                tile_k * 4,
+                base + 2048 + thread as u32 * 4,
+            );
+            copy_swizzled_scale_word(
+                inputs.w,
+                inputs.k,
+                tile_k,
+                inputs.w.origin + thread,
+                base + 2176 + thread as u32 * 4,
+            );
+        }
     }
     // SAFETY: All threads reconverge and commit once, after their two/four copies.
     unsafe { asm!("cp.async.commit_group;", options(nostack)) };
@@ -188,7 +211,7 @@ fn accumulate_stage(base: u32, thread: usize, accum: (f32, f32, f32, f32)) -> (f
 /// SM120a, grid `[ceil(n/32), ceil(m/32), 1]`, block `[256, 1, 1]`.
 /// M in 1..=512; N a multiple of 8 in 8..=32768; K a multiple of 64
 /// in 64..=32768. A/W cover M*K/2 and N*K/2 bytes; SA/SW cover M*K/16 and
-/// N*K/16 bytes, all four-byte aligned. Codes are low-nibble-first E2M1 and
+/// ceil(N/128)*128*K/16 bytes (SW in NInfer's M128x4 swizzle), all four-byte aligned. Codes are low-nibble-first E2M1 and
 /// scales unsigned finite E4M3 codes 0..=126. Outputs cover M*N aligned u16/f32
 /// items. All allocations are disjoint and live through completion. Factor is
 /// positive finite; host acceptance rejects nonfinite results.

@@ -23,7 +23,6 @@ pub(crate) enum Transform {
     Copy,
     Rows { row_bytes: usize, order: Vec<usize> },
     Conv { channels: usize },
-    NvScales { rows: usize, width: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -437,7 +436,8 @@ impl Builder<'_> {
             vec![n as u64, (k / 16) as u64],
             p,
             scales + (span.first / 16) as u64..scales + (span.end / 16) as u64,
-            Transform::NvScales { rows: n, width: k },
+            // NInfer's M128x4 swizzled scale tiles, uploaded unchanged; kernels index them.
+            Transform::Copy,
         )?;
         self.push(
             &format!("{name}.weight_global_scale"),
