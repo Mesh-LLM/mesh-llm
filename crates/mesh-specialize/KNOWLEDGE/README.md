@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Warp-specialized A4 TMA prefill](findings/stream-prefill-tma-ws-20261010.md) | Opt-in since 2026-10-10 (`NVFP4_TMA_WS=on`, default `off`): 384 threads launch, tokens identical, 19% slower at pg19-512 (168-register entry cap spills) |
 | [Fused RMSNorm + FP8 quantize](findings/stream-prefill-fused-norm-fp8-20261010.md) | Opt-in since 2026-10-10 (`FUSED_NORM_FP8=on`, default `off`): token-identical but ~0.4% slower (pg19-512 8,338 vs 8,370 tok/s) |
 | [FP8 A8 TMA tile table](findings/stream-prefill-fp8-tile-table-20261010.md) | Opt-in since 2026-10-10 (`FP8_PREFILL_TMA_TILE`, default `t64r128`): four NInfer tiles token-identical but slower (pg19-512 7,297-8,161 vs 8,366 tok/s) |
 | [128-token TMA linear+add prefill](findings/stream-prefill-tma128-linear-add-20261010.md) | Default since 2026-10-10 (`NVFP4_LINEAR_ADD_TMA128=on`; `off` control; bit-identical): 256..1023-row down projections use NInfer 128-token TMA; pg19-512 prefill 8,234 -> 8,370 tok/s (+1.7%); sanitizers clean. |
