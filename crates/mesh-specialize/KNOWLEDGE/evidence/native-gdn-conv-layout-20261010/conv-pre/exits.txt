@@ -1,0 +1,2 @@
+base-pg19-512 0
+base-story-128 0
