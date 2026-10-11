@@ -1,72 +1,41 @@
 # Specialized Qwen runtime implementation plan
 
-Status: connected 64-layer GPU decoder and dedicated decode optimization qualified.
-The retained two-token hidden/logit/state reference matches exactly and all three
-CUDA sanitizers pass. Current medians are 25.26 short-prefix decode and 22.37
-after 128 inputs, up from the original 1.55 tokens/s. Whole/token partition checks
-also pass at 512 input tokens. Prefill now reaches 259.38 tokens/s at 128 inputs and 296.58
-at 512 with exact tensor-core tiles and all sanitizer checks passing. See [dedicated decode](KNOWLEDGE/optimizations/dedicated-decode.md)
-and [larger prefill](KNOWLEDGE/optimizations/larger-prefill.md).
-Text quality, broader context qualification and matched Ninfer performance remain
-open. These raw-token trials do not establish performance parity or serving readiness.
+Status (2026-10-11, see [NInfer gap summary](KNOWLEDGE/findings/ninfer-gap-summary-20261010.md)
+and the 20261011 findings): the runtime loads the NInfer artifact directly and runs
+prefill, decode and native MTP for one request. Section-9 parity against NInfer
+d44ab584 is NOT reached. Single-repetition numbers (tok/s, ours vs NInfer):
 
-Host policy now checks exact model/weights and explicit selected-device admission.
-The [live device-policy trial](KNOWLEDGE/findings/selected-device-admission.md)
-passes. The standalone model experiment executes all 64 layers. Resident artifact
-discovery, ABI loading, tokenization and serving integration remain open.
+| Cell | Ours | NInfer |
+| --- | --- | --- |
+| Prefill story-128 (106) | 3,610 | ~3,530 |
+| Prefill pg19-512 | 10,431 | ~10,600 |
+| Prefill wiki-2k (chunk 2048) | 11,650 | ~15,170 |
+| Prefill pg19-8k (chunk 2048) | 10,376 | ~14,400 |
+| Decode BF16 KV | 65.3 | 77.1 |
+| MTP4 pg19-512 (BF16 KV, device pool opt-in) | 121.7 | 196.9 (FP8 KV) |
+| MTP4 story-128 | 94.8 | 150.8 (FP8 KV) |
 
-The internal `.mspec` container now has a content-derived identity, bounded
-resident reader and CPU object assembler. Pinned Safetensors import and full
-readback now pass on Carrack for 1,635 retained tensors. The compiled tensor
-inventory matches, and real-weight embedding/input normalization plus FP8 QKV/Z
-and BF16 A/B projections pass on GPU with all three sanitizers. QKV now feeds
-causal convolution/SiLU with exact whole-sequence/chunk/token state equivalence.
-Resident Q/K normalization and beta/log-decay/decay gates now pass independent
-real-weight comparisons and all three sanitizers. The recurrent matrix update
-now matches its independent scalar contract exactly, including chunk/state
-equivalence. Gated normalization and FP8 output projection now complete the
-resident layer-zero attention component chain. Post-attention norm, NVFP4 MLP
-projections, SiLU product and the second residual now complete the layer-zero
-GPU component chain and pass sanitizers. Independent whole-layer comparison now
-passes fixed aggregate and per-token/history/head error budgets for one and 17
-tokens. Layer-3 full-attention Q/K/V projections, Q/gate split, per-head Q/K
-normalization and partial text RoPE also pass real-weight checks and sanitizers.
-Causal attention and persistent BF16 KV now pass real-weight numerical checks,
-whole/chunk/token equivalence and sanitizers. Layer-3 sigmoid gating, output
-projection, residual/norm and MLP now pass independent whole-layer hidden/KV
-comparisons and all sanitizers for one and 17 tokens. FP8 rounding refinement was
-required to meet the unchanged per-token error budget; its performance cost is
-unmeasured. All 1,620 text tensors now remain resident together in one verified
-device arena, with the 64-layer schedule's state allocated at capacity 131,072.
-Full readback hashes, zeroed state, resident entry operation and three sanitizers
-pass. This is allocation capacity, not tested inference context. The connected
-decoder now executes all layers; wider logit qualification and performance tuning
-remain open. The final-eight-layer
-FP8 MLP execution path now uses persistent weights without host intermediate
-readbacks or scalar reference work in the execution path. Layers 56 and 63 pass
-independent one/17-token branch comparisons and all three sanitizers.
+Correctness gate (user decision 2026-10-11): quality parity, i.e. the
+[quality-gate](KNOWLEDGE/findings/quality-gates.md) NLL rows within +0.1% of NInfer at
+the same KV dtype plus no degeneration. Upstream NInfer itself is not token-identical
+across its BF16 MTP0 and FP8 MTP4 configs, so bit-exact output against NInfer is not
+the gate. Token md5 references remain the regression check for bit-identical changes.
 
 ## Ordered optimization continuation
 
-The user requested continuing one area at a time, including dedicated decode,
-larger prefill and MTP. Keep the current arithmetic profile stable while improving
-its schedule; speculative target verification must agree with ordinary decode.
+Choose from the largest row of the gap budget
+([collector](KNOWLEDGE/evidence/gap-budget-20261011/README.md)):
 
-1. Dedicated NVFP4 decode: first improvement complete. Exact grouped dots reach
-   25.26 short / 22.37 after 128 inputs; independent checks and sanitizers pass.
-   See [dedicated decode evidence](KNOWLEDGE/optimizations/dedicated-decode.md).
-2. Larger prefill: first improvement complete. Exact 16x8 FP8 tensor-core tiles
-   reach 259.38 / 296.58 input tokens/s at 128 / 512, with independent arithmetic,
-   whole/token partition and sanitizer evidence. Further tiling remains a measured follow-up.
-3. Resident MTP head, draft state, target verification and rollback. Prove accepted
-   output agrees with target-only greedy decoding, exercise rejection and rollback,
-   then measure accepted tokens per forward and end-to-end throughput.
-4. Re-profile and address measured submission/workspace costs in bounded changes.
-
-Each area closes only after host checks, independent numerical checks, relevant
-GPU sanitizers, repeated before/after model timings, memory/state validation and
-restoration of Ninfer. MTP remains outstanding until a real draft/verify run passes;
-retaining its tensors or adding an interface is not completion.
+1. MTP round (~26 ms vs ~16 ms): persistent per-session draft/teacher buffers,
+   single-stream round, whole-round graph; GDN fused record (+13-17% MTP4, arithmetic
+   change, needs the quality gate); verify rows use different kernels than M=1 decode
+   ([verify-vs-decode](KNOWLEDGE/findings/stream-gdn-fused-record-20261011.md)).
+2. FP8 KV for native MTP (guards relaxed, untested) for the matched MTP4 cell.
+3. Long prefill (2K/8K ~25-30% behind): profile since LDM + block-scaled FP8 defaults.
+4. Decode kernels (SwiGLU, GDN input, FP8 linear+add): codegen v2 was slower; need
+   SASS-level diagnosis.
+5. Matched runner ([matched-runner](KNOWLEDGE/evidence/matched-runner-20261011/README.md))
+   with >=7 repetitions, sanitizers on every new kernel, then section-9 table.
 
 ## Objective and boundaries
 
