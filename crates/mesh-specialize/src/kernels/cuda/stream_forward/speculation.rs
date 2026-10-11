@@ -44,8 +44,8 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     );
     let kv = kv_dtype::current()?;
     ensure!(
-        kv == KvDtype::Bf16,
-        "stream speculation check requires {}=bf16 (found {})",
+        kv == KvDtype::Bf16 || kv_dtype::direct_requested()?,
+        "stream speculation requires {}=bf16 or direct FP8 KV (found {})",
         kv_dtype::ENV,
         kv.name()
     );
@@ -197,7 +197,7 @@ fn report(summary: &Summary<'_>) -> Value {
         "rollback": "fold",
         "device": summary.device,
         "profile_env": profile_env(),
-        "kv_dtype": KvDtype::Bf16.name(),
+        "kv_dtype": kv_dtype::current().map_or("invalid", KvDtype::name),
         "draft": "native MTP (131072-row proposal head, signed remap to 248320 target IDs)",
         "depth": summary.depth,
         "prompt_tokens": summary.prompt.len(),

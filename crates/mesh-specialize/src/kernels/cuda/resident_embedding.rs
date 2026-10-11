@@ -139,7 +139,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
                 &mut args,
             )?;
         }
-        context.synchronize()?;
+        context.synchronize_unless_pooled()?;
         drop(ids);
         drop(unrounded);
         Ok(Normalized {
@@ -185,7 +185,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
                 &mut args,
             )?;
         }
-        context.synchronize()?;
+        context.synchronize_unless_pooled()?;
         Ok(Some((output, ids)))
     }
 }

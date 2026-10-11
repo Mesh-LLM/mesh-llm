@@ -188,7 +188,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
             "verify forward rows must be in {MIN_VERIFY_ROWS}..={VERIFY_ROWS}"
         );
         ensure!(
-            self.kv_dtype == KvDtype::Bf16,
+            self.kv_dtype == KvDtype::Bf16 || self.kv_direct.is_some(),
             "verify forward requires BF16 KV storage (found {})",
             self.kv_dtype.name()
         );

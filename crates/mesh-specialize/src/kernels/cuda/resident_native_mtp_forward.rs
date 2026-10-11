@@ -93,7 +93,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         native: &'w ResidentNativeMtp<'ctx>,
         config: &DecoderConfig,
     ) -> Result<Self> {
-        crate::kernels::kv_dtype::ensure_bf16("the native MTP forward")?;
+        // The draft keeps its own BF16 KV cache in `ResidentState`; the target KV dtype
+        // (BF16, or FP8 through the direct kernels) is enforced by the stream forward.
         checks::validate_model_config(config)?;
         ensure!(
             target_owner.belongs_to(native.context()),

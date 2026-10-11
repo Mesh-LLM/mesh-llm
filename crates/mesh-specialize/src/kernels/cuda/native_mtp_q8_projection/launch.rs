@@ -13,7 +13,11 @@ pub(super) fn project<'a, 'ctx>(
 ) -> Result<Buffer<'a>> {
     let context = request.context;
     let launched = launch(request);
-    let drain = context.synchronize();
+    let drain = if launched.is_ok() {
+        context.synchronize_unless_pooled()
+    } else {
+        context.synchronize()
+    };
     let launched = launched.map_err(|error| {
         error.context(format!(
             "Q8 projection launch failed; synchronized drain: {drain:?}"
@@ -263,7 +267,11 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
             &mut arguments,
         )
     };
-    let drain = request.context.synchronize();
+    let drain = if launch.is_ok() {
+        request.context.synchronize_unless_pooled()
+    } else {
+        request.context.synchronize()
+    };
     if let Err(error) = launch {
         return Err(error.context(format!(
             "Q8 projection launch failed; synchronized drain: {drain:?}"
