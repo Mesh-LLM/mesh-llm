@@ -7,18 +7,25 @@ use anyhow::{Context as _, Result, ensure};
 pub(in crate::kernels::cuda) struct NativeMtpNormBinding<'owner, 'ctx> {
     parent: NativeMtpParentBinding<'owner, 'ctx>,
     view: &'owner Bf16NormView,
+    /// Device pointer to a persistent identity u32 row map of at least `HEAD_ROWS` entries.
+    row_ids: u64,
 }
 
 pub(super) fn bind<'owner, 'ctx>(
     parent: NativeMtpParentBinding<'owner, 'ctx>,
     view: &'owner Bf16NormView,
+    row_ids: u64,
 ) -> Result<NativeMtpNormBinding<'owner, 'ctx>> {
     validate_parent(view, parent.object_id(), parent.bytes())?;
     parent.plane_pointer(&BytePlane {
         offset: 0,
         bytes: view.bytes,
     })?;
-    Ok(NativeMtpNormBinding { parent, view })
+    Ok(NativeMtpNormBinding {
+        parent,
+        view,
+        row_ids,
+    })
 }
 
 fn validate_parent(view: &Bf16NormView, object_id: &str, parent_bytes: u64) -> Result<()> {
@@ -60,6 +67,11 @@ impl NativeMtpNormBinding<'_, '_> {
 
     pub(in crate::kernels::cuda) fn belongs_to(&self, context: &Context) -> bool {
         self.parent.arena.belongs_to(context)
+    }
+
+    /// Persistent identity row IDs covering every supported norm row count.
+    pub(in crate::kernels::cuda) const fn row_ids_pointer(&self) -> u64 {
+        self.row_ids
     }
 }
 

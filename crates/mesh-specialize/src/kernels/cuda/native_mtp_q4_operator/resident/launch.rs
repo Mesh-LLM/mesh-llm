@@ -230,20 +230,8 @@ pub(in crate::kernels::cuda) fn run_device_input<'run, 'ctx>(
                 )?,
         "native Q4 planes do not cover their verified physical parent"
     );
-    let row_map_bytes = view
-        .source_rows
-        .len()
-        .checked_mul(4)
-        .context("native Q4 row map extent overflow")?;
-    let mut row_map = Vec::new();
-    row_map
-        .try_reserve_exact(row_map_bytes)
-        .context("native Q4 row map allocation failed")?;
-    for row in &view.source_rows {
-        row_map.extend_from_slice(&u32::try_from(*row)?.to_le_bytes());
-    }
-    let rows = Buffer::new(request.context, row_map_bytes)?;
-    rows.upload(&row_map)?;
+    // source_rows was checked to be 0..131072 above, so the persistent identity map applies.
+    let rows = request.resident.head_row_map(view.source_rows.len())?;
     let raw = Buffer::new(request.context, 131_072 * 4)?;
     let logits = Buffer::new(request.context, 131_072 * 2)?;
     let mut pointers = [

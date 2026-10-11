@@ -20,12 +20,15 @@ mod tests;
 pub(in crate::kernels::cuda) use norm_binding::NativeMtpNormBinding;
 
 const MAX_READBACK_BYTES: usize = 1024 * 1024;
+const HEAD_ROWS: u32 = 131_072;
 
 pub(super) struct ResidentNativeMtp<'ctx> {
     arena: Buffer<'ctx>,
     layout: Layout,
     hashes: BTreeMap<String, String>,
     views: NativeMtpViews,
+    /// Identity Q4 head row map, uploaded once instead of once per draft head.
+    head_row_map: Buffer<'ctx>,
 }
 
 pub(super) struct NativeMtpParentBinding<'owner, 'ctx> {
@@ -70,12 +73,30 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
             sink.finish(parent.object_id())?;
             hashes.insert(parent.object_id().to_owned(), parent.sha256().to_owned());
         }
+        let row_bytes: Vec<u8> = (0..HEAD_ROWS).flat_map(u32::to_le_bytes).collect();
+        let head_row_map = Buffer::new(context, row_bytes.len())?;
+        head_row_map.upload(&row_bytes)?;
         Ok(Self {
             arena,
             layout,
             hashes,
             views,
+            head_row_map,
         })
+    }
+
+    /// Returns the persistent identity row map for `rows` Q4 head rows.
+    /// Identity u32 row map (0..131072), uploaded once; covers any <=2048-row index.
+    pub(super) fn identity_row_map(&self) -> &Buffer<'ctx> {
+        &self.head_row_map
+    }
+
+    pub(super) fn head_row_map(&self, rows: usize) -> Result<&Buffer<'ctx>> {
+        ensure!(
+            rows == HEAD_ROWS as usize,
+            "native MTP head row map covers {HEAD_ROWS} rows, not {rows}"
+        );
+        Ok(&self.head_row_map)
     }
 
     pub(super) fn layout(&self) -> &Layout {
@@ -154,7 +175,11 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
             ],
             view,
         )?;
-        norm_binding::bind(self.parent(&saved.object_id)?, saved)
+        norm_binding::bind(
+            self.parent(&saved.object_id)?,
+            saved,
+            self.head_row_map.pointer(),
+        )
     }
 
     pub(super) fn embedding_norm(&self) -> Result<NativeMtpNormBinding<'_, 'ctx>> {

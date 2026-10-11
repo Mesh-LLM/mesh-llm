@@ -95,16 +95,25 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         );
         let (_count, bf16_bytes, fp32_bytes) =
             validate_matrix_buffer(input.len(), rows, self.width)?;
+        // Native-MTP norms reuse a persistent identity map (HEAD_ROWS >= 2048 rows);
+        // other owners still upload row IDs per call.
         let row_ids = row_ids(rows)?;
-        let ids = Buffer::new(context, row_ids.len())?;
-        ids.upload(&row_ids)?;
+        let (ids, ids_pointer) = match &self.owner {
+            NormOwner::NativeMtp(owner) => (None, owner.row_ids_pointer()),
+            NormOwner::Weights(_) => {
+                let ids = Buffer::new(context, row_ids.len())?;
+                ids.upload(&row_ids)?;
+                let pointer = ids.pointer();
+                (Some(ids), pointer)
+            }
+        };
         let residual = Buffer::new(context, bf16_bytes)?;
         let normalized = Buffer::new(context, bf16_bytes)?;
         let unrounded = Buffer::new(context, fp32_bytes)?;
 
         let mut pointers = [
             input.pointer(),
-            ids.pointer(),
+            ids_pointer,
             self.weight,
             residual.pointer(),
             normalized.pointer(),

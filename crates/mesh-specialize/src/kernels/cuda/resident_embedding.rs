@@ -24,6 +24,8 @@ pub(super) struct Embedding<'w, 'ctx> {
     vocabulary: usize,
     width: usize,
     epsilon: f32,
+    /// Persistent identity row map (native MTP only); replaces per-call gather ids.
+    identity: Option<u64>,
 }
 
 pub(super) struct NativeMtpEmbeddingConfig<'view> {
@@ -52,6 +54,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             vocabulary,
             width,
             epsilon,
+            identity: None,
         })
     }
 
@@ -71,6 +74,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         );
         let (table, scale) = bind_table(owner, config.table_name, vocabulary, width)?;
         let norm = Norm::from_native_mtp(binding, width, config.epsilon)?;
+        let identity = Some(native_mtp.identity_row_map().pointer());
         Ok(Self {
             owner,
             table,
@@ -79,6 +83,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             vocabulary,
             width,
             epsilon: config.epsilon,
+            identity,
         })
     }
 
@@ -160,14 +165,20 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         tokens: &Buffer<'_>,
         rows: usize,
         bytes: usize,
-    ) -> Result<Option<(Buffer<'a>, Buffer<'a>)>> {
+    ) -> Result<Option<(Buffer<'a>, GatherIds<'a>)>> {
         let Some(scale) = self.scale else {
             return Ok(None);
         };
         let output = Buffer::new(context, bytes)?;
-        let ids = Buffer::new(context, rows * 4)?;
-        let sequential: Vec<u32> = (0..u32::try_from(rows)?).collect();
-        ids.upload(&token_bytes(&sequential, rows * 4)?)?;
+        let ids = match self.identity {
+            Some(pointer) => GatherIds::Identity(pointer),
+            None => {
+                let ids = Buffer::new(context, rows * 4)?;
+                let sequential: Vec<u32> = (0..u32::try_from(rows)?).collect();
+                ids.upload(&token_bytes(&sequential, rows * 4)?)?;
+                GatherIds::Owned(ids)
+            }
+        };
         let mut pointers = [self.table, scale, tokens.pointer(), output.pointer()];
         let mut width = u32::try_from(self.width)?;
         let mut args: Vec<*mut c_void> = pointers
@@ -187,6 +198,21 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         }
         context.synchronize_unless_pooled()?;
         Ok(Some((output, ids)))
+    }
+}
+
+/// Sequential row ids for the gathered table: persistent identity or a per-call upload.
+enum GatherIds<'a> {
+    Identity(u64),
+    Owned(Buffer<'a>),
+}
+
+impl GatherIds<'_> {
+    fn pointer(&self) -> u64 {
+        match self {
+            Self::Identity(pointer) => *pointer,
+            Self::Owned(ids) => ids.pointer(),
+        }
     }
 }
 
