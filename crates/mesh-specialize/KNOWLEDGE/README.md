@@ -5,6 +5,14 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |
+| [Device allocation pool](findings/stream-mtp-device-pool-20261011.md) | Opt-in `DEVICE_POOL=on`: token-identical, MTP4 +3.5% (121.7 / 94.8) |
+| [Wide decode norm](findings/decode-norm-fusion-20261011.md) | Default `DECODE_NORM=wide`: identical, decode +1.5% (65.3); gated RMSNorm opt-in (+0.7%, tokens change, quality not run) |
+| [Direct FP8 KV attention](findings/kv-fp8-direct-20261011.md) | Default with `KV_DTYPE=fp8`: identical to stage 1, +1.1-1.6% decode; native MTP still BF16-only |
+| [GDN fused record](findings/stream-gdn-fused-record-20261011.md) | Opt-in, blocked: MTP4 +13-17% but tokens change |
+| [MTP device round](findings/stream-mtp-device-round-20261011.md) | Opt-in: identical, no measurable gain |
+| [Decode codegen v2](findings/decode-codegen-20261011.md) | Negative: identical, 4.6% slower decode |
+| [Body-only prefill chunks](optimizations/prefill-body-only-chunks.md) | Default: identical, +0.2% at 8K |
 | [Combined sweep after native layout](findings/ninfer-gap-summary-20261010.md#combined-sweep-after-native-layout-2026-10-10) | Measured 2026-10-10 with same-day NInfer: prefill -4% (106) / -21% (512) / -37% (2K) / -40% (8K), decode -18%, MTP4 -41% |
 | [Native attention Q/gate layout](findings/native-attention-qgate-layout-20261010.md) | Default since 2026-10-10: NInfer `[query rows | gate rows]` q_proj loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
 | [Native GDN convolution layout](findings/native-gdn-conv-layout-20261010.md) | Default since 2026-10-10: NInfer tap-major `[4, 10240]` conv weights loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
