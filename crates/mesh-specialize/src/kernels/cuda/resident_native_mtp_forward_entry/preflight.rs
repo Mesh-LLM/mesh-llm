@@ -103,7 +103,7 @@ pub(super) fn functions(module: &Module<'_>) -> Result<()> {
         "native_mtp_silu_mul",
         "native_mtp_silu_mul_paired",
         "native_mtp_gather_columns",
-        "native_mtp_gather_columns",
+        "native_mtp_concat_rows",
         "fp8_quantize_bf16",
         "fp8_linear_exact",
         "fp8_linear_exact4",

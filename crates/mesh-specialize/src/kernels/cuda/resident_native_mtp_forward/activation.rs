@@ -217,3 +217,67 @@ pub(super) fn gather_columns<'a>(
     drain.context("native MTP gather synchronized drain failed")?;
     Ok(output)
 }
+
+/// One stream-ordered launch joining `left[r] | right[r]` for every row.
+pub(super) fn concat_rows<'a>(
+    context: &'a Context,
+    module: &Module<'_>,
+    left: &Buffer<'_>,
+    right: &Buffer<'_>,
+    rows: usize,
+    width: usize,
+) -> Result<Buffer<'a>> {
+    let half = rows
+        .checked_mul(width)
+        .context("native MTP concat extent overflow")?;
+    let count = half
+        .checked_mul(2)
+        .context("native MTP concat extent overflow")?;
+    ensure!(
+        module.belongs_to(context)
+            && left.belongs_to(context)
+            && right.belongs_to(context)
+            && (1..=67_108_864).contains(&count)
+            && left.len() == half * 2
+            && right.len() == half * 2,
+        "native MTP concat inputs have wrong context or extents"
+    );
+    let output = Buffer::new(context, count * 2)?;
+    let mut pointers = [left.pointer(), right.pointer(), output.pointer()];
+    let mut words = [
+        u32::try_from(count).context("native MTP concat count exceeds u32")?,
+        u32::try_from(width).context("native MTP concat width exceeds u32")?,
+    ];
+    let mut arguments = pointers
+        .iter_mut()
+        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+        .collect::<Vec<_>>();
+    arguments.extend(
+        words
+            .iter_mut()
+            .map(|word| std::ptr::from_mut(word).cast::<c_void>()),
+    );
+    // SAFETY: `native_mtp_concat_rows` takes two BF16 inputs of `rows * width`,
+    // a BF16 output of `2 * rows * width` and two u32 words; extents were
+    // checked above and all buffers outlive the drain.
+    let launch = unsafe {
+        module.function("native_mtp_concat_rows")?.launch(
+            [words[0].div_ceil(256), 1, 1],
+            [256, 1, 1],
+            0,
+            &mut arguments,
+        )
+    };
+    let drain = if launch.is_ok() {
+        context.synchronize_unless_pooled()
+    } else {
+        context.synchronize()
+    };
+    if let Err(error) = launch {
+        return Err(error.context(format!(
+            "native MTP concat launch failed; synchronized drain: {drain:?}"
+        )));
+    }
+    drain.context("native MTP concat synchronized drain failed")?;
+    Ok(output)
+}

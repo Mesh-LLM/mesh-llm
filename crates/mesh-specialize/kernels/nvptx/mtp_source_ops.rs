@@ -213,3 +213,39 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
     // an input of `rows * input_stride` BF16 values; each lane owns one output.
     unsafe { output.add(index as usize).write(*input.add(source)) };
 }
+
+/// Joins two `rows x width` BF16 matrices row by row into `rows x 2*width`:
+/// output row `r` is `left[r] | right[r]`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
+    left: *const u16,
+    right: *const u16,
+    output: *mut u16,
+    count: u32,
+    width: u32,
+) {
+    let (block, thread) = block_and_thread();
+    let index = block * BLOCK_THREADS + thread;
+    if index >= count || width == 0 {
+        return;
+    }
+    let output_width = width * 2;
+    let row = index / output_width;
+    let column = index % output_width;
+    let source = if column < width {
+        (row * width + column) as usize
+    } else {
+        (row * width + column - width) as usize
+    };
+    // SAFETY: The host checks both inputs hold `count / 2` BF16 values and the
+    // output holds `count`; each lane reads one in-range input and owns one output.
+    let value = unsafe {
+        if column < width {
+            *left.add(source)
+        } else {
+            *right.add(source)
+        }
+    };
+    // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+    unsafe { output.add(index as usize).write(value) };
+}
