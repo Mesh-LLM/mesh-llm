@@ -81,3 +81,15 @@ Consequence: the section-8 rule "speculative output equals serial greedy"
 fails at baseline. Fused record moves output closer to serial and should
 become the default once the remaining verify divergence is found. It is not
 an arithmetic regression to be gated.
+
+## Verify-vs-decode state check (2026-10-11, HEAD 5b49ad1b2)
+
+`xtask specialize qwen-stream-verify-check --depth 4` on story-128 and pg19-512 at current defaults
+(Carrack `target/specialize/vchk-20261011`): per-row tokens equal in every case, but GDN and KV state
+bytes differ from M=1 decode for 2-5 row verifies, starting at layer 0 `gdn.recurrent`. A 1-row
+verify is byte-equal. Cause: rows==1-only paths in `stream_forward/layers.rs` (fused GDN
+norm+gating at L101, fused conv+projection, paired A/B at L128, staged/warp attention at L292/L301),
+the rows==1 NVFP4/FP8 decode schedules in `ops.rs`, and the rows==1 MMA head. Verify rows take
+different kernels with different rounding, so MTP4 output drifts from serial greedy (first diff at
+tokens 118 and 154). Fix: multi-row variants of the rows==1 fused kernels with the same arithmetic,
+then make fused record the default. Not done.
