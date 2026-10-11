@@ -1,3 +1,4 @@
+use super::activation::{Columns, gather_columns};
 use super::{HEAD_WIDTH, KV_HEADS, Model, QUERY_HEADS, ROPE_ROW_BYTES};
 use crate::kernels::cuda::{
     driver::{Buffer, Context},
@@ -27,8 +28,8 @@ pub(super) fn prepare<'a>(
     rows: usize,
     past: usize,
 ) -> Result<QueryKeyValue<'a>> {
-    let query_gate = query_then_gate(context, qkv, rows)?;
-    let key = select_rows(context, qkv, rows, KEY_START, KEY_VALUE_BYTES)?;
+    let query_gate = query_then_gate(context, module, qkv, rows)?;
+    let key = select_rows(context, module, qkv, rows, KEY_START)?;
     let end = past
         .checked_add(rows)
         .context("native RoPE position overflow")?;
@@ -62,85 +63,55 @@ pub(super) fn prepare<'a>(
     Ok(QueryKeyValue {
         query: prepared_query,
         key: prepared_key,
-        value: select_rows(context, qkv, rows, VALUE_START, KEY_VALUE_BYTES)?,
+        value: select_rows(context, module, qkv, rows, VALUE_START)?,
     })
 }
 
-fn query_then_gate<'a>(context: &'a Context, qkv: &Buffer<'_>, rows: usize) -> Result<Buffer<'a>> {
-    let row_bytes = QKV_ROWS
-        .checked_mul(2)
-        .context("native QKV row extent overflow")?;
-    let input_bytes = rows
-        .checked_mul(row_bytes)
-        .context("native QKV extent overflow")?;
-    ensure!(
-        qkv.belongs_to(context) && qkv.len() == input_bytes,
-        "native QKV input context or extent mismatch"
-    );
-    let output_bytes = rows
-        .checked_mul(QUERY_BYTES)
-        .context("native Q/gate extent overflow")?;
-    let output = Buffer::new(context, output_bytes)?;
-    for row in 0..rows {
-        let source_row = row
-            .checked_mul(row_bytes)
-            .context("native QKV row offset overflow")?;
-        let destination_row = row
-            .checked_mul(QUERY_BYTES)
-            .context("native Q/gate row offset overflow")?;
-        let half = QUERY_BYTES / 2;
-        let query_row = source_row
-            .checked_add(QUERY_START * 2)
-            .context("native query offset overflow")?;
-        let gate_row = source_row
-            .checked_add(GATE_START * 2)
-            .context("native gate offset overflow")?;
-        output.copy_from_at(destination_row, qkv, query_row, half)?;
-        output.copy_from_at(destination_row + half, qkv, gate_row, half)?;
-    }
-    Ok(output)
+fn query_then_gate<'a>(
+    context: &'a Context,
+    module: &crate::kernels::cuda::driver::Module<'_>,
+    qkv: &Buffer<'_>,
+    rows: usize,
+) -> Result<Buffer<'a>> {
+    let half = QUERY_BYTES / 4;
+    gather_columns(
+        context,
+        module,
+        qkv,
+        rows,
+        &Columns {
+            input_stride: QKV_ROWS,
+            first: QUERY_START,
+            second: GATE_START,
+            split: half,
+            width: half * 2,
+        },
+    )
+    .context("gather native query and gate rows")
 }
 
 fn select_rows<'a>(
     context: &'a Context,
+    module: &crate::kernels::cuda::driver::Module<'_>,
     input: &Buffer<'_>,
     rows: usize,
     first_row: usize,
-    row_bytes: usize,
 ) -> Result<Buffer<'a>> {
-    let input_row_bytes = QKV_ROWS
-        .checked_mul(2)
-        .context("native QKV row extent overflow")?;
-    let input_bytes = rows
-        .checked_mul(input_row_bytes)
-        .context("native QKV extent overflow")?;
-    let output_bytes = rows
-        .checked_mul(row_bytes)
-        .context("native projection slice extent overflow")?;
-    ensure!(
-        input.belongs_to(context) && input.len() == input_bytes,
-        "native projection slice input context or extent mismatch"
-    );
-    ensure!(
-        row_bytes.is_multiple_of(2)
-            && first_row
-                .checked_mul(2)
-                .and_then(|start| start.checked_add(row_bytes))
-                .is_some_and(|end| end <= input_row_bytes),
-        "native projection row slice exceeds QKV output"
-    );
-    let output = Buffer::new(context, output_bytes)?;
-    for row in 0..rows {
-        let source_offset = row
-            .checked_mul(input_row_bytes)
-            .and_then(|start| start.checked_add(first_row.checked_mul(2)?))
-            .context("native projection slice source offset overflow")?;
-        let destination_offset = row
-            .checked_mul(row_bytes)
-            .context("native projection slice destination offset overflow")?;
-        output.copy_from_at(destination_offset, input, source_offset, row_bytes)?;
-    }
-    Ok(output)
+    let width = KEY_VALUE_BYTES / 2;
+    gather_columns(
+        context,
+        module,
+        input,
+        rows,
+        &Columns {
+            input_stride: QKV_ROWS,
+            first: first_row,
+            second: 0,
+            split: width,
+            width,
+        },
+    )
+    .context("gather native projection rows")
 }
 
 #[cfg(test)]

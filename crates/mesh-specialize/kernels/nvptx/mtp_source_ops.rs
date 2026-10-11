@@ -181,3 +181,35 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
     unsafe { output.add(index as usize).write(encode_bf16(product)) };
 }
+
+/// Copies `rows` output rows of `width` BF16 values out of wider input rows.
+/// Output column `c` reads input column `first + c` when `c < split`, else
+/// `second + (c - split)`, so one launch can join two column ranges.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
+    input: *const u16,
+    output: *mut u16,
+    count: u32,
+    width: u32,
+    input_stride: u32,
+    first: u32,
+    second: u32,
+    split: u32,
+) {
+    let (block, thread) = block_and_thread();
+    let index = block * BLOCK_THREADS + thread;
+    if index >= count || width == 0 {
+        return;
+    }
+    let row = (index / width) as usize;
+    let column = index % width;
+    let source_column = if column < split {
+        first + column
+    } else {
+        second + (column - split)
+    };
+    let source = row * input_stride as usize + source_column as usize;
+    // SAFETY: The host checks that every source column of every row lies inside
+    // an input of `rows * input_stride` BF16 values; each lane owns one output.
+    unsafe { output.add(index as usize).write(*input.add(source)) };
+}
