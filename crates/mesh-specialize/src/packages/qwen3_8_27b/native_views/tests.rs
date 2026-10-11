@@ -69,16 +69,6 @@ fn rejects_wrong_parent_extent_and_missing_activation_divisor() {
 }
 
 #[test]
-fn convolution_transpose_preserves_signed_zero_bits() {
-    let bytes = [0, 0, 0, 128, 1, 0, 2, 128, 3, 0, 4, 128, 5, 0, 6, 128];
-    let kind = Transform::Conv { channels: 2 };
-    let out = transforms::forward(&kind, &bytes).unwrap();
-    assert_eq!(&out[..8], &[0, 0, 1, 0, 3, 0, 5, 0]);
-    assert_eq!(&out[8..], &[0, 128, 2, 128, 4, 128, 6, 128]);
-    transforms::verify_inverse(&kind, &bytes, &out).unwrap();
-}
-
-#[test]
 fn interleave_selects_both_code_and_scale_rows_without_overlaps() {
     let bytes = (0..16).collect::<Vec<u8>>();
     let kind = Transform::Rows {

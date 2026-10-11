@@ -143,7 +143,7 @@ fn recipe_bytes(raw_directory: &[u8]) -> Result<Vec<u8>> {
         "source_sha256": native_views::SOURCE_SHA256,
         "source_bytes": native_views::SOURCE_BYTES,
         "raw_directory_json": std::str::from_utf8(raw_directory)?,
-        "transform_contract": "copy; fused-row-split; conv-channel-tap; nvfp4-scale-inverse-v1",
+        "transform_contract": "copy; fused-row-split",
         "target": "text-only; no MTP; no synthetic KV scales",
     }))?)
 }
@@ -371,7 +371,7 @@ mod tests {
         let mut v = view(Transform::Copy);
         v.offset = u64::MAX;
         assert!(copy_view(&mut source, &v, &mut io::sink(), None).is_err());
-        let mut v = view(Transform::Conv { channels: 1 });
+        let mut v = view(Transform::Rows { row_bytes: 1, order: vec![0] });
         v.source_bytes = MAX_TRANSFORM_BYTES + 1;
         assert!(copy_view(&mut source, &v, &mut io::sink(), None).is_err());
     }

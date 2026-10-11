@@ -145,10 +145,10 @@ fn gdn(b: &mut Builder<'_>, source: &str, dest: &str) -> Result<()> {
     b.push(
         &format!("{d}.conv1d.weight"),
         DType::Bf16,
-        vec![10240, 1, 4],
+        vec![4, 10240],
         &conv.object,
         0..81920,
-        Transform::Conv { channels: 10240 },
+        Transform::Copy,
     )?;
     b.fp8(
         &[

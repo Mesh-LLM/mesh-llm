@@ -26,8 +26,8 @@ pub fn silu(value: f32) -> f32 {
 
 /// Run logical causal depthwise convolution and SiLU for a fixed width-four filter.
 ///
-/// `input` is time-major `[rows, channels]`, `weights` is channel-major
-/// `[channels, 4]`, and `history` is time-major `[3, channels]` from oldest to newest.
+/// `input` is time-major `[rows, channels]`, `weights` is NInfer's tap-major
+/// `[4, channels]`, and `history` is time-major `[3, channels]` from oldest to newest.
 /// The convolution accumulates independently in FP64, rounds once to BF16 before
 /// SiLU, and retains the final three raw BF16 input rows as the next state.
 pub fn run(
@@ -140,7 +140,7 @@ fn convolve_element(
             input[(joined_time - 3) * channels + channel]
         };
         let activation = f64::from(bf16_to_f32(input_bits));
-        let weight = f64::from(bf16_to_f32(weights[channel * 4 + tap]));
+        let weight = f64::from(bf16_to_f32(weights[tap * channels + channel]));
         let product = activation * weight;
         sum += product;
         absolute_sum += product.abs();
@@ -180,11 +180,11 @@ mod tests {
         let weights = [
             bf16(2.0),
             bf16(-1.0),
-            bf16(0.5),
-            bf16(3.0),
             bf16(-1.0),
             bf16(2.0),
             bf16(0.5),
+            bf16(0.5),
+            bf16(3.0),
             bf16(-3.0),
         ];
 
@@ -206,10 +206,12 @@ mod tests {
         );
 
         let reversed: Vec<_> = weights
-            .as_chunks::<4>()
+            .as_chunks::<2>()
             .0
             .iter()
-            .flat_map(|channel| channel.iter().rev().copied())
+            .rev()
+            .flatten()
+            .copied()
             .collect();
         assert_ne!(
             run(&input, &reversed, &history, 1, 2).unwrap().convolution,

@@ -93,8 +93,8 @@ fn fp32_add_rn(left: f32, right: f32) -> f32 {
 
 /// Fuse a causal four-tap BF16 convolution with BF16-rounded SiLU and state update.
 ///
-/// `input` and `output` are time-major `[rows, channels]`; `weight` is channel-major
-/// `[channels, 4]`; and `history` and `next_history` are time-major `[3, channels]`,
+/// `input` and `output` are time-major `[rows, channels]`; `weight` is NInfer's tap-major
+/// `[4, channels]`; and `history` and `next_history` are time-major `[3, channels]`,
 /// ordered oldest to newest. For each row and channel, this computes the four-tap
 /// convolution in ascending tap order with no bias, records its FP32 result, rounds
 /// once to BF16, decodes that rounded value, then applies the shared FP64-profile SiLU
@@ -105,7 +105,7 @@ fn fp32_add_rn(left: f32, right: f32) -> f32 {
 /// Launch a 1D grid with `ceil(rows * channels / 256)` blocks and `block = [256, 1, 1]`.
 /// `rows` must be 1..=2048 and `channels` 1..=32768. `input` and `output` must each
 /// cover `rows * channels` readable/writable BF16 values. `weight` must cover
-/// `channels * 4` readable BF16 values. `history` and `next_history` must each cover
+/// `4 * channels` readable BF16 values. `history` and `next_history` must each cover
 /// `3 * channels` readable/writable BF16 values. `conv_unrounded` and `silu_unrounded`
 /// must each cover `rows * channels` writable `f32` values. All input, state, and
 /// output pointers must be correctly aligned for their element types, mutually
@@ -147,8 +147,8 @@ pub unsafe extern "ptx-kernel" fn causal_conv4_bf16(
                 channels_usize,
             )
         };
-        // SAFETY: The weight matrix contains four BF16 taps for every channel.
-        let weight_value = unsafe { *weight.add(channel * 4 + tap) };
+        // SAFETY: The tap-major weight matrix holds four rows of `channels` BF16 taps.
+        let weight_value = unsafe { *weight.add(tap * channels_usize + channel) };
         let product = fp32_multiply_rn(decode_bf16(input_value), decode_bf16(weight_value));
         convolution = fp32_add_rn(convolution, product);
         tap += 1;

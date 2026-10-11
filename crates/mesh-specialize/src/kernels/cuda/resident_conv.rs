@@ -27,7 +27,7 @@ impl<'w, 'ctx> Convolution<'w, 'ctx> {
         let weight = owner.tensor(
             name,
             DType::Bf16,
-            &[channels as u64, 1, 4],
+            &[4, channels as u64],
             (channels * 8) as u64,
         )?;
         Ok(Self {

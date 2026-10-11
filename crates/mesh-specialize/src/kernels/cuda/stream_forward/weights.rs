@@ -276,7 +276,7 @@ fn bind_gdn(
         conv: owner.tensor(
             &format!("{attention}.conv1d.weight"),
             DType::Bf16,
-            &[u64::try_from(channels)?, 1, 4],
+            &[4, u64::try_from(channels)?],
             u64::try_from(channels * 8)?,
         )?,
         a_log,

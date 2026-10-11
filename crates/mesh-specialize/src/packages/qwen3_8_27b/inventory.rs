@@ -276,6 +276,9 @@ fn native_tensors() -> Result<HashMap<String, ExpectedTensor>> {
             tensor.dtype = DType::Fp8E4m3;
         } else if name.ends_with(".linear_attn.A_log") || name.ends_with(".linear_attn.dt_bias") {
             tensor.dtype = DType::F32;
+        } else if name.ends_with(".linear_attn.conv1d.weight") {
+            // NInfer keeps the depthwise taps tap-major.
+            tensor.shape = vec![4, 10_240];
         }
         tensor.length = storage_length(&tensor.dtype, &tensor.shape)?;
     }

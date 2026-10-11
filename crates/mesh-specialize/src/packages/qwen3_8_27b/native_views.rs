@@ -22,7 +22,6 @@ pub const LAYOUT: &str = "safetensors-row-major-v1"; // Historical row-major con
 pub(crate) enum Transform {
     Copy,
     Rows { row_bytes: usize, order: Vec<usize> },
-    Conv { channels: usize },
 }
 
 #[derive(Clone, Debug)]

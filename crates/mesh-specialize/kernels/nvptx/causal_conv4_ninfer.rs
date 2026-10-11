@@ -3,7 +3,7 @@
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d,
 // src/ops/kernel/causal_conv1d.cuh (causal_conv1d_prefill_pairs_kernel and
 // causal_conv1d_prefill_state_kernel).
-// Modification notice: Rust NVPTX port; reads this crate's channel-major `[channels, 4]`
+// Modification notice: Rust NVPTX port; reads NInfer's tap-major `[4, channels]`
 // BF16 weights and `[3, channels]` history; folds the state update into the last row's
 // threads instead of a second launch; computes SiLU as x / (1 + exp(-x)) with
 // `ex2.approx.f32` for the exponential.
@@ -142,23 +142,16 @@ pub unsafe extern "ptx-kernel" fn causal_conv4_ninfer_prefill(
     }
     let input = input.cast::<u32>();
     let history = history.cast::<u32>();
-    // Channel pair `pair` owns eight contiguous BF16 taps, read as four u32 words.
+    // Tap-major weights: tap `t` of channel pair `pair` is u32 word `t * pairs + pair`.
     let taps = weight.cast::<u32>();
     let mut accumulators = [0.0_f32; 2];
     let mut tap = 0;
     while tap < 4 {
         // SAFETY: The window position row + tap is below rows + 3.
         let x = unsafe { load_pair(input, history, row + tap, pair, pairs) };
-        // SAFETY: Channel 2*pair has taps at word (2*pair*4 + tap) / 2; read both channels.
-        let (w0, w1) = unsafe {
-            let first = *taps.add(pair * 4 + tap / 2);
-            let second = *taps.add(pair * 4 + 2 + tap / 2);
-            if tap % 2 == 0 {
-                (low(first), low(second))
-            } else {
-                (high(first), high(second))
-            }
-        };
+        // SAFETY: The tap-major weight matrix holds four rows of `pairs` u32 words.
+        let word = unsafe { *taps.add(tap * pairs + pair) };
+        let (w0, w1) = (low(word), high(word));
         accumulators[0] = fma_rn(w0, low(x), accumulators[0]);
         accumulators[1] = fma_rn(w1, high(x), accumulators[1]);
         tap += 1;

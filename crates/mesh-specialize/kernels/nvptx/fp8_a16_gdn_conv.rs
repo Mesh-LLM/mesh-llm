@@ -9,8 +9,7 @@
 // Modification notice: Rust NVPTX port with dynamic N/K (K % 256 == 0) and guarded
 // tail rows, reusing the `fp8_a16_decode.rs` mainloop. Differences from NInfer:
 // (1) Q/K/V and Z use separate weight/scale pointers rather than a concatenated matrix;
-// (2) the conv weight is this repository's channel-major `[channels, 4]` BF16 layout,
-// not NInfer's tap-major `[4, channels]`; (3) the three-row history is updated in place
+// (2) the conv weight is NInfer's tap-major `[4, channels]` BF16 layout; (3) the three-row history is updated in place
 // (each row is read and rewritten only by its owning lane), replacing NInfer's
 // snapshot-slot publish, and stores BF16 round-to-nearest projections, which is what
 // the separate path's BF16 QKV row held; (4) SiLU is the repository's shared FP64
@@ -43,7 +42,7 @@ fn mul_rn(left: f32, right: f32) -> f32 {
 
 /// One channel's convolution taps and its three history elements (stride `channels`).
 struct Channel {
-    /// Four BF16 taps, oldest first (`conv_weight + row * 4`).
+    /// First of four BF16 taps, oldest first, stride `channels` (`conv_weight + row`).
     taps: *const u16,
     /// Oldest history element (`history + row`).
     history: *mut u16,
@@ -55,7 +54,7 @@ impl Channel {
     /// SiLU, then the in-place history shift `(s1, s2, bf16(p))`. Returns BF16 output bits.
     ///
     /// # Safety
-    /// `taps` covers four readable BF16 values; `history`, `history + channels`, and
+    /// `taps + t * channels` is readable for taps `t` in 0..4; `history`, `history + channels`, and
     /// `history + 2 * channels` are readable and writable BF16 elements that this lane
     /// exclusively owns.
     #[inline(always)]
@@ -67,9 +66,9 @@ impl Channel {
                 self.history.add(self.channels).read(),
                 self.history.add(2 * self.channels).read(),
                 decode_bf16(*self.taps),
-                decode_bf16(*self.taps.add(1)),
-                decode_bf16(*self.taps.add(2)),
-                decode_bf16(*self.taps.add(3)),
+                decode_bf16(*self.taps.add(self.channels)),
+                decode_bf16(*self.taps.add(2 * self.channels)),
+                decode_bf16(*self.taps.add(3 * self.channels)),
             )
         };
         let mut conv = fma_rn(w0, decode_bf16(s0), 0.0);
@@ -101,7 +100,7 @@ impl Channel {
 /// nonzero `k`, and `k % 256 == 0`. `input` covers `k` readable BF16 values and is
 /// 16-byte aligned. `weight` covers `n * k` readable finite E4M3FN bytes, is 8-byte
 /// aligned, and stays unmodified during the launch. `weight_scale` covers `n` BF16
-/// values, `conv_weight` covers `n * 4` BF16 values (channel-major taps, oldest tap
+/// values, `conv_weight` covers `4 * n` BF16 values (tap-major `[4, n]`, oldest tap
 /// first). `history` covers `3 * n` readable and writable BF16 values laid out
 /// `[3][n]`, oldest row first; it is updated in place. `out` covers `n` writable BF16
 /// values. `out` and `history` are disjoint from every other pointer and from each
@@ -151,7 +150,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
                     z_out.add(row).write(bf16_rn(projected));
                 } else {
                     let channel = Channel {
-                        taps: conv_weight.add(row * 4),
+                        taps: conv_weight.add(row),
                         history: history.add(row),
                         channels: warp.n,
                     };

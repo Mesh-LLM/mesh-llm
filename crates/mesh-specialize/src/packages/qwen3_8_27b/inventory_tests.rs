@@ -195,6 +195,8 @@ fn native_directory() -> Directory {
         {
             object.dtype = DType::F32;
             object.length *= 2;
+        } else if object.name.ends_with(".linear_attn.conv1d.weight") {
+            object.shape = vec![4, 10_240];
         }
     }
     directory.objects.push(Object {

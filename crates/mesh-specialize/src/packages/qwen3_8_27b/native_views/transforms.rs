@@ -34,21 +34,6 @@ pub(super) fn forward(kind: &Transform, source: &[u8]) -> Result<Vec<u8>> {
             }
             Ok(out)
         }
-        Transform::Conv { channels } => {
-            ensure!(
-                channels.checked_mul(8) == Some(source.len()),
-                "invalid convolution extent"
-            );
-            let mut out = vec![0; source.len()];
-            for c in 0..*channels {
-                for tap in 0..4 {
-                    let from = (tap * channels + c) * 2;
-                    let to = (c * 4 + tap) * 2;
-                    out[to..to + 2].copy_from_slice(&source[from..from + 2]);
-                }
-            }
-            Ok(out)
-        }
     }
 }
 
@@ -68,18 +53,6 @@ pub(super) fn verify_inverse(kind: &Transform, source: &[u8], output: &[u8]) -> 
                 );
             }
             // Unselected parent rows remain in the source artifact and in other views.
-        }
-        Transform::Conv { channels } => {
-            ensure!(source.len() == output.len(), "inverse conv extent mismatch");
-            for index in 0..source.len() / 2 {
-                let tap = index / channels;
-                let channel = index % channels;
-                let index_out = (channel * 4 + tap) * 2;
-                ensure!(
-                    source[index * 2..index * 2 + 2] == output[index_out..index_out + 2],
-                    "inverse convolution mismatch"
-                );
-            }
         }
     }
     Ok(())
