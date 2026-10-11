@@ -59,3 +59,25 @@ acceptance can change.
 - `MESH_SPECIALIZE_MTP_DRAFT_PREFILL=batched`: report acceptance and tokens
   against serial; draft_prefill_seconds.
 - compute-sanitizer memcheck/racecheck/synccheck on both switches.
+
+## Serial-greedy check (2026-10-11, HEAD ef4e1c622)
+
+MTP4 output is not serial greedy at baseline, so the reference md5s
+b6696b46 / 2ccc9624 are speculative-path references, not serial ones.
+Compared with plain decode (SPEC=off, same prompt, 256 tokens):
+
+| Arm | pg19-512 first diff | story-128 first diff |
+| --- | --- | --- |
+| default record (pool) | token 118 | token 154 |
+| fused record | token 118 | token 196 |
+
+`verify_argmax_chain_equal` is true in every arm because it only compares the
+verify argmax chain with itself. The fused fold reproduces the live
+recurrence update (`fma.rn(decay, state, delta*k)`), so its later divergence
+is expected. The shared divergence at 118 must come from multi-row verify
+kernels rounding differently from single-row decode, which is a second cause.
+
+Consequence: the section-8 rule "speculative output equals serial greedy"
+fails at baseline. Fused record moves output closer to serial and should
+become the default once the remaining verify divergence is found. It is not
+an arithmetic regression to be gated.
