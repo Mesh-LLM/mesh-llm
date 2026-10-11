@@ -92,9 +92,9 @@ fn selected_qkv_views_retain_checked_parent_rows() {
         (13_312..14_336).collect::<Vec<_>>()
     );
     assert_eq!(selected.query_gate.source_rows[0], 0);
-    assert_eq!(selected.query_gate.source_rows[256], 7_168);
-    assert_eq!(selected.query_gate.source_rows[512], 256);
-    assert_eq!(selected.query_gate.source_rows[768], 7_424);
+    assert_eq!(selected.query_gate.source_rows[6_143], 6_143);
+    assert_eq!(selected.query_gate.source_rows[6_144], 7_168);
+    assert_eq!(selected.query_gate.source_rows[12_287], 13_311);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn inspected_artifact_mtp_bindings_resolve_with_source_plane_metadata() {
     let selected = plan(&observed_directory()).expect("inspected artifact MTP records resolve");
     assert_eq!(selected.fc.object_id, "weight/000725");
     assert_eq!(selected.query_gate.object_id, "weight/000176");
-    assert_eq!(selected.query_gate.source_rows[256], 7_168);
+    assert_eq!(selected.query_gate.source_rows[6_144], 7_168);
     assert_eq!(selected.mlp_gate.object_id, "weight/000177");
     assert_eq!(selected.mlp_up.source_rows[0], 17_408);
     assert_eq!(selected.proposal_head.object_id, "weight/001070");

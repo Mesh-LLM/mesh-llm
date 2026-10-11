@@ -5,7 +5,7 @@ mod planes;
 mod proposal;
 
 use self::{
-    binding::{MatrixSelection, interleave_query_gate, selected_rows},
+    binding::{MatrixSelection, query_then_gate, selected_rows},
     inventory::{
         Projections, select_norms as select_norm_views, validate_component_config,
         validate_mtp_inventory, validate_proposal_inventory,
@@ -169,7 +169,7 @@ fn select_projections(directory: &Directory) -> Result<Projections> {
     let query_gate = q8_view(
         query_rows.object,
         [12_288, 5_120],
-        interleave_query_gate(&query_rows, &gate_rows)?,
+        query_then_gate(&query_rows, &gate_rows)?,
     )?;
     let key_rows = selected_rows(
         directory,

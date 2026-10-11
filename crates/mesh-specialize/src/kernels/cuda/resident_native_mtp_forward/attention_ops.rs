@@ -27,7 +27,7 @@ pub(super) fn prepare<'a>(
     rows: usize,
     past: usize,
 ) -> Result<QueryKeyValue<'a>> {
-    let query_gate = interleave_query_gate(context, qkv, rows)?;
+    let query_gate = query_then_gate(context, qkv, rows)?;
     let key = select_rows(context, qkv, rows, KEY_START, KEY_VALUE_BYTES)?;
     let tables = model.rope.tables(past, rows)?;
     let cosine = upload_words(context, &tables.cos)?;
@@ -59,7 +59,7 @@ pub(super) fn prepare<'a>(
     })
 }
 
-fn interleave_query_gate<'a>(
+fn query_then_gate<'a>(
     context: &'a Context,
     qkv: &Buffer<'_>,
     rows: usize,
@@ -85,19 +85,15 @@ fn interleave_query_gate<'a>(
         let destination_row = row
             .checked_mul(QUERY_BYTES)
             .context("native Q/gate row offset overflow")?;
-        for head in 0..QUERY_HEADS {
-            let query_row = source_row
-                .checked_add((QUERY_START + head * HEAD_WIDTH) * 2)
-                .context("native query offset overflow")?;
-            let gate_row = source_row
-                .checked_add((GATE_START + head * HEAD_WIDTH) * 2)
-                .context("native gate offset overflow")?;
-            let output_head = destination_row
-                .checked_add(head * HEAD_WIDTH * 4)
-                .context("native interleaved head offset overflow")?;
-            output.copy_from_at(output_head, qkv, query_row, HEAD_WIDTH * 2)?;
-            output.copy_from_at(output_head + HEAD_WIDTH * 2, qkv, gate_row, HEAD_WIDTH * 2)?;
-        }
+        let half = QUERY_BYTES / 2;
+        let query_row = source_row
+            .checked_add(QUERY_START * 2)
+            .context("native query offset overflow")?;
+        let gate_row = source_row
+            .checked_add(GATE_START * 2)
+            .context("native gate offset overflow")?;
+        output.copy_from_at(destination_row, qkv, query_row, half)?;
+        output.copy_from_at(destination_row + half, qkv, gate_row, half)?;
     }
     Ok(output)
 }

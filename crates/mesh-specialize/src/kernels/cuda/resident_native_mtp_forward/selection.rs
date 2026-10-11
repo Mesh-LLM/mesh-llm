@@ -41,7 +41,7 @@ pub(super) fn validate_views(views: &NativeMtpViews) -> Result<()> {
             && views.key.object_id == views.value.object_id,
         "native MTP Q/K/gate/V views do not share their physical parent"
     );
-    validate_interleaved_q_gate(&views.query_gate, query, gate)?;
+    validate_query_then_gate(&views.query_gate, query, gate)?;
     let [gate_rows, up_rows] = logical_gate_up_rows();
     ensure!(
         views.mlp_gate.source_rows.iter().copied().eq(gate_rows)
@@ -120,28 +120,23 @@ fn validate_q8_parent(
     Ok(())
 }
 
-fn validate_interleaved_q_gate(
+fn validate_query_then_gate(
     view: &Q8MatrixView,
     query: std::ops::Range<usize>,
     gate: std::ops::Range<usize>,
 ) -> Result<()> {
     ensure!(
-        view.source_rows == interleaved_q_gate_rows(query, gate),
-        "native MTP interleaved Q/gate row mapping mismatch"
+        view.source_rows == query_then_gate_rows(query, gate),
+        "native MTP Q/gate row mapping mismatch"
     );
     Ok(())
 }
 
-pub(super) fn interleaved_q_gate_rows(
+pub(super) fn query_then_gate_rows(
     query: std::ops::Range<usize>,
     gate: std::ops::Range<usize>,
 ) -> Vec<usize> {
-    let mut expected = Vec::with_capacity(12_288);
-    for head in 0..QUERY_HEADS {
-        expected.extend(query.start + head * 256..query.start + (head + 1) * 256);
-        expected.extend(gate.start + head * 256..gate.start + (head + 1) * 256);
-    }
-    expected
+    query.chain(gate).collect()
 }
 
 #[cfg(test)]

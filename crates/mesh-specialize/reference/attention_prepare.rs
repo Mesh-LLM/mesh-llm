@@ -29,9 +29,8 @@ pub struct Prepared {
 
 /// Normalize each head independently, preserve optional Q gates, then apply RoPE.
 ///
-/// Input is row-major `[rows, heads, width * (with_gate ? 2 : 1)]`; for each
-/// head its first `width` values are Q/K and its next `width` values are the Q
-/// gate. `weight` is the shared zero-centered BF16 RMSNorm parameter. The
+/// Input is row-major `[rows, (with_gate ? 2 : 1) * heads * width]`: every
+/// Q/K head of a row, then every Q gate head (NInfer's fused projection order). `weight` is the shared zero-centered BF16 RMSNorm parameter. The
 /// compact cosine and sine tables contain `[rows, rotary_dim / 2]` BF16 values.
 pub fn run(
     input: &[u16],
@@ -256,8 +255,8 @@ fn normalize_head(
     epsilon: f32,
     prepared: &mut PreparedBuffers,
 ) -> Result<()> {
-    let input_width = shape.width * if shape.with_gate { 2 } else { 1 };
-    let input_start = (row * shape.heads + head) * input_width;
+    let row_width = shape.heads * shape.width * if shape.with_gate { 2 } else { 1 };
+    let input_start = row * row_width + head * shape.width;
     let head_values = &input[input_start..input_start + shape.width];
     let squares: f64 = head_values
         .iter()
@@ -285,7 +284,7 @@ fn normalize_head(
         prepared.normalized.push(rounded);
     }
     if shape.with_gate {
-        let gate_start = input_start + shape.width;
+        let gate_start = input_start + shape.heads * shape.width;
         prepared
             .gate
             .extend_from_slice(&input[gate_start..gate_start + shape.width]);
@@ -386,16 +385,16 @@ mod tests {
     }
 
     #[test]
-    fn q_gate_is_extracted_per_head_without_reordering() {
+    fn q_gate_follows_all_query_heads() {
         let shape = shape(1, 2, 2, 2, true);
         let (cos, sin) = zero_position_tables(1, 2);
         let input = [
             round_bf16(1.0),
             round_bf16(2.0),
-            round_bf16(11.0),
-            round_bf16(12.0),
             round_bf16(3.0),
             round_bf16(4.0),
+            round_bf16(11.0),
+            round_bf16(12.0),
             round_bf16(13.0),
             round_bf16(14.0),
         ];
@@ -408,14 +407,7 @@ mod tests {
             1.0,
         )
         .unwrap();
-        assert_eq!(
-            result.gate,
-            input[2..4]
-                .iter()
-                .chain(&input[6..8])
-                .copied()
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(result.gate, input[4..8]);
         assert_eq!(result.output.len(), 4);
         assert_eq!(result.normalized.len(), 4);
     }

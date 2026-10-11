@@ -78,13 +78,13 @@ pub(super) fn selected_rows<'a>(
     Ok(SelectedRows { object, rows })
 }
 
-pub(super) fn interleave_query_gate(
+pub(super) fn query_then_gate(
     query: &SelectedRows<'_>,
     gate: &SelectedRows<'_>,
 ) -> Result<Vec<usize>> {
     ensure!(
         query.rows.len() == 6_144 && gate.rows.len() == 6_144,
-        "native MTP Q/gate interleave shape mismatch"
+        "native MTP Q/gate shape mismatch"
     );
     ensure!(
         query.rows.start == 0 && gate.rows.start == 7_168,
@@ -93,12 +93,8 @@ pub(super) fn interleave_query_gate(
     let mut rows = Vec::new();
     rows.try_reserve_exact(12_288)
         .context("cannot reserve native MTP Q/gate row map")?;
-    for head in 0..24 {
-        let query_start = query.rows.start + head * 256;
-        let gate_start = gate.rows.start + head * 256;
-        rows.extend(query_start..query_start + 256);
-        rows.extend(gate_start..gate_start + 256);
-    }
+    rows.extend(query.rows.clone());
+    rows.extend(gate.rows.clone());
     ensure!(rows.len() == 12_288, "native MTP Q/gate row map mismatch");
     Ok(rows)
 }

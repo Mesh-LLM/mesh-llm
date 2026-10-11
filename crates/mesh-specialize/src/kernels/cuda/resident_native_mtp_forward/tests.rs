@@ -46,7 +46,7 @@ fn views() -> NativeMtpViews {
         "qkv",
         [12_288, 5_120],
         14_336,
-        selection::interleaved_q_gate_rows(query_rows, gate_rows),
+        selection::query_then_gate_rows(query_rows, gate_rows),
     );
     let mlp = q8("mlp", [17_408, 5_120], 34_816, (0..17_408).collect());
     let norm = |name: &str, elements| Bf16NormView {
@@ -132,22 +132,20 @@ fn saved_native_views_reject_swapped_gate_up_half_rows() {
 }
 
 #[test]
-fn q_gate_logical_rows_interleave_each_physical_head_pair() {
+fn q_gate_logical_rows_keep_all_query_rows_before_gate_rows() {
     let [query, _, gate, _] = selection::physical_qkv_rows();
-    let mapped = selection::interleaved_q_gate_rows(query, gate);
+    let mapped = selection::query_then_gate_rows(query, gate);
 
     assert_eq!(&mapped[..3], [0, 1, 2]);
-    assert_eq!(mapped[255], 255);
-    assert_eq!(mapped[256], 7_168);
-    assert_eq!(mapped[511], 7_423);
-    assert_eq!(mapped[512], 256);
-    assert_eq!(mapped[768], 7_424);
+    assert_eq!(mapped[6_143], 6_143);
+    assert_eq!(mapped[6_144], 7_168);
+    assert_eq!(mapped[12_287], 13_311);
 }
 
 #[test]
-fn saved_native_views_reject_wrong_qkv_gate_interleave_row() {
+fn saved_native_views_reject_wrong_qkv_gate_row() {
     let mut given = views();
-    given.query_gate.source_rows[256] = 256;
+    given.query_gate.source_rows[6_144] = 6_144;
 
     let when = selection::validate_views(&given);
 

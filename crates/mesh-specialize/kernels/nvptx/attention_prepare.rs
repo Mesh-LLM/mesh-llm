@@ -212,8 +212,9 @@ fn rounded_product(left: u16, right: u16) -> f32 {
 
 /// Normalize each Q head, preserve optional raw gates, and apply split-half RoPE.
 ///
-/// The BF16 `input` has shape `[rows, heads, width * (1 + with_gate)]`; each
-/// head contains Q followed by its optional gate. The shared `weight` has
+/// The BF16 `input` has shape `[rows, (1 + with_gate) * heads * width]`; each
+/// row holds all Q heads followed by the optional gate heads (NInfer's fused
+/// query/gate projection order). The shared `weight` has
 /// `width` BF16 elements. `cos` and `sin` contain `[rows, rotary_dim / 2]` BF16
 /// values, shared by all heads in each row. `normalized` records the rounded
 /// pre-RoPE values, `unrounded` records their FP32 values, and `output` contains
@@ -284,8 +285,12 @@ pub(super) unsafe fn prepare_body(
     let partials = partials_base();
     let width_usize = width as usize;
     let block_usize = block as usize;
-    let input_head_width = width_usize * (1 + with_gate as usize);
-    let input_start = block_usize * input_head_width;
+    // NInfer's fused projection emits every Q head of a row, then every gate head.
+    let heads_usize = heads as usize;
+    let row_width = heads_usize * width_usize * (1 + with_gate as usize);
+    let gate_offset = heads_usize * width_usize;
+    let input_start =
+        (block_usize / heads_usize) * row_width + (block_usize % heads_usize) * width_usize;
     let mut partial = 0.0_f32;
     let mut column = thread;
     while column < width {
@@ -326,8 +331,8 @@ pub(super) unsafe fn prepare_body(
         unsafe { normalized.add(output_index).write(normalized_bits) };
 
         if with_gate == 1 {
-            // SAFETY: The validated per-head input has a gate value after its Q channels.
-            let gate_bits = unsafe { *input.add(input_start + width_usize + column_usize) };
+            // SAFETY: The validated row holds this head's gate after all Q heads.
+            let gate_bits = unsafe { *input.add(input_start + gate_offset + column_usize) };
             // SAFETY: This CTA/thread owns the distinct compact gate output element.
             unsafe { gate.add(output_index).write(gate_bits) };
         }

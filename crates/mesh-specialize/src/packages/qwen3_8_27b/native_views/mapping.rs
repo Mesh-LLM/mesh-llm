@@ -196,7 +196,7 @@ fn attention(b: &mut Builder<'_>, source: &str, dest: &str) -> Result<()> {
         &format!("{d}.q_proj"),
         12288,
         5120,
-        true,
+        false,
     )?;
     for (from, to, n, k) in [
         ("key", "k_proj", 1024, 5120),
