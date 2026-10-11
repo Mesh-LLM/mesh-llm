@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Combined sweep after native layout](findings/ninfer-gap-summary-20261010.md#combined-sweep-after-native-layout-2026-10-10) | Measured 2026-10-10 with same-day NInfer: prefill -4% (106) / -21% (512) / -37% (2K) / -40% (8K), decode -18%, MTP4 -41% |
 | [Native attention Q/gate layout](findings/native-attention-qgate-layout-20261010.md) | Default since 2026-10-10: NInfer `[query rows | gate rows]` q_proj loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
 | [Native GDN convolution layout](findings/native-gdn-conv-layout-20261010.md) | Default since 2026-10-10: NInfer tap-major `[4, 10240]` conv weights loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
 | [FP8 A8 split-K prefill](findings/stream-prefill-fp8-splitk-20261010.md) | Opt-in since 2026-10-10 (`FP8_PREFILL_SPLITK=2..8`, default `off`): changes tokens and is 5.6% (2 splits) to 12% (4 splits) slower at pg19-512 |

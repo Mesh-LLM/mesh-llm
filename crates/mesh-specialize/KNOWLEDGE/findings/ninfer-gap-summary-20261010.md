@@ -109,3 +109,27 @@ arithmetic changes). Prefill now: story-128 ~3,380, pg19-512 ~8,372,
 wiki-2k ~9,503, pg19-8k ~8,666 tok/s. Not ported: Tiled256 activation scales
 (our TMA kernels already fetch row-major activation scales with one 2D box per
 two K tiles) and fused-parent grouped projection launches.
+
+## Combined sweep after native layout (2026-10-10)
+
+Same-day run on Carrack GPU0 at HEAD 0c2805006, which loads every NInfer
+tensor as a byte range (native M128x4 NVFP4 scales, tap-major GDN conv,
+`[query | gate]` q_proj). NInfer d44ab584 rerun the same evening
+([evidence](../evidence/combined-sweep-20261010/)).
+
+| Workload | Ours | NInfer | Gap |
+| --- | ---: | ---: | ---: |
+| Prefill story-128 (106 tokens) | 3,375 | 3,506-3,555 | -4% |
+| Prefill pg19-512 | 8,372 | 10,593-10,605 | -21% |
+| Prefill wiki-2k (2048 chunks) | 9,504-9,509 | 15,147-15,198 | -37% |
+| Prefill pg19-8k (2048 chunks) | 8,670-8,672 | 14,394-14,400 | -40% |
+| Decode, BF16 KV (story-128 / pg19-512) | 63.06 / 62.93 | 77.1 / 77.1 | -18% |
+| MTP4 pg19-512 | 115.8 (acc 0.545) | 196.9 (FP8 KV) | -41% |
+| MTP4 story-128 | 90.1 (acc 0.365) | 150.8 (FP8 KV) | -40% |
+
+Our tokens match the earlier references on every workload (chunk wiki-2k
+`eb383a56`, pg19-8k `dc620de6`). NInfer numbers match its 2026-10-04 run
+within 1%. The causes listed above still hold: MTP round cost (verify ~21 ms
+plus ~6.5 ms of synchronous draft work against NInfer's ~16 ms round),
+per-launch decode kernel gaps, and prefill kernels that remain ~1.6x slower
+per launch at 2K-8K chunks.
