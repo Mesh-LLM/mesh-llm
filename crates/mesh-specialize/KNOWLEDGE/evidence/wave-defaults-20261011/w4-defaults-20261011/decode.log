@@ -1,0 +1,6 @@
+def pg19-512 exit=0 [{"d":65.2541776210081,"c":null,"a":null}]
+def story-128 exit=0 [{"d":65.36846223419609,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w4-defaults-20261011/decode
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3347186, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

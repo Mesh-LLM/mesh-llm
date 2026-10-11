@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "MESH_SPECIALIZE_KV_DTYPE=fp8 is implemented only by the eager stream forward; the native MTP forward requires bf16",
+  "harness_elapsed_seconds": 61.340565615,
+  "ptx_sha256": "2d15d890329522110728895ff2dfa5070e2e2f886306786224d542029d88e3a8"
+}

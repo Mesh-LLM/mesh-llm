@@ -1,0 +1,8 @@
+base-pg19-512 0
+ldm-pg19-512 0
+ldms-pg19-512 0
+mxf8-pg19-512 0
+base-story-128 0
+ldm-story-128 0
+ldms-story-128 0
+mxf8-story-128 0

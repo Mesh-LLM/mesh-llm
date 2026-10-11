@@ -1,0 +1,10 @@
+base pg19-512 exit=0 [{"d":63.86261029781863,"c":null,"a":null}]
+base story-128 exit=0 [{"d":63.83286926712212,"c":null,"a":null}]
+v2 pg19-512 exit=0 [{"d":60.910442631896636,"c":null,"a":null}]
+v2 story-128 exit=0 [{"d":61.06667709567369,"c":null,"a":null}]
+legnorm pg19-512 exit=0 [{"d":62.92773277077612,"c":null,"a":null}]
+legnorm story-128 exit=0 [{"d":63.06496231770935,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w1-ab-20261011/decode
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3080801, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

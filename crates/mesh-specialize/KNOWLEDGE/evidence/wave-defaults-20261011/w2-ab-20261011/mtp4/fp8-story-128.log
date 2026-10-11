@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w2-ab-20261011/mtp4/fp8-story-128.json"
+}
+error: model benchmark failed; inspect saved report
