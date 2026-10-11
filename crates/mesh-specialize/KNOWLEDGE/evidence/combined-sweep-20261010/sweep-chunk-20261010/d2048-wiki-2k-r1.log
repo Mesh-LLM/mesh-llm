@@ -1,0 +1,6 @@
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/sweep-chunk-20261010/d2048-wiki-2k-r1.json",
+  "partition_check_passed": true,
+  "partition_check_status": "completed"
+}

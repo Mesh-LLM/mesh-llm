@@ -1,0 +1,16 @@
+{
+  "completed_ids": [
+    "warmup",
+    "story-128-r1",
+    "pg19-512-r1",
+    "wiki-2k-r1",
+    "pg19-8k-r1",
+    "wiki-32k-r1",
+    "wiki-32k-r2",
+    "pg19-8k-r2",
+    "wiki-2k-r2",
+    "pg19-512-r2",
+    "story-128-r2"
+  ],
+  "elapsed_ms": 45217.486555999996
+}
