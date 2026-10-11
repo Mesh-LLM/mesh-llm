@@ -151,3 +151,33 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul(
     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
     unsafe { output.add(index).write(encode_bf16(product)) };
 }
+
+/// SiLU(gate) * up over the fused `[gate | up]` rows of the MLP gate/up
+/// projection, so the host does not split the rows with per-row copies.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
+    combined: *const u16,
+    output: *mut u16,
+    count: u32,
+    width: u32,
+) {
+    let (block, thread) = block_and_thread();
+    let index = block * BLOCK_THREADS + thread;
+    if index >= count || width == 0 {
+        return;
+    }
+    let row = (index / width) as usize;
+    let column = (index % width) as usize;
+    let gate_index = row * 2 * width as usize + column;
+    // SAFETY: The host passes `count / width` fused rows of `2 * width` BF16
+    // values, so both the gate and the up element of this guarded index exist.
+    let (gate_value, up_value) = unsafe {
+        (
+            decode_bf16(*combined.add(gate_index)),
+            decode_bf16(*combined.add(gate_index + width as usize)),
+        )
+    };
+    let product = multiply_rn(source_silu(gate_value), up_value);
+    // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+    unsafe { output.add(index as usize).write(encode_bf16(product)) };
+}

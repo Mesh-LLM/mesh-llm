@@ -22,8 +22,12 @@ pub(super) fn run<'a>(
         kind: ProjectionKind::MlpGateUp,
         tokens: rows,
     })?;
-    let (gate, up) = split_gate_up(context, &gate_up, rows)?;
-    let activation = super::super::activation::silu_mul(context, module, &gate, &up)?;
+    let activation = if paired_activation()? {
+        super::super::activation::silu_mul_paired(context, module, &gate_up, rows, INTERMEDIATE)?
+    } else {
+        let (gate, up) = split_gate_up(context, &gate_up, rows)?;
+        super::super::activation::silu_mul(context, module, &gate, &up)?
+    };
     let down = native_mtp_q8_projection::project_resident_q8_device(DeviceProjectionRequest {
         context,
         module,
@@ -35,6 +39,22 @@ pub(super) fn run<'a>(
     })?;
     let residual = residual_add(context, module, &attention_output.residual, &down)?;
     model.final_norm.run(context, module, &residual, rows)
+}
+
+const PAIRED_ENV: &str = "MESH_SPECIALIZE_MTP_PAIRED_SILU";
+
+/// `on` (default) reads the fused gate/up rows directly; `off` restores the
+/// per-row split copies. Both run the same per-element arithmetic.
+fn paired_activation() -> Result<bool> {
+    parse_paired(std::env::var(PAIRED_ENV).ok().as_deref())
+}
+
+fn parse_paired(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => anyhow::bail!("{PAIRED_ENV} must be on or off, found {other}"),
+    }
 }
 
 fn split_gate_up<'a>(
@@ -75,4 +95,17 @@ fn split_gate_up<'a>(
         )?;
     }
     Ok((gate, up))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_paired;
+
+    #[test]
+    fn paired_activation_defaults_on_and_rejects_other_values() {
+        assert!(parse_paired(None).unwrap());
+        assert!(parse_paired(Some("on")).unwrap());
+        assert!(!parse_paired(Some("off")).unwrap());
+        assert!(parse_paired(Some("yes")).is_err());
+    }
 }

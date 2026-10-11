@@ -101,6 +101,7 @@ pub(super) fn functions(module: &Module<'_>) -> Result<()> {
         "native_mtp_q4_head_gemv",
         "native_mtp_attention_gate",
         "native_mtp_silu_mul",
+        "native_mtp_silu_mul_paired",
         "fp8_quantize_bf16",
         "fp8_linear_exact",
         "fp8_linear_exact4",

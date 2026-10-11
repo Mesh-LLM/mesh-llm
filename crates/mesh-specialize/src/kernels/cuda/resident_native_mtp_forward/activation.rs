@@ -77,3 +77,57 @@ pub(super) fn silu_mul<'a>(
 ) -> Result<Buffer<'a>> {
     run(context, module, "native_mtp_silu_mul", gate, up)
 }
+
+/// SiLU(gate) * up straight from the fused `[gate | up]` projection rows.
+pub(super) fn silu_mul_paired<'a>(
+    context: &'a Context,
+    module: &Module<'_>,
+    combined: &Buffer<'_>,
+    rows: usize,
+    width: usize,
+) -> Result<Buffer<'a>> {
+    let count = rows
+        .checked_mul(width)
+        .context("native MTP paired activation count overflow")?;
+    ensure!(
+        module.belongs_to(context)
+            && combined.belongs_to(context)
+            && (1..=67_108_864).contains(&count)
+            && width > 0
+            && combined.len() == count * 4,
+        "native MTP paired activation inputs have wrong context or extents"
+    );
+    let output = Buffer::new(context, count * 2)?;
+    let mut pointers = [combined.pointer(), output.pointer()];
+    let mut count_arg = u32::try_from(count).context("native MTP activation count exceeds u32")?;
+    let mut width_arg = u32::try_from(width).context("native MTP activation width exceeds u32")?;
+    let mut arguments = pointers
+        .iter_mut()
+        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+        .collect::<Vec<_>>();
+    arguments.push(std::ptr::from_mut(&mut count_arg).cast::<c_void>());
+    arguments.push(std::ptr::from_mut(&mut width_arg).cast::<c_void>());
+    // SAFETY: `native_mtp_silu_mul_paired` takes one fused BF16 input of
+    // `rows * 2 * width`, one BF16 output of `rows * width`, count and width;
+    // both buffers stay live through the stream-ordered launch and drain.
+    let launch = unsafe {
+        module.function("native_mtp_silu_mul_paired")?.launch(
+            [count_arg.div_ceil(256), 1, 1],
+            [256, 1, 1],
+            0,
+            &mut arguments,
+        )
+    };
+    let drain = if launch.is_ok() {
+        context.synchronize_unless_pooled()
+    } else {
+        context.synchronize()
+    };
+    if let Err(error) = launch {
+        return Err(error.context(format!(
+            "native MTP paired activation launch failed; synchronized drain: {drain:?}"
+        )));
+    }
+    drain.context("native MTP paired activation synchronized drain failed")?;
+    Ok(output)
+}
