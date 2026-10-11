@@ -155,7 +155,7 @@ impl<'w, 'ctx> Preparation<'w, 'ctx> {
                 )),
             };
         }
-        context.synchronize()?;
+        context.synchronize_unless_pooled()?;
         drop(normalized);
         drop(unrounded);
         Ok(Output { values, gate })

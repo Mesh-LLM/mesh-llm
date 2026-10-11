@@ -130,7 +130,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
                 &mut args,
             )?;
         }
-        context.synchronize()?;
+        context.synchronize_unless_pooled()?;
         drop(ids);
         drop(residual);
         drop(unrounded);
@@ -185,7 +185,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
                 &mut args,
             )?;
         }
-        context.synchronize()?;
+        context.synchronize_unless_pooled()?;
         drop(unrounded);
         Ok(Normalized {
             residual: sum,
@@ -255,6 +255,6 @@ pub(in crate::kernels::cuda) fn residual_add<'a>(
             &mut args,
         )?;
     }
-    context.synchronize()?;
+    context.synchronize_unless_pooled()?;
     Ok(output)
 }

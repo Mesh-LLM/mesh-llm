@@ -146,7 +146,7 @@ pub(super) fn run<'a>(
             error,
         ));
     }
-    context.synchronize()?;
+    context.synchronize_unless_pooled()?;
     if profile.is_audit() {
         super::attention_audit::compare(
             context,

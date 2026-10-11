@@ -89,7 +89,11 @@ pub(super) fn run(
         // SAFETY: Four disjoint aligned full-shape planes and live u32 token storage
         // match the C4/T1 or C8/T5 ABI. Buffers remain live through synchronization.
         let launch = unsafe { function.launch([320, 1, 1], [256, 1, 1], 0, &mut arguments) };
-        let drain = context.synchronize();
+        let drain = if launch.is_ok() {
+            context.synchronize_unless_pooled()
+        } else {
+            context.synchronize()
+        };
         if let Err(error) = launch {
             return Err(error.context(format!("FC launch failed; synchronized drain: {drain:?}")));
         }
@@ -188,7 +192,11 @@ pub(super) fn run_bound(request: BoundRequest<'_, '_, '_>) -> Result<BoundOutput
         // complete packed planes, this module owns the candidate ABI, and all
         // referenced device buffers and host argument storage live through drain.
         let launch = unsafe { function.launch([320, 1, 1], [256, 1, 1], 0, &mut arguments) };
-        let drain = request.context.synchronize();
+        let drain = if launch.is_ok() {
+            request.context.synchronize_unless_pooled()
+        } else {
+            request.context.synchronize()
+        };
         if let Err(error) = launch {
             return Err(error.context(format!(
                 "resident FC launch failed; synchronized drain: {drain:?}"
@@ -257,7 +265,11 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     // SAFETY: The verified complete FC planes, exact device input/output extents,
     // and scalar token count match the C4/C8 ABI and remain live through drain.
     let launch = unsafe { function.launch([320, 1, 1], [256, 1, 1], 0, &mut arguments) };
-    let drain = request.context.synchronize();
+    let drain = if launch.is_ok() {
+        request.context.synchronize_unless_pooled()
+    } else {
+        request.context.synchronize()
+    };
     if let Err(error) = launch {
         return Err(error.context(format!(
             "resident FC launch failed; synchronized drain: {drain:?}"

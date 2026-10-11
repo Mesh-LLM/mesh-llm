@@ -1,5 +1,7 @@
 //! CUDA Driver API ownership for the specialized runtime.
 
+#[path = "driver_pool.rs"]
+mod driver_pool;
 #[path = "driver_graph.rs"]
 pub(super) mod graph;
 
@@ -10,6 +12,8 @@ use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::ptr;
 use std::rc::Rc;
+
+use driver_pool::{DevicePool, check_transfer_range, checked_device_pointer_offset};
 type CuResult = c_int;
 type CuDevice = c_int;
 type CuDevicePtr = u64;
@@ -336,6 +340,7 @@ pub(super) struct Context {
     api: Api,
     raw: CuContext,
     info: DeviceInfo,
+    pool: DevicePool,
     // CUDA contexts are current-thread state; never move or share this wrapper across threads.
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -394,6 +399,7 @@ impl Context {
                 api,
                 raw,
                 info,
+                pool: DevicePool::from_env(),
                 _thread_bound: PhantomData,
             })
         }
@@ -431,6 +437,17 @@ impl Context {
 }
 impl Drop for Context {
     fn drop(&mut self) {
+        let parked = self.pool.drain();
+        if !parked.is_empty() {
+            if let Ok(_current_context) = self.activate() {
+                for pointer in parked {
+                    // SAFETY: Each parked pointer is a live allocation owned only by this pool.
+                    report_cleanup_error("cuMemFree_v2", unsafe {
+                        (self.api.cu_mem_free_v2)(pointer)
+                    });
+                }
+            }
+        }
         // SAFETY: This wrapper uniquely owns `raw`, is thread-bound, and `api` still owns libcuda.
         let result = unsafe { (self.api.cu_ctx_destroy_v2)(self.raw) };
         report_cleanup_error("cuCtxDestroy_v2", result);
@@ -449,6 +466,14 @@ impl<'ctx> Buffer<'ctx> {
         graph::ensure_driver_operation_allowed("allocate device memory")?;
         if bytes == 0 {
             bail!("CUDA buffer allocation size must be greater than zero");
+        }
+        if let Some(pointer) = context.pool.take(bytes) {
+            return Ok(Self {
+                context,
+                pointer,
+                bytes,
+                _thread_bound: PhantomData,
+            });
         }
         let _current_context = context.activate()?;
         let mut pointer = 0;
@@ -563,6 +588,9 @@ impl<'ctx> Buffer<'ctx> {
 }
 impl Drop for Buffer<'_> {
     fn drop(&mut self) {
+        if self.context.pool.park(self.bytes, self.pointer) {
+            return;
+        }
         match self.context.activate() {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the allocation and its context is current.
@@ -576,34 +604,6 @@ impl Drop for Buffer<'_> {
     }
 }
 
-fn check_transfer_range(
-    allocation_bytes: usize,
-    offset: usize,
-    transfer_bytes: usize,
-    operation: &str,
-) -> Result<usize> {
-    let end = offset.checked_add(transfer_bytes).ok_or_else(|| {
-        anyhow!("CUDA {operation} offset {offset} plus length {transfer_bytes} overflows usize")
-    })?;
-    if offset > allocation_bytes || end > allocation_bytes {
-        return Err(anyhow!(
-            "CUDA {operation} range offset {offset} length {transfer_bytes} exceeds allocation size {allocation_bytes}"
-        ));
-    }
-    Ok(end)
-}
-
-fn checked_device_pointer_offset(
-    pointer: CuDevicePtr,
-    offset: usize,
-    operation: &str,
-) -> Result<CuDevicePtr> {
-    let offset = u64::try_from(offset)
-        .map_err(|_| anyhow!("CUDA {operation} offset exceeds the device pointer range"))?;
-    pointer
-        .checked_add(offset)
-        .ok_or_else(|| anyhow!("CUDA {operation} device pointer plus offset overflows u64"))
-}
 /// A loaded PTX module that unloads before its borrowed context can be dropped.
 pub(super) struct Module<'ctx> {
     context: &'ctx Context,

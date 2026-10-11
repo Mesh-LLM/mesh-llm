@@ -40,7 +40,11 @@ pub(super) fn run<'a>(
             &mut arguments,
         )
     };
-    let drain = context.synchronize();
+    let drain = if launch.is_ok() {
+        context.synchronize_unless_pooled()
+    } else {
+        context.synchronize()
+    };
     if let Err(error) = launch {
         return Err(error.context(format!(
             "native MTP activation launch failed; synchronized drain: {drain:?}"

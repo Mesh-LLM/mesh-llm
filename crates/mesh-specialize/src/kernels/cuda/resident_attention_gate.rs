@@ -96,7 +96,7 @@ fn launch_and_sync(
         return Err(synchronize_after_failed_launch(context, error));
     }
     context
-        .synchronize()
+        .synchronize_unless_pooled()
         .context("synchronize attention_gate_bf16")
 }
 

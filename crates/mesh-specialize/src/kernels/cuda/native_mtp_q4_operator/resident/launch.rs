@@ -146,7 +146,7 @@ pub(super) fn run_bound(request: BoundInput<'_, '_>) -> Result<BoundOutput> {
             "native Q4 bound GEMV launch failed; drain: {drain:?}"
         )));
     }
-    context.synchronize()?;
+    context.synchronize_unless_pooled()?;
 
     let mut raw_output = vec![0; raw_bytes];
     output_f32.download(&mut raw_output)?;
@@ -276,7 +276,11 @@ pub(in crate::kernels::cuda) fn run_device_input<'run, 'ctx>(
             &mut arguments,
         )
     };
-    let drain = request.context.synchronize();
+    let drain = if launch.is_ok() {
+        request.context.synchronize_unless_pooled()
+    } else {
+        request.context.synchronize()
+    };
     if let Err(error) = launch {
         return Err(error.context(format!(
             "native Q4 device GEMV launch failed; synchronized drain: {drain:?}"
