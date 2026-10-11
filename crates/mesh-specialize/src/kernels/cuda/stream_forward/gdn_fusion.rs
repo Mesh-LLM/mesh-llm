@@ -34,8 +34,12 @@ impl Enqueue<'_, '_, '_, '_> {
         shapes: &Shapes,
     ) -> Result<bool> {
         let (width, heads) = (shapes.hidden, shapes.gdn_value_heads);
-        let aligned16 = [s.hidden, w.norm, w.a, w.b].iter().all(|p| p.is_multiple_of(16));
-        let aligned4 = [s.gdn.norm.out, w.a_log, w.dt_bias].iter().all(|p| p.is_multiple_of(4));
+        let aligned16 = [s.hidden, w.norm, w.a, w.b]
+            .iter()
+            .all(|p| p.is_multiple_of(16));
+        let aligned4 = [s.gdn.norm.out, w.a_log, w.dt_bias]
+            .iter()
+            .all(|p| p.is_multiple_of(4));
         let fits = width.is_multiple_of(8)
             && width.div_ceil(2).div_ceil(heads) <= NORM_GATING_THREADS as usize;
         if !(aligned16 && aligned4 && fits) {
@@ -79,8 +83,10 @@ impl Enqueue<'_, '_, '_, '_> {
                 .iter()
                 .all(|p| p.is_multiple_of(2));
         // Two rows per warp must not straddle separate matrices.
-        if !matches!((q.arithmetic, z.arithmetic), (Arithmetic::Fp8, Arithmetic::Fp8))
-            || q.width != z.width
+        if !matches!(
+            (q.arithmetic, z.arithmetic),
+            (Arithmetic::Fp8, Arithmetic::Fp8)
+        ) || q.width != z.width
             || !q.channels.is_multiple_of(2)
             || !aligned
         {
@@ -194,8 +200,16 @@ mod tests {
                 assert!(disjoint(&plan, name, "hidden"), "{name}");
             }
             assert_eq!(step("gdn.conv.values"), step("gdn.qkv.values"));
-            for other in ["gdn.norm.out", "gdn.z.codes", "gdn.z.scales", "gdn.z.values"] {
-                assert!(disjoint(&plan, "gdn.conv.values", other), "{other} at {rows}");
+            for other in [
+                "gdn.norm.out",
+                "gdn.z.codes",
+                "gdn.z.scales",
+                "gdn.z.values",
+            ] {
+                assert!(
+                    disjoint(&plan, "gdn.conv.values", other),
+                    "{other} at {rows}"
+                );
             }
             assert_eq!(step("gdn.z.values"), step("gdn.qkv.values"));
             let qkv_step = step("gdn.qkv.values");

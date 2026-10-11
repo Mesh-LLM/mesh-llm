@@ -16,7 +16,8 @@
 // stable SiLU converted once to FP32, not `x / (1 + expf(-x))`; (5) a single token with
 // every column valid, so no valid-column masking.
 use super::fp8_a16_decode::{
-    bf16_rn, chain_total, fma_rn, load_scale, mainloop, warp_reduce_sum, warp_rows,
+    bf16_rn, chain_total, fma_rn, lane0_load_nc_u16, lane0_load_u16, load_scale, mainloop,
+    mainloop_v2, warp_reduce_pair, warp_reduce_sum, warp_rows,
 };
 
 #[inline(always)]
@@ -155,6 +156,169 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
                         channels: warp.n,
                     };
                     out.add(row).write(channel.convolve(projected));
+                }
+            }
+        }
+    }
+}
+
+/// Convolution operands of one row, loaded by lane 0 ahead of the mainloop.
+struct ConvOperands {
+    history: [u32; 3],
+    taps: [u32; 4],
+}
+
+/// Load the operands for `Channel::convolve`; the other lanes and Z rows load nothing.
+///
+/// # Safety
+/// For QKV rows, `taps + t * channels` and `history + t * channels` are readable and
+/// this lane exclusively owns the history elements.
+#[inline(always)]
+unsafe fn preload_conv(
+    lane: usize,
+    taps: *const u16,
+    history: *const u16,
+    channels: usize,
+) -> ConvOperands {
+    // SAFETY: Per the function contract.
+    unsafe {
+        ConvOperands {
+            history: [
+                lane0_load_u16(lane, history),
+                lane0_load_u16(lane, history.wrapping_add(channels)),
+                lane0_load_u16(lane, history.wrapping_add(2 * channels)),
+            ],
+            taps: [
+                lane0_load_nc_u16(lane, taps),
+                lane0_load_nc_u16(lane, taps.wrapping_add(channels)),
+                lane0_load_nc_u16(lane, taps.wrapping_add(2 * channels)),
+                lane0_load_nc_u16(lane, taps.wrapping_add(3 * channels)),
+            ],
+        }
+    }
+}
+
+#[inline(always)]
+fn bits_to_f32(bits: u32) -> f32 {
+    f32::from_bits(bits << 16)
+}
+
+/// `Channel::convolve` over preloaded operands: same FMA chain, SiLU and history shift.
+///
+/// # Safety
+/// Lane 0 exclusively owns the three history elements at `history`, `history + channels`
+/// and `history + 2 * channels`.
+#[inline(always)]
+unsafe fn convolve_preloaded(
+    operands: &ConvOperands,
+    history: *mut u16,
+    channels: usize,
+    projected: f32,
+) -> u16 {
+    let mut conv = fma_rn(
+        bits_to_f32(operands.taps[0]),
+        bits_to_f32(operands.history[0]),
+        0.0,
+    );
+    conv = fma_rn(
+        bits_to_f32(operands.taps[1]),
+        bits_to_f32(operands.history[1]),
+        conv,
+    );
+    conv = fma_rn(
+        bits_to_f32(operands.taps[2]),
+        bits_to_f32(operands.history[2]),
+        conv,
+    );
+    conv = fma_rn(bits_to_f32(operands.taps[3]), projected, conv);
+    // SAFETY: Per the function contract.
+    unsafe {
+        history.write(operands.history[1] as u16);
+        history.add(channels).write(operands.history[2] as u16);
+        history.add(2 * channels).write(bf16_rn(projected));
+    }
+    bf16_rn(super::silu::silu(conv))
+}
+
+/// `MESH_SPECIALIZE_DECODE_CODEGEN=v2` form of `fp8_a16_gdn_conv_decode`.
+///
+/// Identical arithmetic: same mainloop order, reduction levels, `total * scale`
+/// product, convolution FMA chain, FP64 SiLU and history shift. Code generation only:
+/// streaming weight loads batched four phases deep, row scales, convolution taps and
+/// history issued by lane 0 before the mainloop (the epilogue previously waited on
+/// 8 serialized dependent global loads per row), and interleaved shuffles for the two
+/// row reductions.
+///
+/// # Safety
+/// Same contract as `fp8_a16_gdn_conv_decode`, and additionally `input`, the weight
+/// scales and `conv_weight` are not written during the launch.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode_v2(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    conv_weight: *const u16,
+    history: *mut u16,
+    out: *mut u16,
+    z_weight: *const u8,
+    z_scale: *const u16,
+    z_out: *mut u16,
+    n: u32,
+    k: u32,
+    z_rows: u32,
+) {
+    let Some(mut warp) = warp_rows(n + z_rows) else {
+        return;
+    };
+    let qkv_rows = n as usize;
+    let is_z = warp.rows[0] >= qkv_rows;
+    let (weight, weight_scale) = if is_z {
+        warp.rows = warp.rows.map(|row| row - qkv_rows);
+        warp.n = z_rows as usize;
+        (z_weight, z_scale)
+    } else {
+        warp.n = qkv_rows;
+        (weight, weight_scale)
+    };
+    let last = warp.n - 1;
+    let loads = warp.rows.map(|row| row.min(last));
+    let lanes = warp.rows.map(|row| if row < warp.n { warp.lane } else { 1 });
+    let conv_lanes = lanes.map(|lane| if is_z { 1 } else { lane });
+    // SAFETY: Rows below N are in range; only lane 0 dereferences, only QKV rows read
+    // convolution operands, and that lane exclusively owns its history elements.
+    let (scales, operands) = unsafe {
+        (
+            [0, 1].map(|i| lane0_load_nc_u16(lanes[i], weight_scale.add(loads[i]))),
+            [0, 1].map(|i| {
+                preload_conv(
+                    conv_lanes[i],
+                    conv_weight.wrapping_add(loads[i]),
+                    history.wrapping_add(loads[i]),
+                    warp.n,
+                )
+            }),
+        )
+    };
+    // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
+    let acc = unsafe { mainloop_v2(input, weight, &warp, k) };
+    let (total0, total1) = warp_reduce_pair(chain_total(acc[0]), chain_total(acc[1]));
+    if warp.lane == 0 {
+        for (index, total) in [total0, total1].into_iter().enumerate() {
+            let row = warp.rows[index];
+            if row < warp.n {
+                let projected = mul_rn(total, bits_to_f32(scales[index]));
+                // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
+                unsafe {
+                    if is_z {
+                        z_out.add(row).write(bf16_rn(projected));
+                    } else {
+                        out.add(row).write(convolve_preloaded(
+                            &operands[index],
+                            history.add(row),
+                            warp.n,
+                            projected,
+                        ));
+                    }
                 }
             }
         }

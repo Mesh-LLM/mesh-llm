@@ -37,7 +37,7 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     fine: Option<[Function<'m, 'ctx>; 2]>,
 }
 
-const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
+pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
 const FINE_KEYS: usize = 16;
 const FINE_KERNELS: [&str; 2] = [
     "attention_split_fine_bf16",
@@ -45,7 +45,7 @@ const FINE_KERNELS: [&str; 2] = [
 ];
 
 /// `true` for `fine`, `false` for `split` or unset.
-fn fine_requested(value: Option<&str>) -> Result<bool> {
+pub(super) fn fine_requested(value: Option<&str>) -> Result<bool> {
     match value {
         Some("split") => Ok(false),
         None | Some("fine") => Ok(true),
@@ -54,7 +54,7 @@ fn fine_requested(value: Option<&str>) -> Result<bool> {
 }
 
 /// Verify split count under `fine`: one 16-key tile per split, at most 85.
-fn fine_slots(capacity: usize) -> usize {
+pub(super) fn fine_slots(capacity: usize) -> usize {
     capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS)
 }
 

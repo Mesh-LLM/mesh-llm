@@ -11,7 +11,8 @@
 use core::arch::asm;
 
 use super::fp8_a16_decode::{
-    bf16_rn, chain_total, fma_rn, load_scale, mainloop, warp_reduce_sum, warp_rows,
+    bf16_rn, chain_total, fma_rn, lane0_load_nc_u16, lane0_load_u16, load_scale, mainloop,
+    mainloop_v2, warp_reduce_pair, warp_reduce_sum, warp_rows,
 };
 
 #[inline(always)]
@@ -72,6 +73,73 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode(
                 let scale = load_scale(weight_scale.add(row));
                 let sum = fma_rn(total, scale, load_bf16(residual.add(row)));
                 out.add(row).write(bf16_rn(sum));
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn bf16_bits_to_f32(bits: u32) -> f32 {
+    f32::from_bits(bits << 16)
+}
+
+/// `MESH_SPECIALIZE_DECODE_CODEGEN=v2` form of `fp8_a16_linear_add_decode`.
+///
+/// Same arithmetic and reduction order. Differences are code generation only: the
+/// mainloop issues four phases of streaming loads (`ld.global.nc.L1::no_allocate`
+/// weights, `ld.global.nc` activations) before their FMAs; both rows' scales and
+/// residuals are loaded by lane 0 ahead of the mainloop so the epilogue never waits
+/// on a dependent global load; and the two row reductions interleave their shuffles.
+///
+/// # Safety
+/// Same contract as `fp8_a16_linear_add_decode`, and additionally `input` and
+/// `weight_scale` are not written during the launch.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_v2(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    k: u32,
+) {
+    let Some(warp) = warp_rows(n) else {
+        return;
+    };
+    let last = warp.n - 1;
+    let rows = warp.rows.map(|row| row.min(last));
+    // A tail row past N loads nothing (lane 1 never passes the lane-0 predicate), so no
+    // warp reads another warp's possibly aliased output row.
+    let lanes = warp.rows.map(|row| if row < warp.n { warp.lane } else { 1 });
+    // SAFETY: Rows below N are in range; lane 0 alone dereferences and the residual
+    // is read before any (possibly aliased) output write by the same thread.
+    let (scales, residuals) = unsafe {
+        (
+            [
+                lane0_load_nc_u16(lanes[0], weight_scale.add(rows[0])),
+                lane0_load_nc_u16(lanes[1], weight_scale.add(rows[1])),
+            ],
+            [
+                lane0_load_u16(lanes[0], residual.add(rows[0])),
+                lane0_load_u16(lanes[1], residual.add(rows[1])),
+            ],
+        )
+    };
+    // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
+    let acc = unsafe { mainloop_v2(input, weight, &warp, k) };
+    let (total0, total1) = warp_reduce_pair(chain_total(acc[0]), chain_total(acc[1]));
+    if warp.lane == 0 {
+        for (index, total) in [total0, total1].into_iter().enumerate() {
+            let row = warp.rows[index];
+            if row < warp.n {
+                let sum = fma_rn(
+                    total,
+                    bf16_bits_to_f32(scales[index]),
+                    bf16_bits_to_f32(residuals[index]),
+                );
+                // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
+                unsafe { out.add(row).write(bf16_rn(sum)) };
             }
         }
     }

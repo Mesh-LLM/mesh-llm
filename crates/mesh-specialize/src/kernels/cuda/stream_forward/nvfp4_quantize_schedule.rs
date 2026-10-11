@@ -41,9 +41,7 @@ pub(super) fn current() -> Result<Schedule> {
     SCHEDULE
         .get_or_init(|| match std::env::var(ENV) {
             Ok(value) => parse(Some(&value)).map_err(|error| error.to_string()),
-            Err(std::env::VarError::NotPresent) => {
-                parse(None).map_err(|error| error.to_string())
-            }
+            Err(std::env::VarError::NotPresent) => parse(None).map_err(|error| error.to_string()),
             Err(error) => Err(error.to_string()),
         })
         .clone()

@@ -32,7 +32,9 @@ fn value(index: usize, seed: u32, magnitude: f32) -> u16 {
 /// Cache tail past the initialized prefix is NaN poison and must never be read.
 fn fixture(rows: usize, past: usize, magnitude: f32) -> Fixture {
     let capacity = past + rows + 67;
-    let q = (0..rows * 24 * 256).map(|i| value(i, 17, magnitude)).collect();
+    let q = (0..rows * 24 * 256)
+        .map(|i| value(i, 17, magnitude))
+        .collect();
     let mut k = vec![0x7fc0; capacity * 4 * 256];
     let mut v = k.clone();
     for i in 0..(past + rows) * 4 * 256 {
@@ -88,7 +90,10 @@ fn launch(function: &Function<'_, '_>, b: &Buffers<'_, '_>, f: &Fixture) -> Resu
     ];
     let mut dims = [f.rows as u32, f.past as u32, f.capacity as u32];
     let mut scale = oracle::SCALE;
-    let mut args: Vec<*mut c_void> = pointers.iter_mut().map(|p| (p as *mut u64).cast()).collect();
+    let mut args: Vec<*mut c_void> = pointers
+        .iter_mut()
+        .map(|p| (p as *mut u64).cast())
+        .collect();
     args.extend(dims.iter_mut().map(|d| (d as *mut u32).cast::<c_void>()));
     args.push((&mut scale as *mut f32).cast());
     let grid = [f.rows.div_ceil(64) as u32, 24, 1];
@@ -97,11 +102,24 @@ fn launch(function: &Function<'_, '_>, b: &Buffers<'_, '_>, f: &Fixture) -> Resu
     unsafe { function.launch(grid, [128, 1, 1], SHARED_BYTES, &mut args) }
 }
 
-fn check(b: &Buffers<'_, '_>, expected: &crate::attention_online_reference::Attention) -> Result<Value> {
+fn check(
+    b: &Buffers<'_, '_>,
+    expected: &crate::attention_online_reference::Attention,
+) -> Result<Value> {
     let (raw, raw_guard) = guarded(b.raw)?;
     let (bits, out_guard) = guarded(b.output)?;
-    let raw: Vec<f32> = raw.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)).collect();
-    let bits: Vec<u16> = bits.as_chunks::<2>().0.iter().map(|x| u16::from_le_bytes(*x)).collect();
+    let raw: Vec<f32> = raw
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|x| f32::from_le_bytes(*x))
+        .collect();
+    let bits: Vec<u16> = bits
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|x| u16::from_le_bytes(*x))
+        .collect();
     let mut result = oracle::compare(&raw, &bits, expected)?;
     let guards = raw_guard && out_guard;
     result["guards_intact"] = json!(guards);
@@ -109,7 +127,12 @@ fn check(b: &Buffers<'_, '_>, expected: &crate::attention_online_reference::Atte
     Ok(result)
 }
 
-fn timing(ctx: &Context, function: &Function<'_, '_>, b: &Buffers<'_, '_>, f: &Fixture) -> Result<Value> {
+fn timing(
+    ctx: &Context,
+    function: &Function<'_, '_>,
+    b: &Buffers<'_, '_>,
+    f: &Fixture,
+) -> Result<Value> {
     for _ in 0..WARMUP {
         launch(function, b, f)?;
     }
@@ -128,8 +151,10 @@ fn timing(ctx: &Context, function: &Function<'_, '_>, b: &Buffers<'_, '_>, f: &F
     }
     let mut sorted = samples.clone();
     sorted.sort_by(f32::total_cmp);
-    Ok(json!({"event_ms": samples, "median_event_ms": sorted[sorted.len() / 2],
-        "scope": "single kernel event time on synthetic inputs; not model prefill"}))
+    Ok(
+        json!({"event_ms": samples, "median_event_ms": sorted[sorted.len() / 2],
+        "scope": "single kernel event time on synthetic inputs; not model prefill"}),
+    )
 }
 
 fn case(ctx: &Context, function: &Function<'_, '_>, f: Fixture) -> Result<Value> {
@@ -158,15 +183,20 @@ fn case(ctx: &Context, function: &Function<'_, '_>, f: Fixture) -> Result<Value>
         buffer.download(&mut data)?;
         inputs_unchanged &= data == bytes(words);
     }
-    Ok(json!({"rows": f.rows, "past": f.past, "capacity": f.capacity, "fixed": fixed,
+    Ok(
+        json!({"rows": f.rows, "past": f.past, "capacity": f.capacity, "fixed": fixed,
         "inputs_unchanged": inputs_unchanged, "timing": times,
-        "all_passed": fixed["all_passed"] == true && inputs_unchanged}))
+        "all_passed": fixed["all_passed"] == true && inputs_unchanged}),
+    )
 }
 
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ctx = Context::new(device)?;
     let info = ctx.info();
-    ensure!((info.major, info.minor) == (12, 0), "prompt attention trial requires SM120");
+    ensure!(
+        (info.major, info.minor) == (12, 0),
+        "prompt attention trial requires SM120"
+    );
     let module = Module::load(&ctx, ptx)?;
     let function = module.function(KERNEL)?;
     function.set_max_dynamic_shared(SHARED_BYTES)?;
@@ -187,8 +217,10 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     ] {
         cases.push(case(&ctx, &function, fixture(rows, past, magnitude))?);
     }
-    Ok(json!({"kind": "experimental-ninfer-bf16-prompt-attention", "device": info,
+    Ok(
+        json!({"kind": "experimental-ninfer-bf16-prompt-attention", "device": info,
         "all_passed": cases.iter().all(|c| c["all_passed"] == true), "cases": cases,
         "resources": function.resources()?, "dynamic_shared_bytes": SHARED_BYTES,
-        "scope": "synthetic operator correctness only; stream wiring, model quality and graph unqualified"}))
+        "scope": "synthetic operator correctness only; stream wiring, model quality and graph unqualified"}),
+    )
 }

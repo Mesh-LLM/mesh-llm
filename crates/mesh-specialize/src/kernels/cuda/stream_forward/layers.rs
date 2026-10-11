@@ -3,9 +3,9 @@
 
 use super::{
     ab_schedule::PairedAb,
-    gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer,
+    gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer, gdn_record,
     graph_position::past_argument,
-    kv_fp8::KvFp8,
+    kv_fp8::{KvFp8, direct::Direct},
     ops::{Args, EPSILON, Enqueue, to_u32},
     program::{NormSlots, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS},
     split_attention::SplitAttention,
@@ -30,6 +30,7 @@ pub(super) struct AttentionSchedules<'a, 'm, 'ctx> {
     pub(super) split: Option<&'a SplitAttention<'m, 'ctx>>,
     pub(super) staged: Option<&'a StagedAttention<'m, 'ctx>>,
     pub(super) kv_fp8: Option<&'a KvFp8<'ctx>>,
+    pub(super) kv_direct: Option<&'a Direct<'m, 'ctx>>,
     pub(super) prompt: Option<&'a super::prompt_attention::PromptAttention<'m, 'ctx>>,
 }
 
@@ -87,8 +88,15 @@ pub(super) fn gdn(
     let history = state.pointer(&w.history, qkv * 6)?;
     let recurrent = state.pointer(&w.recurrent, vh * width * width * 4)?;
     let rows_u32 = to_u32(rows)?;
-    if let Some((record, ordinal)) = e.record {
-        record.save_pre(e, ordinal, [history, recurrent])?;
+    let prefill = k.gdn_prefill_schedule.select(rows);
+    let live_ninfer = !prefill.is_chunked()
+        && !prefill.is_ninfer()
+        && k.gdn_decode_schedule.uses_ninfer(rows, width);
+    let record = e
+        .record
+        .map(|(record, ordinal)| (record, ordinal, record.mode(live_ninfer)));
+    if let Some((record, ordinal, mode)) = record {
+        record.save_pre(e, ordinal, [history, recurrent], mode)?;
     }
     let ninfer = rows == 1 && k.gdn_fusion_schedule().is_ninfer();
     let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes)?;
@@ -115,7 +123,10 @@ pub(super) fn gdn(
         && w.f32_params
         && s.gdn_gating.is_some()
         && k.gdn_gating_schedule.applies(shapes, rows);
-    match (fused_gating || ninfer_gating, paired_ab.filter(|_| rows == 1)) {
+    match (
+        fused_gating || ninfer_gating,
+        paired_ab.filter(|_| rows == 1),
+    ) {
         (true, _) => {}
         (false, Some(paired)) => paired.enqueue(
             e,
@@ -128,7 +139,11 @@ pub(super) fn gdn(
         }
     }
     let prefill_conv = !fused_conv
-        && e.conv_prefill([g.qkv.values, w.conv, history, g.conv[0], g.conv[1]], rows, qkv)?;
+        && e.conv_prefill(
+            [g.qkv.values, w.conv, history, g.conv[0], g.conv[1]],
+            rows,
+            qkv,
+        )?;
     if prefill_conv {
         e.copy(history, g.conv[0], qkv * 6)?;
     } else if !fused_conv {
@@ -178,17 +193,17 @@ pub(super) fn gdn(
             gates,
         )?;
     }
-    if let Some((record, ordinal)) = e.record {
-        record.record_layer(e, ordinal, g, rows)?;
+    if let Some((record, ordinal, mode)) = record {
+        record.record_layer(e, (ordinal, mode), g, rows)?;
     }
-    if k.gdn_prefill_schedule.select(rows).is_chunked() {
+    if prefill.is_chunked() {
         let io = gdn_chunked::Io {
             slots: s,
             state: recurrent,
             rows,
         };
         gdn_chunked::enqueue(e, shapes, &io)?;
-    } else if k.gdn_prefill_schedule.select(rows).is_ninfer() {
+    } else if prefill.is_ninfer() {
         let io = gdn_chunked_ninfer::Io {
             slots: s,
             state: recurrent,
@@ -200,18 +215,21 @@ pub(super) fn gdn(
             .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])
             .ptr(recurrent)
             .ptrs(&g.recurrent);
-        if k.gdn_decode_schedule.uses_ninfer(rows, width) {
-            let ninfer = k
-                .gdn_recurrent_ninfer
-                .as_ref()
-                .context("gdn_recurrent_ninfer handle was not resolved")?;
+        if live_ninfer {
             let tiles = to_u32(width / gdn_decode_schedule::NINFER_BLOCK_DV)?;
-            e.launch(
-                ninfer,
-                [to_u32(vh)?, 1, tiles],
-                gdn_decode_schedule::NINFER_BLOCK,
-                dims(recurrence)?,
-            )?;
+            let shape = [[to_u32(vh)?, 1, tiles], gdn_decode_schedule::NINFER_BLOCK];
+            match record {
+                Some((record, ordinal, gdn_record::Mode::Fused)) => {
+                    record.launch_fused(e, ordinal, dims(recurrence)?, shape)?;
+                }
+                Some((_, _, gdn_record::Mode::Scratch)) | None => {
+                    let ninfer = k
+                        .gdn_recurrent_ninfer
+                        .as_ref()
+                        .context("gdn_recurrent_ninfer handle was not resolved")?;
+                    e.launch(ninfer, shape[0], shape[1], dims(recurrence)?)?;
+                }
+            }
         } else {
             e.launch(
                 &k.gdn_recurrent,
@@ -295,9 +313,10 @@ pub(super) fn attention(
             to_u32(step.capacity)?,
         ])?;
     }
+    let direct = schedules.kv_direct.filter(|d| d.admits(rows));
     anyhow::ensure!(
-        schedules.kv_fp8.is_none() || e.position.is_none(),
-        "FP8 KV storage has no qualified graph position variant"
+        schedules.kv_fp8.is_none() || e.position.is_none() || direct.is_some(),
+        "FP8 KV graph replay requires the direct path (MESH_SPECIALIZE_KV_FP8_DIRECT=on, 1..=8 rows)"
     );
     let kv_fp8 = schedules
         .kv_fp8
@@ -350,16 +369,28 @@ pub(super) fn attention(
         .u32(to_u32(kvh)?)
         .u32(to_u32(aw)?);
     let append = past_argument(append, e.position.map(|p| p.past), past).u32(capacity);
-    e.launch(
-        e.position.map_or(&k.attention_kv_append, |p| &p.append),
-        [to_u32((rows * kvh * aw).div_ceil(256))?, 1, 1],
-        [256, 1, 1],
-        append,
-    )?;
-    if let Some(binding) = &kv_fp8 {
-        e.kv_fp8_store(binding, step)?;
+    let direct = direct.zip(kv_fp8.as_ref());
+    if let Some((direct, binding)) = direct {
+        direct.append(e, binding, [a.k_prepared[0], a.v.values], step)?;
+    } else {
+        e.launch(
+            e.position.map_or(&k.attention_kv_append, |p| &p.append),
+            [to_u32((rows * kvh * aw).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            append,
+        )?;
+        if let Some(binding) = &kv_fp8 {
+            e.kv_fp8_store(binding, step)?;
+        }
     }
-    if let Some(staged) = staged {
+    if let Some((direct, binding)) = direct {
+        direct.attend(
+            e,
+            binding,
+            [a.q_prepared[0], a.output[0], a.output[1]],
+            step,
+        )?;
+    } else if let Some(staged) = staged {
         staged.enqueue(
             e,
             [

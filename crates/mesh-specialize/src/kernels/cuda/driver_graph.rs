@@ -498,12 +498,19 @@ impl Function<'_, '_> {
     pub(in super::super) fn set_max_dynamic_shared(&self, bytes: u32) -> Result<()> {
         ensure_driver_operation_allowed("set function attribute")?;
         let context = self.module.context;
-        let set: CuFuncSetAttributeFn = load_symbol(&context.api._library, b"cuFuncSetAttribute\0")?;
+        let set: CuFuncSetAttributeFn =
+            load_symbol(&context.api._library, b"cuFuncSetAttribute\0")?;
         let value = c_int::try_from(bytes)?;
         let _current_context = context.activate()?;
         // SAFETY: The function handle is live for this borrow and the context is current.
         check_cuda(
-            unsafe { set(self.raw, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, value) },
+            unsafe {
+                set(
+                    self.raw,
+                    CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                    value,
+                )
+            },
             "cuFuncSetAttribute (max dynamic shared)",
         )
     }

@@ -22,17 +22,20 @@ pub(in crate::kernels) mod chunked_bench;
 mod conv_prefill;
 mod decode_graph;
 mod decode_graph_exec;
+mod decode_norm;
 mod fp8_a16;
 mod fp8_prefill_schedule;
 mod fp8_prefill_tma;
 mod fp8_residual_schedule;
+mod fp8_swiglu_prefill;
 mod functions;
+mod fused_norm_fp8;
+mod gated_norm_prefill;
 mod gdn_chunked;
 mod gdn_chunked_ninfer;
-mod gdn_gating_ninfer;
-mod gated_norm_prefill;
 mod gdn_fusion;
 mod gdn_fusion_schedule;
+mod gdn_gating_ninfer;
 mod gdn_record;
 mod gdn_snapshot;
 mod graph_check;
@@ -43,17 +46,16 @@ mod head_schedule;
 mod kv_fp8;
 mod layers;
 mod max_rows;
+mod nvfp4_a4_tile;
+mod nvfp4_linear_add_prefill;
 mod nvfp4_prefill_schedule;
 mod nvfp4_quantize_schedule;
 mod nvfp4_swiglu_a16;
-mod fp8_swiglu_prefill;
-mod fused_norm_fp8;
-mod nvfp4_a4_tile;
-mod nvfp4_linear_add_prefill;
 mod nvfp4_swiglu_prefill;
 mod nvfp4_swiglu_tma;
 mod ops;
 mod plan;
+mod prefill_dispatch_table;
 mod program;
 mod prompt_attention;
 mod prompt_attention_schedule;
@@ -89,7 +91,7 @@ use ab_schedule::PairedAb;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use decode_graph_exec::DecodeGraph;
 use functions::Functions;
-use kv_fp8::KvFp8;
+use kv_fp8::{KvFp8, direct::Direct};
 use layers::Step;
 use ops::Enqueue;
 use plan::ArenaPlan;
@@ -119,6 +121,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     prompt_attention: Option<prompt_attention::PromptAttention<'m, 'ctx>>,
     kv_dtype: kv_dtype::KvDtype,
     kv_fp8: Option<KvFp8<'ctx>>,
+    kv_direct: Option<Direct<'m, 'ctx>>,
     ab_schedule: ab_profile::Schedule,
     paired_ab: Option<PairedAb<'m, 'ctx>>,
     stream: Stream<'ctx>,
@@ -157,6 +160,8 @@ enum Head {
     EveryRow,
     /// `EveryRow` that also copies each row's logits out (eager only, opt-in).
     EveryRowLogits,
+    /// Non-final prefill chunk: no head, because its selection is discarded.
+    Discarded,
 }
 
 /// Selected token, committed cursor, and optional diagnostic logits.
@@ -220,6 +225,10 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let kv_dtype = kv_dtype::current()?;
         let kv_fp8 = (kv_dtype == kv_dtype::KvDtype::Fp8)
             .then(|| KvFp8::new(context, &shapes, config.capacity))
+            .transpose()?;
+        let split_profile = attention_profile == attention_profile::Profile::SplitDecode;
+        let kv_direct = kv_dtype::direct_active(kv_dtype, split_profile)?
+            .then(|| Direct::new(context, module, &shapes, (max_rows, config.capacity)))
             .transpose()?;
         let bound = ModelWeights::bind(weights, config)?;
         let mut specs = forward_program_with(
@@ -288,6 +297,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             prompt_attention,
             kv_dtype,
             kv_fp8,
+            kv_direct,
             ab_schedule,
             paired_ab,
             stream,
@@ -361,6 +371,15 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             ],
             "verify_logits_enabled": self.verify_logits.is_some(),
         });
+        report["prefill_chunk_head"] = json!({
+            "mode": head_schedule::chunk_head()
+                .map_or("invalid", head_schedule::ChunkHead::name),
+            "env": head_schedule::CHUNK_HEAD_ENV,
+        });
+        report["kv_fp8_direct"] = json!(self.kv_direct.as_ref().map(Direct::report));
+        report["kv_fp8_direct_launches"] =
+            json!(self.kv_direct.as_ref().map_or(0, Direct::launches));
+        report["prefill_dispatch"] = prefill_dispatch_table::report();
         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
         report["nvfp4_quantize"] = json!({
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),
@@ -382,8 +401,15 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "env": nvfp4_linear_add_prefill::ENV,
             "kernel": self.kernels.nvfp4_linear_add_prefill.as_ref().map(|_| nvfp4_linear_add_prefill::KERNEL),
         });
+        report["decode_norm"] = json!({
+            "schedule": self.kernels.decode_norm_schedule.name(),
+            "env": decode_norm::ENV,
+            "kernel": decode_norm::KERNEL,
+        });
         report["gdn_gated_norm_prefill"] = json!({
             "schedule": self.kernels.gated_norm_prefill_schedule.name(),
+            "decode_gated_rmsnorm": self.kernels.gated_norm_prefill_schedule.decode_enabled(),
+            "decode_env": gated_norm_prefill::DECODE_ENV,
             "env": gated_norm_prefill::ENV,
             "kernel": self.kernels.gated_norm_prefill.as_ref().map(|_| gated_norm_prefill::KERNEL),
         });
@@ -487,6 +513,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(kv) = &self.kv_fp8 {
             for w in self.attention_weights() {
                 kv.bind(&session.state, w, &step)?;
+            }
+            if let Some(direct) = self.kv_direct.as_ref().filter(|d| d.admits(step.rows)) {
+                direct.plan(&step)?;
             }
         }
         if let Some(graph) = self
@@ -602,6 +631,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                             split: self.split_attention.as_ref(),
                             staged: self.staged_attention.as_ref(),
                             kv_fp8: self.kv_fp8.as_ref(),
+                            kv_direct: self.kv_direct.as_ref(),
                             prompt: self.prompt_attention.as_ref(),
                         },
                     )?;
@@ -620,6 +650,20 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             Head::Last => layers::head(&e, &self.bound, &self.slots, &self.shapes, rows),
             Head::EveryRow => layers::head_rows(&e, &self.bound, &self.slots, &self.shapes, rows),
             Head::EveryRowLogits => self.enqueue_head_logits(&e, rows),
+            Head::Discarded => Ok(()),
+        }
+    }
+
+    /// Prefill a non-final chunk of `tokens` and return the committed cursor.
+    /// Under the default `skip` chunk-head mode only the embedding and layers
+    /// run; no token is selected. State writes are those of `forward`, because
+    /// the head only writes arena temporaries the next forward rewrites first.
+    pub(super) fn prefill(&self, tokens: &[u32], session: &mut Session<'_>) -> Result<usize> {
+        match head_schedule::chunk_head()? {
+            head_schedule::ChunkHead::Run => Ok(self.forward(tokens, session, false)?.past),
+            head_schedule::ChunkHead::Skip => Ok(self
+                .execute(tokens, session, Head::Discarded, |_| Ok(()))?
+                .1),
         }
     }
 

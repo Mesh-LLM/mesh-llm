@@ -70,9 +70,10 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
             "verify forward rows must be in {MIN_VERIFY_ROWS}..={VERIFY_ROWS}"
         );
         ensure!(
-            self.kv_dtype == KvDtype::Bf16,
-            "verify forward requires BF16 KV storage (found {})",
-            self.kv_dtype.name()
+            self.kv_dtype == KvDtype::Bf16 || self.kv_direct.is_some(),
+            "verify forward requires BF16 KV storage or the direct FP8 KV path (found {} with {}=off or a non-split attention profile)",
+            self.kv_dtype.name(),
+            crate::kernels::kv_dtype::DIRECT_ENV
         );
         let rows = tokens.len();
         let (tokens, past) = self.execute(tokens, session, Head::EveryRow, |forward| {
@@ -121,6 +122,7 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
         head: Head,
         rows: usize,
     ) -> Result<()> {
+        self.enqueue_device_round(active, head, rows)?;
         let Some(export) = self
             .verify_export
             .as_ref()

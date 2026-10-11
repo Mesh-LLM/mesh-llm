@@ -261,3 +261,83 @@ pub unsafe extern "ptx-kernel" fn gdn_replay_state(
         row += 1;
     }
 }
+
+#[inline(always)]
+fn fp32_fma_rn(left: f32, right: f32, addend: f32) -> f32 {
+    let result: f32;
+    // SAFETY: This scalar FP32 operation has no memory or stack effects.
+    unsafe {
+        asm!(
+            "fma.rn.f32 {result}, {left}, {right}, {addend};",
+            result = out(reg32) result,
+            left = in(reg32) left,
+            right = in(reg32) right,
+            addend = in(reg32) addend,
+            options(nomem, nostack),
+        )
+    };
+    result
+}
+
+/// Replay deltas recorded by `gdn_recurrent_ninfer_record` over its saved pre-state.
+///
+/// Arguments, extents and launch shape match `gdn_replay_state`. Each state element
+/// is updated as `fma.rn(decay, state, mul.rn(delta, k))`, the exact operation and
+/// operand order of `gdn_recurrent_ninfer`'s `apply_gdn_transition`, so replaying the
+/// first `rows` recorded rows reproduces that kernel's state after those rows bit for
+/// bit. It must not be paired with `gdn_recurrent_record` deltas (whose live update
+/// is a separate multiply and add).
+///
+/// # Safety
+/// Identical to `gdn_replay_state`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn gdn_replay_state_fma(
+    k: *const f32,
+    decay: *const f32,
+    delta: *const f32,
+    state: *mut f32,
+    rows: u32,
+    key_heads: u32,
+    value_heads: u32,
+    width: u32,
+) {
+    let (value_head, column) = value_head_and_column();
+    if value_head >= value_heads || column >= width {
+        return;
+    }
+
+    let value_head = value_head as usize;
+    let column = column as usize;
+    let key_heads = key_heads as usize;
+    let value_heads = value_heads as usize;
+    let width = width as usize;
+    let rows = rows as usize;
+    let key_head = value_head / (value_heads / key_heads);
+    let state_head_start = value_head * width * width;
+    let key_row_width = key_heads * width;
+
+    let mut row = 0;
+    while row < rows {
+        let qk_head_start = row * key_row_width + key_head * width;
+        let decay_index = row * value_heads + value_head;
+        let delta_index = (row * value_heads + value_head) * width + column;
+        // SAFETY: Row/head indices and host-validated extents cover these inputs.
+        let (decay_value, delta_value) =
+            unsafe { (*decay.add(decay_index), *delta.add(delta_index)) };
+
+        let mut key_index = 0;
+        while key_index < width {
+            let state_index = state_head_start + key_index * width + column;
+            // SAFETY: This CTA/thread exclusively owns this state column.
+            let current_state = unsafe { *state.add(state_index) };
+            // SAFETY: K contains the mapped unrepeated key head for this row.
+            let key_value = unsafe { *k.add(qk_head_start + key_index) };
+            let update = fp32_multiply_rn(delta_value, key_value);
+            let updated_state = fp32_fma_rn(decay_value, current_state, update);
+            // SAFETY: This CTA/thread exclusively owns this state column.
+            unsafe { state.add(state_index).write(updated_state) };
+            key_index += 1;
+        }
+        row += 1;
+    }
+}

@@ -2,12 +2,20 @@
 //! arithmetic and FP32 SiLU rounded once to BF16. Decode and short verify forwards
 //! keep `gdn_gated_rms_norm`, which rounds at the model's BF16 points and uses the
 //! FP64-profile SiLU.
+//!
+//! `MESH_SPECIALIZE_GATED_RMSNORM=on` (default `off`) also routes decode and verify
+//! forwards (1..=8 rows) through `gdn_gated_rms_norm_ninfer`: 12 CTAs of 128 threads
+//! instead of 48 CTAs of 256 per GDN layer. This changes arithmetic (one BF16 rounding,
+//! FP32 SiLU, `rsqrt.approx`) and is not bit-identical to the decode control, so it
+//! needs the decode-mode quality gate before any default change. Decode and verify
+//! switch together, so MTP verify stays equal to ordinary greedy decode.
 
 use super::ops::{Args, Enqueue, to_u32};
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_GDN_NORM_PREFILL_SCHEDULE";
+pub(super) const DECODE_ENV: &str = "MESH_SPECIALIZE_GATED_RMSNORM";
 pub(super) const KERNEL: &str = "gdn_gated_rms_norm_ninfer";
 const THREADS: usize = 128;
 const ROWS_PER_BLOCK: usize = THREADS / 32;
@@ -17,48 +25,80 @@ const WIDTH: usize = 128;
 const MIN_ROWS: usize = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Schedule {
+pub(super) enum Prefill {
     Split,
     Ninfer,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Schedule {
+    prefill: Prefill,
+    decode: bool,
+}
+
 impl Schedule {
     pub(super) const fn name(self) -> &'static str {
-        match self {
-            Self::Split => "split",
-            Self::Ninfer => "ninfer",
+        match self.prefill {
+            Prefill::Split => "split",
+            Prefill::Ninfer => "ninfer",
         }
     }
 
+    pub(super) const fn decode_enabled(self) -> bool {
+        self.decode
+    }
+
+    const fn needs_kernel(self) -> bool {
+        self.decode || matches!(self.prefill, Prefill::Ninfer)
+    }
+
     pub(super) fn admits(self, rows: usize, width: usize) -> bool {
-        self == Self::Ninfer && rows >= MIN_ROWS && width == WIDTH
+        let prefill = matches!(self.prefill, Prefill::Ninfer) && rows >= MIN_ROWS;
+        let decode = self.decode && (1..MIN_ROWS).contains(&rows);
+        width == WIDTH && (prefill || decode)
     }
 }
 
-fn parse(value: Option<&str>) -> Result<Schedule> {
+fn parse(value: Option<&str>) -> Result<Prefill> {
     match value {
-        Some("split") => Ok(Schedule::Split),
-        None | Some("ninfer") => Ok(Schedule::Ninfer),
+        Some("split") => Ok(Prefill::Split),
+        None | Some("ninfer") => Ok(Prefill::Ninfer),
         Some(other) => bail!("{ENV} must be split or ninfer, got {other:?}"),
+    }
+}
+
+fn parse_decode(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{DECODE_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+fn read(name: &str) -> Result<Option<String>, String> {
+    match std::env::var(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.to_string()),
     }
 }
 
 pub(super) fn current() -> Result<Schedule> {
     static SCHEDULE: OnceLock<Result<Schedule, String>> = OnceLock::new();
     SCHEDULE
-        .get_or_init(|| match std::env::var(ENV) {
-            Ok(value) => parse(Some(&value)).map_err(|error| error.to_string()),
-            Err(std::env::VarError::NotPresent) => parse(None).map_err(|e| e.to_string()),
-            Err(error) => Err(error.to_string()),
+        .get_or_init(|| {
+            let prefill = parse(read(ENV)?.as_deref()).map_err(|e| e.to_string())?;
+            let decode = parse_decode(read(DECODE_ENV)?.as_deref()).map_err(|e| e.to_string())?;
+            Ok(Schedule { prefill, decode })
         })
         .clone()
         .map_err(|error| anyhow!(error))
 }
 
-/// Read the schedule and resolve the prefill gated norm kernel when it is selected.
+/// Read the schedule and resolve the NInfer gated norm kernel when any path selects it.
 pub(super) fn resolve<T>(get: impl Fn(&str) -> Result<T>) -> Result<(Schedule, Option<T>)> {
     let schedule = current()?;
-    let function = (schedule == Schedule::Ninfer).then(|| get(KERNEL)).transpose()?;
+    let function = schedule.needs_kernel().then(|| get(KERNEL)).transpose()?;
     Ok((schedule, function))
 }
 
@@ -95,19 +135,39 @@ impl Enqueue<'_, '_, '_, '_> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn admits_prefill_rows_of_128_wide_heads() {
-        assert!(Schedule::Ninfer.admits(9, 128));
-        assert!(Schedule::Ninfer.admits(2048, 128));
-        assert!(!Schedule::Ninfer.admits(8, 128));
-        assert!(!Schedule::Ninfer.admits(512, 256));
-        assert!(!Schedule::Split.admits(512, 128));
+    const fn schedule(prefill: Prefill, decode: bool) -> Schedule {
+        Schedule { prefill, decode }
     }
 
     #[test]
-    fn defaults_to_ninfer_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), Schedule::Ninfer);
-        assert_eq!(parse(Some("split")).unwrap(), Schedule::Split);
+    fn admits_prefill_rows_of_128_wide_heads() {
+        let ninfer = schedule(Prefill::Ninfer, false);
+        assert!(ninfer.admits(9, 128));
+        assert!(ninfer.admits(2048, 128));
+        assert!(!ninfer.admits(8, 128));
+        assert!(!ninfer.admits(1, 128));
+        assert!(!ninfer.admits(512, 256));
+        assert!(!schedule(Prefill::Split, false).admits(512, 128));
+    }
+
+    #[test]
+    fn decode_switch_admits_decode_and_verify_rows_only() {
+        let decode = schedule(Prefill::Split, true);
+        assert!(decode.admits(1, 128));
+        assert!(decode.admits(8, 128));
+        assert!(!decode.admits(9, 128));
+        assert!(!decode.admits(1, 256));
+        assert!(decode.needs_kernel());
+        assert!(!schedule(Prefill::Split, false).needs_kernel());
+    }
+
+    #[test]
+    fn defaults_to_ninfer_prefill_and_decode_off() {
+        assert_eq!(parse(None).unwrap(), Prefill::Ninfer);
+        assert_eq!(parse(Some("split")).unwrap(), Prefill::Split);
         assert!(parse(Some("Ninfer")).is_err());
+        assert!(!parse_decode(None).unwrap());
+        assert!(parse_decode(Some("on")).unwrap());
+        assert!(parse_decode(Some("1")).is_err());
     }
 }

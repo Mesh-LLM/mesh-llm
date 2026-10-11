@@ -59,11 +59,7 @@ pub(super) fn prepare<'a>(
     })
 }
 
-fn query_then_gate<'a>(
-    context: &'a Context,
-    qkv: &Buffer<'_>,
-    rows: usize,
-) -> Result<Buffer<'a>> {
+fn query_then_gate<'a>(context: &'a Context, qkv: &Buffer<'_>, rows: usize) -> Result<Buffer<'a>> {
     let row_bytes = QKV_ROWS
         .checked_mul(2)
         .context("native QKV row extent overflow")?;

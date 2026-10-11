@@ -5,8 +5,7 @@ use crate::{
     kernels::stream_verify_check::{
         VerifyDepth,
         speculation::{
-            OutputTokens, StreamSpeculationLoadRequest, required_capacity,
-            stream_speculation_check,
+            OutputTokens, StreamSpeculationLoadRequest, required_capacity, stream_speculation_check,
         },
     },
 };

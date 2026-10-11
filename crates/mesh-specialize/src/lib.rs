@@ -116,10 +116,10 @@ pub mod nvfp4_prefill_tiled_reference;
 #[path = "../reference/bf16_ab_decode_fp32.rs"]
 pub mod bf16_ab_decode_reference;
 
-#[path = "../reference/attention_v2.rs"]
-pub mod attention_v2_reference;
 #[path = "../reference/attention_prompt.rs"]
 pub mod attention_prompt_reference;
+#[path = "../reference/attention_v2.rs"]
+pub mod attention_v2_reference;
 #[path = "../reference/attention_warp_fp64.rs"]
 pub mod attention_warp_reference;
 #[path = "../reference/exponential_unrolled.rs"]

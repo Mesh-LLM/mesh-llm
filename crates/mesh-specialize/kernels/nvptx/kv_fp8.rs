@@ -108,7 +108,7 @@ fn fp32_div_rn(numerator: f32, denominator: f32) -> f32 {
 }
 
 #[inline(always)]
-fn fp32_mul_rn(left: f32, right: f32) -> f32 {
+pub(super) fn fp32_mul_rn(left: f32, right: f32) -> f32 {
     let product: f32;
     // SAFETY: Scalar FP32 multiplication has no memory or stack effects.
     unsafe {
@@ -139,7 +139,7 @@ fn fp32_to_f16_rn(value: f32) -> u16 {
 }
 
 #[inline(always)]
-fn f16_to_fp32(bits: u16) -> f32 {
+pub(super) fn f16_to_fp32(bits: u16) -> f32 {
     let value: f32;
     // SAFETY: Converts one IEEE binary16 value to FP32 without changing its value.
     unsafe {
@@ -154,7 +154,7 @@ fn f16_to_fp32(bits: u16) -> f32 {
 }
 
 #[inline(always)]
-fn fp32_to_bf16_rn(value: f32) -> u16 {
+pub(super) fn fp32_to_bf16_rn(value: f32) -> u16 {
     let bits: u16;
     // SAFETY: Converts one FP32 cache value to BF16 with round-to-nearest-even.
     unsafe {
@@ -269,7 +269,27 @@ pub unsafe extern "ptx-kernel" fn kv_fp8_encode_bf16_width256(
     if row >= rows {
         return;
     }
+    // SAFETY: The entry's contract is exactly `encode_row`'s contract for this CTA.
+    unsafe { encode_row(input_bf16, codes, scales_f16, status, thread, row) };
+}
 
+/// Encode one 256-value row; the body of `kv_fp8_encode_bf16_width256` for CTA row `row`.
+/// Shared with `kv_fp8_append.rs`, which supplies pre-offset output bases.
+///
+/// # Safety
+/// Every thread of one 256-thread CTA calls this uniformly (it contains `bar.sync 0`),
+/// with `thread = %tid.x`. `input_bf16` covers `(row + 1) * 256` readable BF16 values;
+/// `codes` the same count of writable bytes; `scales_f16` and `status` cover `row + 1`
+/// writable u16/u32 entries. All four are aligned, disjoint and live through completion.
+#[inline(always)]
+pub(super) unsafe fn encode_row(
+    input_bf16: *const u16,
+    codes: *mut u8,
+    scales_f16: *mut u16,
+    status: *mut u32,
+    thread: u32,
+    row: u32,
+) {
     let shared = encode_partials_base();
     let row_start = row as usize * ROW_WIDTH as usize;
     let input_bits = unsafe { *input_bf16.add(row_start + thread as usize) };
@@ -344,7 +364,7 @@ fn is_valid_positive_f16(bits: u16) -> bool {
 }
 
 #[inline(always)]
-fn decode_e4m3fn(code: u8) -> f32 {
+pub(super) fn decode_e4m3fn(code: u8) -> f32 {
     let magnitude = code & 0x7f;
     let positive = decode_e4m3fn_positive(magnitude);
     if code & 0x80 == 0 {

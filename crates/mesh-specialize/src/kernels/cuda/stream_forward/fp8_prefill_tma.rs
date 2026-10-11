@@ -13,6 +13,11 @@
 //! `t64r256`, `t96r256`, `t192r128`). Same K order and epilogue, so outputs
 //! stay bit-identical; it exists to measure each shape per projection.
 //!
+//! `MESH_SPECIALIZE_FP8_MMA=mxf8f6f4` (default `legacy`) swaps the `t64r128` kernel for
+//! `fp8_a8_prefill_tma_mxf8`, which issues the block-scaled `kind::mxf8f6f4` MMA at unit
+//! UE8M0 scales; other tiles reject it. Unqualified, see
+//! `KNOWLEDGE/findings/prefill-gemm-regs-20261011.md`.
+//!
 //! `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=<2..=8>` (default `off`) runs N=5120
 //! projections as NInfer-style split-K: `fp8_a8_prefill_splitk_partial` writes
 //! FP32 slices, `fp8_a8_prefill_splitk_reduce` sums them in split order. The sum
@@ -22,6 +27,7 @@ use super::super::driver::{
     Buffer, Context, Function, Module,
     graph::tensor_map::{Promotion, Swizzle, Tiled2d},
 };
+use super::fp8_prefill_schedule::Mma;
 use anyhow::{Result, bail};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
@@ -136,7 +142,20 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         }
         let tile = parse_tile(std::env::var(TILE_ENV).ok().as_deref())?;
         let (_, name, shared, tokens, rows, threads) = TILES[tile];
-        let function = module.function(name)?;
+        let mut mma = super::fp8_prefill_schedule::current_mma()?;
+        let explicit = std::env::var_os(super::fp8_prefill_schedule::MMA_ENV).is_some();
+        if mma != Mma::Legacy && tile != 0 && !explicit {
+            // The default block-scaled MMA only exists for t64r128; other tiles keep legacy.
+            mma = Mma::Legacy;
+        }
+        if mma != Mma::Legacy && tile != 0 {
+            bail!(
+                "{} needs the t64r128 tile, got {TILE_ENV}={:?}",
+                super::fp8_prefill_schedule::MMA_ENV,
+                TILES[tile].0
+            );
+        }
+        let function = module.function(mma.kernel(name))?;
         function.set_max_dynamic_shared(shared)?;
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {

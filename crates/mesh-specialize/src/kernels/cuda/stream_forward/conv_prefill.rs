@@ -56,7 +56,9 @@ pub(super) fn current() -> Result<Schedule> {
 /// Read the schedule and resolve the prefill conv kernel when it is selected.
 pub(super) fn resolve<T>(get: impl Fn(&str) -> Result<T>) -> Result<(Schedule, Option<T>)> {
     let schedule = current()?;
-    let function = (schedule == Schedule::Ninfer).then(|| get(KERNEL)).transpose()?;
+    let function = (schedule == Schedule::Ninfer)
+        .then(|| get(KERNEL))
+        .transpose()?;
     Ok((schedule, function))
 }
 

@@ -44,10 +44,7 @@ impl Schedule {
     }
 
     pub(super) fn admits(self, rows: usize, channels: usize, width: usize) -> bool {
-        self == Self::Ninfer
-            && ROWS.contains(&rows)
-            && channels == INTERMEDIATE
-            && width == HIDDEN
+        self == Self::Ninfer && ROWS.contains(&rows) && channels == INTERMEDIATE && width == HIDDEN
     }
 }
 
@@ -104,10 +101,11 @@ impl Enqueue<'_, '_, '_, '_> {
         if !shared_scales
             || w.gate.width != w.up.width
             || w.gate.channels != w.up.channels
-            || !self
-                .kernels
-                .nvfp4_swiglu_prefill_schedule
-                .admits(rows, w.gate.channels, w.gate.width)
+            || !self.kernels.nvfp4_swiglu_prefill_schedule.admits(
+                rows,
+                w.gate.channels,
+                w.gate.width,
+            )
         {
             return Ok(false);
         }
@@ -136,9 +134,7 @@ impl Enqueue<'_, '_, '_, '_> {
             && let Some(function) = &tma.swiglu
             && let Some(maps) = tma.swiglu_maps(w.gate.weight, rows)?
         {
-            use super::nvfp4_swiglu_tma::{
-                SHARED_BYTES, TILE_TOKENS as TMA_TOKENS,
-            };
+            use super::nvfp4_swiglu_tma::{SHARED_BYTES, TILE_TOKENS as TMA_TOKENS};
             let grid = [
                 to_u32(w.gate.channels / TILE_CHANNELS)?,
                 to_u32(rows.div_ceil(TMA_TOKENS))?,

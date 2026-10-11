@@ -238,8 +238,8 @@ pub(super) fn enqueue(e: &Enqueue<'_, '_, '_, '_>, shapes: &Shapes, io: &Io<'_>)
 #[cfg(test)]
 mod tests {
     use super::super::{
-        plan::ArenaPlan,
         gdn_gating_ninfer::Schedule as GatingSchedule,
+        plan::ArenaPlan,
         program::{Shapes, Slots, forward_program_with},
     };
     use super::{
@@ -326,7 +326,14 @@ mod tests {
     fn chunked_plans_place_scratch_only_for_multi_row_forwards() {
         let base = 1_u64 << 40;
         for rows in [2, 16, 17, 512] {
-            let specs = forward_program_with(&qwen(), rows, false, Schedule::Chunked, GatingSchedule::Split).unwrap();
+            let specs = forward_program_with(
+                &qwen(),
+                rows,
+                false,
+                Schedule::Chunked,
+                GatingSchedule::Split,
+            )
+            .unwrap();
             let plan = ArenaPlan::place(&specs).unwrap();
             plan.validate(&specs).unwrap();
             let scratch = Slots::resolve(&plan, base).unwrap().gdn_chunk.unwrap();
@@ -345,7 +352,8 @@ mod tests {
             (2, Schedule::Recurrent),
             (512, Schedule::Recurrent),
         ] {
-            let specs = forward_program_with(&qwen(), rows, false, schedule, GatingSchedule::Split).unwrap();
+            let specs = forward_program_with(&qwen(), rows, false, schedule, GatingSchedule::Split)
+                .unwrap();
             let plan = ArenaPlan::place(&specs).unwrap();
             assert!(plan.offset(STATE).is_none());
             assert!(Slots::resolve(&plan, base).unwrap().gdn_chunk.is_none());

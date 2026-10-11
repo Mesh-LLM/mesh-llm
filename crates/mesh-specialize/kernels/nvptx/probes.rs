@@ -21,6 +21,7 @@ mod causal_conv4;
 mod causal_conv4_ninfer;
 mod embedding_norm;
 mod embedding_norm_fp8;
+mod embedding_norm_wide;
 mod exponential;
 mod exponential_probe;
 mod exponential_unrolled;
@@ -61,6 +62,7 @@ mod greedy_bf16;
 mod kv_fp8;
 mod logprob_math;
 mod memory;
+mod mtp_round_control;
 mod nvfp4_a4_linear_add;
 mod nvfp4_a4_linear_add_tma;
 mod nvfp4_a4_linear_add_tma128;
@@ -165,7 +167,9 @@ mod residual_add;
 mod gdn_replay;
 
 mod attention_split;
+mod attention_split_fp8;
 mod attention_split_math;
+mod kv_fp8_append;
 mod attention_split_reduce;
 
 mod attention_prompt;

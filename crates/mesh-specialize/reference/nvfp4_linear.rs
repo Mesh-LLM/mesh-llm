@@ -31,8 +31,14 @@ pub const fn swizzled_scale_offset(row: usize, group: usize, width: usize) -> us
 /// Swizzle row-major `[rows, width / 16]` weight scales; rows pad to 128.
 pub fn swizzle_weight_scales(rows: usize, width: usize, row_major: &[u8]) -> Result<Vec<u8>> {
     let groups = width / 16;
-    ensure!(width.is_multiple_of(64), "swizzled scales need width % 64 == 0");
-    ensure!(row_major.len() == rows * groups, "row-major scale length mismatch");
+    ensure!(
+        width.is_multiple_of(64),
+        "swizzled scales need width % 64 == 0"
+    );
+    ensure!(
+        row_major.len() == rows * groups,
+        "row-major scale length mismatch"
+    );
     let mut out = vec![0; rows.div_ceil(128) * 128 * groups];
     for (index, &byte) in row_major.iter().enumerate() {
         out[swizzled_scale_offset(index / groups, index % groups, width)] = byte;
@@ -43,7 +49,10 @@ pub fn swizzle_weight_scales(rows: usize, width: usize, row_major: &[u8]) -> Res
 /// Gather swizzled weight scales back into row-major `[rows, width / 16]`.
 pub fn unswizzle_weight_scales(rows: usize, width: usize, swizzled: &[u8]) -> Result<Vec<u8>> {
     let groups = width / 16;
-    ensure!(width.is_multiple_of(64), "swizzled scales need width % 64 == 0");
+    ensure!(
+        width.is_multiple_of(64),
+        "swizzled scales need width % 64 == 0"
+    );
     (0..rows * groups)
         .map(|index| {
             swizzled

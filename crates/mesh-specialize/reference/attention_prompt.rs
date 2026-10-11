@@ -28,7 +28,10 @@ pub fn run(
     past: usize,
     capacity: usize,
 ) -> Result<oracle::Attention> {
-    ensure!((1..=2048).contains(&rows), "prompt oracle supports M=1..2048");
+    ensure!(
+        (1..=2048).contains(&rows),
+        "prompt oracle supports M=1..2048"
+    );
     oracle::run(
         q,
         k,
@@ -129,7 +132,10 @@ mod tests {
         let result = run(&q, &k, &v, 9, 0, 9).unwrap();
         let mut raw = result.unrounded.clone();
         raw[7] += 0.01;
-        assert_eq!(compare(&raw, &result.output, &result).unwrap()["all_passed"], false);
+        assert_eq!(
+            compare(&raw, &result.output, &result).unwrap()["all_passed"],
+            false
+        );
         let mut bits = result.output.clone();
         bits[3] ^= 1;
         assert_eq!(

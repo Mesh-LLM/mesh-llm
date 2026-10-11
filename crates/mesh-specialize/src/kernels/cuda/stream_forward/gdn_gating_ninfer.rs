@@ -68,9 +68,7 @@ impl Schedule {
             Self::Prefill => MMA_MIN_ROWS,
             Self::Ninfer => MIN_ROWS,
         };
-        (min..=MAX_ROWS).contains(&rows)
-            && s.hidden == HIDDEN
-            && s.gdn_value_heads == HEADS
+        (min..=MAX_ROWS).contains(&rows) && s.hidden == HIDDEN && s.gdn_value_heads == HEADS
     }
 
     /// Whether the gating kernels must be resolved.

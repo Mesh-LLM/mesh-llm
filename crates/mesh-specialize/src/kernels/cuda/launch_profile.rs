@@ -49,7 +49,14 @@ pub(super) fn begin<'a>(
     block: [u32; 3],
     dynamic_shared_bytes: u32,
 ) -> Result<Option<LaunchTimer<'a>>> {
-    begin_on(context, ptr::null_mut(), name, grid, block, dynamic_shared_bytes)
+    begin_on(
+        context,
+        ptr::null_mut(),
+        name,
+        grid,
+        block,
+        dynamic_shared_bytes,
+    )
 }
 
 /// Like [`begin`], recording both events on a live, non-capturing `stream` of `context`.

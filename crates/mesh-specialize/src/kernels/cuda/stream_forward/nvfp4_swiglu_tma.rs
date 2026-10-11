@@ -139,6 +139,37 @@ fn ws() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
+/// `MESH_SPECIALIZE_NVFP4_TMA_LDM`: `off` keeps the `ld.shared.b32` kernels;
+/// `on` (default) swaps in the 256-thread `_ldm` kernels (hoisted offsets, `ldmatrix`, no register
+/// cap); `split` also runs the SwiGLU gate and up fragment groups one after the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ldm {
+    Off,
+    On,
+    Split,
+}
+
+const LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_TMA_LDM";
+
+fn parse_ldm(value: Option<&str>) -> Result<Ldm> {
+    match value {
+        Some("off") => Ok(Ldm::Off),
+        None | Some("on") => Ok(Ldm::On),
+        Some("split") => Ok(Ldm::Split),
+        Some(other) => bail!("{LDM_ENV} must be off, on or split, got {other:?}"),
+    }
+}
+
+fn ldm() -> Result<Ldm> {
+    static VALUE: OnceLock<std::result::Result<Ldm, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_ldm(std::env::var(LDM_ENV).ok().as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
 fn current_linear_add() -> Result<Schedule> {
     static VALUE: OnceLock<std::result::Result<Schedule, String>> = OnceLock::new();
     VALUE
@@ -270,9 +301,24 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 Ok(Some(function))
             };
         let ws = ws()?;
-        let (threads, suffix) = if ws { (WS_THREADS, "_ws") } else { (THREADS, "") };
-        let swiglu = resolve(swiglu, &format!("{KERNEL}{suffix}"), SHARED_BYTES)?;
-        let linear_add = resolve(linear_add, &format!("{LINEAR_ADD_KERNEL}{suffix}"), SHARED_BYTES)?;
+        let ldm = ldm()?;
+        ensure!(
+            !(ws && ldm != Ldm::Off && std::env::var_os(LDM_ENV).is_some()),
+            "{WS_ENV}=on and {LDM_ENV} are mutually exclusive"
+        );
+        let (threads, suffix, swiglu_suffix) = match (ws, ldm) {
+            (true, _) => (WS_THREADS, "_ws", "_ws"),
+            (false, Ldm::Off) => (THREADS, "", ""),
+            (false, Ldm::On) => (THREADS, "_ldm", "_ldm"),
+            (false, Ldm::Split) => (THREADS, "_ldm", "_ldm_split"),
+        };
+        let ldm_active = !ws && ldm != Ldm::Off;
+        let swiglu = resolve(swiglu, &format!("{KERNEL}{swiglu_suffix}"), SHARED_BYTES)?;
+        let linear_add = resolve(
+            linear_add,
+            &format!("{LINEAR_ADD_KERNEL}{suffix}"),
+            SHARED_BYTES,
+        )?;
         if ws {
             for function in swiglu.iter().chain(&linear_add) {
                 let registers = function.resources()?.registers;
@@ -285,7 +331,14 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         Ok(Some(Self {
             swiglu,
             linear_add,
-            linear_add_128: resolve(linear_add_128, LINEAR_ADD_128_KERNEL, SHARED_BYTES_128)?,
+            linear_add_128: resolve(
+                linear_add_128,
+                &format!(
+                    "{LINEAR_ADD_128_KERNEL}{}",
+                    if ldm_active { "_ldm" } else { "" }
+                ),
+                SHARED_BYTES_128,
+            )?,
             threads,
             maps,
             layers,
@@ -364,7 +417,18 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse, parse_linear_add, parse_linear_add_128, parse_ws};
+    use super::{
+        Ldm, Schedule, parse, parse_ldm, parse_linear_add, parse_linear_add_128, parse_ws,
+    };
+
+    #[test]
+    fn ldm_kernels_are_opt_in() {
+        assert_eq!(parse_ldm(None).unwrap(), Ldm::On);
+        assert_eq!(parse_ldm(Some("off")).unwrap(), Ldm::Off);
+        assert_eq!(parse_ldm(Some("on")).unwrap(), Ldm::On);
+        assert_eq!(parse_ldm(Some("split")).unwrap(), Ldm::Split);
+        assert!(parse_ldm(Some("ldm")).is_err());
+    }
 
     #[test]
     fn warp_specialized_kernels_are_opt_in() {

@@ -2,6 +2,7 @@
 
 pub mod ab_schedule;
 pub mod attention_profile;
+pub mod decode_codegen;
 pub mod fp8_decode_schedule;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
@@ -926,10 +927,10 @@ pub fn bf16_ab_decode_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json
     }
 }
 pub mod attention_prompt_check;
-pub mod stream_verify_check;
 pub mod attention_staged_plan;
 pub mod attention_v2_plan;
 pub mod attention_warp_plan;
+pub mod stream_verify_check;
 
 /// Qualify the three-stage M=1 schedule; defaults to short cases and no timing.
 pub fn attention_staged_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {

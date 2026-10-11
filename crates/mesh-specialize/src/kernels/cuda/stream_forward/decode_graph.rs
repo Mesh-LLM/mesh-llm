@@ -78,12 +78,7 @@ pub(super) fn ensure_position_attention(profile: Profile) -> Result<()> {
 /// and chunked GDN (prefill only) take only fixed pointers and dimensions at M=1.
 pub(super) fn admit(attention: Profile, kv: KvDtype) -> Result<()> {
     ensure_position_attention(attention)?;
-    ensure!(
-        kv == KvDtype::Bf16,
-        "{ENV}=on requires {}=bf16; FP8 KV binds host-planned per-past codec ranges",
-        crate::kernels::kv_dtype::ENV
-    );
-    Ok(())
+    crate::kernels::kv_dtype::ensure_graph_kv(kv, attention == Profile::SplitDecode, ENV)
 }
 
 /// Every captured address that can differ between M=1 forwards of one executor.
@@ -179,7 +174,7 @@ mod tests {
     fn admits_default_stack_attention_and_rejects_unqualified_variants() {
         assert!(admit(Profile::SplitDecode, KvDtype::Bf16).is_ok());
         assert!(admit(Profile::Exact, KvDtype::Bf16).is_ok());
-        assert!(admit(Profile::SplitDecode, KvDtype::Fp8).is_err());
+        assert!(admit(Profile::Exact, KvDtype::Fp8).is_err());
         for profile in [
             Profile::Online,
             Profile::OnlineAudit,

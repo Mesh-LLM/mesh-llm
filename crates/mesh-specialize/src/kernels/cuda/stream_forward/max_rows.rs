@@ -67,7 +67,18 @@ mod tests {
     #[test]
     fn rejects_out_of_range_and_malformed_values() {
         for bad in [
-            "", "0", "2049", "4096", "-1", "+512", " 512", "512 ", "512.0", "0x200", "abc", "１２",
+            "",
+            "0",
+            "2049",
+            "4096",
+            "-1",
+            "+512",
+            " 512",
+            "512 ",
+            "512.0",
+            "0x200",
+            "abc",
+            "１２",
             "99999999999999999999999",
         ] {
             assert!(parse(Some(bad)).is_err(), "{bad:?} must be rejected");

@@ -27,7 +27,8 @@ impl Schedule {
     }
 
     pub(super) fn admits(self, [m, n, k]: [usize; 3], pointers: [u64; 3]) -> bool {
-        if !self.is_ninfer() || !(9..=2048).contains(&m)
+        if !self.is_ninfer()
+            || !(9..=2048).contains(&m)
             || pointers.iter().any(|p| !p.is_multiple_of(16))
         {
             return false;
@@ -43,6 +44,44 @@ impl Schedule {
             (5120, 17408 | 6144) => m >= 25,
             _ => false,
         }
+    }
+}
+
+pub(super) const MMA_ENV: &str = "MESH_SPECIALIZE_FP8_MMA";
+
+/// MMA instruction of the 64x128 FP8 TMA tile. `Legacy` is `kind::f8f6f4`;
+/// `Mxf8f6f4` (default) is the block-scaled form at unit UE8M0 scales.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mma {
+    Legacy,
+    Mxf8f6f4,
+}
+
+impl Mma {
+    /// Kernel symbol for the 64x128 tile under this MMA form.
+    pub(super) const fn kernel(self, legacy: &'static str) -> &'static str {
+        match self {
+            Self::Legacy => legacy,
+            Self::Mxf8f6f4 => "fp8_a8_prefill_tma_mxf8",
+        }
+    }
+}
+
+fn parse_mma(value: Option<&str>) -> Result<Mma> {
+    match value {
+        Some("legacy") => Ok(Mma::Legacy),
+        None | Some("mxf8f6f4") => Ok(Mma::Mxf8f6f4),
+        Some(other) => bail!("{MMA_ENV} must be legacy or mxf8f6f4 (found {other:?})"),
+    }
+}
+
+pub(super) fn current_mma() -> Result<Mma> {
+    static MMA: OnceLock<Result<Mma, String>> = OnceLock::new();
+    match MMA.get_or_init(|| {
+        parse_mma(std::env::var(MMA_ENV).ok().as_deref()).map_err(|error| error.to_string())
+    }) {
+        Ok(mma) => Ok(*mma),
+        Err(error) => Err(anyhow!(error.clone())),
     }
 }
 
@@ -68,7 +107,17 @@ pub(super) fn current() -> Result<Schedule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse};
+    use super::{Mma, Schedule, parse, parse_mma};
+
+    #[test]
+    fn mma_defaults_to_legacy_and_rejects_junk() {
+        assert_eq!(parse_mma(None).unwrap(), Mma::Mxf8f6f4);
+        assert_eq!(parse_mma(Some("legacy")).unwrap(), Mma::Legacy);
+        assert_eq!(parse_mma(Some("mxf8f6f4")).unwrap(), Mma::Mxf8f6f4);
+        for junk in ["", "on", "MXF8F6F4", "mxf8"] {
+            assert!(parse_mma(Some(junk)).is_err());
+        }
+    }
 
     #[test]
     fn selects_ninfer_when_absent() {
@@ -95,9 +144,18 @@ mod tests {
 
     #[test]
     fn admits_tail_rows_when_shape_crosses_a8_threshold() {
-        for (n, k, threshold) in [(14336, 5120, 12), (16384, 5120, 11),
-            (34816, 5120, 9), (5120, 17408, 25), (5120, 6144, 25), (12288, 5120, 12),
-            (1024, 5120, 12), (10240, 5120, 11), (6144, 5120, 11), (17408, 5120, 9)] {
+        for (n, k, threshold) in [
+            (14336, 5120, 12),
+            (16384, 5120, 11),
+            (34816, 5120, 9),
+            (5120, 17408, 25),
+            (5120, 6144, 25),
+            (12288, 5120, 12),
+            (1024, 5120, 12),
+            (10240, 5120, 11),
+            (6144, 5120, 11),
+            (17408, 5120, 9),
+        ] {
             for m in [threshold, 63, 65, 2048] {
                 let admitted = Schedule::Ninfer.admits([m, n, k], [256; 3]);
                 assert!(admitted, "{m}/{n}/{k}");
@@ -107,10 +165,21 @@ mod tests {
 
     #[test]
     fn falls_back_when_outside_row_shape_or_alignment_admission() {
-        for shape in [[8, 34816, 5120], [2049, 34816, 5120], [11, 14336, 5120],
-            [10, 16384, 5120], [24, 5120, 17408], [24, 5120, 6144],
-            [64, 248320, 5120], [64, 14336, 5121], [11, 12288, 5120], [11, 1024, 5120],
-            [10, 10240, 5120], [10, 6144, 5120], [8, 17408, 5120]] {
+        for shape in [
+            [8, 34816, 5120],
+            [2049, 34816, 5120],
+            [11, 14336, 5120],
+            [10, 16384, 5120],
+            [24, 5120, 17408],
+            [24, 5120, 6144],
+            [64, 248320, 5120],
+            [64, 14336, 5121],
+            [11, 12288, 5120],
+            [11, 1024, 5120],
+            [10, 10240, 5120],
+            [10, 6144, 5120],
+            [8, 17408, 5120],
+        ] {
             let admitted = Schedule::Ninfer.admits(shape, [256; 3]);
             assert!(!admitted, "{shape:?}");
         }

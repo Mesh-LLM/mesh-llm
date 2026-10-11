@@ -13,8 +13,8 @@ mod tests;
 use super::{
     driver::{Buffer, Context, Module},
     resident_attention_prepare::Preparation,
-    resident_greedy::Selector,
     resident_embedding::Embedding,
+    resident_greedy::Selector,
     resident_mtp,
     resident_native_mtp::ResidentNativeMtp,
     resident_norm::Norm,
@@ -48,7 +48,8 @@ const SELECT_ENV: &str = "MESH_SPECIALIZE_MTP_PROPOSAL_SELECT";
 fn device_selection() -> Result<bool> {
     static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
     let parsed = VALUE.get_or_init(|| {
-        parse_selection(std::env::var(SELECT_ENV).ok().as_deref()).map_err(|error| error.to_string())
+        parse_selection(std::env::var(SELECT_ENV).ok().as_deref())
+            .map_err(|error| error.to_string())
     });
     parsed.clone().map_err(anyhow::Error::msg)
 }

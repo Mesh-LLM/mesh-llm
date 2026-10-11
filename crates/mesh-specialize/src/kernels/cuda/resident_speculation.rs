@@ -1,5 +1,6 @@
 //! Greedy speculative decoding with isolated target verification and rollback.
 
+pub(super) mod device_round;
 mod draft_adapter;
 
 use super::{
@@ -592,10 +593,7 @@ fn validate_bounds(
     Ok(expected_final_past)
 }
 
-pub(super) fn longest_accepted_prefix(
-    proposals: &[u32],
-    target_tokens: &[u32],
-) -> Result<usize> {
+pub(super) fn longest_accepted_prefix(proposals: &[u32], target_tokens: &[u32]) -> Result<usize> {
     let expected_rows = proposals
         .len()
         .checked_add(1)

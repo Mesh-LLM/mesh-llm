@@ -182,7 +182,10 @@ fn execute(ctx: &Context, module: &Module<'_>, fixture: Fixture) -> Result<Value
         upload(ctx, &fixture.a)?,
         upload(ctx, &fixture.w)?,
         upload(ctx, &fixture.sa)?,
-        upload(ctx, &crate::nvfp4_linear_reference::swizzle_weight_scales(n, k, &fixture.sw)?)?,
+        upload(
+            ctx,
+            &crate::nvfp4_linear_reference::swizzle_weight_scales(n, k, &fixture.sw)?,
+        )?,
     ];
     let candidate = launch(ctx, module, &inputs, fixture.shape, "nvfp4_prefill_tiled")?;
     let wide = launch(ctx, module, &inputs, fixture.shape, "nvfp4_prefill_wide")?;

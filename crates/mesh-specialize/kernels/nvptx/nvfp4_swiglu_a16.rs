@@ -15,6 +15,7 @@
 // entry shares the same mainloop and writes only the final BF16 product.
 use core::arch::asm;
 
+use super::fp8_a16_decode::warp_reduce_pair;
 use super::nvfp4_linear::swizzled_scale_offset;
 
 const WARP_SIZE: u32 = 32;
@@ -471,6 +472,251 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act(
     ];
     // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
     let Some((lane, channel, gate, up)) = (unsafe { paired_totals(input, rows, channels, width) })
+    else {
+        return;
+    };
+    if lane == 0 {
+        let product = activation_product(gate, up);
+        // SAFETY: Lane 0 exclusively owns this in-range channel in the disjoint output.
+        unsafe { activation.add(channel).write(bf16_rn(product)) };
+    }
+}
+
+/// Loads of one phase for both rows, held in registers until the FMAs consume them.
+struct PhaseLoads {
+    scales: [u32; 2],
+    codes: [[u32; 2]; 2],
+    pairs: [u32; 8],
+}
+
+#[inline(always)]
+unsafe fn load_codes_stream(pointer: *const u8) -> [u32; 2] {
+    let low: u32;
+    let high: u32;
+    // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
+    unsafe {
+        asm!(
+            "ld.global.nc.L1::no_allocate.v2.u32 {{{low}, {high}}}, [{pointer}];",
+            low = out(reg32) low,
+            high = out(reg32) high,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    [low, high]
+}
+
+#[inline(always)]
+unsafe fn load_scale_ordered(pointer: *const u8) -> u32 {
+    let bits: u32;
+    // SAFETY: The caller supplies one readable, immutable scale byte.
+    unsafe {
+        asm!(
+            "ld.global.nc.u8 {bits}, [{pointer}];",
+            bits = out(reg32) bits,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    bits
+}
+
+#[inline(always)]
+unsafe fn load_activation_pairs_nc(pointer: *const u16) -> [u32; 8] {
+    let (a, b, c, d, e, f, g, h): (u32, u32, u32, u32, u32, u32, u32, u32);
+    // SAFETY: The caller supplies a 16-byte aligned, readable span of sixteen BF16 values.
+    unsafe {
+        asm!(
+            "ld.global.nc.v4.u32 {{{a}, {b}, {c}, {d}}}, [{pointer}];",
+            "ld.global.nc.v4.u32 {{{e}, {f}, {g}, {h}}}, [{pointer}+16];",
+            a = out(reg32) a,
+            b = out(reg32) b,
+            c = out(reg32) c,
+            d = out(reg32) d,
+            e = out(reg32) e,
+            f = out(reg32) f,
+            g = out(reg32) g,
+            h = out(reg32) h,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    [a, b, c, d, e, f, g, h]
+}
+
+/// Every load of phase `index`, in the order scale, code, activation per row.
+#[inline(always)]
+unsafe fn phase_loads(rows: [Row; 2], activations: *const u16, index: usize) -> PhaseLoads {
+    let code_offset = index * (VALUES_PER_PHASE / 2);
+    let scale_offset = index * SCALE_BYTES_PER_PHASE;
+    // SAFETY: The caller keeps this lane's 16-value slice of phase `index` within K.
+    unsafe {
+        PhaseLoads {
+            scales: [
+                load_scale_ordered(rows[0].scale.wrapping_add(scale_offset)),
+                load_scale_ordered(rows[1].scale.wrapping_add(scale_offset)),
+            ],
+            codes: [
+                load_codes_stream(rows[0].codes.wrapping_add(code_offset)),
+                load_codes_stream(rows[1].codes.wrapping_add(code_offset)),
+            ],
+            pairs: load_activation_pairs_nc(activations.wrapping_add(index * VALUES_PER_PHASE)),
+        }
+    }
+}
+
+/// The arithmetic of `phase` over preloaded operands.
+#[inline(always)]
+fn phase_compute(rows: [Row; 2], loads: &PhaseLoads, acc: Accumulators) -> Accumulators {
+    let coefficients = [
+        mul_rn(e4m3_to_f32(loads.scales[0]), rows[0].inverse_divisor),
+        mul_rn(e4m3_to_f32(loads.scales[1]), rows[1].inverse_divisor),
+    ];
+    let values = [
+        bf16x2_to_f32x2(loads.pairs[0]),
+        bf16x2_to_f32x2(loads.pairs[1]),
+        bf16x2_to_f32x2(loads.pairs[2]),
+        bf16x2_to_f32x2(loads.pairs[3]),
+        bf16x2_to_f32x2(loads.pairs[4]),
+        bf16x2_to_f32x2(loads.pairs[5]),
+        bf16x2_to_f32x2(loads.pairs[6]),
+        bf16x2_to_f32x2(loads.pairs[7]),
+    ];
+    [
+        accumulate_row(acc[0], loads.codes[0], coefficients[0], &values),
+        accumulate_row(acc[1], loads.codes[1], coefficients[1], &values),
+    ]
+}
+
+/// Two phases: all loads issue before either phase's arithmetic.
+#[inline(always)]
+unsafe fn phase_pair_v2(
+    rows: [Row; 2],
+    activations: *const u16,
+    first: usize,
+    acc: Accumulators,
+) -> Accumulators {
+    // SAFETY: The caller keeps phases `first` and `first + 1` within K.
+    let (a, b) = unsafe {
+        (
+            phase_loads(rows, activations, first),
+            phase_loads(rows, activations, first + 1),
+        )
+    };
+    let acc = phase_compute(rows, &a, acc);
+    phase_compute(rows, &b, acc)
+}
+
+/// `paired_totals` with batched loads; phase order and chain arithmetic are unchanged.
+#[inline(always)]
+unsafe fn paired_totals_v2(
+    input: *const u16,
+    matrices: [Row; 2],
+    channels: u32,
+    width: u32,
+) -> Option<(usize, usize, f32, f32)> {
+    let (thread, block) = coordinates();
+    let lane = (thread % WARP_SIZE) as usize;
+    let warp = (thread / WARP_SIZE) as usize;
+    let channel = block as usize * CHANNELS_PER_CTA + warp;
+    if channel >= channels as usize {
+        return None;
+    }
+    let width = width as usize;
+    let code_row = channel * (width / 2) + lane * CODE_BYTES_PER_LANE;
+    let scale_row = swizzled_scale_offset(channel, lane, width);
+    let rows = [
+        Row {
+            codes: matrices[0].codes.wrapping_add(code_row),
+            scale: matrices[0].scale.wrapping_add(scale_row),
+            inverse_divisor: matrices[0].inverse_divisor,
+        },
+        Row {
+            codes: matrices[1].codes.wrapping_add(code_row),
+            scale: matrices[1].scale.wrapping_add(scale_row),
+            inverse_divisor: matrices[1].inverse_divisor,
+        },
+    ];
+    let activations = input.wrapping_add(lane * VALUES_PER_LANE);
+    let phases = width / VALUES_PER_PHASE;
+    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; 2];
+    if width == STATIC_WIDTH {
+        // SAFETY: Ten full phases end at K = 5120.
+        unsafe {
+            acc = phase_pair_v2(rows, activations, 0, acc);
+            acc = phase_pair_v2(rows, activations, 2, acc);
+            acc = phase_pair_v2(rows, activations, 4, acc);
+            acc = phase_pair_v2(rows, activations, 6, acc);
+            acc = phase_pair_v2(rows, activations, 8, acc);
+        }
+    } else {
+        let mut current = 0;
+        while current + 2 <= phases {
+            // SAFETY: Both full phases end at or below K.
+            acc = unsafe { phase_pair_v2(rows, activations, current, acc) };
+            current += 2;
+        }
+        if current < phases {
+            // SAFETY: The final odd full phase ends at `phases * 512 <= K`.
+            let loads = unsafe { phase_loads(rows, activations, current) };
+            acc = phase_compute(rows, &loads, acc);
+        }
+        if lane * VALUES_PER_LANE < width - phases * VALUES_PER_PHASE {
+            // SAFETY: This lane's slice of the partial phase ends at or below K.
+            let loads = unsafe { phase_loads(rows, activations, phases) };
+            acc = phase_compute(rows, &loads, acc);
+        }
+    }
+    let (gate, up) = warp_reduce_pair(chain_sum(acc[0]), chain_sum(acc[1]));
+    Some((lane, channel, gate, up))
+}
+
+/// `row_total` without the reduction: `sum = 0; sum += chain[c]` for c = 0..3.
+#[inline(always)]
+fn chain_sum(chains: Chains) -> f32 {
+    add_rn(
+        add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
+        chains[3],
+    )
+}
+
+/// `MESH_SPECIALIZE_DECODE_CODEGEN=v2` form of `nvfp4_swiglu_a16_act`.
+///
+/// Identical arithmetic and phase/chain/reduction order. Code generation only:
+/// `ld.global.nc.L1::no_allocate` weight codes, `ld.global.nc` activations, ordered
+/// (non-`pure`) loads issued two phases deep before their conversions and FMAs, and
+/// gate and up shuffle reductions interleaved level by level.
+///
+/// # Safety
+/// Same contract as `nvfp4_swiglu_a16_act`, and additionally `input` is not written
+/// during the launch.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act_v2(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    activation: *mut u16,
+    channels: u32,
+    width: u32,
+    gate_inverse_divisor: f32,
+    up_inverse_divisor: f32,
+) {
+    let rows = [
+        Row {
+            codes: gate_codes,
+            scale: gate_scales,
+            inverse_divisor: gate_inverse_divisor,
+        },
+        Row {
+            codes: up_codes,
+            scale: up_scales,
+            inverse_divisor: up_inverse_divisor,
+        },
+    ];
+    // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
+    let Some((lane, channel, gate, up)) = (unsafe { paired_totals_v2(input, rows, channels, width) })
     else {
         return;
     };

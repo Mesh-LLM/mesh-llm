@@ -361,22 +361,28 @@ fn sequence(
             "prefill cursor disagrees with plan"
         );
         let expected = checked_end(chunk.start, chunk.rows(), config.capacity)?;
+        let input = &tokens[chunk.start..chunk.end];
         let chunk_start = Instant::now();
-        let output = stream.forward(&tokens[chunk.start..chunk.end], &mut session, false)?;
+        // Only the final chunk selects a token; earlier chunks skip the head.
+        let past = if chunk.end == plan.prompt_tokens {
+            let output = stream.forward(input, &mut session, false)?;
+            final_token = Some(output.token);
+            output.past
+        } else {
+            stream.prefill(input, &mut session)?
+        };
         let chunk_end = Instant::now();
-        ensure!(output.past == expected, "prefill cursor advance mismatch");
+        ensure!(past == expected, "prefill cursor advance mismatch");
         chunks.push(ChunkTiming {
             start_row: chunk.start,
             end_row: chunk.end,
             rows: chunk.rows(),
             past_before: chunk.start,
-            past_after: output.past,
+            past_after: past,
             start_seconds: chunk_start.duration_since(start).as_secs_f64(),
             end_seconds: chunk_end.duration_since(start).as_secs_f64(),
             seconds: chunk_end.duration_since(chunk_start).as_secs_f64(),
         });
-        // Intermediate last-row head selections are deliberately discarded.
-        final_token = Some(output.token);
     }
     let prefill_wall_seconds = start.elapsed().as_secs_f64();
     let mut generated_token_ids = vec![final_token.context("prefill produced no final token")?];
@@ -442,12 +448,12 @@ fn partition_check(
             candidate.cursor.past() == chunk.start,
             "diagnostic prefill cursor mismatch"
         );
-        let last = chunk.end == plan.prompt_tokens;
-        actual = Some(chunked.forward(
-            &request.tokens[chunk.start..chunk.end],
-            &mut candidate,
-            last,
-        )?);
+        let input = &request.tokens[chunk.start..chunk.end];
+        if chunk.end == plan.prompt_tokens {
+            actual = Some(chunked.forward(input, &mut candidate, true)?);
+        } else {
+            chunked.prefill(input, &mut candidate)?;
+        }
     }
     let mut actual = actual.context("diagnostic prefill produced no token")?;
     let mut passed = true;

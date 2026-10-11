@@ -23,8 +23,10 @@ impl Schedule {
     pub(super) fn admits(self, [rows, columns, width]: [usize; 3]) -> bool {
         match self {
             Self::Wide => false,
-            Self::Ninfer => (9..=2048).contains(&rows)
-                && matches!((columns, width), (17408, 5120) | (5120, 17408)),
+            Self::Ninfer => {
+                (9..=2048).contains(&rows)
+                    && matches!((columns, width), (17408, 5120) | (5120, 17408))
+            }
         }
     }
 }
@@ -88,9 +90,16 @@ mod tests {
 
     #[test]
     fn falls_back_when_rows_or_geometry_are_unadmitted() {
-        for shape in [[0, 17408, 5120], [1, 17408, 5120], [8, 17408, 5120],
-            [2049, 17408, 5120], [256, 17409, 5120], [256, 17408, 5121],
-            [256, 128, 128], [256, 5120, 5120]] {
+        for shape in [
+            [0, 17408, 5120],
+            [1, 17408, 5120],
+            [8, 17408, 5120],
+            [2049, 17408, 5120],
+            [256, 17409, 5120],
+            [256, 17408, 5121],
+            [256, 128, 128],
+            [256, 5120, 5120],
+        ] {
             let admitted = Schedule::Ninfer.admits(shape);
             assert!(!admitted, "{shape:?}");
         }

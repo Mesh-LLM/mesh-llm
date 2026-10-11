@@ -10,8 +10,8 @@
 //! executor in `layers.rs` must issue operations in this order and touch only
 //! the named buffers declared here.
 
-use super::plan::{ArenaPlan, BufferSpec, Program};
 use super::gdn_gating_ninfer::{self, Schedule as GdnGatingSchedule};
+use super::plan::{ArenaPlan, BufferSpec, Program};
 use super::{gdn_chunked, gdn_chunked_ninfer};
 use crate::kernels::DecoderConfig;
 use crate::kernels::fp8_quantize_schedule::{Schedule as Fp8QuantizeSchedule, SharedInputGroup};
@@ -138,7 +138,14 @@ pub(super) fn forward_program_with(
     let gating = gdn_gating
         .applies(shapes, rows)
         .then(|| gdn_gating_ninfer::buffer(rows));
-    gdn_section(&mut p, shapes, rows, quantize_schedule, &chunk_scratch, gating)?;
+    gdn_section(
+        &mut p,
+        shapes,
+        rows,
+        quantize_schedule,
+        &chunk_scratch,
+        gating,
+    )?;
     attention_section(&mut p, shapes, rows, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp8", false, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp4", true, quantize_schedule)?;

@@ -14,6 +14,8 @@
 //! instead of allocating and synchronously copying it. Target selections come
 //! from the device greedy records; no target logits are downloaded.
 
+mod draft_prefill;
+
 use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::{
     DecoderConfig,
@@ -158,21 +160,39 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let mut draft = resident_mtp::Session::new(self.context, self.config)?;
         self.context.synchronize()?;
         let start = Instant::now();
-        let normalized =
-            self.draft
-                .target_hidden(self.context, self.module, &base.hidden, prompt.len())?;
         let shifted = resident_speculation::shifted_prompt(prompt, base.pending);
-        let output =
-            self.draft
-                .forward(self.context, self.module, &shifted, &normalized, &mut draft)?;
+        let cache = match (draft_prefill::mode()?, &self.draft) {
+            (draft_prefill::Mode::Batched, Draft::Native(_)) => {
+                let prefilled = self.draft_prefill_batched(&base.hidden, &shifted, &mut draft)?;
+                DraftCache {
+                    token: prefilled.token,
+                    last_hidden: prefilled.last_hidden,
+                }
+            }
+            (draft_prefill::Mode::Serial, _) | (draft_prefill::Mode::Batched, Draft::Legacy(_)) => {
+                let normalized = self.draft.target_hidden(
+                    self.context,
+                    self.module,
+                    &base.hidden,
+                    prompt.len(),
+                )?;
+                let output = self.draft.forward(
+                    self.context,
+                    self.module,
+                    &shifted,
+                    &normalized,
+                    &mut draft,
+                )?;
+                DraftCache {
+                    token: output.token,
+                    last_hidden: self.last_row(&output.hidden, prompt.len())?,
+                }
+            }
+        };
         ensure!(
-            output.past == prompt.len(),
+            draft.cursor.past() == prompt.len(),
             "draft prefill cursor differs from the prompt"
         );
-        let cache = DraftCache {
-            token: output.token,
-            last_hidden: self.last_row(&output.hidden, prompt.len())?,
-        };
         let draft_prefill_seconds = seconds_since(start);
         let mut state = State {
             target: base.target,
@@ -180,6 +200,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             pending: base.pending,
             cache,
         };
+        self.stream.enable_device_round(stop)?;
         let mut tokens = vec![base.pending];
         let mut stopped = stop.contains(&base.pending);
         let mut discarded_after_stop = 0;
@@ -240,16 +261,31 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         inputs.push(state.pending);
         inputs.extend_from_slice(&proposals);
         let start = Instant::now();
-        let verify = self
-            .stream
-            .forward_verify_recorded(&inputs, &mut state.target)?;
+        let (verify_past, verify_tokens, accepted, correction) =
+            if self.stream.device_round_enabled() {
+                let decided = self
+                    .stream
+                    .forward_verify_decided(&inputs, &mut state.target)?;
+                (
+                    decided.past,
+                    decided.chain,
+                    decided.decision.accepted,
+                    decided.decision.correction,
+                )
+            } else {
+                let verify = self
+                    .stream
+                    .forward_verify_recorded(&inputs, &mut state.target)?;
+                let accepted =
+                    resident_speculation::longest_accepted_prefix(&proposals, &verify.tokens)?;
+                let correction = verify.tokens[accepted];
+                (verify.past, verify.tokens, accepted, correction)
+            };
         phase.verify = seconds_since(start);
         ensure!(
-            base_past.checked_add(inputs.len()) == Some(verify.past),
+            base_past.checked_add(inputs.len()) == Some(verify_past),
             "verify forward advanced the cursor unexpectedly"
         );
-        let accepted = resident_speculation::longest_accepted_prefix(&proposals, &verify.tokens)?;
-        let correction = verify.tokens[accepted];
 
         let fold_rows = if accepted == count {
             0
@@ -278,7 +314,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         Ok(Round {
             base_past,
             proposals,
-            verify_tokens: verify.tokens,
+            verify_tokens,
             accepted,
             emitted,
             fold_rows,

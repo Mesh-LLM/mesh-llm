@@ -386,3 +386,217 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// MESH_SPECIALIZE_DECODE_CODEGEN=v2 helpers (codegen-only variants; see
+// KNOWLEDGE/findings/decode-codegen-20261011.md). Every FMA, add, shuffle level
+// and phase keeps the v1 order, so outputs are bit-identical. Only load
+// instruction forms, load issue order, and independent-reduction interleave change.
+// ---------------------------------------------------------------------------
+
+/// Weight code pack read once per launch: `ld.global.nc.L1::no_allocate.v2.u32`.
+/// Not `pure`, so LLVM keeps these loads in source order and cannot sink them to
+/// their first use; a batch of loads therefore issues back to back.
+#[inline(always)]
+unsafe fn load_codes_stream(pointer: *const u8) -> [u32; 2] {
+    let low: u32;
+    let high: u32;
+    // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
+    unsafe {
+        asm!(
+            "ld.global.nc.L1::no_allocate.v2.u32 {{{low}, {high}}}, [{pointer}];",
+            low = out(reg32) low,
+            high = out(reg32) high,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    [low, high]
+}
+
+/// Eight BF16 activations through the read-only path (`LDG.E.128.CONSTANT`). The
+/// activation is written by an earlier launch and is not written by this one.
+#[inline(always)]
+unsafe fn load_activation_pairs_nc(pointer: *const u16) -> [u32; 4] {
+    let (x, y, z, w): (u32, u32, u32, u32);
+    // SAFETY: The caller supplies a 16-byte aligned, readable span of eight BF16 values.
+    unsafe {
+        asm!(
+            "ld.global.nc.v4.u32 {{{x}, {y}, {z}, {w}}}, [{pointer}];",
+            x = out(reg32) x,
+            y = out(reg32) y,
+            z = out(reg32) z,
+            w = out(reg32) w,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    [x, y, z, w]
+}
+
+/// One 16-bit value loaded by lane 0 only (other lanes read zero), via a predicated
+/// load so no branch is introduced. Issued eagerly (not `pure`) ahead of the mainloop
+/// so the epilogue operands are already in registers when the reduction finishes.
+/// Returns the zero-extended BF16 bits.
+///
+/// # Safety
+/// `pointer` is readable and immutable for the whole launch when evaluated by lane 0.
+#[inline(always)]
+pub(super) unsafe fn lane0_load_nc_u16(lane: usize, pointer: *const u16) -> u32 {
+    let bits: u32;
+    // SAFETY: Per the function contract; non-lane-0 lanes do not touch memory.
+    unsafe {
+        asm!(
+            "{{ .reg .pred p;",
+            "setp.eq.u32 p, {lane}, 0;",
+            "mov.u32 {bits}, 0;",
+            "@p ld.global.nc.u16 {bits}, [{pointer}]; }}",
+            lane = in(reg32) lane as u32,
+            bits = out(reg32) bits,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    bits
+}
+
+/// `lane0_load_nc_u16` with a coherent load, for values this launch may also write
+/// (residual that may alias the output, convolution history).
+///
+/// # Safety
+/// `pointer` is readable when evaluated by lane 0 and no other thread writes it
+/// during the launch.
+#[inline(always)]
+pub(super) unsafe fn lane0_load_u16(lane: usize, pointer: *const u16) -> u32 {
+    let bits: u32;
+    // SAFETY: Per the function contract; non-lane-0 lanes do not touch memory.
+    unsafe {
+        asm!(
+            "{{ .reg .pred p;",
+            "setp.eq.u32 p, {lane}, 0;",
+            "mov.u32 {bits}, 0;",
+            "@p ld.global.u16 {bits}, [{pointer}]; }}",
+            lane = in(reg32) lane as u32,
+            bits = out(reg32) bits,
+            pointer = in(reg64) pointer as u64,
+            options(readonly, nostack),
+        )
+    };
+    bits
+}
+
+/// Two independent `warp_reduce_sum`s with their shuffles interleaved per level.
+/// Each value sees exactly the v1 sequence `x += shfl_down(x, 16, 8, 4, 2, 1)`.
+#[inline(always)]
+pub(super) fn warp_reduce_pair(first: f32, second: f32) -> (f32, f32) {
+    let mut a = first;
+    let mut b = second;
+    let mut offset = WARP_SIZE / 2;
+    while offset > 0 {
+        let partner_a: u32;
+        let partner_b: u32;
+        // SAFETY: All 32 lanes of the warp execute every full-mask shuffle uniformly.
+        unsafe {
+            asm!(
+                "shfl.sync.down.b32 {partner_a}, {a}, {offset}, 0x1f, 0xffffffff;",
+                "shfl.sync.down.b32 {partner_b}, {b}, {offset}, 0x1f, 0xffffffff;",
+                partner_a = out(reg32) partner_a,
+                partner_b = out(reg32) partner_b,
+                a = in(reg32) a.to_bits(),
+                b = in(reg32) b.to_bits(),
+                offset = in(reg32) offset,
+                options(nomem, nostack),
+            )
+        };
+        a = add_rn(a, f32::from_bits(partner_a));
+        b = add_rn(b, f32::from_bits(partner_b));
+        offset >>= 1;
+    }
+    (a, b)
+}
+
+type PhaseLoads = ([[u32; 2]; ROWS_PER_WARP], [u32; 4]);
+
+/// All loads of one phase, in the v1 order (row 0 codes, row 1 codes, activations).
+#[inline(always)]
+unsafe fn phase_loads(
+    sources: [*const u8; ROWS_PER_WARP],
+    activations: *const u16,
+    offset: usize,
+) -> PhaseLoads {
+    // SAFETY: The caller keeps `offset + 8` within K for every lane-relative pointer.
+    unsafe {
+        (
+            [
+                load_codes_stream(sources[0].add(offset)),
+                load_codes_stream(sources[1].add(offset)),
+            ],
+            load_activation_pairs_nc(activations.add(offset)),
+        )
+    }
+}
+
+/// `mainloop` with the same phase order and arithmetic. Pointers advance by constants
+/// per batch (no 64-bit multiply per phase), and each batch of four phases issues all
+/// of its loads before any of its FMAs; the remainder runs in batches of two and one.
+///
+/// # Safety
+/// Same contract as `mainloop`; `input` loads use the read-only path, so `input` is
+/// not written during the launch.
+#[inline(always)]
+pub(super) unsafe fn mainloop_v2(
+    input: *const u16,
+    weight: *const u8,
+    warp: &WarpRows,
+    k: u32,
+) -> Accumulators {
+    let k = k as usize;
+    let last = warp.n - 1;
+    let lane_value = warp.lane * VALUES_PER_LANE;
+    // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
+    let (mut sources, mut activations) = unsafe {
+        (
+            warp.rows.map(|row| weight.add(row.min(last) * k + lane_value)),
+            input.add(lane_value),
+        )
+    };
+    let mut remaining = k / VALUES_PER_PHASE;
+    let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
+    const PHASE: usize = VALUES_PER_PHASE;
+    while remaining >= 4 {
+        // SAFETY: Four whole phases remain below K.
+        unsafe {
+            let p0 = phase_loads(sources, activations, 0);
+            let p1 = phase_loads(sources, activations, PHASE);
+            let p2 = phase_loads(sources, activations, 2 * PHASE);
+            let p3 = phase_loads(sources, activations, 3 * PHASE);
+            acc = accumulate_rows(p0.0, p0.1, acc);
+            acc = accumulate_rows(p1.0, p1.1, acc);
+            acc = accumulate_rows(p2.0, p2.1, acc);
+            acc = accumulate_rows(p3.0, p3.1, acc);
+            sources = sources.map(|pointer| pointer.add(4 * PHASE));
+            activations = activations.add(4 * PHASE);
+        }
+        remaining -= 4;
+    }
+    if remaining >= 2 {
+        // SAFETY: Two whole phases remain below K.
+        unsafe {
+            let p0 = phase_loads(sources, activations, 0);
+            let p1 = phase_loads(sources, activations, PHASE);
+            acc = accumulate_rows(p0.0, p0.1, acc);
+            acc = accumulate_rows(p1.0, p1.1, acc);
+            sources = sources.map(|pointer| pointer.add(2 * PHASE));
+            activations = activations.add(2 * PHASE);
+        }
+        remaining -= 2;
+    }
+    if remaining == 1 {
+        // SAFETY: The final phase ends at K.
+        unsafe {
+            let p0 = phase_loads(sources, activations, 0);
+            acc = accumulate_rows(p0.0, p0.1, acc);
+        }
+    }
+    acc
+}

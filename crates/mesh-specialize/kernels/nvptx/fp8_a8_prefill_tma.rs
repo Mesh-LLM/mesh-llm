@@ -10,7 +10,7 @@
 // reached through global pointers (shared `ptx` helpers), token tails use TMA out-of-bounds
 // zero fill instead of NInfer's `FullTokens` specialisation, there is no split-K, and the
 // kernel also writes the FP32 unrounded output of `fp8_a8_prefill_ninfer`.
-use crate::fp8_a8_prefill::instructions::{Layout, mma};
+use crate::fp8_a8_prefill::instructions::{Layout, mma, mma_mxf8};
 use crate::nvfp4_a4_swiglu_tma::ptx;
 #[path = "fp8_a8_prefill/epilogue.rs"]
 mod epilogue;
@@ -79,7 +79,9 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
 /// Called uniformly by all 256 threads after barrier initialization; thread 0 also
 /// issues the tiles. The entry contract covers `maps` and the epilogue pointers.
 #[inline(always)]
-unsafe fn consume(maps: Maps, work: Work, output: &epilogue::Output, thread: u32) {
+unsafe fn consume<const MXF8: bool>(
+    maps: Maps, work: Work, output: &epilogue::Output, thread: u32,
+) {
     let lane = thread & 31;
     let warp = thread / 32;
     let fragments = Layout { lane, warp_token: warp / 4, warp_row: warp % 4 };
@@ -99,6 +101,10 @@ unsafe fn consume(maps: Maps, work: Work, output: &epilogue::Output, thread: u32
         let weight = activation + STAGE_A;
         let f0 = fragments.load(activation, weight, 0);
         // Literal accumulator indices survive Rust codegen without indexed local depots.
+        // `MXF8` is a const generic, so each entry keeps exactly one MMA form.
+        let mma = |a: [u32; 4], b: [u32; 2], c: [f32; 4]| {
+            if MXF8 { mma_mxf8(a, b, c) } else { mma(a, b, c) }
+        };
         macro_rules! compute {
             ($f:ident) => {{
                 accumulators[0] = mma($f.a0, $f.b0, accumulators[0]);
@@ -155,72 +161,92 @@ unsafe fn consume(maps: Maps, work: Work, output: &epilogue::Output, thread: u32
     unsafe { output.finish(thread) };
 }
 
-/// TMA form of `fp8_a8_prefill_ninfer` (NInfer d44ab584
-/// `Fp8A8TmaMmaSchedule<64,128,128,2,4,3,1>`): bit-identical outputs, three TMA stages.
-///
-/// # Safety
-/// SM120a. Grid `[n/128 * ceil(m/64),1,1]` (TokenFast raster: token tile fastest),
-/// block `[256,1,1]`, dynamic shared 74,816 bytes (`SHARED_BYTES`) with the function's
-/// limit raised, no static shared. Returns (CTA-uniform) when `m == 0`, `n % 128 != 0`,
-/// `k % 128 != 0`, `k == 0`, or the block is outside the grid; the host owns shape
-/// admission. Otherwise `row_scales` covers m FP32, `weight_scales` n BF16, `out` m*n
-/// BF16 (16-byte aligned) and `unrounded` m*n FP32, all finite, disjoint and live until
-/// completion. `_a` and `_w` are kept for ABI parity and unused. Maps are 64-byte-aligned,
-/// encoded 128-byte `CUtensorMap`s in global memory (u8, rank 2, dims `[columns, rows]`,
-/// element strides 1, zero OOB fill, swizzle 128B, L2 promotion none): `map_a` is
-/// `[k, m]` with row stride k bytes and box `[128, 64]`; `map_w` is `[k, n]` with row
-/// stride k bytes and box `[128, 128]`. Device address arithmetic must fit usize.
-#[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fp8_a8_prefill_tma(
-    _a: *const u8,
-    _w: *const u8,
-    row_scales: *const f32,
-    weight_scales: *const u16,
-    out: *mut u16,
-    unrounded: *mut f32,
-    m: u32,
-    n: u32,
-    k: u32,
-    map_a: *const u8,
-    map_w: *const u8,
-) {
-    if m == 0 || n % 128 != 0 || k % 128 != 0 || k == 0 {
-        return;
-    }
-    let [thread, block, ..] = ptx::coordinates();
-    let token_tiles = m.div_ceil(64);
-    if block >= token_tiles * (n / 128) {
-        return;
-    }
-    // TokenFast raster, as in the pinned instance and `fp8_a8_prefill_ninfer`.
-    let token_begin = (block % token_tiles) * 64;
-    let row_begin = (block / token_tiles) * 128;
-    let base = (ptx::shared_base() + 1023) & !1023;
-    if thread == 0 {
-        for stage in 0..STAGES {
-            ptx::init_barrier(full(base, stage), 1);
-            ptx::init_barrier(empty(base, stage), 8);
+macro_rules! tma_entry {
+    ($(#[$doc:meta])* $name:ident, $mxf8:literal) => {
+        $(#[$doc])*
+        #[unsafe(no_mangle)]
+        pub unsafe extern "ptx-kernel" fn $name(
+            _a: *const u8,
+            _w: *const u8,
+            row_scales: *const f32,
+            weight_scales: *const u16,
+            out: *mut u16,
+            unrounded: *mut f32,
+            m: u32,
+            n: u32,
+            k: u32,
+            map_a: *const u8,
+            map_w: *const u8,
+        ) {
+            if m == 0 || n % 128 != 0 || k % 128 != 0 || k == 0 {
+                return;
+            }
+            let [thread, block, ..] = ptx::coordinates();
+            let token_tiles = m.div_ceil(64);
+            if block >= token_tiles * (n / 128) {
+                return;
+            }
+            // TokenFast raster, as in the pinned instance and `fp8_a8_prefill_ninfer`.
+            let token_begin = (block % token_tiles) * 64;
+            let row_begin = (block / token_tiles) * 128;
+            let base = (ptx::shared_base() + 1023) & !1023;
+            if thread == 0 {
+                for stage in 0..STAGES {
+                    ptx::init_barrier(full(base, stage), 1);
+                    ptx::init_barrier(empty(base, stage), 8);
+                }
+                ptx::fence_barrier_init();
+            }
+            ptx::sync_all();
+            let (lane, warp) = (thread & 31, thread / 32);
+            let output = epilogue::Output {
+                row_scales,
+                weight_scales,
+                out,
+                unrounded,
+                m,
+                n,
+                shared: base,
+                token_begin,
+                row_begin,
+                lane,
+                warp_token: warp / 4,
+                warp_row: warp % 4,
+            };
+            let maps = Maps { a: map_a, w: map_w };
+            let work = Work { base, token_begin, row_begin, k };
+            // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
+            unsafe { consume::<$mxf8>(maps, work, &output, thread) };
         }
-        ptx::fence_barrier_init();
-    }
-    ptx::sync_all();
-    let (lane, warp) = (thread & 31, thread / 32);
-    let output = epilogue::Output {
-        row_scales,
-        weight_scales,
-        out,
-        unrounded,
-        m,
-        n,
-        shared: base,
-        token_begin,
-        row_begin,
-        lane,
-        warp_token: warp / 4,
-        warp_row: warp % 4,
     };
-    let maps = Maps { a: map_a, w: map_w };
-    let work = Work { base, token_begin, row_begin, k };
-    // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
-    unsafe { consume(maps, work, &output, thread) };
 }
+
+tma_entry!(
+    /// TMA form of `fp8_a8_prefill_ninfer` (NInfer d44ab584
+    /// `Fp8A8TmaMmaSchedule<64,128,128,2,4,3,1>`): bit-identical outputs, three TMA stages.
+    ///
+    /// # Safety
+    /// SM120a. Grid `[n/128 * ceil(m/64),1,1]` (TokenFast raster: token tile fastest),
+    /// block `[256,1,1]`, dynamic shared 74,816 bytes (`SHARED_BYTES`) with the function's
+    /// limit raised, no static shared. Returns (CTA-uniform) when `m == 0`, `n % 128 != 0`,
+    /// `k % 128 != 0`, `k == 0`, or the block is outside the grid; the host owns shape
+    /// admission. Otherwise `row_scales` covers m FP32, `weight_scales` n BF16, `out` m*n
+    /// BF16 (16-byte aligned) and `unrounded` m*n FP32, all finite, disjoint and live until
+    /// completion. `_a` and `_w` are kept for ABI parity and unused. Maps are
+    /// 64-byte-aligned, encoded 128-byte `CUtensorMap`s in global memory (u8, rank 2, dims
+    /// `[columns, rows]`, element strides 1, zero OOB fill, swizzle 128B, L2 promotion
+    /// none): `map_a` is `[k, m]` with row stride k bytes and box `[128, 64]`; `map_w` is
+    /// `[k, n]` with row stride k bytes and box `[128, 128]`. Device address arithmetic
+    /// must fit usize.
+    fp8_a8_prefill_tma, false
+);
+tma_entry!(
+    /// `fp8_a8_prefill_tma` with the block-scaled `kind::mxf8f6f4` MMA at unit UE8M0 scales
+    /// (opt-in `MESH_SPECIALIZE_FP8_MMA=mxf8f6f4`). Same tile, fragments, K order and
+    /// epilogue; see `findings/prefill-gemm-regs-20261011.md` for the numerics argument.
+    ///
+    /// # Safety
+    /// As `fp8_a8_prefill_tma` (same arguments, grid, block, maps and 74,816 dynamic
+    /// shared bytes); the device must support `kind::mxf8f6f4` (SM120a).
+    fp8_a8_prefill_tma_mxf8, true
+);

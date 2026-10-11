@@ -112,6 +112,49 @@ pub(super) fn current() -> Result<Schedule> {
     }
 }
 
+/// Selects whether a non-final prefill chunk runs the output head.
+/// `skip` (default) enqueues only embedding and layers, because the chunk's
+/// last-row token is discarded and the head writes nothing a later forward
+/// reads. `run` restores the full head and greedy launches for A/B checks.
+pub(super) const CHUNK_HEAD_ENV: &str = "MESH_SPECIALIZE_PREFILL_CHUNK_HEAD";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChunkHead {
+    Skip,
+    Run,
+}
+
+impl ChunkHead {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::Run => "run",
+        }
+    }
+}
+
+fn parse_chunk_head(value: Option<&str>) -> Result<ChunkHead> {
+    match value {
+        None | Some("skip") => Ok(ChunkHead::Skip),
+        Some("run") => Ok(ChunkHead::Run),
+        Some(other) => bail!("{CHUNK_HEAD_ENV} must be skip or run (found {other:?})"),
+    }
+}
+
+pub(super) fn chunk_head() -> Result<ChunkHead> {
+    static VALUE: OnceLock<Result<ChunkHead, String>> = OnceLock::new();
+    match VALUE.get_or_init(|| match std::env::var(CHUNK_HEAD_ENV) {
+        Ok(value) => parse_chunk_head(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_chunk_head(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(value) => Ok(*value),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
 /// The schedule plus the single-row and multi-row kernel handles it needs:
 /// `mma` resolves the single-row kernel, `batched` resolves both.
 pub(super) fn resolve<T>(
@@ -119,13 +162,29 @@ pub(super) fn resolve<T>(
 ) -> Result<(Schedule, Option<T>, Option<T>)> {
     let schedule = current()?;
     let single = schedule.is_mma().then(|| get(MMA_KERNEL)).transpose()?;
-    let rows = schedule.is_batched().then(|| get(ROWS_KERNEL)).transpose()?;
+    let rows = schedule
+        .is_batched()
+        .then(|| get(ROWS_KERNEL))
+        .transpose()?;
     Ok((schedule, single, rows))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CHANNELS, MAX_ROWS, Pointers, Schedule, WIDTH, parse};
+    use super::{
+        CHANNELS, ChunkHead, MAX_ROWS, Pointers, Schedule, WIDTH, parse, parse_chunk_head,
+    };
+
+    #[test]
+    fn chunk_head_defaults_to_skip_and_parses_run() {
+        assert_eq!(parse_chunk_head(None).unwrap(), ChunkHead::Skip);
+        for value in [ChunkHead::Skip, ChunkHead::Run] {
+            assert_eq!(parse_chunk_head(Some(value.name())).unwrap(), value);
+        }
+        for junk in ["", "Skip", "off", "on", "1", "run "] {
+            assert!(parse_chunk_head(Some(junk)).is_err(), "{junk:?}");
+        }
+    }
 
     const ALIGNED: Pointers = Pointers {
         input: 0x1000,

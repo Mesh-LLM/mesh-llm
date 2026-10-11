@@ -1,0 +1,231 @@
+//! Direct FP8 KV attention for M=1 decode and 2..=8-row verify, graph-compatible.
+//!
+//! Append quantizes the prepared BF16 K/V rows straight into the persistent E4M3FN code
+//! planes (`attention_kv_append_fp8[_position]`); attention then reads codes and FP16
+//! scales in the split-KV partial kernels (`attention_split_*_fp8[_position]`), which
+//! dequantize into the shared tile exactly as the stage-1 decode kernel does, and the
+//! unchanged `attention_split_reduce_bf16` merges the partials. No BF16 prefix scratch
+//! is written or read. Under graph capture the row position is a device u32 (the same
+//! one the BF16 graph path uses); grids and the split workspace are fixed for every past.
+
+use super::{
+    super::{
+        graph_position::{past_argument, split_dimensions},
+        layers::Step,
+        ops::{Args, Enqueue, to_u32},
+        program::Shapes,
+        split_attention::{ENV as FINE_ENV, fine_requested, fine_slots},
+    },
+    Binding,
+};
+use crate::kernels::{
+    attention_v2_plan::{
+        PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, persistent_workspace_bytes, validate_geometry,
+    },
+    cuda::driver::{Buffer, Context, Function, Module},
+    kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS, DIRECT_SPLIT_KERNELS},
+};
+use anyhow::{Result, anyhow, ensure};
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+const APPEND_THREADS: u32 = 256;
+const SPLIT_THREADS: u32 = 192;
+const REDUCE_KERNEL: &str = "attention_split_reduce_bf16";
+
+/// Owned by `StreamForward`; present only when `kv_dtype::direct_active` holds.
+pub(in super::super) struct Direct<'m, 'ctx> {
+    append: [Function<'m, 'ctx>; 2],
+    split: [Function<'m, 'ctx>; 6],
+    reduce: Function<'m, 'ctx>,
+    workspace: Buffer<'ctx>,
+    max_rows: usize,
+    capacity: usize,
+    fine: bool,
+    launches: Cell<usize>,
+}
+
+fn resolve<'m, 'ctx, const N: usize>(
+    module: &'m Module<'ctx>,
+    names: &[&str; N],
+) -> Result<[Function<'m, 'ctx>; N]> {
+    names
+        .iter()
+        .map(|name| module.function(name))
+        .collect::<Result<Vec<_>>>()?
+        .try_into()
+        .map_err(|_| anyhow!("direct FP8 KV kernel table has the wrong length"))
+}
+
+/// Index into `DIRECT_SPLIT_KERNELS`: decode, verify, fine, then device-position forms.
+fn split_index(positional: bool, rows: usize, fine: bool) -> usize {
+    let variant = if fine { 2 } else { usize::from(rows != 1) };
+    variant + if positional { 3 } else { 0 }
+}
+
+impl<'m, 'ctx> Direct<'m, 'ctx> {
+    /// `limits` is `(max_rows, capacity)` of the executor.
+    pub(in super::super) fn new(
+        context: &'ctx Context,
+        module: &'m Module<'ctx>,
+        shapes: &Shapes,
+        (max_rows, capacity): (usize, usize),
+    ) -> Result<Self> {
+        ensure!(
+            module.belongs_to(context),
+            "direct FP8 KV module/context mismatch"
+        );
+        validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
+        let fine = fine_requested(std::env::var(FINE_ENV).ok().as_deref())?;
+        let rows = max_rows.min(DIRECT_MAX_ROWS);
+        let mut bytes = persistent_workspace_bytes(rows, capacity)?;
+        if fine {
+            let floats = rows * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
+            bytes = bytes.max(floats * size_of::<f32>());
+        }
+        Ok(Self {
+            append: resolve(module, &DIRECT_APPEND_KERNELS)?,
+            split: resolve(module, &DIRECT_SPLIT_KERNELS)?,
+            reduce: module.function(REDUCE_KERNEL)?,
+            workspace: Buffer::new(context, bytes)?,
+            max_rows: rows,
+            capacity,
+            fine,
+            launches: Cell::new(0),
+        })
+    }
+
+    /// Whether a forward of `rows` rows takes the direct path (else stage 1 applies).
+    pub(in super::super) fn admits(&self, rows: usize) -> bool {
+        (1..=self.max_rows).contains(&rows)
+    }
+
+    /// Same partition as `SplitAttention::plan`: grids and workspace cover every past.
+    /// Also called before the first enqueue, so admission failures cannot append KV.
+    pub(in super::super) fn plan(&self, step: &Step) -> Result<Plan> {
+        ensure!(
+            self.admits(step.rows),
+            "direct FP8 KV rows exceed the persistent workspace"
+        );
+        ensure!(
+            step.capacity == self.capacity,
+            "direct FP8 KV session capacity differs from the configured workspace"
+        );
+        let mut plan = Plan::new(step.rows, step.past, step.capacity, self.capacity)?;
+        if self.fine && step.rows > 1 {
+            plan.split_slots = fine_slots(self.capacity);
+            plan.partial_grid[1] = to_u32(plan.split_slots)?;
+            plan.workspace_bytes =
+                step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
+        }
+        ensure!(
+            plan.workspace_bytes <= self.workspace.len(),
+            "direct FP8 KV workspace extent mismatch"
+        );
+        Ok(plan)
+    }
+
+    /// Quantize `[k_prepared, v]` BF16 rows into cache rows `[past, past + rows)`.
+    /// `Binding` already extent-checked every plane against the session capacity.
+    pub(in super::super) fn append(
+        &self,
+        e: &Enqueue<'_, '_, '_, '_>,
+        binding: &Binding<'_, '_>,
+        sources: [u64; 2],
+        step: &Step,
+    ) -> Result<()> {
+        self.plan(step)?;
+        let kv_heads = binding.kv.kv_heads;
+        let args = Args::new()
+            .ptrs(&sources)
+            .ptrs(&[binding.key.codes, binding.value.codes])
+            .ptrs(&[binding.key.scales, binding.value.scales])
+            .ptrs(&[binding.key.status, binding.value.status])
+            .u32(to_u32(step.rows)?)
+            .u32(to_u32(kv_heads)?);
+        let args = past_argument(args, e.position.map(|p| p.past), to_u32(step.past)?)
+            .u32(to_u32(step.capacity)?);
+        let function = &self.append[usize::from(e.position.is_some())];
+        let grid = to_u32(2 * step.rows * kv_heads)?;
+        e.launch(function, [grid, 1, 1], [APPEND_THREADS, 1, 1], args)?;
+        self.launches.set(self.launches.get().saturating_add(1));
+        Ok(())
+    }
+
+    /// `pointers` is `[q_prepared, out_bf16, out_f32]`; the append must already be enqueued.
+    pub(in super::super) fn attend(
+        &self,
+        e: &Enqueue<'_, '_, '_, '_>,
+        binding: &Binding<'_, '_>,
+        pointers: [u64; 3],
+        step: &Step,
+    ) -> Result<()> {
+        let plan = self.plan(step)?;
+        let fine = self.fine && step.rows > 1;
+        let position = e.position;
+        let planes = [
+            pointers[0],
+            binding.key.codes,
+            binding.value.codes,
+            binding.key.scales,
+            binding.value.scales,
+            self.workspace.pointer(),
+        ];
+        let args = split_dimensions(
+            Args::new().ptrs(&planes),
+            plan.dimensions(),
+            position.map(|p| p.past),
+        );
+        let function = &self.split[split_index(position.is_some(), step.rows, fine)];
+        e.launch(
+            function,
+            plan.partial_grid,
+            [SPLIT_THREADS, 1, 1],
+            args.f32(SCALE),
+        )?;
+        let reduce = Args::new()
+            .ptrs(&[self.workspace.pointer(), pointers[1], pointers[2]])
+            .u32(to_u32(step.rows)?)
+            .u32(to_u32(plan.split_slots)?);
+        e.launch(&self.reduce, plan.reduce_grid, [256, 1, 1], reduce)?;
+        self.launches.set(self.launches.get().saturating_add(2));
+        Ok(())
+    }
+
+    pub(in super::super) fn launches(&self) -> usize {
+        self.launches.get()
+    }
+
+    pub(in super::super) fn report(&self) -> Value {
+        json!({
+            "env": kv_dtype::DIRECT_ENV,
+            "append_kernels": DIRECT_APPEND_KERNELS,
+            "split_kernels": DIRECT_SPLIT_KERNELS,
+            "reduce_kernel": REDUCE_KERNEL,
+            "rows": format!("1..={}; larger chunks use stage 1", self.max_rows),
+            "verify_schedule": if self.fine { "fine" } else { "split" },
+            "workspace_bytes": self.workspace.len(),
+            "dequant": "E4M3FN code * FP16 scale in FP32, rounded to BF16, into the shared tile; equals stage-1 decode",
+            "position_abi": "device u32 under graph capture; by-value u32 eagerly",
+            "launch_counts_are": "host enqueue counts of GPU launches (append 1, attend 2)",
+            "status": "unqualified opt-in; no Hadamard rotation",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DIRECT_SPLIT_KERNELS, split_index};
+
+    #[test]
+    fn split_index_matches_kernel_table_order() {
+        let name =
+            |positional, rows, fine| DIRECT_SPLIT_KERNELS[split_index(positional, rows, fine)];
+        assert_eq!(name(false, 1, false), "attention_split_decode_fp8");
+        assert_eq!(name(false, 5, false), "attention_split_fp8");
+        assert_eq!(name(false, 5, true), "attention_split_fine_fp8");
+        assert_eq!(name(true, 1, false), "attention_split_decode_fp8_position");
+        assert_eq!(name(true, 5, false), "attention_split_fp8_position");
+        assert_eq!(name(true, 5, true), "attention_split_fine_fp8_position");
+    }
+}

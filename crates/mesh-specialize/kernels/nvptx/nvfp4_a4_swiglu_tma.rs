@@ -23,9 +23,17 @@
 // `_tma` entry above is unchanged. Deviation: the producer is warp 8, not warp 0, so
 // each `setmaxnreg` value is uniform per warpgroup (consumers are warpgroups 0 and 1).
 use crate::nvfp4_a4_prefill::ZERO;
+// Modification notice (`_ldm` entries): 256-thread kernels that keep this file's
+// self-issuing thread 0 and drop `ld.shared.b32` operands for `ldmatrix` x4 / x2 with
+// per-thread offsets hoisted once (`Lanes`) and each weight fragment reused across all four
+// token rows. No `setmaxnreg`, no entry register cap: the target is fewer live address
+// values than `consume` (which rebuilds swizzled addresses per MMA) without the 168-register
+// cap that made `_ws` spill. `_ldm_split` loads the gate columns, runs their 16 MMAs per
+// K64 half, then the up columns (12 fewer live fragment registers, activation fragments
+// loaded twice).
 use fragment::{
     accumulate, accumulate_loaded, activation, activation_ldmatrix, weight_ldmatrix, weight_row,
-    Tile, Who, WEIGHT_REGION_BYTES,
+    Lanes, Origin, Tile, Who, WEIGHT_REGION_BYTES,
 };
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
 mod epilogue;
@@ -331,6 +339,191 @@ unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
     // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
     unsafe { epilogue.finish::<256>(thread) };
 }
+
+// `_ldm` operand loads: offsets come from `Lanes` (built once per CTA); the fragment index
+// `$c` is a literal, so region, row and scale terms fold into immediates.
+macro_rules! lane_weight {
+    ($lanes:ident, $tile:ident, $half:literal, $c:expr) => {
+        $lanes.weight::<$half>($tile,
+            [($c / 4) * 64 + ($c % 4) * 8, ($c / 4) * 2048 + ($c % 4) * 128])
+    };
+}
+macro_rules! lane_row {
+    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $w:ident, $r:literal) => {
+        let a = $lanes.activation::<$half>($tile, $r * 16);
+        columns!(update_loaded, $acc, $w, a, $r);
+    };
+}
+macro_rules! ldm_half {
+    ($acc:ident, $lanes:ident, $tile:ident, $half:literal) => {
+        let w = [
+            lane_weight!($lanes, $tile, $half, 0), lane_weight!($lanes, $tile, $half, 1),
+            lane_weight!($lanes, $tile, $half, 2), lane_weight!($lanes, $tile, $half, 3),
+            lane_weight!($lanes, $tile, $half, 4), lane_weight!($lanes, $tile, $half, 5),
+            lane_weight!($lanes, $tile, $half, 6), lane_weight!($lanes, $tile, $half, 7),
+        ];
+        lane_row!($acc, $lanes, $tile, $half, w, 0);
+        lane_row!($acc, $lanes, $tile, $half, w, 1);
+        lane_row!($acc, $lanes, $tile, $half, w, 2);
+        lane_row!($acc, $lanes, $tile, $half, w, 3);
+    };
+}
+// Split form: gate fragments (0..4) against all four token rows, then up fragments (4..8).
+// `$w` holds four fragments; `$offset` maps its index to the accumulator column.
+macro_rules! split_columns {
+    ($action:ident, $($args:tt),*) => {
+        $action!($($args),*, 0);
+        $action!($($args),*, 1);
+        $action!($($args),*, 2);
+        $action!($($args),*, 3);
+    };
+}
+macro_rules! update_offset {
+    ($acc:ident, $w:ident, $a:ident, $offset:literal, $r:literal, $c:literal) => {
+        $acc[$r][$c + $offset] = accumulate_loaded($a, $w[$c], $acc[$r][$c + $offset]);
+    };
+}
+macro_rules! split_row {
+    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $w:ident, [$offset:literal, $r:literal]) => {
+        let a = $lanes.activation::<$half>($tile, $r * 16);
+        split_columns!(update_offset, $acc, $w, a, $offset, $r);
+    };
+}
+macro_rules! ldm_group {
+    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $offset:literal) => {{
+        let w = [
+            lane_weight!($lanes, $tile, $half, $offset),
+            lane_weight!($lanes, $tile, $half, $offset + 1),
+            lane_weight!($lanes, $tile, $half, $offset + 2),
+            lane_weight!($lanes, $tile, $half, $offset + 3),
+        ];
+        split_row!($acc, $lanes, $tile, $half, w, [$offset, 0]);
+        split_row!($acc, $lanes, $tile, $half, w, [$offset, 1]);
+        split_row!($acc, $lanes, $tile, $half, w, [$offset, 2]);
+        split_row!($acc, $lanes, $tile, $half, w, [$offset, 3]);
+    }};
+}
+
+/// `consume` with `ldmatrix` operands and hoisted lane offsets; thread 0 still issues the
+/// tiles, so the block stays 256 threads with no register cap. `SPLIT` runs the gate and
+/// up fragment groups one after the other (4 weight fragments live instead of 8). Every
+/// accumulator still sees the same operands in the same (tile, half) order as `consume`.
+///
+/// # Safety
+/// Called uniformly by all 256 threads after barrier initialization; thread 0 also
+/// issues the tiles. The entry contract covers `maps` and `epilogue.out`.
+#[inline(always)]
+unsafe fn consume_ldm<const SPLIT: bool>(
+    maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32,
+) {
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
+    let origin = Origin { token_row: (warp / 2) * 64, weight_row: who.warp_n * 32,
+        scale_block: (work.channel % 128) / 32 + who.warp_n };
+    let lanes = Lanes::new(lane, origin);
+    let mut acc = [[ZERO; 8]; 4];
+    let tiles = work.k / 128;
+    if thread == 0 {
+        for k_tile in 0..STAGES {
+            // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
+            unsafe { issue(maps, work, k_tile) };
+        }
+    }
+    ptx::sync_warp();
+    for k_tile in 0..tiles {
+        let stage = k_tile % STAGES;
+        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        // `ldmatrix.sync.aligned` needs the warp converged after the per-lane spin.
+        ptx::sync_warp();
+        let tile = tile_at(work.base, k_tile, work.channel);
+        if SPLIT {
+            ldm_group!(acc, lanes, tile, 0, 0);
+            ldm_group!(acc, lanes, tile, 0, 4);
+            ldm_group!(acc, lanes, tile, 1, 0);
+            ldm_group!(acc, lanes, tile, 1, 4);
+        } else {
+            ldm_half!(acc, lanes, tile, 0);
+            ldm_half!(acc, lanes, tile, 1);
+        }
+        ptx::sync_warp();
+        if lane == 0 {
+            ptx::arrive(empty(work.base, stage));
+        }
+        if thread == 0 && k_tile + STAGES < tiles {
+            ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
+            // SAFETY: The empty wait retired every reader of tile `k_tile`.
+            unsafe { issue(maps, work, k_tile + STAGES) };
+        }
+        ptx::sync_warp();
+    }
+    ptx::sync_consumers();
+    let channel = who.warp_n * 32 + (lane & 3) * 2;
+    channels!(stage_pair, acc, epilogue, who, channel, 0);
+    channels!(stage_pair, acc, epilogue, who, channel, 1);
+    channels!(stage_pair, acc, epilogue, who, channel, 2);
+    channels!(stage_pair, acc, epilogue, who, channel, 3);
+    ptx::sync_consumers();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish::<256>(thread) };
+}
+
+macro_rules! ldm_entry {
+    ($(#[$doc:meta])* $name:ident, $split:literal) => {
+        $(#[$doc])*
+        #[unsafe(no_mangle)]
+        pub unsafe extern "ptx-kernel" fn $name(
+            _a: *const u8, _sa: *const u8, _gate_w: *const u8, _gate_sw: *const u8,
+            _up_w: *const u8, _up_sw: *const u8, out: *mut u16,
+            m: u32, n: u32, k: u32, global_factor: f32,
+            map_a: *const u8, map_sa: *const u8, map_gate: *const u8, map_gate_sw: *const u8,
+            map_up: *const u8, map_up_sw: *const u8,
+        ) {
+            let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
+            let linear = block_y * grid_x + block_x;
+            let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
+            if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384
+                || tile_n * 64 >= n || tile_m * 256 >= m {
+                return;
+            }
+            let base = (ptx::shared_base() + 1023) & !1023;
+            let work = Work { base, row: tile_m * 256, channel: tile_n * 64, k };
+            if thread == 0 {
+                for stage in 0..STAGES {
+                    ptx::init_barrier(full(base, stage), 1);
+                    ptx::init_barrier(empty(base, stage), 8);
+                }
+                ptx::fence_barrier_init();
+            }
+            ptx::sync_all();
+            let maps = Maps { a: map_a, sa: map_sa, w: [map_gate, map_up],
+                sw: [map_gate_sw, map_up_sw] };
+            let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, out,
+                shape: [m, n], origin: [work.row, work.channel] };
+            // SAFETY: Uniform call by all 256 threads; the contract covers maps and `out`.
+            unsafe { consume_ldm::<$split>(maps, work, epilogue, thread) };
+        }
+    };
+}
+
+ldm_entry!(
+    /// `nvfp4_a4_swiglu_prefill_tma` with hoisted-offset `ldmatrix` operand loads: same
+    /// operands, K order, MMAs and epilogue, hence bit-identical output.
+    ///
+    /// # Safety
+    /// As `nvfp4_a4_swiglu_prefill_tma` (256-thread block, `SHARED_BYTES` = 91,200 with the
+    /// limit raised, same maps); there is no register cap.
+    nvfp4_a4_swiglu_prefill_tma_ldm, false
+);
+ldm_entry!(
+    /// `nvfp4_a4_swiglu_prefill_tma_ldm` with the gate and up fragment groups run one after
+    /// the other: four live weight fragments instead of eight, activation fragments loaded
+    /// twice per K64 half. Bit-identical output.
+    ///
+    /// # Safety
+    /// As `nvfp4_a4_swiglu_prefill_tma_ldm`.
+    nvfp4_a4_swiglu_prefill_tma_ldm_split, true
+);
 
 /// Warp-specialized TMA form of `nvfp4_a4_swiglu_prefill` (NInfer d44ab584
 /// `Nvfp4A4TmaMmaSchedule<256,3,1>`): identical arithmetic and output.

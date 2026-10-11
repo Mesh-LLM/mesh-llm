@@ -67,12 +67,7 @@ pub(super) fn current() -> Result<Mode> {
 /// have multi-row device-position variants) and BF16 KV storage.
 pub(super) fn admit(attention: Profile, kv: KvDtype) -> Result<()> {
     ensure_position_attention(attention)?;
-    ensure!(
-        kv == KvDtype::Bf16,
-        "{ENV}=on requires {}=bf16; FP8 KV binds host-planned per-past codec ranges",
-        crate::kernels::kv_dtype::ENV
-    );
-    Ok(())
+    crate::kernels::kv_dtype::ensure_graph_kv(kv, attention == Profile::SplitDecode, ENV)
 }
 
 /// Which executable a verify forward replays.

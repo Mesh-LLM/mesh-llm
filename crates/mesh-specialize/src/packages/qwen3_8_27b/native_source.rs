@@ -371,7 +371,10 @@ mod tests {
         let mut v = view(Transform::Copy);
         v.offset = u64::MAX;
         assert!(copy_view(&mut source, &v, &mut io::sink(), None).is_err());
-        let mut v = view(Transform::Rows { row_bytes: 1, order: vec![0] });
+        let mut v = view(Transform::Rows {
+            row_bytes: 1,
+            order: vec![0],
+        });
         v.source_bytes = MAX_TRANSFORM_BYTES + 1;
         assert!(copy_view(&mut source, &v, &mut io::sink(), None).is_err());
     }

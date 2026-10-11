@@ -13,16 +13,24 @@
 //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
 //! not bit-identical to `baseline`.
 
+mod round_control;
+
+use super::super::{
+    driver::{Function, Module},
+    resident_speculation::device_round,
+};
 use super::{
     ops::{Args, Enqueue, to_u32},
     plan::BufferSpec,
     program::{MlpSlots, ProjectionSlots},
     weights::{Arithmetic, MlpWeights, ProjectionWeights},
 };
-use super::super::driver::{Function, Module};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::{cell::Cell, sync::OnceLock};
+use std::{
+    cell::{Cell, RefCell},
+    sync::OnceLock,
+};
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_SCHEDULE";
 /// Rows admitted: the verify forward's range. The kernels themselves serve 1..=8.
@@ -164,7 +172,9 @@ fn simt_fp8(rows: usize, [width, channels]: [usize; 2]) -> Option<Kernel> {
         (5120, 17_408, 4) => Kernel::SimtR2V8PT4,
         _ => return None,
     };
-    channels.is_multiple_of(kernel.rows_per_cta()).then_some(kernel)
+    channels
+        .is_multiple_of(kernel.rows_per_cta())
+        .then_some(kernel)
 }
 
 /// Device addresses whose alignment the kernels' vector copies and stores depend on.
@@ -300,6 +310,8 @@ pub(super) struct Verify<'m, 'ctx> {
     selected: [Cell<usize>; KERNELS.len()],
     /// In-range (2..=5 row) launches the admission refused.
     fallback: Cell<usize>,
+    /// Device-side round decision (`MESH_SPECIALIZE_MTP_DEVICE_ROUND`), created on demand.
+    round: RefCell<Option<round_control::RoundControl<'m, 'ctx>>>,
 }
 
 impl<'m, 'ctx> Verify<'m, 'ctx> {
@@ -326,6 +338,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             handles,
             selected: Default::default(),
             fallback: Cell::new(0),
+            round: RefCell::new(None),
         })
     }
 
@@ -375,6 +388,11 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
                 })
                 .collect::<serde_json::Map<_, _>>(),
             "fallback_in_range": self.fallback.get(),
+            "device_round": {
+                "env": device_round::ENV,
+                "mode": device_round::current().map_or("invalid", device_round::Mode::name),
+                "kernel_resolved": self.round.try_borrow().is_ok_and(|slot| slot.is_some()),
+            },
             "handles_resolved": self.handles.is_some(),
         })
     }
@@ -602,18 +620,36 @@ mod tests {
         let b = Schedule::Baseline;
         assert!(b.admit_fp8(5, [5120, 12_288], &ALIGNED).is_none());
         assert!(b.admit_nvfp4_down(5, [17_408, 5120], &ALIGNED).is_none());
-        assert!(b.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6000, 0x7004]).is_none());
+        assert!(
+            b.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6000, 0x7004])
+                .is_none()
+        );
     }
 
     #[test]
     fn fp8_five_rows_stay_on_sliced_k() {
         let n = Schedule::Ninfer;
-        assert_eq!(n.admit_fp8(5, [5120, 12_288], &ALIGNED), Some(Kernel::Fp8W16S1));
-        assert_eq!(n.admit_fp8(5, [5120, 17_408], &ALIGNED), Some(Kernel::Fp8W16S1));
-        assert_eq!(n.admit_fp8(5, [6144, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
-        assert_eq!(n.admit_fp8(5, [17_408, 5120], &ALIGNED), Some(Kernel::Fp8W8S2));
+        assert_eq!(
+            n.admit_fp8(5, [5120, 12_288], &ALIGNED),
+            Some(Kernel::Fp8W16S1)
+        );
+        assert_eq!(
+            n.admit_fp8(5, [5120, 17_408], &ALIGNED),
+            Some(Kernel::Fp8W16S1)
+        );
+        assert_eq!(
+            n.admit_fp8(5, [6144, 5120], &ALIGNED),
+            Some(Kernel::Fp8W8S2)
+        );
+        assert_eq!(
+            n.admit_fp8(5, [17_408, 5120], &ALIGNED),
+            Some(Kernel::Fp8W8S2)
+        );
         for rows in [0, 1, 6, 8, 16, 512] {
-            assert!(n.admit_fp8(rows, [5120, 12_288], &ALIGNED).is_none(), "{rows}");
+            assert!(
+                n.admit_fp8(rows, [5120, 12_288], &ALIGNED).is_none(),
+                "{rows}"
+            );
         }
     }
 
@@ -623,24 +659,56 @@ mod tests {
         let n = Schedule::Ninfer;
         let cases = [
             // GDN qkv / z: shared-phase V16 at every T.
-            ([5120, 10_240], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
-            ([5120, 6144], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            (
+                [5120, 10_240],
+                [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4],
+            ),
+            (
+                [5120, 6144],
+                [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V16ST4],
+            ),
             // Attention q+gate / k / v: token-packed at T=2, shared at 3..=4.
-            ([5120, 12_288], [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
-            ([5120, 1024], [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4]),
+            (
+                [5120, 12_288],
+                [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4],
+            ),
+            (
+                [5120, 1024],
+                [K::SimtR2V16PT2, K::SimtR2V16ST3, K::SimtR2V16ST4],
+            ),
             // FP8 SwiGLU gate/up: shared V16 at 2..=3, token-packed V8 at 4.
-            ([5120, 17_408], [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V8PT4]),
+            (
+                [5120, 17_408],
+                [K::SimtR2V16ST2, K::SimtR2V16ST3, K::SimtR2V8PT4],
+            ),
             // Linear-add shapes: one row per warp, token-packed.
-            ([6144, 5120], [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4]),
-            ([17_408, 5120], [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4]),
+            (
+                [6144, 5120],
+                [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4],
+            ),
+            (
+                [17_408, 5120],
+                [K::SimtR1V16PT2, K::SimtR1V16PT3, K::SimtR1V16PT4],
+            ),
         ];
         for (shape, expected) in cases {
             for (rows, kernel) in (2..=4).zip(expected) {
-                assert_eq!(n.admit_fp8(rows, shape, &ALIGNED), Some(kernel), "{shape:?} {rows}");
+                assert_eq!(
+                    n.admit_fp8(rows, shape, &ALIGNED),
+                    Some(kernel),
+                    "{shape:?} {rows}"
+                );
             }
         }
-        assert!(Schedule::Baseline.admit_fp8(3, [5120, 10_240], &ALIGNED).is_none());
-        let values = Pointers { values: 0x4001, ..ALIGNED };
+        assert!(
+            Schedule::Baseline
+                .admit_fp8(3, [5120, 10_240], &ALIGNED)
+                .is_none()
+        );
+        let values = Pointers {
+            values: 0x4001,
+            ..ALIGNED
+        };
         assert!(n.admit_fp8(3, [5120, 10_240], &values).is_none());
     }
 
@@ -648,8 +716,14 @@ mod tests {
     fn fp8_shapes_outside_the_simt_table_keep_sliced_k_admission() {
         let n = Schedule::Ninfer;
         for rows in 2..=4 {
-            assert_eq!(n.admit_fp8(rows, [5120, 4096], &ALIGNED), Some(Kernel::Fp8W16S1));
-            assert_eq!(n.admit_fp8(rows, [5120, 248_320], &ALIGNED), Some(Kernel::Fp8W16S1));
+            assert_eq!(
+                n.admit_fp8(rows, [5120, 4096], &ALIGNED),
+                Some(Kernel::Fp8W16S1)
+            );
+            assert_eq!(
+                n.admit_fp8(rows, [5120, 248_320], &ALIGNED),
+                Some(Kernel::Fp8W16S1)
+            );
             assert!(n.admit_fp8(rows, [4096, 5120], &ALIGNED).is_none());
             assert!(n.admit_fp8(rows, [5120, 1000], &ALIGNED).is_none());
             assert!(n.admit_fp8(rows, [6144, 5124], &ALIGNED).is_none());
@@ -659,14 +733,35 @@ mod tests {
     #[test]
     fn fp8_rejects_other_shapes_and_misaligned_operands() {
         let n = Schedule::Ninfer;
-        for shape in [[4096, 5120], [5120 + 16, 5120], [5120, 0], [5120, 1000], [5120, 1031]] {
+        for shape in [
+            [4096, 5120],
+            [5120 + 16, 5120],
+            [5120, 0],
+            [5120, 1000],
+            [5120, 1031],
+        ] {
             assert!(n.admit_fp8(5, shape, &ALIGNED).is_none(), "{shape:?}");
         }
-        let input = Pointers { input: 0x1008, ..ALIGNED };
-        let weight = Pointers { weight: 0x2008, ..ALIGNED };
-        let scale = Pointers { scale: 0x3001, ..ALIGNED };
-        let values = Pointers { values: 0x4001, ..ALIGNED };
-        let raw = Pointers { raw: 0x5002, ..ALIGNED };
+        let input = Pointers {
+            input: 0x1008,
+            ..ALIGNED
+        };
+        let weight = Pointers {
+            weight: 0x2008,
+            ..ALIGNED
+        };
+        let scale = Pointers {
+            scale: 0x3001,
+            ..ALIGNED
+        };
+        let values = Pointers {
+            values: 0x4001,
+            ..ALIGNED
+        };
+        let raw = Pointers {
+            raw: 0x5002,
+            ..ALIGNED
+        };
         for p in [input, weight, scale, values, raw] {
             assert!(n.admit_fp8(5, [5120, 12_288], &p).is_none());
         }
@@ -690,11 +785,26 @@ mod tests {
         assert!(n.admit_nvfp4_down(6, [17_408, 5120], &ALIGNED).is_none());
         assert!(n.admit_nvfp4_down(5, [6144, 5120], &ALIGNED).is_none());
         assert!(n.admit_nvfp4_down(5, [17_408, 5128], &ALIGNED).is_none());
-        assert!(n.admit_nvfp4_swiglu(5, [5120, 17_412], &ALIGNED, up).is_none());
-        assert!(n.admit_nvfp4_swiglu(5, [6144, 17_408], &ALIGNED, up).is_none());
-        assert!(n.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6008, 0x7004]).is_none());
-        assert!(n.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6000, 0x7002]).is_none());
-        let scale = Pointers { scale: 0x3002, ..ALIGNED };
+        assert!(
+            n.admit_nvfp4_swiglu(5, [5120, 17_412], &ALIGNED, up)
+                .is_none()
+        );
+        assert!(
+            n.admit_nvfp4_swiglu(5, [6144, 17_408], &ALIGNED, up)
+                .is_none()
+        );
+        assert!(
+            n.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6008, 0x7004])
+                .is_none()
+        );
+        assert!(
+            n.admit_nvfp4_swiglu(5, [5120, 17_408], &ALIGNED, [0x6000, 0x7002])
+                .is_none()
+        );
+        let scale = Pointers {
+            scale: 0x3002,
+            ..ALIGNED
+        };
         assert!(n.admit_nvfp4_down(5, [17_408, 5120], &scale).is_none());
     }
 
@@ -734,7 +844,10 @@ mod tests {
             assert!(input.last >= output_first);
             let plan = ArenaPlan::place(&specs).unwrap();
             plan.validate(&specs).unwrap();
-            let (a, b) = (plan.get(DOWN_INPUT).unwrap(), plan.get(DOWN_OUTPUT).unwrap());
+            let (a, b) = (
+                plan.get(DOWN_INPUT).unwrap(),
+                plan.get(DOWN_OUTPUT).unwrap(),
+            );
             assert!(a.offset + a.bytes <= b.offset || b.offset + b.bytes <= a.offset);
         }
     }

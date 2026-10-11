@@ -8,6 +8,12 @@
 //! is decoded back into the scratch that the unchanged attention kernels read, so
 //! every row attention consumes has round-tripped through FP8. Both codec kernels
 //! come from `kernels/nvptx/kv_fp8.rs`; no other kernel is involved.
+//!
+//! With `MESH_SPECIALIZE_KV_FP8_DIRECT` on (default) and split-decode attention, forwards
+//! of 1..=8 rows skip the scratch entirely and use [`direct`]; the scratch path above
+//! remains for `...DIRECT=off`, other attention profiles and prompt chunks over 8 rows.
+
+pub(super) mod direct;
 
 use super::{
     layers::Step,
@@ -294,8 +300,14 @@ mod tests {
 
     #[test]
     fn plane_names_extend_the_cache_region_name() {
-        assert_eq!(scale_region("layers.03.attention.k"), "layers.03.attention.k_scale");
-        assert_eq!(status_region("layers.03.attention.v"), "layers.03.attention.v_status");
+        assert_eq!(
+            scale_region("layers.03.attention.k"),
+            "layers.03.attention.k_scale"
+        );
+        assert_eq!(
+            status_region("layers.03.attention.v"),
+            "layers.03.attention.v_status"
+        );
     }
 
     #[test]

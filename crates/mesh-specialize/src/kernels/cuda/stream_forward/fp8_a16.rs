@@ -239,10 +239,16 @@ mod tests {
                     .first;
                 for name in [input, residual, output] {
                     let spec = specs.iter().find(|spec| spec.name == name).unwrap();
-                    assert!(spec.first <= step && step <= spec.last, "{name} at {projection}");
+                    assert!(
+                        spec.first <= step && step <= spec.last,
+                        "{name} at {projection}"
+                    );
                 }
                 for (left, right) in [(input, residual), (input, output), (residual, output)] {
-                    assert!(disjoint(&plan, left, right), "{left}/{right} at {rows} rows");
+                    assert!(
+                        disjoint(&plan, left, right),
+                        "{left}/{right} at {rows} rows"
+                    );
                 }
             }
         }

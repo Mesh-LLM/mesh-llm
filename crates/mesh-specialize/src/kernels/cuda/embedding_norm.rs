@@ -4,7 +4,12 @@ use crate::entry_reference::{self, EntryReference};
 use crate::kernels::EmbeddingNormInput;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::ffi::c_void;
+
+/// Decode-schedule variant that must reproduce `embedding_norm_bf16` bit for bit.
+const WIDE_KERNEL: &str = "embedding_norm_bf16_wide";
+const WIDE_MAX_WIDTH: usize = 6144;
 
 pub(in crate::kernels) fn run(ptx: &str, device: i32, input: &EmbeddingNormInput) -> Result<Value> {
     ensure!(
@@ -38,18 +43,26 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32, input: &EmbeddingNormInput
     let before = context.memory()?;
     let module = Module::load(&context, ptx)?;
     let function = module.function("embedding_norm_bf16")?;
+    let wide = module.function(WIDE_KERNEL)?;
     let table = upload(&context, &input.table)?;
     let weight = upload(&context, &input.weight)?;
     let mut cases = Vec::new();
     for (tokens, reference) in input.batches.iter().zip(&references) {
-        cases.push(run_case(
+        let mut case = run_case(
             &context, &function, &table, &weight, input, tokens, reference,
-        )?);
+        )?;
+        if input.width <= WIDE_MAX_WIDTH {
+            let wide_case = run_case(&context, &wide, &table, &weight, input, tokens, reference)?;
+            let identical = wide_case["output_digest"] == case["output_digest"];
+            case["wide_bit_identical"] = json!(identical);
+            case["passed"] = json!(case["passed"] == true && identical);
+        }
+        cases.push(case);
     }
     let after = context.memory()?;
     Ok(
         json!({"schema_version":1,"kind":"qwen-embedding-input-norm-trial",
-        "device":info,"resources":function.resources()?,"jit_log":module.jit_log(),
+        "device":info,"resources":function.resources()?,"wide_resources":wide.resources()?,"jit_log":module.jit_log(),
         "all_passed":cases.iter().all(|case|case["passed"]==true),"cases":cases,
         "weight_payload_bytes":input.table.len()+input.weight.len(),
         "memory_before_allocations":{"free_bytes":before.0,"total_bytes":before.1},
@@ -116,7 +129,13 @@ fn run_case(
         .iter()
         .map(|b| f32::from_le_bytes(*b))
         .collect();
-    compare(tokens, &residual, &normalized, &unrounded, reference)
+    let mut result = compare(tokens, &residual, &normalized, &unrounded, reference)?;
+    let mut digest = Sha256::new();
+    for bytes in [&residual_bytes, &normalized_bytes, &unrounded_bytes] {
+        digest.update(bytes);
+    }
+    result["output_digest"] = json!(hex::encode(digest.finalize()));
+    Ok(result)
 }
 
 pub(super) fn launch(

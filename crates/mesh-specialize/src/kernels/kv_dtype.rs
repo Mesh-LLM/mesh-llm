@@ -3,7 +3,9 @@
 //! `bf16` keeps the token-major BF16 `[capacity, kv_heads, width]` caches. `fp8`
 //! stores each 256-wide K/V row as signed E4M3FN codes with one FP16 scale and one
 //! u32 encode status per row, using the existing `kv_fp8` codec kernels. Only the
-//! eager stream path implements `fp8`; every other consumer must call
+//! stream path implements `fp8`: stage 1 decodes the prefix into BF16 scratch, and
+//! `MESH_SPECIALIZE_KV_FP8_DIRECT` (default on) reads codes in the attention kernels
+//! for 1..=8 rows, with graph replay. Every other consumer must call
 //! [`ensure_bf16`] and fail closed.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
@@ -18,6 +20,26 @@ pub const MAX_LAUNCH_ROWS: usize = 262_144;
 /// Encode status bits (`kernels/nvptx/kv_fp8.rs`).
 pub const STATUS_NONFINITE_BF16: u32 = 1;
 pub const STATUS_SCALE_OUT_OF_RANGE: u32 = 2;
+
+/// `on` (default) routes FP8 KV decode/verify (rows <= 8) through the direct kernels that
+/// read E4M3FN codes in-register; `off` keeps the stage-1 decode-into-scratch path.
+pub const DIRECT_ENV: &str = "MESH_SPECIALIZE_KV_FP8_DIRECT";
+/// Append entries (by-value past, device-position past).
+pub const DIRECT_APPEND_KERNELS: [&str; 2] = [
+    "attention_kv_append_fp8",
+    "attention_kv_append_fp8_position",
+];
+/// Split partial entries: decode, verify, fine, then their device-position forms.
+pub const DIRECT_SPLIT_KERNELS: [&str; 6] = [
+    "attention_split_decode_fp8",
+    "attention_split_fp8",
+    "attention_split_fine_fp8",
+    "attention_split_decode_fp8_position",
+    "attention_split_fp8_position",
+    "attention_split_fine_fp8_position",
+];
+/// Largest row count the direct split kernels accept; larger prompt chunks use stage 1.
+pub const DIRECT_MAX_ROWS: usize = 8;
 
 /// Suffixes of every persistent attention KV state region, BF16 or FP8.
 const KV_REGION_SUFFIXES: [&str; 6] = [
@@ -64,13 +86,54 @@ pub fn current() -> Result<KvDtype> {
     }
 }
 
+fn parse_direct(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => bail!("{DIRECT_ENV} must be on or off (found {other:?})"),
+    }
+}
+
+/// Whether the direct FP8 path was requested (process-fixed; default on).
+pub fn direct_requested() -> Result<bool> {
+    static DIRECT: OnceLock<Result<bool, String>> = OnceLock::new();
+    match DIRECT.get_or_init(|| match std::env::var(DIRECT_ENV) {
+        Ok(value) => parse_direct(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_direct(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(direct) => Ok(*direct),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+/// Direct FP8 attention applies to FP8 storage with the split-decode attention profile
+/// (the only profile with the D256 24:4 split kernels it mirrors).
+pub fn direct_active(kv: KvDtype, split_decode_profile: bool) -> Result<bool> {
+    Ok(kv == KvDtype::Fp8 && split_decode_profile && direct_requested()?)
+}
+
+/// Graph admission for KV storage: BF16 always; FP8 only when direct kernels carry the
+/// device-resident position (stage 1 binds host-planned per-past codec ranges).
+pub fn ensure_graph_kv(kv: KvDtype, split_decode_profile: bool, graph_env: &str) -> Result<()> {
+    if kv == KvDtype::Bf16 || direct_active(kv, split_decode_profile)? {
+        return Ok(());
+    }
+    bail!(
+        "{graph_env}=on requires {ENV}=bf16, or {ENV}=fp8 with {DIRECT_ENV}=on and split-decode attention; \
+         stage-1 FP8 KV binds host-planned per-past codec ranges"
+    )
+}
+
 /// Reject a path that only understands BF16 KV state when FP8 storage is selected.
 pub fn ensure_bf16(path: &str) -> Result<()> {
     match current()? {
         KvDtype::Bf16 => Ok(()),
-        KvDtype::Fp8 => bail!(
-            "{ENV}=fp8 is implemented only by the eager stream forward; {path} requires bf16"
-        ),
+        KvDtype::Fp8 => {
+            bail!("{ENV}=fp8 is implemented only by the eager stream forward; {path} requires bf16")
+        }
     }
 }
 
@@ -83,7 +146,26 @@ pub fn is_kv_region(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DECODE_KERNEL, ENCODE_KERNEL, KvDtype, is_kv_region, parse};
+    use super::{
+        DECODE_KERNEL, ENCODE_KERNEL, KvDtype, ensure_graph_kv, is_kv_region, parse, parse_direct,
+    };
+
+    #[test]
+    fn direct_switch_defaults_on_and_fails_closed() {
+        assert!(parse_direct(None).unwrap());
+        assert!(parse_direct(Some("on")).unwrap());
+        assert!(!parse_direct(Some("off")).unwrap());
+        for bad in ["", "ON", "1", "true", "stage1", "off "] {
+            assert!(parse_direct(Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn graph_admits_bf16_and_never_a_non_split_fp8_profile() {
+        assert!(ensure_graph_kv(KvDtype::Bf16, false, "X").is_ok());
+        assert!(ensure_graph_kv(KvDtype::Bf16, true, "X").is_ok());
+        assert!(ensure_graph_kv(KvDtype::Fp8, false, "X").is_err());
+    }
 
     #[test]
     fn default_is_bf16_and_explicit_values_parse() {

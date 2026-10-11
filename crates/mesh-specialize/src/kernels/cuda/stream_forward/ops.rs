@@ -180,6 +180,8 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
     }
 
     /// `embedding_norm_bf16`: gather `ids` rows from `table`, normalize with `weight`.
+    /// Decode/verify rows use the bit-identical `embedding_norm_bf16_wide` when
+    /// `MESH_SPECIALIZE_DECODE_NORM` admits them (same ABI, grid and block).
     pub(super) fn embedding_norm(
         &self,
         [table, ids, weight]: [u64; 3],
@@ -192,7 +194,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(width)?)
             .f32(EPSILON);
         self.launch(
-            &self.kernels.embedding_norm,
+            self.kernels.embedding_norm_for(rows, width),
             [to_u32(rows)?, 1, 1],
             [256, 1, 1],
             args,
@@ -415,10 +417,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             )?;
             (codes, scales)
         };
-        let ninfer = self.kernels.fp8_a8_prefill(
-            [rows, w.channels, w.width],
-            [codes, w.weight, s.values],
-        );
+        let ninfer = self
+            .kernels
+            .fp8_a8_prefill([rows, w.channels, w.width], [codes, w.weight, s.values]);
         let (kernel, mut tile_rows, mut tile_columns, mut threads) = match ninfer {
             Some(_) => (Fp8Kernel::Prefill, 64, 128, 256),
             None => fp8_schedule(rows, w.channels),
@@ -540,7 +541,10 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .u32(to_u32(w.channels)?)
             .u32(to_u32(w.width)?)
             .f32(factor);
-        if self.kernels.nvfp4_prefill_schedule.admits([rows, w.channels, w.width])
+        if self
+            .kernels
+            .nvfp4_prefill_schedule
+            .admits([rows, w.channels, w.width])
             && let Some(prefill) = &self.kernels.nvfp4_a4_prefill
         {
             (function, tile_rows, tile_columns, threads) = (prefill, 256, 128, 256);
@@ -613,8 +617,14 @@ mod tests {
     fn wide_nvfp4_prefill_is_admitted_to_2048_rows_only_through_schedule_wide() {
         use crate::kernels::nvfp4_profile::Profile;
         let wide = Profile::WidePrefill;
-        assert_eq!(wide.schedule_wide(2048, 17408, 5120).kernel, "nvfp4_prefill_wide");
-        assert_eq!(wide.schedule_wide(513, 5120, 17408).kernel, "nvfp4_prefill_wide");
+        assert_eq!(
+            wide.schedule_wide(2048, 17408, 5120).kernel,
+            "nvfp4_prefill_wide"
+        );
+        assert_eq!(
+            wide.schedule_wide(513, 5120, 17408).kernel,
+            "nvfp4_prefill_wide"
+        );
         assert_eq!(wide.schedule_wide(2049, 17408, 5120).kernel, "nvfp4_linear");
         assert_eq!(wide.schedule(513, 17408, 5120).kernel, "nvfp4_linear");
         let tiled = Profile::TiledPrefill;

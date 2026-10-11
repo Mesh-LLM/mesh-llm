@@ -232,8 +232,8 @@ fn oracle_samples(
         .read_range(&format!("{}.weight_scale", c.prefix), 0, &mut swizzled)?;
     for (i, &channel) in channels.iter().enumerate() {
         for group in 0..k / 16 {
-            weight_scales[i * k / 16 + group] = swizzled
-                [crate::nvfp4_linear_reference::swizzled_scale_offset(channel, group, k)];
+            weight_scales[i * k / 16 + group] =
+                swizzled[crate::nvfp4_linear_reference::swizzled_scale_offset(channel, group, k)];
         }
     }
     let reference = crate::nvfp4_linear_reference::run(

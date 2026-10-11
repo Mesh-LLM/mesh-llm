@@ -63,8 +63,11 @@ pub(super) fn prefill(
     let prefix = &window.inputs[..=window.first_row];
     let mut logits = None;
     for chunk in prefix.chunks(max_rows) {
-        let last = chunk.as_ptr_range().end == prefix.as_ptr_range().end;
-        logits = stream.forward(chunk, session, last)?.logits;
+        if chunk.as_ptr_range().end == prefix.as_ptr_range().end {
+            logits = stream.forward(chunk, session, true)?.logits;
+        } else {
+            stream.prefill(chunk, session)?;
+        }
     }
     logits.context("stream prefill returned no logits")
 }

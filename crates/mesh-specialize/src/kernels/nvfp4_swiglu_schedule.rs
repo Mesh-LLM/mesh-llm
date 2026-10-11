@@ -93,8 +93,18 @@ mod tests {
         for rows in [0, 2, 4, 16, 512] {
             assert!(!Schedule::A16.admits(rows, 5120, 17_408), "rows {rows}");
         }
-        for (width, channels) in [(0, 8), (8, 8), (24, 8), (32_784, 8), (5120, 0), (5120, 32_769)] {
-            assert!(!Schedule::A16.admits(1, width, channels), "{width}x{channels}");
+        for (width, channels) in [
+            (0, 8),
+            (8, 8),
+            (24, 8),
+            (32_784, 8),
+            (5120, 0),
+            (5120, 32_769),
+        ] {
+            assert!(
+                !Schedule::A16.admits(1, width, channels),
+                "{width}x{channels}"
+            );
         }
     }
 }

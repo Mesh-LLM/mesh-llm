@@ -12,6 +12,13 @@
 //! and rebuilds the convolution history from the pre-verify history and the
 //! recorded QKV rows. No target projection or attention row is re-run. K/V
 //! needs only the cursor rewind.
+//!
+//! `MESH_SPECIALIZE_GDN_FUSED_RECORD=on` (default `off`) removes the scratch
+//! recurrence when the verify forward runs `gdn_recurrent_ninfer`: the live
+//! recurrence launches `gdn_recurrent_ninfer_record`, which stores the pre-verify
+//! state and the per-row deltas as it goes, and the fold replays them with
+//! `gdn_replay_state_fma` (the live kernel's FMA update form). Other schedules keep
+//! the scratch record.
 
 use super::{
     ActiveStream, ResidentState, StreamForward, complete,
@@ -24,12 +31,50 @@ use crate::kernels::cuda::{
     driver::{Buffer, Context, Function, Module},
     resident_model::Session,
 };
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use std::{cell::Cell, sync::OnceLock};
 
 const ALIGN: usize = 256;
 const HISTORY_ROWS: usize = 3;
 const RECORD_KERNEL: &str = "gdn_recurrent_record";
 const REPLAY_KERNEL: &str = "gdn_replay_state";
+const FUSED_RECORD_KERNEL: &str = "gdn_recurrent_ninfer_record";
+const FUSED_REPLAY_KERNEL: &str = "gdn_replay_state_fma";
+const FUSED_ENV: &str = "MESH_SPECIALIZE_GDN_FUSED_RECORD";
+
+fn parse_fused(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{FUSED_ENV} must be on or off (found {other:?})"),
+    }
+}
+
+/// Process-fixed `MESH_SPECIALIZE_GDN_FUSED_RECORD` switch.
+fn fused_requested() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    let parsed = VALUE.get_or_init(|| match std::env::var(FUSED_ENV) {
+        Ok(value) => parse_fused(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => parse_fused(None).map_err(|e| e.to_string()),
+        Err(error) => Err(error.to_string()),
+    });
+    parsed.clone().map_err(|error| anyhow!(error))
+}
+
+/// How one recorded verify forward produced its per-row deltas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// `gdn_recurrent_record` over a scratch copy; fold with `gdn_replay_state`.
+    Scratch,
+    /// The live `gdn_recurrent_ninfer_record`; fold with `gdn_replay_state_fma`.
+    Fused,
+}
+
+/// The fused kernels, resolved only when the switch is on.
+struct Fused<'m, 'ctx> {
+    record: Function<'m, 'ctx>,
+    replay: Function<'m, 'ctx>,
+}
 
 /// GDN geometry the record kernels need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +275,9 @@ pub(super) struct GdnRecord<'m, 'ctx> {
     buffer: Buffer<'ctx>,
     record: Function<'m, 'ctx>,
     replay: Function<'m, 'ctx>,
+    fused: Option<Fused<'m, 'ctx>>,
+    /// Mode of the last recorded layer; every layer of one forward shares it.
+    mode: Cell<Mode>,
     dims: Dims,
     layout: Layout,
     layers: usize,
@@ -244,10 +292,20 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
     ) -> Result<Self> {
         let dims = Dims::from_shapes(shapes)?;
         let layout = Layout::new(&dims, layers)?;
+        let fused = if fused_requested()? {
+            Some(Fused {
+                record: module.function(FUSED_RECORD_KERNEL)?,
+                replay: module.function(FUSED_REPLAY_KERNEL)?,
+            })
+        } else {
+            None
+        };
         Ok(Self {
             buffer: Buffer::new(context, layout.total())?,
             record: module.function(RECORD_KERNEL)?,
             replay: module.function(REPLAY_KERNEL)?,
+            fused,
+            mode: Cell::new(Mode::Scratch),
             dims,
             layout,
             layers,
@@ -279,12 +337,24 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         })
     }
 
-    /// Save the pre-verify history and recurrent state of one layer.
+    /// The mode a verify forward of this layer uses: fused only when the switch is
+    /// on and the live recurrence is `gdn_recurrent_ninfer` (`live_ninfer`).
+    pub(super) fn mode(&self, live_ninfer: bool) -> Mode {
+        if self.fused.is_some() && live_ninfer {
+            Mode::Fused
+        } else {
+            Mode::Scratch
+        }
+    }
+
+    /// Save the pre-verify history of one layer, and its recurrent state unless the
+    /// fused recurrence stores that itself.
     pub(super) fn save_pre(
         &self,
         e: &Enqueue<'_, '_, '_, '_>,
         ordinal: usize,
         [history, recurrent]: [u64; 2],
+        mode: Mode,
     ) -> Result<()> {
         let a = self.addrs(ordinal)?;
         e.copy(
@@ -292,18 +362,42 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             history,
             self.dims.channels() * HISTORY_ROWS * 2,
         )?;
-        e.copy(a.pre_state, recurrent, self.dims.state_bytes())
+        match mode {
+            Mode::Scratch => e.copy(a.pre_state, recurrent, self.dims.state_bytes()),
+            Mode::Fused => Ok(()),
+        }
+    }
+
+    /// Launch the live `gdn_recurrent_ninfer_record` for one layer. `recurrence` is the
+    /// complete `gdn_recurrent_ninfer` argument list; grid and block are its own.
+    pub(super) fn launch_fused(
+        &self,
+        e: &Enqueue<'_, '_, '_, '_>,
+        ordinal: usize,
+        recurrence: Args,
+        shape: [[u32; 3]; 2],
+    ) -> Result<()> {
+        let fused = self
+            .fused
+            .as_ref()
+            .context("fused GDN record kernels were not resolved")?;
+        let a = self.addrs(ordinal)?;
+        let [grid, block] = shape;
+        let args = recurrence.ptrs(&[a.pre_state, a.delta]);
+        e.launch(&fused.record, grid, block, args)
     }
 
     /// Record one layer's per-row key, decay, raw QKV and update deltas.
     ///
-    /// Runs after the gates and before the recurrence. The recording kernel works
-    /// on a scratch copy of the saved state, so the layer's own outputs and the
-    /// persistent state are produced by the unchanged schedule.
+    /// Runs after the gates and before the recurrence. In `Scratch` mode the
+    /// recording kernel works on a scratch copy of the saved state, so the layer's
+    /// own outputs and the persistent state are produced by the unchanged schedule.
+    /// In `Fused` mode only the inputs are copied; the live recurrence
+    /// (`launch_fused`) writes the pre-state and deltas.
     pub(super) fn record_layer(
         &self,
         e: &Enqueue<'_, '_, '_, '_>,
-        ordinal: usize,
+        (ordinal, mode): (usize, Mode),
         g: &GdnSlots,
         rows: usize,
     ) -> Result<()> {
@@ -311,8 +405,14 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             (1..=VERIFY_ROWS).contains(&rows),
             "GDN record rows must be in 1..={VERIFY_ROWS}"
         );
+        self.mode.set(mode);
         let a = self.addrs(ordinal)?;
         let d = &self.dims;
+        if mode == Mode::Fused {
+            e.copy(a.k, g.k, rows * d.key_heads * d.width * 4)?;
+            e.copy(a.decay, g.gates[2], rows * d.value_heads * 4)?;
+            return e.copy(a.qkv, g.qkv.values, rows * d.channels() * 2);
+        }
         let (scratch_state, scratch_out, scratch_raw) = (
             self.at(self.layout.scratch_state)?,
             self.at(self.layout.scratch_out)?,
@@ -355,8 +455,13 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             .u32(to_u32(d.key_heads)?)
             .u32(to_u32(d.value_heads)?)
             .u32(to_u32(d.width)?);
+        let replay = match (self.mode.get(), &self.fused) {
+            (Mode::Scratch, _) => &self.replay,
+            (Mode::Fused, Some(fused)) => &fused.replay,
+            (Mode::Fused, None) => bail!("fused GDN fold without fused kernels"),
+        };
         e.launch(
-            &self.replay,
+            replay,
             [to_u32(d.value_heads)?, 1, 1],
             [to_u32(d.width)?, 1, 1],
             args,
@@ -500,7 +605,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dims, HistoryCopy, Layout, Recorded, Source, history_copies, plan_fold};
+    use super::{
+        Dims, HistoryCopy, Layout, Recorded, Source, history_copies, parse_fused, plan_fold,
+    };
+
+    #[test]
+    fn fused_record_defaults_off_and_rejects_other_values() {
+        assert!(!parse_fused(None).unwrap());
+        assert!(!parse_fused(Some("off")).unwrap());
+        assert!(parse_fused(Some("on")).unwrap());
+        assert!(parse_fused(Some("1")).is_err());
+    }
 
     fn qwen() -> Dims {
         Dims {

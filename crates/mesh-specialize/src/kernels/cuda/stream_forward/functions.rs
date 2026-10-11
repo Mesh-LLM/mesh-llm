@@ -2,10 +2,12 @@
 
 use super::super::driver::{Function, Module};
 use super::{
-    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer,
-    gdn_fusion_schedule, head_schedule, nvfp4_quantize_schedule, verify_schedule::Verify,
+    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer,
+    gdn_fusion_schedule, gdn_gating_ninfer, head_schedule, nvfp4_quantize_schedule,
+    verify_schedule::Verify,
 };
 use crate::kernels::{
+    decode_codegen,
     fp8_decode_schedule::{self, Decisions, Schedule, Selection},
     fp8_profile::Profile,
     fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype,
@@ -18,6 +20,8 @@ use std::cell::Cell;
 pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
     pub(super) embedding_norm: Function<'m, 'ctx>,
+    embedding_norm_wide: Option<Function<'m, 'ctx>>,
+    pub(super) decode_norm_schedule: super::decode_norm::Schedule,
     pub(super) residual_norm: Function<'m, 'ctx>,
     pub(super) residual_add: Function<'m, 'ctx>,
     pub(super) fp8_quantize: Function<'m, 'ctx>,
@@ -231,6 +235,15 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         })
     }
 
+    /// `embedding_norm_bf16_wide` when the decode norm schedule admits the shape,
+    /// otherwise `embedding_norm_bf16`. Both share one ABI and launch geometry.
+    pub(super) fn embedding_norm_for(&self, rows: usize, width: usize) -> &Function<'m, 'ctx> {
+        self.embedding_norm_wide
+            .as_ref()
+            .filter(|_| self.decode_norm_schedule.admits(rows, width))
+            .unwrap_or(&self.embedding_norm)
+    }
+
     pub(super) fn gdn_fusion_schedule(&self) -> gdn_fusion_schedule::Schedule {
         self.gdn_fusion_schedule
     }
@@ -257,9 +270,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
     ) -> Option<&Function<'m, 'ctx>> {
         let function = self.gdn_conv.as_ref()?;
         if rows != 1
-            || channels.iter().any(|&n| {
-                self.fp8_decode_schedule.select_a16(rows, width, n) != Selection::A16
-            })
+            || channels
+                .iter()
+                .any(|&n| self.fp8_decode_schedule.select_a16(rows, width, n) != Selection::A16)
         {
             return None;
         }
@@ -370,7 +383,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let fp8_quantize_schedule = fp8_quantize_schedule::current()?;
         let nvfp4_swiglu_schedule = nvfp4_swiglu_schedule::current()?;
         let nvfp4_swiglu_a16 = (nvfp4_swiglu_schedule == nvfp4_swiglu_schedule::Schedule::A16)
-            .then(|| get(super::nvfp4_swiglu_a16::KERNEL))
+            .then(|| {
+                get(decode_codegen::selected_symbol(
+                    super::nvfp4_swiglu_a16::KERNEL,
+                )?)
+            })
             .transpose()?;
         let fp8_linear_exact_vector16 = (fp8_decode_schedule == Schedule::Vector16)
             .then(|| get(fp8_decode_schedule::VECTOR16_KERNEL))
@@ -381,7 +398,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let fp8_residual_schedule = fp8_residual_schedule::current()?;
         let fp8_linear_add = fp8_residual_schedule
             .is_fused()
-            .then(|| get(fp8_residual_schedule::KERNEL))
+            .then(|| {
+                get(decode_codegen::selected_symbol(
+                    fp8_residual_schedule::KERNEL,
+                )?)
+            })
             .transpose()?;
         let (head_schedule, head_mma, head_rows) = head_schedule::resolve(get)?;
         let fused_norm_fp8 = super::fused_norm_fp8::resolve(get)?;
@@ -392,7 +413,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .transpose()?;
         let gdn_conv = gdn_fusion_schedule
             .is_ninfer()
-            .then(|| get(gdn_fusion_schedule::CONV_KERNEL))
+            .then(|| {
+                get(decode_codegen::selected_symbol(
+                    gdn_fusion_schedule::CONV_KERNEL,
+                )?)
+            })
             .transpose()?;
         let verify = Verify::new(module)?;
         ensure!(
@@ -427,7 +452,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         };
         let nvfp4_prefill_schedule = super::nvfp4_prefill_schedule::current()?;
         let nvfp4_a4_prefill = a4_shared(
-            matches!(nvfp4_prefill_schedule, super::nvfp4_prefill_schedule::Schedule::Ninfer),
+            matches!(
+                nvfp4_prefill_schedule,
+                super::nvfp4_prefill_schedule::Schedule::Ninfer
+            ),
             super::nvfp4_prefill_schedule::KERNEL,
         )?;
         let nvfp4_swiglu_prefill_schedule = super::nvfp4_swiglu_prefill::current()?;
@@ -440,13 +468,19 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_linear_add_prefill_schedule == super::nvfp4_linear_add_prefill::Schedule::Ninfer,
             super::nvfp4_linear_add_prefill::KERNEL,
         )?;
-        let a4_enabled = [&nvfp4_a4_prefill, &nvfp4_linear_add_prefill, &nvfp4_swiglu_prefill].map(Option::is_some);
+        let a4_enabled = [
+            &nvfp4_a4_prefill,
+            &nvfp4_linear_add_prefill,
+            &nvfp4_swiglu_prefill,
+        ]
+        .map(Option::is_some);
         let nvfp4_a4_tile = super::nvfp4_a4_tile::resolve(get, a4_enabled)?;
         let (fp8_swiglu_prefill_schedule, fp8_swiglu_prefill) =
             super::fp8_swiglu_prefill::resolve(get)?;
         let (conv_prefill_schedule, conv_prefill) = super::conv_prefill::resolve(get)?;
         let (gated_norm_prefill_schedule, gated_norm_prefill) =
             super::gated_norm_prefill::resolve(get)?;
+        let (decode_norm_schedule, embedding_norm_wide) = super::decode_norm::resolve(get)?;
         let fp8_prefill_profile = crate::kernels::fp8_profile::current()?;
         let fp8_prefill_schedule = fp8_prefill_schedule::current()?;
         let fp8_a8_prefill = fp8_prefill_schedule
@@ -457,10 +491,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_prefill_profile,
             Profile::NativePrefill | Profile::NativePrefillAudit
         );
-        let fp8_prefill_native = fp8_prefill_profile
-            .native_kernel()
-            .map(get)
-            .transpose()?;
+        let fp8_prefill_native = fp8_prefill_profile.native_kernel().map(get).transpose()?;
         let gdn_decode_schedule = gdn_decode_schedule::current()?;
         let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
             .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
@@ -502,6 +533,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_decode_decisions: Decisions::default(),
             fp8_embedding_gather: get("fp8_embedding_gather")?,
             embedding_norm: get("embedding_norm_bf16")?,
+            embedding_norm_wide,
+            decode_norm_schedule,
             residual_norm: get("residual_norm_bf16")?,
             residual_add: get("residual_add_bf16")?,
             fp8_quantize: get("fp8_quantize_bf16")?,
