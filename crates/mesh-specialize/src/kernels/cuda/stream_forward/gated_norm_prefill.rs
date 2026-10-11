@@ -3,7 +3,8 @@
 //! keep `gdn_gated_rms_norm`, which rounds at the model's BF16 points and uses the
 //! FP64-profile SiLU.
 //!
-//! `MESH_SPECIALIZE_GATED_RMSNORM=on` (default `off`) also routes decode and verify
+//! `MESH_SPECIALIZE_GATED_RMSNORM=on` (default since 2026-10-11; `off` restores the
+//! legacy kernel) also routes decode and verify
 //! forwards (1..=8 rows) through `gdn_gated_rms_norm_ninfer`: 12 CTAs of 128 threads
 //! instead of 48 CTAs of 256 per GDN layer. This changes arithmetic (one BF16 rounding,
 //! FP32 SiLU, `rsqrt.approx`) and is not bit-identical to the decode control, so it
@@ -69,8 +70,8 @@ fn parse(value: Option<&str>) -> Result<Prefill> {
 
 fn parse_decode(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{DECODE_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -162,12 +163,12 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_ninfer_prefill_and_decode_off() {
+    fn defaults_to_ninfer_prefill_and_decode_on() {
         assert_eq!(parse(None).unwrap(), Prefill::Ninfer);
         assert_eq!(parse(Some("split")).unwrap(), Prefill::Split);
         assert!(parse(Some("Ninfer")).is_err());
-        assert!(!parse_decode(None).unwrap());
-        assert!(parse_decode(Some("on")).unwrap());
+        assert!(parse_decode(None).unwrap());
+        assert!(!parse_decode(Some("off")).unwrap());
         assert!(parse_decode(Some("1")).is_err());
     }
 }

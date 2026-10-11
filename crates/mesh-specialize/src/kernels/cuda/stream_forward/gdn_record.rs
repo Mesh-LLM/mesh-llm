@@ -13,7 +13,7 @@
 //! recorded QKV rows. No target projection or attention row is re-run. K/V
 //! needs only the cursor rewind.
 //!
-//! `MESH_SPECIALIZE_GDN_FUSED_RECORD=on` (default `off`) removes the scratch
+//! `MESH_SPECIALIZE_GDN_FUSED_RECORD=on` (default since 2026-10-11; `off` restores the scratch path) removes the scratch
 //! recurrence when the verify forward runs `gdn_recurrent_ninfer`: the live
 //! recurrence launches `gdn_recurrent_ninfer_record`, which stores the pre-verify
 //! state and the per-row deltas as it goes, and the fold replays them with
@@ -44,8 +44,8 @@ const FUSED_ENV: &str = "MESH_SPECIALIZE_GDN_FUSED_RECORD";
 
 fn parse_fused(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{FUSED_ENV} must be on or off (found {other:?})"),
     }
 }
@@ -610,8 +610,8 @@ mod tests {
     };
 
     #[test]
-    fn fused_record_defaults_off_and_rejects_other_values() {
-        assert!(!parse_fused(None).unwrap());
+    fn fused_record_defaults_on_and_rejects_other_values() {
+        assert!(parse_fused(None).unwrap());
         assert!(!parse_fused(Some("off")).unwrap());
         assert!(parse_fused(Some("on")).unwrap());
         assert!(parse_fused(Some("1")).is_err());
