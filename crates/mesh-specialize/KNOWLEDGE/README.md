@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Native attention Q/gate layout](findings/native-attention-qgate-layout-20261010.md) | Default since 2026-10-10: NInfer `[query rows | gate rows]` q_proj loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
 | [Native GDN convolution layout](findings/native-gdn-conv-layout-20261010.md) | Default since 2026-10-10: NInfer tap-major `[4, 10240]` conv weights loaded unchanged; tokens identical on decode, prefill and MTP4; sanitizers clean |
 | [FP8 A8 split-K prefill](findings/stream-prefill-fp8-splitk-20261010.md) | Opt-in since 2026-10-10 (`FP8_PREFILL_SPLITK=2..8`, default `off`): changes tokens and is 5.6% (2 splits) to 12% (4 splits) slower at pg19-512 |
 | [Warp-specialized A4 TMA prefill](findings/stream-prefill-tma-ws-20261010.md) | Opt-in since 2026-10-10 (`NVFP4_TMA_WS=on`, default `off`): 384 threads launch, tokens identical, 19% slower at pg19-512 (168-register entry cap spills) |
