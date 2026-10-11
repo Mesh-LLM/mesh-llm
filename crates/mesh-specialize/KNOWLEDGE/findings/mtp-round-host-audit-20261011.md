@@ -226,3 +226,23 @@ round (host only, around 0.5 µs each) and the eager launch count. The next step
 beyond that is the change the draft-async finding already named: run the T1
 draft block inside a captured graph on the target's stream. That needs every
 buffer above to be persistent, which is why 2–4 come first.
+
+## Results (2026-10-11)
+
+Fix #1 (Q8 projection and embedding drains use `synchronize_unless_pooled`) landed in
+2f859dba9. Fixes #2 and #3 (resident identity Q4 row map, native-MTP norm row ids and
+gather ids reuse that map) landed in 39f4ef6044. Device RoPE tables (attention_ops.rs
+`upload_words`) and slicing DtoD copies are still open.
+
+MTP4, OUT=256, `MESH_SPECIALIZE_DEVICE_POOL=on`, tok/s:
+
+| Arm | pg19-512 | story-128 | md5 |
+| --- | --- | --- | --- |
+| before fix #1 | 121.7 | 94.8 | b6696b46 / 2ccc9624 |
+| fix #1 | 124.85 | 97.76 | b6696b46 / 2ccc9624 |
+| fixes #1-#3 | 127.7 | 99.8 | b6696b46 / 2ccc9624 |
+| fixes #1-#3, FP8 KV | 132.5 | 95.2 | d81b91ac / 8af72369 |
+| fixes #1-#3, pool off | 119.7 | 92.4 | b6696b46 / 2ccc9624 |
+
+Tokens are unchanged; acceptance 0.5455 / 0.3647 (BF16). NInfer: 196.9 / 150.8.
+Evidence: KNOWLEDGE/evidence/mtp-resident-maps-20261011/.
