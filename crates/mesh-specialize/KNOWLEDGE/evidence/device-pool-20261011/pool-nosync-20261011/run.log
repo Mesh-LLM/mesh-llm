@@ -1,0 +1,12 @@
+on pg19-512 exit=0 [{"d":119.99271534106917,"c":null,"a":null},{"d":null,"c":true,"a":0.5454545454545454},{"d":null,"c":true,"a":0.6}]
+on story-128 exit=0 [{"d":93.35230029005939,"c":null,"a":null},{"d":null,"c":true,"a":0.3647342995169082},{"d":null,"c":true,"a":0.14285714285714285}]
+off pg19-512 exit=0 [{"d":115.66749369136336,"c":null,"a":null},{"d":null,"c":true,"a":0.5454545454545454},{"d":null,"c":true,"a":0.6}]
+off story-128 exit=0 [{"d":90.20940719348661,"c":null,"a":null},{"d":null,"c":true,"a":0.3647342995169082},{"d":null,"c":true,"a":0.14285714285714285}]
+on2 pg19-512 exit=0 [{"d":119.89208595152222,"c":null,"a":null},{"d":null,"c":true,"a":0.5454545454545454},{"d":null,"c":true,"a":0.6}]
+on2 story-128 exit=0 [{"d":93.23048815190012,"c":null,"a":null},{"d":null,"c":true,"a":0.3647342995169082},{"d":null,"c":true,"a":0.14285714285714285}]
+off2 pg19-512 exit=0 [{"d":115.9869968970026,"c":null,"a":null},{"d":null,"c":true,"a":0.5454545454545454},{"d":null,"c":true,"a":0.6}]
+off2 story-128 exit=0 [{"d":89.97014699494088,"c":null,"a":null},{"d":null,"c":true,"a":0.3647342995169082},{"d":null,"c":true,"a":0.14285714285714285}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/pool-nosync-20261011
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 2780706, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
