@@ -22,6 +22,8 @@ pub(super) struct Preparation<'w, 'ctx> {
 pub(super) struct Tables<'a, 'ctx> {
     pub(super) cos: &'a Buffer<'ctx>,
     pub(super) sin: &'a Buffer<'ctx>,
+    /// Byte offset of the first row inside both tables (persistent position tables).
+    pub(super) offset: usize,
 }
 
 pub(super) struct Output<'ctx> {
@@ -107,7 +109,9 @@ impl<'w, 'ctx> Preparation<'w, 'ctx> {
             [rows, self.heads, self.width, self.rotary_dim],
             self.with_gate,
             [input.len(), tables.cos.len(), tables.sin.len()],
+            tables.offset,
         )?;
+        let offset = u64::try_from(tables.offset).context("attention RoPE table offset")?;
 
         let values = Buffer::new(context, extents.output_bytes)?;
         let normalized = Buffer::new(context, extents.output_bytes)?;
@@ -116,8 +120,8 @@ impl<'w, 'ctx> Preparation<'w, 'ctx> {
         let mut pointers = [
             input.pointer(),
             self.norm.weight_pointer(),
-            tables.cos.pointer(),
-            tables.sin.pointer(),
+            tables.cos.pointer() + offset,
+            tables.sin.pointer() + offset,
             values.pointer(),
             normalized.pointer(),
             unrounded.pointer(),
@@ -221,7 +225,12 @@ fn extents(
     })
 }
 
-fn validate_buffers(shape: [usize; 4], with_gate: bool, buffers: [usize; 3]) -> Result<Extents> {
+fn validate_buffers(
+    shape: [usize; 4],
+    with_gate: bool,
+    buffers: [usize; 3],
+    table_offset: usize,
+) -> Result<Extents> {
     let [rows, heads, width, rotary_dim] = shape;
     let [input_bytes, cos_bytes, sin_bytes] = buffers;
     let extents = extents(rows, heads, width, rotary_dim, with_gate)?;
@@ -230,7 +239,14 @@ fn validate_buffers(shape: [usize; 4], with_gate: bool, buffers: [usize; 3]) -> 
         "attention input extent mismatch"
     );
     ensure!(
-        cos_bytes == extents.table_bytes && sin_bytes == extents.table_bytes,
+        table_offset % 2 == 0,
+        "attention RoPE table offset must be BF16 aligned"
+    );
+    let table_end = table_offset
+        .checked_add(extents.table_bytes)
+        .context("attention RoPE table extent overflow")?;
+    ensure!(
+        table_end <= cos_bytes && table_end <= sin_bytes,
         "attention RoPE table extent mismatch"
     );
     Ok(extents)
@@ -277,7 +293,11 @@ mod tests {
         ] {
             assert!(extents(rows, heads, width, rotary, false).is_err());
         }
-        assert!(validate_buffers([1, 1, 8, 4], true, [32, 8, 6]).is_err());
-        assert!(validate_buffers([1, 1, 8, 4], false, [16, 8, 8]).is_err());
+        assert!(validate_buffers([1, 1, 8, 4], true, [32, 8, 6], 0).is_err());
+        assert!(validate_buffers([1, 1, 8, 4], false, [16, 2, 2], 0).is_err());
+        assert!(validate_buffers([1, 1, 8, 4], false, [16, 4, 4], 0).is_ok());
+        assert!(validate_buffers([1, 1, 8, 4], false, [16, 8, 8], 4).is_ok());
+        assert!(validate_buffers([1, 1, 8, 4], false, [16, 8, 8], 6).is_err());
+        assert!(validate_buffers([1, 1, 8, 4], false, [16, 8, 8], 3).is_err());
     }
 }

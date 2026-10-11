@@ -191,6 +191,7 @@ impl<'w, 'ctx> Layer<'w, 'ctx> {
             Tables {
                 cos: &cos,
                 sin: &sin,
+                offset: 0,
             },
             step.rows,
         )?;
@@ -203,6 +204,7 @@ impl<'w, 'ctx> Layer<'w, 'ctx> {
             Tables {
                 cos: &cos,
                 sin: &sin,
+                offset: 0,
             },
             step.rows,
         )?;

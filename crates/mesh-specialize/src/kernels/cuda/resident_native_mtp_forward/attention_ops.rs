@@ -1,4 +1,4 @@
-use super::{HEAD_WIDTH, KV_HEADS, Model, QUERY_HEADS};
+use super::{HEAD_WIDTH, KV_HEADS, Model, QUERY_HEADS, ROPE_ROW_BYTES};
 use crate::kernels::cuda::{
     driver::{Buffer, Context},
     resident_attention_prepare::Tables,
@@ -29,16 +29,22 @@ pub(super) fn prepare<'a>(
 ) -> Result<QueryKeyValue<'a>> {
     let query_gate = query_then_gate(context, qkv, rows)?;
     let key = select_rows(context, qkv, rows, KEY_START, KEY_VALUE_BYTES)?;
-    let tables = model.rope.tables(past, rows)?;
-    let cosine = upload_words(context, &tables.cos)?;
-    let sine = upload_words(context, &tables.sin)?;
+    let end = past
+        .checked_add(rows)
+        .context("native RoPE position overflow")?;
+    ensure!(
+        end <= model.capacity,
+        "native RoPE positions exceed draft capacity"
+    );
+    let offset = past * ROPE_ROW_BYTES;
     let prepared_query = model.query_prepare.run(
         context,
         module,
         &query_gate,
         Tables {
-            cos: &cosine,
-            sin: &sine,
+            cos: &model.rope_cos,
+            sin: &model.rope_sin,
+            offset,
         },
         rows,
     )?;
@@ -47,8 +53,9 @@ pub(super) fn prepare<'a>(
         module,
         &key,
         Tables {
-            cos: &cosine,
-            sin: &sine,
+            cos: &model.rope_cos,
+            sin: &model.rope_sin,
+            offset,
         },
         rows,
     )?;
@@ -133,23 +140,6 @@ fn select_rows<'a>(
             .context("native projection slice destination offset overflow")?;
         output.copy_from_at(destination_offset, input, source_offset, row_bytes)?;
     }
-    Ok(output)
-}
-
-fn upload_words<'a>(context: &'a Context, words: &[u16]) -> Result<Buffer<'a>> {
-    let bytes = words
-        .len()
-        .checked_mul(2)
-        .context("native RoPE table extent overflow")?;
-    let mut encoded = Vec::new();
-    encoded
-        .try_reserve_exact(bytes)
-        .context("native RoPE table allocation failed")?;
-    for word in words {
-        encoded.extend_from_slice(&word.to_le_bytes());
-    }
-    let output = Buffer::new(context, bytes)?;
-    output.upload(&encoded)?;
     Ok(output)
 }
 

@@ -73,11 +73,45 @@ pub(super) struct Model<'w, 'ctx> {
     final_norm: Norm<'w, 'ctx>,
     query_prepare: Preparation<'w, 'ctx>,
     key_prepare: Preparation<'w, 'ctx>,
-    rope: TextRope,
+    rope_cos: Buffer<'ctx>,
+    rope_sin: Buffer<'ctx>,
     layout: Layout,
     capacity: usize,
     selector: Option<RefCell<Selector<'ctx>>>,
 }
+
+/// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
+/// addresses its rows by byte offset instead of uploading fresh tables. Positions are
+/// computed independently, so chunked construction is bit-identical to per-step tables.
+fn rope_tables<'ctx>(
+    context: &'ctx Context,
+    rope: &TextRope,
+    capacity: usize,
+) -> Result<(Buffer<'ctx>, Buffer<'ctx>)> {
+    ensure!(capacity > 0, "native MTP capacity must be positive");
+    let bytes = capacity
+        .checked_mul(ROPE_ROW_BYTES)
+        .ok_or_else(|| anyhow::anyhow!("native RoPE table extent overflow"))?;
+    let cos = Buffer::new(context, bytes)?;
+    let sin = Buffer::new(context, bytes)?;
+    let mut start = 0;
+    while start < capacity {
+        let rows = (capacity - start).min(2048);
+        let tables = rope.tables(start, rows)?;
+        let offset = start * ROPE_ROW_BYTES;
+        cos.upload_at(offset, &encode_words(&tables.cos))?;
+        sin.upload_at(offset, &encode_words(&tables.sin))?;
+        start += rows;
+    }
+    Ok((cos, sin))
+}
+
+fn encode_words(words: &[u16]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+/// BF16 bytes per position in each RoPE table (`ROTARY_DIM / 2` frequencies).
+pub(super) const ROPE_ROW_BYTES: usize = ROTARY_DIM / 2 * 2;
 
 pub(super) struct Output<'ctx> {
     pub(super) hidden: Buffer<'ctx>,
@@ -133,6 +167,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             false,
         )?;
         selection::validate_views(views)?;
+        let rope = TextRope::new(ROTARY_DIM, config.attention_shape.rope_theta)?;
+        let (rope_cos, rope_sin) = rope_tables(native.context(), &rope, config.capacity)?;
         let selector = device_selection()?
             .then(|| Selector::new(native.context(), PROPOSAL_ROWS).map(RefCell::new))
             .transpose()?;
@@ -147,7 +183,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             final_norm,
             query_prepare,
             key_prepare,
-            rope: TextRope::new(ROTARY_DIM, config.attention_shape.rope_theta)?,
+            rope_cos,
+            rope_sin,
             layout: resident_mtp::mtp_state_layout(config)?,
             capacity: config.capacity,
             selector,
