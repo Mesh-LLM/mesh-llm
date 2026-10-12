@@ -4,6 +4,7 @@
 //! the `mlp_silu_product` launch on the FP8 MLP layers.
 
 use super::{
+    fp8_swiglu_prefill_tma::{ACTIVATION_BOX_ROWS, WEIGHT_BOX_ROWS},
     ops::{Args, Enqueue, to_u32},
     plan::BufferSpec,
     program::MlpSlots,
@@ -114,7 +115,25 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.gate.channels)?)
             .u32(to_u32(w.gate.width)?);
         let grid = (w.gate.channels / TILE_CHANNELS) * rows.div_ceil(TILE_TOKENS);
-        self.launch(function, [to_u32(grid)?, 1, 1], [THREADS, 1, 1], args)?;
+        let grid = [to_u32(grid)?, 1, 1];
+        if let Some(tma) = self.fp8_swiglu_tma {
+            // Opt-in `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on`: same grid, block and arguments
+            // plus the activation, gate and up tensor maps.
+            let (activation_box, weight_box) = (ACTIVATION_BOX_ROWS, WEIGHT_BOX_ROWS);
+            let maps = [
+                tma.map(g.codes, rows, w.gate.width, activation_box)?,
+                tma.map(w.gate.weight, w.gate.channels, w.gate.width, weight_box)?,
+                tma.map(w.up.weight, w.up.channels, w.up.width, weight_box)?,
+            ];
+            self.launch_shared(
+                &tma.function,
+                [grid, [THREADS, 1, 1]],
+                tma.shared(),
+                args.ptrs(&maps),
+            )?;
+            return Ok(true);
+        }
+        self.launch(function, grid, [THREADS, 1, 1], args)?;
         Ok(true)
     }
 }

@@ -28,6 +28,7 @@ mod fp8_prefill_schedule;
 mod fp8_prefill_tma;
 mod fp8_residual_schedule;
 mod fp8_swiglu_prefill;
+mod fp8_swiglu_prefill_tma;
 mod functions;
 mod fused_norm_fp8;
 mod gated_norm_prefill;
@@ -150,6 +151,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     verify_logits: Option<Buffer<'ctx>>,
     swiglu_tma: Option<nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
     fp8_tma: Option<fp8_prefill_tma::Fp8Tma<'m, 'ctx>>,
+    fp8_swiglu_tma: Option<fp8_swiglu_prefill_tma::SwigluTma<'m, 'ctx>>,
 }
 
 /// Which head a forward enqueues after the last layer.
@@ -259,6 +261,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let swiglu_tma =
             nvfp4_swiglu_tma::Tma::new(context, module, &bound, &slots.mlp_nvfp4, max_rows)?;
         let fp8_tma = fp8_prefill_tma::Fp8Tma::new(context, module)?;
+        let fp8_swiglu_tma = fp8_swiglu_prefill_tma::SwigluTma::new(
+            context,
+            module,
+            kernels.fp8_swiglu_prefill_schedule,
+        )?;
         let stream = Stream::new(context)?;
         let decode_graph = match decode_graph::current()? {
             decode_graph::Mode::Off => None,
@@ -320,6 +327,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             verify_logits: None,
             swiglu_tma,
             fp8_tma,
+            fp8_swiglu_tma,
         })
     }
 
@@ -391,6 +399,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "schedule": self.kernels.fp8_swiglu_prefill_schedule.name(),
             "env": fp8_swiglu_prefill::ENV,
             "kernel": self.kernels.fp8_swiglu_prefill.as_ref().map(|_| fp8_swiglu_prefill::KERNEL),
+            "tma": {
+                "env": fp8_swiglu_prefill_tma::ENV,
+                "mode": fp8_swiglu_prefill_tma::current().map(|m| m.name()).unwrap_or("invalid"),
+                "kernel": self.fp8_swiglu_tma.as_ref().map(|_| fp8_swiglu_prefill_tma::KERNEL),
+            },
         });
         report["nvfp4_swiglu_prefill"] = json!({
             "schedule": self.kernels.nvfp4_swiglu_prefill_schedule.name(),
@@ -597,6 +610,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         e.position = position;
         e.tma = self.swiglu_tma.as_ref();
         e.fp8_tma = self.fp8_tma.as_ref();
+        e.fp8_swiglu_tma = self.fp8_swiglu_tma.as_ref();
         let recording = self
             .recording
             .get()

@@ -35,6 +35,7 @@ mod fp8_a8_prefill_tma;
 mod fp8_a8_prefill_splitk;
 mod fp8_a8_prefill_tma_tiles;
 mod fp8_a8_swiglu;
+mod fp8_a8_swiglu_tma;
 mod fp8_embedding_gather;
 mod fp8_linear;
 mod fp8_linear_exact;

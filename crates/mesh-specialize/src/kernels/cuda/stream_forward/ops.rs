@@ -111,6 +111,8 @@ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     pub(super) tma: Option<&'a super::nvfp4_swiglu_tma::Tma<'m, 'ctx>>,
     /// FP8 A8 prefill TMA route; set only when that schedule is selected.
     pub(super) fp8_tma: Option<&'a super::fp8_prefill_tma::Fp8Tma<'m, 'ctx>>,
+    /// FP8 A8 SwiGLU prefill TMA route; set only under `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on`.
+    pub(super) fp8_swiglu_tma: Option<&'a super::fp8_swiglu_prefill_tma::SwigluTma<'m, 'ctx>>,
 }
 
 impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
@@ -130,6 +132,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             position: None,
             tma: None,
             fp8_tma: None,
+            fp8_swiglu_tma: None,
             record: None,
         }
     }
