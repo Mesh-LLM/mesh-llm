@@ -52,16 +52,16 @@ fn parse_raw(value: Option<&str>) -> Result<bool> {
     }
 }
 
-/// `MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE`: `on` launches `attention_prompt_bf16_pipelined`
-/// (same ABI, grid, block and shared bytes; bit-identical output by construction, unmeasured);
-/// `off` (default) keeps `attention_prompt_bf16`.
+/// `MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE`: `on` (default) launches
+/// `attention_prompt_bf16_pipelined` (same ABI, grid, block and shared bytes; token-identical,
+/// +1.1% pg19-8k prefill in w30); `off` keeps `attention_prompt_bf16`.
 pub(super) const PIPELINE_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE";
 pub(super) const PIPELINED_KERNEL: &str = "attention_prompt_bf16_pipelined";
 
 fn parse_pipeline(value: Option<&str>) -> Result<bool> {
     match value {
-        Some("on") => Ok(true),
-        None | Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
         Some(other) => anyhow::bail!("{PIPELINE_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -173,8 +173,8 @@ mod tests {
     }
 
     #[test]
-    fn pipeline_defaults_off_and_rejects_junk() {
-        assert!(!parse_pipeline(None).unwrap());
+    fn pipeline_defaults_on_and_rejects_junk() {
+        assert!(parse_pipeline(None).unwrap());
         assert!(!parse_pipeline(Some("off")).unwrap());
         assert!(parse_pipeline(Some("on")).unwrap());
         assert!(parse_pipeline(Some("1")).is_err());
