@@ -1,0 +1,47 @@
+[
+  {
+    "name": "story-128",
+    "length": 106,
+    "method": "exact matched-prompts entry",
+    "derived": false,
+    "chat_text_available": true,
+    "legacy_tokens_file_equal": true,
+    "tokens_sha256_le_u32": "6e719f4bdb0a7a8eba7d726e72150afbecd411a57deffe5fd05e6d727f0f8fd5"
+  },
+  {
+    "name": "pg19-512",
+    "length": 512,
+    "method": "exact matched-prompts entry",
+    "derived": false,
+    "chat_text_available": true,
+    "legacy_tokens_file_equal": true,
+    "tokens_sha256_le_u32": "a5fb828071ebbe3d5b6b191e29f05922126ba165f2affd4648b575d516ddd2d3"
+  },
+  {
+    "name": "wiki-2k",
+    "length": 2048,
+    "method": "exact matched-prompts entry",
+    "derived": false,
+    "chat_text_available": true,
+    "legacy_tokens_file_equal": true,
+    "tokens_sha256_le_u32": "48c40c64641880281d5d4d80e71878fff47d43fd49f3c425d3d1129cd6e3badb"
+  },
+  {
+    "name": "pg19-8k",
+    "length": 8192,
+    "method": "exact matched-prompts entry",
+    "derived": false,
+    "chat_text_available": true,
+    "legacy_tokens_file_equal": true,
+    "tokens_sha256_le_u32": "e24406cc3d18b85df09a36201d877344d0448511744d7ef0e18da20e3d13236b"
+  },
+  {
+    "name": "wiki-32k",
+    "length": 32767,
+    "method": "exact matched-prompts entry",
+    "derived": false,
+    "chat_text_available": true,
+    "legacy_tokens_file_equal": null,
+    "tokens_sha256_le_u32": "8ce478456fbf2d493f9354fd06fbf49ba17264639852cfe146688fa556fbfda6"
+  }
+]
