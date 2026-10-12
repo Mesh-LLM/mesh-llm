@@ -232,9 +232,14 @@ unsafe fn plain<const W: u32, const S: u32>(
 }
 
 /// `Nvfp4SwiGluEpilogue::apply_pair`: `store(row, token, silu(gate) * up)`.
+/// `NINFER_SILU` selects NInfer's FP32 `x / (1 + expf(-x))` instead of the repository SiLU.
 #[inline(always)]
-fn swiglu(gate: f32, up: f32) -> f32 {
-    let silu = crate::silu::silu(gate);
+fn swiglu<const NINFER_SILU: bool>(gate: f32, up: f32) -> f32 {
+    let silu = if NINFER_SILU {
+        crate::silu::silu_ninfer(gate)
+    } else {
+        crate::silu::silu(gate)
+    };
     ptx::mul(silu, up)
 }
 
@@ -300,6 +305,61 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2(
     gate_alpha: f32,
     up_alpha: f32,
 ) {
+    // SAFETY: Forward the entry contract.
+    unsafe {
+        swiglu_small_t::<false>(
+            input, gate_codes, gate_scales, up_codes, up_scales, out, channels, k, tokens,
+            gate_alpha, up_alpha,
+        );
+    }
+}
+
+/// `nvfp4_swiglu_small_t_w8s2` with NInfer's FP32 SiLU in the epilogue.
+///
+/// # Safety
+/// Same contract as `nvfp4_swiglu_small_t_w8s2`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2_ninfer_silu(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    out: *mut u16,
+    channels: u32,
+    k: u32,
+    tokens: u32,
+    gate_alpha: f32,
+    up_alpha: f32,
+) {
+    // SAFETY: Forward the entry contract.
+    unsafe {
+        swiglu_small_t::<true>(
+            input, gate_codes, gate_scales, up_codes, up_scales, out, channels, k, tokens,
+            gate_alpha, up_alpha,
+        );
+    }
+}
+
+/// Shared body of the small-token SwiGLU entries.
+///
+/// # Safety
+/// Callers forward the `nvfp4_swiglu_small_t_w8s2` entry contract.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn swiglu_small_t<const NINFER_SILU: bool>(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    out: *mut u16,
+    channels: u32,
+    k: u32,
+    tokens: u32,
+    gate_alpha: f32,
+    up_alpha: f32,
+) {
     let (thread, block) = ptx::coordinates();
     let warp = Warp::new(thread, extra_ptx::nvfp4_w8s2_tile(), tokens);
     let rows = Rows {
@@ -319,7 +379,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2(
     let [first, second] = common::token_pair(&warp);
     let channel = channel0 + gid;
     let store = |token: u32, gate: f32, up: f32| {
-        let value = swiglu(ptx::mul(gate, gate_alpha), ptx::mul(up, up_alpha));
+        let value = swiglu::<NINFER_SILU>(ptx::mul(gate, gate_alpha), ptx::mul(up, up_alpha));
         let index = u64::from(token) * u64::from(channels) + u64::from(channel);
         // SAFETY: Warp zero lane `gid * 4 + lid` exclusively owns this element.
         unsafe { ptx::store_bf16(out, index * 2, value) };

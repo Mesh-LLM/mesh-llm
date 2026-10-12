@@ -321,9 +321,10 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             let functions = KERNELS
                 .iter()
                 .map(|kernel| {
+                    let symbol = crate::kernels::decode_codegen::selected_symbol(kernel.name())?;
                     module
-                        .function(kernel.name())
-                        .with_context(|| format!("resolve verify kernel {}", kernel.name()))
+                        .function(symbol)
+                        .with_context(|| format!("resolve verify kernel {symbol}"))
                 })
                 .collect::<Result<Vec<_>>>()?;
             let resolved = functions

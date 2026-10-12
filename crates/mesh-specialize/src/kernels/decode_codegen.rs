@@ -95,6 +95,7 @@ pub fn symbol_with(kernel: &'static str, codegen: Codegen, silu: Silu) -> &'stat
         (Codegen::V1, Silu::Ninfer, "fp8_a16_gdn_conv_decode") => {
             "fp8_a16_gdn_conv_decode_ninfer_silu"
         }
+        (_, Silu::Ninfer, "nvfp4_swiglu_small_t_w8s2") => "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
         _ => symbol(kernel, codegen),
     }
 }
@@ -124,6 +125,12 @@ mod tests {
                 format!("{kernel}_v2")
             );
         }
+        let verify = "nvfp4_swiglu_small_t_w8s2";
+        assert_eq!(symbol_with(verify, Codegen::V1, Silu::Repo), verify);
+        assert_eq!(
+            symbol_with(verify, Codegen::V2, Silu::Ninfer),
+            "nvfp4_swiglu_small_t_w8s2_ninfer_silu"
+        );
         let add = "fp8_a16_linear_add_decode";
         assert_eq!(symbol_with(add, Codegen::V1, Silu::Ninfer), add);
     }
