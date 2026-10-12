@@ -13,7 +13,7 @@
 //! `t64r256`, `t96r256`, `t192r128`). Same K order and epilogue, so outputs
 //! stay bit-identical; it exists to measure each shape per projection.
 //!
-//! `MESH_SPECIALIZE_FP8_MMA=mxf8f6f4` (default `legacy`) swaps the `t64r128` kernel for
+//! `MESH_SPECIALIZE_FP8_MMA=mxf8f6f4` (default since 2026-10-11; `legacy` restores the old MMA) swaps the `t64r128` kernel for
 //! `fp8_a8_prefill_tma_mxf8`, which issues the block-scaled `kind::mxf8f6f4` MMA at unit
 //! UE8M0 scales; other tiles reject it. Unqualified, see
 //! `KNOWLEDGE/findings/prefill-gemm-regs-20261011.md`.
@@ -39,11 +39,11 @@ const SPLITK_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_SPLITK";
 const SPLITK_SHARED: u32 = 99_392;
 const RAW_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_RAW";
 
-/// `on` (default) keeps the FP32 plane; `off` skips it (no default-path reader).
+/// `off` (default) skips the FP32 plane (no default-path reader); `on` keeps it.
 fn parse_raw(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("on") => Ok(true),
-        Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        None | Some("off") => Ok(false),
         Some(other) => bail!("{RAW_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -251,9 +251,9 @@ impl<'ctx> Fp8Tma<'_, 'ctx> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn raw_plane_defaults_on_and_rejects_junk() {
-        assert!(super::parse_raw(None).unwrap());
-        assert!(!super::parse_raw(Some("off")).unwrap());
+    fn raw_plane_defaults_off_and_rejects_junk() {
+        assert!(!super::parse_raw(None).unwrap());
+        assert!(super::parse_raw(Some("on")).unwrap());
         assert!(super::parse_raw(Some("x")).is_err());
     }
 
