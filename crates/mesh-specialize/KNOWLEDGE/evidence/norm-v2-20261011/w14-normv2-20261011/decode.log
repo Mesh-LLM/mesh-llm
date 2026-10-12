@@ -1,0 +1,12 @@
+leg pg19-512 exit=0 [{"d":65.57345955008826,"c":null,"a":null}]
+leg story-128 exit=0 [{"d":65.76467731284211,"c":null,"a":null}]
+v2 pg19-512 exit=0 [{"d":66.52135352639404,"c":null,"a":null}]
+v2 story-128 exit=0 [{"d":66.67661357975541,"c":null,"a":null}]
+leg2 pg19-512 exit=0 [{"d":65.5679061454882,"c":null,"a":null}]
+leg2 story-128 exit=0 [{"d":65.76703948825283,"c":null,"a":null}]
+v22 pg19-512 exit=0 [{"d":66.50737591993507,"c":null,"a":null}]
+v22 story-128 exit=0 [{"d":66.66584673775323,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w14-normv2-20261011/decode
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 2536797, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
