@@ -11,6 +11,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [TMA FP8 prefill without FP32 plane](findings/fp8-prefill-noraw-20261012.md) | Default: identical tokens, +0.5 to +1.3% prefill |
 | [Four-stage TMA FP8 prefill](findings/fp8-prefill-stages-20261012.md) | Negative: identical tokens, -0.4 to -0.5% prefill; opt-in only |
 | [Paired TMA FP8 prefill projections](findings/fp8-prefill-pair-20261012.md) | Default since b39502679: identical tokens, +2.2% prefill 512, +2.7% story-128, +1.1-1.3% chunked |
+| [Verify fine-split cap above 85](findings/verify-split-cap-20261012.md) | Negative: more splits slow MTP4 rounds at 2K/8K; cap stays 85 |
 | [Pipelined prompt attention](findings/prompt-attention-pipeline-20261012.md) | Default: identical tokens, +1.1% pg19-8k, +0.4% wiki-2k prefill |
 | [Prompt attention without the FP32 plane](findings/prompt-attention-noraw-20261012.md) | Default: identical tokens, ~+0.1% prefill (noise), removes dead FP32 stores |
 | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
