@@ -3,9 +3,36 @@ use super::{
     driver::{Buffer, Context, Function, Module},
     resident_attention_core::Shape,
 };
-use crate::kernels::attention_v2_plan::{Plan, SCALE, validate_geometry};
-use anyhow::{Result, ensure};
+use crate::kernels::attention_v2_plan::{
+    MAX_SPLITS, PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, validate_geometry,
+};
+use anyhow::{Result, bail, ensure};
 use std::ffi::c_void;
+use std::sync::OnceLock;
+
+/// `v1` (default) or `v2`: partial kernel for multi-row resident (native MTP draft) attention.
+/// `v2` reuses the lane-parallel fine-split verify kernel with 16-key slots.
+const KERNEL_ENV: &str = "MESH_SPECIALIZE_DRAFT_ATTENTION_KERNEL";
+const V2_KERNEL: &str = "attention_split_fine_bf16_v2";
+const FINE_KEYS: usize = 16;
+
+fn parse_v2(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("v1") => Ok(false),
+        Some("v2") => Ok(true),
+        Some(other) => bail!("{KERNEL_ENV} must be v1 or v2 (found {other:?})"),
+    }
+}
+
+fn v2_enabled() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_v2(std::env::var(KERNEL_ENV).ok().as_deref()).map_err(|e| e.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
 
 /// Module and allocation owners can have distinct borrow lifetimes. Their actual
 /// CUDA context identity is checked in `new`; the caller retains all source/state
@@ -28,8 +55,16 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
             "split attention module/context mismatch"
         );
         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
-        let plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
-        let partial = module.function(plan.partial_kernel())?;
+        let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
+        let kernel = if shape.rows > 1 && v2_enabled()? {
+            plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
+            plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+            plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
+            V2_KERNEL
+        } else {
+            plan.partial_kernel()
+        };
+        let partial = module.function(kernel)?;
         let reduce = module.function("attention_split_reduce_bf16")?;
         let workspace = Buffer::new(context, plan.workspace_bytes)?;
         Ok(Self {
@@ -87,6 +122,21 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         unsafe {
             self.reduce
                 .launch(self.plan.reduce_grid, [256, 1, 1], 0, &mut arguments)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_v2;
+
+    #[test]
+    fn draft_kernel_defaults_to_v1_and_rejects_junk() {
+        assert!(!parse_v2(None).unwrap());
+        assert!(!parse_v2(Some("v1")).unwrap());
+        assert!(parse_v2(Some("v2")).unwrap());
+        for junk in ["", "V2", "on"] {
+            assert!(parse_v2(Some(junk)).is_err());
         }
     }
 }
