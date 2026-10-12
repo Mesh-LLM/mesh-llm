@@ -1,0 +1,5 @@
+notma pg19-512 exit=0 [{"d":32.10887735002866,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w50-notma-20261012/off
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 4035401, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
