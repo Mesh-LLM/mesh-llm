@@ -36,23 +36,23 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     /// `fine` verify kernels (eager, graph position) when that schedule is set.
     fine: Option<[Function<'m, 'ctx>; 2]>,
     /// Lane-parallel-key replacements for `fine` (eager, graph position); set only
-    /// when `KERNEL_ENV=v2` and the schedule is `fine`. Same grid, block and workspace.
+    /// unless `KERNEL_ENV=v1`, when the schedule is `fine`. Same grid, block and workspace.
     v2: Option<[Function<'m, 'ctx>; 2]>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
-/// `v1` (default) or `v2`: which partial kernel serves fine-schedule verify (rows > 1).
+/// `v2` (default since score-w37 PASS) or `v1`: which partial kernel serves fine-schedule verify (rows > 1).
 pub(super) const KERNEL_ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL";
 const V2_KERNELS: [&str; 2] = [
     "attention_split_fine_bf16_v2",
     "attention_split_fine_bf16_v2_position",
 ];
 
-/// `true` for `v2`, `false` for `v1` or unset.
+/// `true` for `v2` or unset, `false` for `v1`.
 pub(super) fn v2_requested(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("v1") => Ok(false),
-        Some("v2") => Ok(true),
+        Some("v1") => Ok(false),
+        None | Some("v2") => Ok(true),
         Some(other) => bail!("{KERNEL_ENV} must be v1 or v2 (found {other:?})"),
     }
 }
@@ -268,8 +268,8 @@ mod tests {
     use super::{fine_requested, fine_slots, fine_slots_with, parse_max_splits, v2_requested};
 
     #[test]
-    fn verify_kernel_defaults_to_v1_and_rejects_junk() {
-        assert!(!v2_requested(None).unwrap());
+    fn verify_kernel_defaults_to_v2_and_rejects_junk() {
+        assert!(v2_requested(None).unwrap());
         assert!(!v2_requested(Some("v1")).unwrap());
         assert!(v2_requested(Some("v2")).unwrap());
         for junk in ["", "V2", "v2 ", "v3", "on"] {
