@@ -1,0 +1,16 @@
+pool pg19-512 exit=0 [{"d":158.29025380792515,"c":null,"a":null},{"d":null,"c":true,"a":0.5555555555555556},{"d":null,"c":true,"a":0.6}]
+pool story-128 exit=0 [{"d":124.32659456879037,"c":null,"a":null},{"d":null,"c":true,"a":0.37777777777777777},{"d":null,"c":true,"a":0.14285714285714285}]
+dec pg19-512 exit=0 [{"d":158.439486525932,"c":null,"a":null},{"d":null,"c":true,"a":0.5555555555555556},{"d":null,"c":true,"a":0.6}]
+dec story-128 exit=0 [{"d":124.26699020345909,"c":null,"a":null},{"d":null,"c":true,"a":0.37777777777777777},{"d":null,"c":true,"a":0.14285714285714285}]
+nin pg19-512 exit=0 [{"d":168.29639128106845,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+nin story-128 exit=0 [{"d":123.45692185865688,"c":null,"a":null},{"d":null,"c":true,"a":0.35731414868105515},{"d":null,"c":true,"a":0.14285714285714285}]
+pool2 pg19-512 exit=0 [{"d":158.1421339067849,"c":null,"a":null},{"d":null,"c":true,"a":0.5555555555555556},{"d":null,"c":true,"a":0.6}]
+pool2 story-128 exit=0 [{"d":124.33075097095879,"c":null,"a":null},{"d":null,"c":true,"a":0.37777777777777777},{"d":null,"c":true,"a":0.14285714285714285}]
+dec2 pg19-512 exit=0 [{"d":158.4470820948625,"c":null,"a":null},{"d":null,"c":true,"a":0.5555555555555556},{"d":null,"c":true,"a":0.6}]
+dec2 story-128 exit=0 [{"d":124.27106455680729,"c":null,"a":null},{"d":null,"c":true,"a":0.37777777777777777},{"d":null,"c":true,"a":0.14285714285714285}]
+nin2 pg19-512 exit=0 [{"d":168.2265383372883,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+nin2 story-128 exit=0 [{"d":123.43484340232384,"c":null,"a":null},{"d":null,"c":true,"a":0.35731414868105515},{"d":null,"c":true,"a":0.14285714285714285}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w19-defaults-20261012/mtp4
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3347350, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

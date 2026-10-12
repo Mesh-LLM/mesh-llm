@@ -1,0 +1,16 @@
+rep pg19-512 exit=0 [{"d":66.53389086869194,"c":null,"a":null}]
+rep story-128 exit=0 [{"d":66.67669918274616,"c":null,"a":null}]
+dec pg19-512 exit=0 [{"d":72.45180652651304,"c":null,"a":null}]
+dec story-128 exit=0 [{"d":72.6046606476014,"c":null,"a":null}]
+nin pg19-512 exit=0 [{"d":72.48569624406105,"c":null,"a":null}]
+nin story-128 exit=0 [{"d":72.63925694381409,"c":null,"a":null}]
+rep2 pg19-512 exit=0 [{"d":66.52034007464233,"c":null,"a":null}]
+rep2 story-128 exit=0 [{"d":66.6759308906947,"c":null,"a":null}]
+dec2 pg19-512 exit=0 [{"d":72.49179848402365,"c":null,"a":null}]
+dec2 story-128 exit=0 [{"d":72.65050580495834,"c":null,"a":null}]
+nin2 pg19-512 exit=0 [{"d":72.48697449433634,"c":null,"a":null}]
+nin2 story-128 exit=0 [{"d":72.65898550729199,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w19-defaults-20261012/decode
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3330439, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

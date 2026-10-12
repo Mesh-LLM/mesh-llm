@@ -1,0 +1,8 @@
+pool wiki-2k exit=0 [{"d":160.89695364825286,"c":null,"a":null},{"d":null,"c":true,"a":0.6275862068965518},{"d":null,"c":true,"a":0.75}]
+pool pg19-8k exit=1 []
+dec wiki-2k exit=0 [{"d":160.96185563250498,"c":null,"a":null},{"d":null,"c":true,"a":0.6275862068965518},{"d":null,"c":true,"a":0.75}]
+dec pg19-8k exit=1 []
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w19-defaults-20261012/long
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3350713, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

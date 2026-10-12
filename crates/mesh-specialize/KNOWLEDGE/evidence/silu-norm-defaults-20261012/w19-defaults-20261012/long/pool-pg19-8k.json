@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "rows must be in 1..=2048",
+  "harness_elapsed_seconds": 63.776216581,
+  "ptx_sha256": "09337b2aa8c9e7633c92735587a25de0c6105d6388d696184149e5604abca094"
+}

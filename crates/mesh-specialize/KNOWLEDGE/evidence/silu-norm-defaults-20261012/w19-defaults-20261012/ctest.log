@@ -1,0 +1,5 @@
+test kernels::cuda::resident_attention_prepare::tests::rejects_invalid_dimensions_and_buffer_extents ... FAILED
+thread 'kernels::cuda::resident_attention_prepare::tests::rejects_invalid_dimensions_and_buffer_extents' (3254809) panicked at crates/mesh-specialize/src/kernels/cuda/resident_attention_prepare.rs:296:9:
+test result: FAILED. 925 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+error: test failed, to rerun pass `-p mesh-specialize --lib`
+error: recipe `with-lld` failed with exit code 101

@@ -1,0 +1,8 @@
+nd 0
+nv 0
+nf8 0
+vfg 0
+ndrep 0
+nvrep 0
+nf8rep 0
+vfgrep 0

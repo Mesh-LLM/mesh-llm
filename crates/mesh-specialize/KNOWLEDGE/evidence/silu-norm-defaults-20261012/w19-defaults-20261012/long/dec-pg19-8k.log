@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w19-defaults-20261012/long/dec-pg19-8k.json"
+}
+error: model benchmark failed; inspect saved report

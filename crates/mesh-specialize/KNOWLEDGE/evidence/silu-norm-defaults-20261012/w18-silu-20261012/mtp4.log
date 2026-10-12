@@ -1,0 +1,8 @@
+pool pg19-512 exit=0 [{"d":160.22542911093748,"c":null,"a":null},{"d":null,"c":true,"a":0.5966666666666667},{"d":null,"c":true,"a":0.6}]
+pool story-128 exit=0 [{"d":113.43560722972244,"c":null,"a":null},{"d":null,"c":true,"a":0.3490566037735849},{"d":null,"c":true,"a":0.14285714285714285}]
+ns pg19-512 exit=0 [{"d":154.9078150001865,"c":null,"a":null},{"d":null,"c":true,"a":0.5537974683544303},{"d":null,"c":true,"a":0.6}]
+ns story-128 exit=0 [{"d":106.55817316306884,"c":null,"a":null},{"d":null,"c":true,"a":0.2987012987012987},{"d":null,"c":true,"a":0.14285714285714285}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w18-silu-20261012/mtp4
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3053201, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
