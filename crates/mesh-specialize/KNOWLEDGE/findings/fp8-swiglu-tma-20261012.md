@@ -1,6 +1,16 @@
 # FP8 A8 SwiGLU prefill, TMA form (2026-10-12)
 
-Status: Opt-in, unmeasured. Not built, not run (no cargo, ptxas, GPU or sanitizer yet).
+Status: Negative (w20, 2026-10-12). Token-identical but slower; default stays `off`.
+
+| Cell | non-TMA | TMA | md5 (both) |
+| --- | --- | --- | --- |
+| prefill pg19-512 | 10,669 | 10,523 (-1.4%) | e5ae2afa |
+| prefill story-128 | 3,786 | 3,753 (-0.9%) | 83ec6843 |
+| chunked wiki-2k | 11,942 | 11,749 (-1.6%) | f5bed0c4 |
+| chunked pg19-8k | 10,594 | 10,458 (-1.3%) | 81a4a05a |
+
+Evidence: KNOWLEDGE/evidence/fp8-swiglu-tma-20261012/. Rule: the 8-box-per-stage TMA weight load
+(16-row boxes to keep the gate/up interleave) costs more than cp.async staging saves.
 
 ## Why
 

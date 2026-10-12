@@ -6,7 +6,8 @@ Start with [the implementation plan](../PLAN.md) and the
 | Entry | Status |
 | --- | --- |
 | [NInfer FP32 SiLU, norm v2, verify fused GDN defaults](findings/silu-norm-defaults-20261012.md) | Default since 5db8521f2: FP32 SiLU in decode/verify kernels, quality PASS (decode -0.0026, verify -0.0040); decode 66.5 -> 72.5, MTP4 168.3 / 123.5 |
-| [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Opt-in `FP8_SWIGLU_TMA=on` (bc4d33c3d): measurement pending (w20) |
+| [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Negative: identical tokens, -0.9 to -1.6% prefill; default off |
+| [Paired FP8 verify projections](findings/verify-fp8-pair-20261012.md) | Default `VERIFY_FP8_PAIR=on`: identical, +0.5% MTP4 |
 | [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |
 | [Device allocation pool](findings/stream-mtp-device-pool-20261011.md) | Opt-in `DEVICE_POOL=on`: token-identical, MTP4 +3.5% (121.7 / 94.8) |
 | [Wide decode norm](findings/decode-norm-fusion-20261011.md) | Default `DECODE_NORM=wide`: identical, decode +1.5% (65.3); gated RMSNorm default since 933097857 |
