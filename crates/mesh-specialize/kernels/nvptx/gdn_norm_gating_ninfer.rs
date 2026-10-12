@@ -35,23 +35,26 @@ struct Chunk {
 }
 
 #[inline(always)]
-fn coordinates() -> (u32, u32, u32) {
+fn coordinates() -> (u32, u32, u32, u32) {
     let thread: u32;
     let head: u32;
     let heads: u32;
+    let row: u32;
     // SAFETY: Register-only reads of the thread, CTA, and grid identifiers.
     unsafe {
         asm!(
             "mov.u32 {thread}, %tid.x;",
             "mov.u32 {head}, %ctaid.x;",
             "mov.u32 {heads}, %nctaid.x;",
+            "mov.u32 {row}, %ctaid.y;",
             thread = out(reg32) thread,
             head = out(reg32) head,
             heads = out(reg32) heads,
+            row = out(reg32) row,
             options(nomem, nostack),
         )
     };
-    (thread, head, heads)
+    (thread, head, heads, row)
 }
 
 #[inline(always)]
@@ -287,13 +290,15 @@ unsafe fn load_parameter(pointer: *const u8, index: usize, is_f32: bool) -> f32 
 /// `normalized = bf16((x * inv) * (1 + norm))`.
 ///
 /// # Safety
-/// Launch `grid = [heads, 1, 1]`, `block = [512, 1, 1]`, one token row. `width` is a
+/// Launch `grid = [heads, rows, 1]`, `block = [512, 1, 1]`; CTA row `y` reads and writes
+/// row `y` of every row-major span below (`grid.y = 1` is the single-row decode). `width` is a
 /// multiple of 8 with `ceil(width / 2 / heads) <= 512`; `heads <= 65535`. `x`,
 /// `norm_weight`, `a_weight`, and `b_weight` are 16-byte aligned BF16 spans of `width`,
-/// `width`, `heads * width`, and `heads * width` values; the weights stay unmodified
+/// `width` per row, `heads * width`, and `heads * width` values; the weights stay unmodified
 /// during the launch. `a_log` and `dt_bias` each hold `heads` aligned values, FP32 when
 /// `f32_params != 0`, otherwise BF16. `normalized` and `beta` cover `width` and `heads`
-/// writable BF16 values; `gate` and `decay` cover `heads` writable f32 values. All
+/// writable BF16 values per row; `gate` and `decay` cover `heads` writable f32 values per
+/// row. All
 /// inputs and outputs are pairwise disjoint and live until completion. Inputs and
 /// `a_log` must be finite with `a_log` in [-80, 80].
 #[unsafe(no_mangle)]
@@ -313,8 +318,21 @@ pub unsafe extern "ptx-kernel" fn gdn_norm_gating_ninfer(
     f32_params: u32,
 ) {
     let shared = shared_base();
-    let (thread, head, heads) = coordinates();
+    let (thread, head, heads, row) = coordinates();
     let (width_usize, head_usize) = (width as usize, head as usize);
+    let row_usize = row as usize;
+    // SAFETY: The caller sizes every activation and output span for `grid.y` rows; row 0
+    // leaves the pointers unchanged, so the single-row launch is the decode kernel.
+    let (x, normalized, beta, gate, decay) = unsafe {
+        let heads_usize = heads as usize;
+        (
+            x.add(row_usize * width_usize),
+            normalized.add(row_usize * width_usize),
+            beta.add(row_usize * heads_usize),
+            gate.add(row_usize * heads_usize),
+            decay.add(row_usize * heads_usize),
+        )
+    };
     // SAFETY: Head rows lie inside the `heads * width` weight spans.
     let (a_row, b_row) = unsafe {
         (

@@ -14,6 +14,10 @@ use std::sync::OnceLock;
 pub(super) const ENV: &str = "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE";
 pub(super) const NORM_GATING_KERNEL: &str = "gdn_norm_gating_ninfer";
 pub(super) const CONV_KERNEL: &str = "fp8_a16_gdn_conv_decode";
+/// `on` also runs the fused norm + gating kernel for 2..=8 verify rows (one
+/// grid row per token); `off` (default) keeps the separate launches for verify.
+pub(super) const VERIFY_ENV: &str = "MESH_SPECIALIZE_VERIFY_FUSED_GDN";
+const VERIFY_MAX_ROWS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Schedule {
@@ -46,6 +50,28 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
     }
 }
 
+fn parse_verify(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{VERIFY_ENV} must be on or off (found {other:?})"),
+    }
+}
+
+/// Whether the fused norm + gating kernel also serves `rows` verify rows.
+pub(super) fn verify_rows(rows: usize) -> Result<bool> {
+    static VERIFY: OnceLock<Result<bool, String>> = OnceLock::new();
+    let enabled = match VERIFY.get_or_init(|| match std::env::var(VERIFY_ENV) {
+        Ok(value) => parse_verify(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => *enabled,
+        Err(error) => return Err(anyhow!(error.clone())),
+    };
+    Ok(enabled && (2..=VERIFY_MAX_ROWS).contains(&rows))
+}
+
 pub(super) fn current() -> Result<Schedule> {
     static SCHEDULE: OnceLock<Result<Schedule, String>> = OnceLock::new();
     match SCHEDULE.get_or_init(|| match std::env::var(ENV) {
@@ -60,7 +86,15 @@ pub(super) fn current() -> Result<Schedule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse};
+    use super::{Schedule, parse, parse_verify};
+
+    #[test]
+    fn verify_fusion_defaults_off_and_rejects_junk() {
+        assert!(!parse_verify(None).unwrap());
+        assert!(!parse_verify(Some("off")).unwrap());
+        assert!(parse_verify(Some("on")).unwrap());
+        assert!(parse_verify(Some("1")).is_err());
+    }
 
     #[test]
     fn defaults_to_ninfer_and_parses_separate() {

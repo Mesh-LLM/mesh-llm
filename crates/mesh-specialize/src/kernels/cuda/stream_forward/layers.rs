@@ -98,8 +98,9 @@ pub(super) fn gdn(
     if let Some((record, ordinal, mode)) = record {
         record.save_pre(e, ordinal, [history, recurrent], mode)?;
     }
-    let ninfer = rows == 1 && k.gdn_fusion_schedule().is_ninfer();
-    let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes)?;
+    let ninfer = k.gdn_fusion_schedule().is_ninfer()
+        && (rows == 1 || super::gdn_fusion_schedule::verify_rows(rows)?);
+    let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes, rows)?;
     let norm = [s.hidden, s.row_ids, w.norm];
     let normalized = if ninfer {
         None
@@ -109,7 +110,7 @@ pub(super) fn gdn(
     if ninfer && !fused_gating {
         e.embedding_norm(norm, &g.norm, rows, h)?;
     }
-    let fused_conv = ninfer && e.gdn_conv_projection(w, g, history)?;
+    let fused_conv = ninfer && rows == 1 && e.gdn_conv_projection(w, g, history)?;
     if !fused_conv {
         let first = match normalized {
             Some(first) => first,

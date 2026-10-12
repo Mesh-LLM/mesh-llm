@@ -248,10 +248,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         self.gdn_fusion_schedule
     }
 
-    /// The fused norm + A/B + gating kernel for single-row decode under the `ninfer`
-    /// schedule. Only admitted launches are counted.
+    /// The fused norm + A/B + gating kernel for single-row decode (and verify rows
+    /// when admitted) under the `ninfer` schedule. Only admitted launches are counted.
     pub(super) fn gdn_norm_gating(&self, rows: usize) -> Option<&Function<'m, 'ctx>> {
-        if rows != 1 {
+        if rows != 1 && !gdn_fusion_schedule::verify_rows(rows).unwrap_or(false) {
             return None;
         }
         let function = self.gdn_norm_gating.as_ref()?;

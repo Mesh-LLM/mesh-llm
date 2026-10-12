@@ -26,12 +26,13 @@ const CONV_THREADS: u32 = 256;
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch `gdn_norm_gating_ninfer`: writes `g.norm.out`, beta, g and decay.
     /// Arguments: `(x, norm_weight, a_weight, b_weight, a_log, dt_bias, normalized,
-    /// beta, g, decay, width, epsilon, f32_params)`; grid `[value_heads]`, block 512.
+    /// beta, g, decay, width, epsilon, f32_params)`; grid `[value_heads, rows]`, block 512.
     pub(super) fn gdn_norm_gating(
         &self,
         w: &GdnWeights,
         s: &Slots,
         shapes: &Shapes,
+        rows: usize,
     ) -> Result<bool> {
         let (width, heads) = (shapes.hidden, shapes.gdn_value_heads);
         let aligned16 = [s.hidden, w.norm, w.a, w.b]
@@ -45,7 +46,7 @@ impl Enqueue<'_, '_, '_, '_> {
         if !(aligned16 && aligned4 && fits) {
             return Ok(false);
         }
-        let Some(function) = self.kernels.gdn_norm_gating(1) else {
+        let Some(function) = self.kernels.gdn_norm_gating(rows) else {
             return Ok(false);
         };
         let g = &s.gdn;
@@ -57,7 +58,7 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(u32::from(w.f32_params));
         self.launch(
             function,
-            [to_u32(heads)?, 1, 1],
+            [to_u32(heads)?, to_u32(rows)?, 1],
             [NORM_GATING_THREADS, 1, 1],
             args,
         )?;
