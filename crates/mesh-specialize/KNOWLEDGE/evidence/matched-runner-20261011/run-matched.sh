@@ -24,7 +24,7 @@ CONFIGS=${CONFIGS:-mtp0-bf16 mtp1-bf16 mtp4-bf16 mtp0-fp8 mtp1-fp8 mtp4-fp8 fast
 INPUTS=${INPUTS:-story-128:106 pg19-512:512 wiki-2k:2048 pg19-8k:8192 wiki-32k:32767}
 # Fastest qualified configurations, each a separate "fastest" cell.
 OURS_FASTEST_ENV=${OURS_FASTEST_ENV:-MESH_SPECIALIZE_SPECULATION=mtp4}
-OURS_FASTEST_LONG_ENV=${OURS_FASTEST_LONG_ENV:-MESH_SPECIALIZE_SPECULATION=off}
+OURS_FASTEST_LONG_ENV=${OURS_FASTEST_LONG_ENV:-MESH_SPECIALIZE_SPECULATION=mtp4}
 NINFER_FASTEST_ARGS=${NINFER_FASTEST_ARGS:---kv-dtype fp8 --spec mtp --draft-tokens 4 --lm-head-draft}
 NINFER_MTP_EXTRA=${NINFER_MTP_EXTRA:-}
 NINFER_BASE_ARGS="--host 127.0.0.1 --port $port --device 0 --max-context $CAPACITY --kv-capacity $CAPACITY --max-concurrency 1 --prefill-chunk 2048 --no-prefix-reuse --greedy --no-thinking --default-max-tokens $OUTPUT_TOKENS"
