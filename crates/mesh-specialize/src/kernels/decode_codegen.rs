@@ -4,6 +4,11 @@
 //! `nvfp4_swiglu_a16_act`, `fp8_a16_gdn_conv_decode` and `fp8_a16_linear_add_decode`.
 //! Both variants run the same arithmetic in the same order, so tokens are bit-identical;
 //! only load instruction forms, load batching and shuffle interleave differ.
+//!
+//! `MESH_SPECIALIZE_DECODE_SILU=ninfer` (v1 only) resolves the `_ninfer_silu` entries of
+//! `nvfp4_swiglu_a16_act` and `fp8_a16_gdn_conv_decode`, which use Ninfer's FP32
+//! `x / (1 + expf(-x))` instead of the repository FP64 stable SiLU. That changes
+//! arithmetic, so it stays opt-in until the quality gate passes.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
@@ -54,14 +59,74 @@ pub fn symbol(kernel: &'static str, codegen: Codegen) -> &'static str {
     }
 }
 
-/// `symbol` under the process-wide selection.
+pub const SILU_ENV: &str = "MESH_SPECIALIZE_DECODE_SILU";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silu {
+    Repo,
+    Ninfer,
+}
+
+fn parse_silu(value: Option<&str>) -> Result<Silu> {
+    match value {
+        None | Some("repo") => Ok(Silu::Repo),
+        Some("ninfer") => Ok(Silu::Ninfer),
+        Some(other) => bail!("{SILU_ENV} must be repo or ninfer (found {other:?})"),
+    }
+}
+
+pub fn current_silu() -> Result<Silu> {
+    static SILU: OnceLock<Result<Silu, String>> = OnceLock::new();
+    match SILU.get_or_init(|| match std::env::var(SILU_ENV) {
+        Ok(value) => parse_silu(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => parse_silu(None).map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(silu) => Ok(*silu),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+/// The module symbol for `kernel` under both selectors. The SiLU variant exists only
+/// for the v1 entries; v2 keeps the repository SiLU.
+pub fn symbol_with(kernel: &'static str, codegen: Codegen, silu: Silu) -> &'static str {
+    match (codegen, silu, kernel) {
+        (Codegen::V1, Silu::Ninfer, "nvfp4_swiglu_a16_act") => "nvfp4_swiglu_a16_act_ninfer_silu",
+        (Codegen::V1, Silu::Ninfer, "fp8_a16_gdn_conv_decode") => {
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+        }
+        _ => symbol(kernel, codegen),
+    }
+}
+
+/// `symbol_with` under the process-wide selections.
 pub fn selected_symbol(kernel: &'static str) -> Result<&'static str> {
-    Ok(symbol(kernel, current()?))
+    Ok(symbol_with(kernel, current()?, current_silu()?))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Codegen, parse, symbol};
+    use super::{Codegen, Silu, parse, parse_silu, symbol, symbol_with};
+
+    #[test]
+    fn silu_defaults_to_repo_and_maps_two_v1_kernels() {
+        assert_eq!(parse_silu(None).unwrap(), Silu::Repo);
+        assert_eq!(parse_silu(Some("ninfer")).unwrap(), Silu::Ninfer);
+        assert!(parse_silu(Some("f32")).is_err());
+        for kernel in ["nvfp4_swiglu_a16_act", "fp8_a16_gdn_conv_decode"] {
+            assert_eq!(symbol_with(kernel, Codegen::V1, Silu::Repo), kernel);
+            assert_eq!(
+                symbol_with(kernel, Codegen::V1, Silu::Ninfer),
+                format!("{kernel}_ninfer_silu")
+            );
+            assert_eq!(
+                symbol_with(kernel, Codegen::V2, Silu::Ninfer),
+                format!("{kernel}_v2")
+            );
+        }
+        let add = "fp8_a16_linear_add_decode";
+        assert_eq!(symbol_with(add, Codegen::V1, Silu::Ninfer), add);
+    }
 
     #[test]
     fn defaults_to_v1_and_parses_v2() {

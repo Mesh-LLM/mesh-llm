@@ -22,6 +22,24 @@ const EXP_TAYLOR_COEFFICIENTS: [f64; 17] = [
     1.0,
 ];
 
+/// NInfer's FP32 decode SiLU, `x / (1 + expf(-x))` (src/ops/common/math.cuh), with
+/// `expf` evaluated as `ex2.approx.f32(-x * log2(e))` like the A4/A8 prefill epilogues.
+#[cfg(target_arch = "nvptx64")]
+#[inline(always)]
+pub fn silu_ninfer(x: f32) -> f32 {
+    let result: f32;
+    // SAFETY: Scalar FP32 arithmetic with no memory or stack effects.
+    unsafe {
+        core::arch::asm!("mul.rn.f32 {t}, {x}, 0fBFB8AA3B;",
+            "ex2.approx.f32 {t}, {t};",
+            "add.rn.f32 {t}, {t}, 0f3F800000;",
+            "div.rn.f32 {result}, {x}, {t};",
+            t = out(reg32) _, x = in(reg32) x, result = out(reg32) result,
+            options(nomem, nostack));
+    }
+    result
+}
+
 /// Evaluate SiLU with stable FP64 logistic arithmetic and a bounded exp polynomial.
 #[inline(always)]
 pub fn silu(value: f32) -> f32 {

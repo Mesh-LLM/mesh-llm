@@ -59,7 +59,7 @@ impl Channel {
     /// `history + 2 * channels` are readable and writable BF16 elements that this lane
     /// exclusively owns.
     #[inline(always)]
-    unsafe fn convolve(&self, projected: f32) -> u16 {
+    unsafe fn convolve<const NINFER_SILU: bool>(&self, projected: f32) -> u16 {
         // SAFETY: Per the function contract all addresses are in range.
         let (s0, s1, s2, w0, w1, w2, w3) = unsafe {
             (
@@ -84,7 +84,17 @@ impl Channel {
                 .add(2 * self.channels)
                 .write(bf16_rn(projected));
         }
-        bf16_rn(super::silu::silu(conv))
+        bf16_rn(activate::<NINFER_SILU>(conv))
+    }
+}
+
+/// SiLU selected at compile time: the repository FP64-stable form or NInfer's FP32 form.
+#[inline(always)]
+fn activate<const NINFER_SILU: bool>(value: f32) -> f32 {
+    if NINFER_SILU {
+        super::silu::silu_ninfer(value)
+    } else {
+        super::silu::silu(value)
     }
 }
 
@@ -112,6 +122,55 @@ impl Channel {
 /// two-row warp reads just one matrix; each segment clamps its own tail loads.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    conv_weight: *const u16,
+    history: *mut u16,
+    out: *mut u16,
+    z_weight: *const u8,
+    z_scale: *const u16,
+    z_out: *mut u16,
+    n: u32,
+    k: u32,
+    z_rows: u32,
+) {
+    // SAFETY: This entry forwards its own launch contract unchanged.
+    unsafe { gdn_conv_decode::<false>(input, weight, weight_scale, conv_weight, history, out, z_weight, z_scale, z_out, n, k, z_rows) }
+}
+
+/// `fp8_a16_gdn_conv_decode` with NInfer's FP32 SiLU (`x / (1 + expf(-x))`) in the
+/// convolution epilogue instead of the FP64-stable SiLU. Arithmetic differs from the
+/// default entry; it is selected only by `MESH_SPECIALIZE_DECODE_SILU=ninfer`.
+///
+/// # Safety
+/// Same launch and pointer contract as `fp8_a16_gdn_conv_decode`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode_ninfer_silu(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    conv_weight: *const u16,
+    history: *mut u16,
+    out: *mut u16,
+    z_weight: *const u8,
+    z_scale: *const u16,
+    z_out: *mut u16,
+    n: u32,
+    k: u32,
+    z_rows: u32,
+) {
+    // SAFETY: This entry forwards its own launch contract unchanged.
+    unsafe { gdn_conv_decode::<true>(input, weight, weight_scale, conv_weight, history, out, z_weight, z_scale, z_out, n, k, z_rows) }
+}
+
+/// Shared body of the decode entries; the const parameter selects the SiLU form.
+///
+/// # Safety
+/// Caller upholds `fp8_a16_gdn_conv_decode`'s launch and pointer contract.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn gdn_conv_decode<const NINFER_SILU: bool>(
     input: *const u16,
     weight: *const u8,
     weight_scale: *const u16,
@@ -155,7 +214,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_gdn_conv_decode(
                         history: history.add(row),
                         channels: warp.n,
                     };
-                    out.add(row).write(channel.convolve(projected));
+                    out.add(row).write(channel.convolve::<NINFER_SILU>(projected));
                 }
             }
         }

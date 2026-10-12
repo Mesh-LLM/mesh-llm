@@ -482,6 +482,49 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act(
     }
 }
 
+/// `nvfp4_swiglu_a16_act` with Ninfer's FP32 SiLU (`x / (1 + expf(-x))`, from
+/// `src/ops/common/math.cuh`) in place of the repository's FP64 stable SiLU.
+/// Modified: only the epilogue activation differs; reductions and BF16 rounding match.
+///
+/// # Safety
+/// Same contract as `nvfp4_swiglu_a16_act`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act_ninfer_silu(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    activation: *mut u16,
+    channels: u32,
+    width: u32,
+    gate_inverse_divisor: f32,
+    up_inverse_divisor: f32,
+) {
+    let rows = [
+        Row {
+            codes: gate_codes,
+            scale: gate_scales,
+            inverse_divisor: gate_inverse_divisor,
+        },
+        Row {
+            codes: up_codes,
+            scale: up_scales,
+            inverse_divisor: up_inverse_divisor,
+        },
+    ];
+    // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
+    let Some((lane, channel, gate, up)) = (unsafe { paired_totals(input, rows, channels, width) })
+    else {
+        return;
+    };
+    if lane == 0 {
+        let product = mul_rn(super::silu::silu_ninfer(gate), up);
+        // SAFETY: Lane 0 exclusively owns this in-range channel in the disjoint output.
+        unsafe { activation.add(channel).write(bf16_rn(product)) };
+    }
+}
+
 /// Loads of one phase for both rows, held in registers until the FMAs consume them.
 struct PhaseLoads {
     scales: [u32; 2],
