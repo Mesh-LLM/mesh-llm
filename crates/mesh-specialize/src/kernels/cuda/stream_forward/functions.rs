@@ -610,7 +610,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_a8_prefill_selected: Cell::new(0),
             verify,
             bf16_linear_decode: get("bf16_linear_decode")?,
-            causal_conv4: get("causal_conv4_bf16")?,
+            causal_conv4: get(decode_codegen::selected_symbol("causal_conv4_bf16")?)?,
             gdn_qk_norm: get("gdn_qk_norm")?,
             gdn_gates_f32_params: get("gdn_gates_f32_params")?,
             gdn_gates: get("gdn_gates")?,

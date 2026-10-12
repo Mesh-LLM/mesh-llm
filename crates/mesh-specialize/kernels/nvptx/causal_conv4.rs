@@ -123,6 +123,48 @@ pub unsafe extern "ptx-kernel" fn causal_conv4_bf16(
     rows: u32,
     channels: u32,
 ) {
+    // SAFETY: Forwarded unchanged under this entry's contract.
+    unsafe { conv4::<false>(input, weight, history, next_history, output, conv_unrounded, silu_unrounded, rows, channels) }
+}
+
+/// `causal_conv4_bf16` with NInfer's FP32 SiLU (`x / (1 + expf(-x))`) instead of the
+/// repository FP64-profile SiLU. Selected by `MESH_SPECIALIZE_DECODE_SILU=ninfer`.
+///
+/// # Safety
+/// Same launch and pointer contract as `causal_conv4_bf16`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn causal_conv4_bf16_ninfer_silu(
+    input: *const u16,
+    weight: *const u16,
+    history: *const u16,
+    next_history: *mut u16,
+    output: *mut u16,
+    conv_unrounded: *mut f32,
+    silu_unrounded: *mut f32,
+    rows: u32,
+    channels: u32,
+) {
+    // SAFETY: Forwarded unchanged under this entry's contract.
+    unsafe { conv4::<true>(input, weight, history, next_history, output, conv_unrounded, silu_unrounded, rows, channels) }
+}
+
+/// Shared body of the causal convolution entries.
+///
+/// # Safety
+/// Same launch and pointer contract as `causal_conv4_bf16`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn conv4<const NINFER_SILU: bool>(
+    input: *const u16,
+    weight: *const u16,
+    history: *const u16,
+    next_history: *mut u16,
+    output: *mut u16,
+    conv_unrounded: *mut f32,
+    silu_unrounded: *mut f32,
+    rows: u32,
+    channels: u32,
+) {
     let flat_index = linear_thread_index();
     let rows_usize = rows as usize;
     let channels_usize = channels as usize;
@@ -158,7 +200,11 @@ pub unsafe extern "ptx-kernel" fn causal_conv4_bf16(
     unsafe { conv_unrounded.add(flat_index).write(convolution) };
     let rounded_convolution = encode_bf16_rne(convolution);
     let activation_input = decode_bf16(rounded_convolution);
-    let silu = super::silu::silu(activation_input);
+    let silu = if NINFER_SILU {
+        super::silu::silu_ninfer(activation_input)
+    } else {
+        super::silu::silu(activation_input)
+    };
     // SAFETY: Each flat output thread owns one distinct activation slot and output value.
     unsafe {
         silu_unrounded.add(flat_index).write(silu);
