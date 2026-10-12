@@ -1,8 +1,9 @@
 //! Native MTP draft prefill in whole-forward chunks.
 //!
-//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL=serial` (default) keeps the adapter route:
+//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL=serial` keeps the adapter route:
 //! a prompt longer than the native forward limit runs one row per draft forward.
-//! `batched` splits the prompt into consecutive chunks of up to
+//! `batched` (default since 2026-10-12; token-identical, ~6x faster draft
+//! prefill at 2K in w32) splits the prompt into consecutive chunks of up to
 //! `DRAFT_FORWARD_ROWS` rows and runs each chunk as one direct native forward
 //! (target-hidden norm, then the draft forward), so a P-row prompt takes
 //! `ceil(P / 5)` forwards instead of P. Chunks are causal and in order, so the
@@ -27,8 +28,8 @@ pub(super) enum Mode {
 
 fn parse(value: Option<&str>) -> Result<Mode> {
     match value {
-        None | Some("serial") => Ok(Mode::Serial),
-        Some("batched") => Ok(Mode::Batched),
+        Some("serial") => Ok(Mode::Serial),
+        None | Some("batched") => Ok(Mode::Batched),
         Some(other) => bail!("{ENV} must be serial or batched (found {other:?})"),
     }
 }
@@ -125,8 +126,9 @@ mod tests {
     use super::{Mode, chunks, parse};
 
     #[test]
-    fn mode_defaults_to_serial_and_rejects_other_values() {
-        assert_eq!(parse(None).unwrap(), Mode::Serial);
+    fn mode_defaults_to_batched_and_rejects_other_values() {
+        assert_eq!(parse(None).unwrap(), Mode::Batched);
+        assert_eq!(parse(Some("serial")).unwrap(), Mode::Serial);
         assert_eq!(parse(Some("batched")).unwrap(), Mode::Batched);
         assert!(parse(Some("on")).is_err());
     }
