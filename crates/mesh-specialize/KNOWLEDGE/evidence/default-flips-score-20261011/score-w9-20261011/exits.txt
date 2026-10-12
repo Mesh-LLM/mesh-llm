@@ -1,0 +1,6 @@
+dctl 0
+vctl 0
+f8 0
+drep 0
+vrep 0
+f8rep 0

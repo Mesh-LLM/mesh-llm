@@ -1,0 +1,24 @@
+gate                                               value       threshold  status
+NLL increase overall                                   0  <=       0.005  PASS
+NLL increase chinese_reference                         0  <=        0.01  PASS
+NLL increase english_long_form                         0  <=        0.01  PASS
+NLL increase english_reference                         0  <=        0.01  PASS
+NLL increase ninfer_code                               0  <=        0.01  PASS
+Targets losing > 2.0 nats                              0  <       0.001  PASS
+NLL vs Ninfer                                -0.00390491  <=       0.001  PASS
+Full-logit determinism                              True  ==        True  PASS
+verdict: PASS
+
+ninfer vs control: VALID (kv bf16)
+stream            tokens  ninfer         nll      ninfer        diff     max win
+wikitext-00        12287   12287    1.885351    1.894918   -0.009567    0.056058
+pg19-00            12287   12287    1.931480    1.935350   -0.003869    0.024377
+ninfer-00          12287   12287    0.704638    0.708471   -0.003833    0.033705
+zhwiki-00          12287   12287    1.936322    1.944369   -0.008047    0.046016
+
+ninfer vs candidate: VALID (kv bf16)
+stream            tokens  ninfer         nll      ninfer        diff     max win
+wikitext-00        12287   12287    1.885351    1.894918   -0.009567    0.056058
+pg19-00            12287   12287    1.931480    1.935350   -0.003869    0.024377
+ninfer-00          12287   12287    0.704638    0.708471   -0.003833    0.033705
+zhwiki-00          12287   12287    1.936322    1.944369   -0.008047    0.046016
