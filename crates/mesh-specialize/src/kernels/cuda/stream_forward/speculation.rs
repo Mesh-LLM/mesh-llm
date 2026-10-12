@@ -114,7 +114,14 @@ pub(in crate::kernels::cuda) fn recorded_stream<'m, 'w, 'ctx>(
     config: &DecoderConfig,
     prompt_rows: usize,
 ) -> Result<StreamForward<'m, 'w, 'ctx>> {
-    let mut stream = StreamForward::new(weights, module, config, prompt_rows.max(VERIFY_ROWS))?;
+    let mut stream = StreamForward::new(
+        weights,
+        module,
+        config,
+        prompt_rows
+            .min(super::max_rows::current()?)
+            .max(VERIFY_ROWS),
+    )?;
     stream.enable_gdn_record()?;
     Ok(stream)
 }

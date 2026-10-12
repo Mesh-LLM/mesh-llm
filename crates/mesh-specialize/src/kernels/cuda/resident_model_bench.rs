@@ -242,6 +242,11 @@ pub(in crate::kernels) fn run(
     }))
 }
 
+/// Longest prompt the bench admits; longer prompts prefill in stream-sized chunks.
+const MAX_PROMPT: usize = 32_767;
+/// Matches the NInfer comparison's `--kv-capacity 40960`.
+const MAX_CAPACITY: usize = 40_960;
+
 fn validate_request(
     tokens: &[u32],
     vocabulary: usize,
@@ -255,12 +260,12 @@ fn validate_request(
         "model bench requires exactly 64 decoder layers"
     );
     ensure!(
-        (1..=2048).contains(&capacity),
-        "model bench capacity must be in 1..=2048"
+        (1..=MAX_CAPACITY).contains(&capacity),
+        "model bench capacity must be in 1..={MAX_CAPACITY}"
     );
     ensure!(
-        (1..=512).contains(&tokens.len()),
-        "model bench prompt must contain 1..=512 tokens"
+        (1..=MAX_PROMPT).contains(&tokens.len()),
+        "model bench prompt must contain 1..={MAX_PROMPT} tokens"
     );
     ensure!(
         (2..=512).contains(&output_tokens),
@@ -567,7 +572,12 @@ mod tests {
         assert_eq!(validate_request(&[1], 10, 512, 64, 512, 1).unwrap(), 512);
         assert_eq!(validate_request(&[1, 2], 10, 32, 64, 4, 2).unwrap(), 5);
         assert!(validate_request(&[], 10, 32, 64, 2, 1).is_err());
-        assert!(validate_request(&[1; 513], 256, 1024, 64, 2, 1).is_err());
+        assert_eq!(
+            validate_request(&[1; 513], 256, 1024, 64, 2, 1).unwrap(),
+            514
+        );
+        assert!(validate_request(&[1; 32_768], 256, 40_960, 64, 2, 1).is_err());
+        assert!(validate_request(&[1], 10, 40_961, 64, 2, 1).is_err());
         assert!(validate_request(&[10], 10, 32, 64, 2, 1).is_err());
         assert!(validate_request(&[1], 10, 2, 64, 3, 1).is_err());
         assert!(validate_request(&[1], 10, 32, 63, 2, 1).is_err());

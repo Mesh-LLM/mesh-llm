@@ -669,6 +669,29 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         }
     }
 
+    /// Forward `tokens` in chunks of at most `max_rows`: non-final chunks run
+    /// through [`Self::prefill`], the final chunk through [`Self::forward`].
+    /// Prompts that fit one chunk take the single-forward path unchanged.
+    pub(super) fn forward_chunked(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+    ) -> Result<StreamOutput> {
+        let chunks: Vec<&[u32]> = tokens.chunks(self.max_rows).collect();
+        let (last, body) = chunks
+            .split_last()
+            .ok_or_else(|| anyhow::anyhow!("chunked forward requires tokens"))?;
+        for chunk in body {
+            self.prefill(chunk, session)?;
+        }
+        self.forward(last, session, false)
+    }
+
+    /// Row capacity of one forward.
+    pub(super) fn max_rows(&self) -> usize {
+        self.max_rows
+    }
+
     fn attention_weights(&self) -> impl Iterator<Item = &weights::AttentionWeights> {
         self.bound
             .layers

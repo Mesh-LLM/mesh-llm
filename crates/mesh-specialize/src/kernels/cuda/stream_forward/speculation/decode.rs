@@ -107,8 +107,12 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let mut target = Session::new(self.context, self.config)?;
         self.context.synchronize()?;
         let start = Instant::now();
-        let output = self.stream.forward(prompt, &mut target, false)?;
-        let hidden = self.stream.export_hidden(0, prompt.len())?;
+        let (output, hidden) = if prompt.len() <= self.stream.max_rows() {
+            let output = self.stream.forward(prompt, &mut target, false)?;
+            (output, self.stream.export_hidden(0, prompt.len())?)
+        } else {
+            self.chunked_prefill(prompt, &mut target)?
+        };
         let seconds = seconds_since(start);
         ensure!(
             output.past == prompt.len(),
@@ -120,6 +124,29 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             hidden,
             seconds,
         })
+    }
+
+    /// Prefill a prompt longer than one forward, keeping every row's hidden
+    /// state for the draft. Each chunk runs a full forward so its hidden rows
+    /// can be exported before the next chunk overwrites the arena.
+    fn chunked_prefill(
+        &self,
+        prompt: &[u32],
+        target: &mut Session<'_>,
+    ) -> Result<(super::super::StreamOutput, Buffer<'ctx>)> {
+        let row_bytes = self.stream.hidden_width() * 2;
+        let hidden = Buffer::new(self.context, prompt.len() * row_bytes)?;
+        let mut first = 0;
+        let mut output = None;
+        for chunk in prompt.chunks(self.stream.max_rows()) {
+            let step = self.stream.forward(chunk, target, false)?;
+            let rows = self.stream.export_hidden(0, chunk.len())?;
+            hidden.copy_from_at(first * row_bytes, &rows, 0, chunk.len() * row_bytes)?;
+            first += chunk.len();
+            output = Some(step);
+        }
+        let output = output.context("chunked prefill requires a prompt")?;
+        Ok((output, hidden))
     }
 
     /// Ordinary greedy decode: one M=1 stream forward per generated token.

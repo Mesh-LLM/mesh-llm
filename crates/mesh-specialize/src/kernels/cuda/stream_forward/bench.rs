@@ -74,6 +74,7 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
         let stream = match execution {
             Execution::Legacy => None,
             Execution::Stream | Execution::Graph => {
+                let max_rows = max_rows.min(super::max_rows::current()?);
                 Some(StreamForward::new(weights, module, config, max_rows)?)
             }
         };
@@ -98,7 +99,7 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
         match &self.stream {
             None => self.model.forward_selected(ctx, module, tokens, session),
             Some(stream) => {
-                let output = stream.forward(tokens, session, false)?;
+                let output = stream.forward_chunked(tokens, session)?;
                 Ok(SelectedOutput {
                     token: output.token,
                     past: output.past,

@@ -13,7 +13,7 @@ pub fn run(
     request: &ModelBenchRequest<'_>,
 ) -> Result<serde_json::Value> {
     ensure!(
-        (1..=512).contains(&request.tokens.len())
+        (1..=32_767).contains(&request.tokens.len())
             && (2..=512).contains(&request.output_tokens)
             && (1..=3).contains(&request.repetitions),
         "benchmark request exceeds bounds"
