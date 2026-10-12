@@ -10,6 +10,11 @@
 //! draft K/V cursor ends at the prompt length as before. Multi-row native
 //! forwards may round differently from single-row ones; the target decides every
 //! emitted token, so only draft proposals (acceptance) can change.
+//!
+//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>` (opt-in, `6..=2048`, unset = the
+//! 5-row behavior above) runs all but the last 1..=5 prompt rows as hidden-only
+//! wide forwards of up to `n` rows (NInfer prompt attention, Q8 projections in 5-row
+//! windows); the last 1..=5 rows keep the existing final-chunk path.
 
 use super::Engines;
 use crate::kernels::cuda::{driver::Buffer, resident_mtp, resident_speculation};
@@ -45,6 +50,50 @@ pub(super) fn mode() -> Result<Mode> {
     parsed.clone().map_err(|error| anyhow!(error))
 }
 
+const WIDE_ENV: &str = "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS";
+/// Smallest wide chunk (a narrower one would not beat the 5-row path).
+const WIDE_MIN_ROWS: usize = DRAFT_FORWARD_ROWS + 1;
+/// `resident_native_mtp_forward::MAX_WIDE_ROWS`, also the session row limit.
+const WIDE_MAX_ROWS: usize = 2_048;
+
+/// `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>`: opt-in rows per hidden-only draft
+/// forward (`6..=2048`) for the non-final part of a batched draft prefill.
+/// Unset keeps 5-row chunks.
+fn parse_wide(value: Option<&str>) -> Result<Option<usize>> {
+    let Some(text) = value else {
+        return Ok(None);
+    };
+    match text.parse::<usize>() {
+        Ok(rows) if (WIDE_MIN_ROWS..=WIDE_MAX_ROWS).contains(&rows) => Ok(Some(rows)),
+        _ => bail!(
+            "{WIDE_ENV} must be an integer in {WIDE_MIN_ROWS}..={WIDE_MAX_ROWS} (found {text:?})"
+        ),
+    }
+}
+
+/// Process-fixed wide draft prefill chunk size.
+fn wide_rows() -> Result<Option<usize>> {
+    static VALUE: OnceLock<Result<Option<usize>, String>> = OnceLock::new();
+    let parsed = VALUE.get_or_init(|| match std::env::var(WIDE_ENV) {
+        Ok(value) => parse_wide(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    });
+    parsed.clone().map_err(|error| anyhow!(error))
+}
+
+/// Rows before the 1..=5-row tail that keeps the existing final-chunk path.
+fn wide_head(rows: usize) -> usize {
+    rows - ((rows - 1) % DRAFT_FORWARD_ROWS + 1)
+}
+
+/// `(first_row, rows)` of every wide chunk of the first `head` rows.
+fn wide_chunks(head: usize, width: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..head)
+        .step_by(width)
+        .map(move |first| (first, width.min(head - first)))
+}
+
 /// `(first_row, rows)` of every chunk of a `rows`-row prompt.
 fn chunks(rows: usize) -> impl Iterator<Item = (usize, usize)> {
     (0..rows)
@@ -71,7 +120,32 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let width = self.stream.hidden_width();
         let base = session.cursor.past();
         let mut last = None;
-        for (first, count) in chunks(rows) {
+        let wide = wide_rows()?;
+        let head = wide.map_or(0, |_| wide_head(rows));
+        if let Some(chunk_rows) = wide {
+            for (first, count) in wide_chunks(head, chunk_rows) {
+                let raw_rows = resident_speculation::copy_hidden_rows(
+                    self.context,
+                    raw,
+                    rows,
+                    first,
+                    count,
+                    width,
+                )?;
+                let (_, past) = self.draft.forward_hidden_wide(
+                    self.context,
+                    self.module,
+                    &shifted[first..first + count],
+                    &raw_rows,
+                    session,
+                )?;
+                ensure!(
+                    Some(past) == base.checked_add(first + count),
+                    "wide draft prefill cursor differs from the chunk end"
+                );
+            }
+        }
+        for (first, count) in chunks(rows - head).map(|(first, count)| (first + head, count)) {
             let raw_rows = resident_speculation::copy_hidden_rows(
                 self.context,
                 raw,
@@ -123,7 +197,42 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mode, chunks, parse};
+    use super::{Mode, chunks, parse, parse_wide, wide_chunks, wide_head};
+
+    #[test]
+    fn wide_rows_default_off_and_reject_junk() {
+        assert_eq!(parse_wide(None).unwrap(), None);
+        assert_eq!(parse_wide(Some("64")).unwrap(), Some(64));
+        assert_eq!(parse_wide(Some("6")).unwrap(), Some(6));
+        assert_eq!(parse_wide(Some("2048")).unwrap(), Some(2048));
+        for junk in ["", "0", "5", "2049", "-1", "64rows", "on", "1e3"] {
+            assert!(parse_wide(Some(junk)).is_err(), "{junk:?}");
+        }
+    }
+
+    #[test]
+    fn wide_head_leaves_a_one_to_five_row_tail() {
+        let tails: Vec<_> = [1, 5, 6, 10, 11, 512, 513]
+            .into_iter()
+            .map(|rows| rows - wide_head(rows))
+            .collect();
+        assert_eq!(tails, [1, 5, 1, 5, 1, 2, 3]);
+        assert_eq!(wide_head(5), 0);
+    }
+
+    #[test]
+    fn wide_chunks_and_tail_cover_the_prompt_in_order() {
+        let rows = 1_000;
+        let head = wide_head(rows);
+        let mut covered: Vec<_> = wide_chunks(head, 64).collect();
+        covered.extend(chunks(rows - head).map(|(first, count)| (first + head, count)));
+        let mut next = 0;
+        for (first, count) in covered {
+            assert_eq!(first, next);
+            next += count;
+        }
+        assert_eq!(next, rows);
+    }
 
     #[test]
     fn mode_defaults_to_batched_and_rejects_other_values() {

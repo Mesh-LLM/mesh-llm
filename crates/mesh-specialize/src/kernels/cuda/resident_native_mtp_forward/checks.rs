@@ -1,6 +1,6 @@
 use super::{
-    BF16_BYTES, HEAD_WIDTH, HIDDEN, INTERMEDIATE, KV_HEADS, MAX_CONTEXT, MAX_ROWS, Model,
-    PROPOSAL_ROWS, QUERY_HEADS, ROTARY_DIM, Session, VOCABULARY,
+    BF16_BYTES, HEAD_WIDTH, HIDDEN, INTERMEDIATE, KV_HEADS, MAX_CONTEXT, MAX_ROWS, MAX_WIDE_ROWS,
+    Model, PROPOSAL_ROWS, QUERY_HEADS, ROTARY_DIM, Session, VOCABULARY,
 };
 use crate::kernels::cuda::driver::{Buffer, Context, Module};
 use anyhow::{Context as _, Result, ensure};
@@ -71,6 +71,64 @@ pub(super) fn validate_forward(
         "native MTP proposal token map extent mismatch"
     );
     Ok(rows)
+}
+
+/// Admission for the hidden-only wide path: `1..=MAX_WIDE_ROWS` rows, no proposal head.
+pub(super) fn validate_wide_forward(
+    model: &Model<'_, '_>,
+    context: &Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    session: &Session<'_>,
+) -> Result<()> {
+    ensure!(
+        model.target_owner.belongs_to(context)
+            && model.native.belongs_to(context)
+            && module.belongs_to(context),
+        "native MTP weights or module belong to another CUDA context"
+    );
+    let rows = tokens.len();
+    let vocabulary = u64::try_from(VOCABULARY).context("native MTP vocabulary does not fit u64")?;
+    ensure!(
+        tokens.iter().all(|&token| u64::from(token) < vocabulary),
+        "native MTP token is outside the target vocabulary"
+    );
+    validate_wide_matrix(
+        context,
+        target_hidden,
+        rows,
+        "native MTP wide target hidden",
+    )?;
+    ensure!(
+        session.state.belongs_to(context)
+            && session.state.layout() == &model.layout
+            && session.cursor.capacity() == model.capacity,
+        "native MTP session ownership or state layout mismatch"
+    );
+    validate_session_capacity(&session.cursor, rows)
+}
+
+pub(super) fn validate_wide_matrix(
+    context: &Context,
+    input: &Buffer<'_>,
+    rows: usize,
+    label: &str,
+) -> Result<()> {
+    ensure!(
+        input.belongs_to(context),
+        "{label} belongs to another CUDA context"
+    );
+    ensure!(
+        (1..=MAX_WIDE_ROWS).contains(&rows),
+        "{label} row count must be in 1..={MAX_WIDE_ROWS}"
+    );
+    let bytes = rows
+        .checked_mul(HIDDEN)
+        .and_then(|count| count.checked_mul(BF16_BYTES))
+        .context("native MTP matrix extent overflows")?;
+    ensure!(input.len() == bytes, "{label} extent mismatch");
+    Ok(())
 }
 
 pub(super) fn validate_session_capacity(

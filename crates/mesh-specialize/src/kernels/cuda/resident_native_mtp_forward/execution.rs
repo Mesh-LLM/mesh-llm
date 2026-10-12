@@ -5,6 +5,8 @@ mod rows;
 mod stem;
 mod stem_diagnostic;
 mod stem_weights;
+mod wide;
+mod wide_project;
 
 pub(super) use stem::Output as StemOutput;
 pub(in crate::kernels::cuda) use stem_diagnostic::Case as StemCase;
@@ -49,6 +51,18 @@ pub(super) fn forward_hidden<'a>(
     session: &mut Session<'_>,
 ) -> Result<(Buffer<'a>, usize)> {
     rows::forward_hidden(model, context, module, tokens, target_hidden, session)
+}
+
+/// Wide-row `forward_hidden` (up to `MAX_WIDE_ROWS` rows per call).
+pub(super) fn forward_hidden_wide<'a>(
+    model: &Model<'_, '_>,
+    context: &'a Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    session: &mut Session<'_>,
+) -> Result<(Buffer<'a>, usize)> {
+    wide::forward_hidden(model, context, module, tokens, target_hidden, session)
 }
 
 #[cfg(test)]

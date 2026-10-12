@@ -41,6 +41,23 @@ impl Draft<'_, '_, '_> {
         }
     }
 
+    /// Wide-row `target_hidden` + `forward_hidden` for opt-in draft prefill
+    /// (`MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS`); native drafts only.
+    pub(in crate::kernels::cuda) fn forward_hidden_wide<'ctx>(
+        &self,
+        context: &'ctx Context,
+        module: &Module<'_>,
+        tokens: &[u32],
+        raw: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'ctx>,
+    ) -> Result<(Buffer<'ctx>, usize)> {
+        let Self::Native(model) = self else {
+            anyhow::bail!("wide draft prefill requires the native MTP draft");
+        };
+        let normalized = model.target_hidden_wide(context, module, raw, tokens.len())?;
+        model.forward_hidden_wide(context, module, tokens, &normalized, session)
+    }
+
     pub(in crate::kernels::cuda) fn target_hidden<'ctx>(
         &self,
         context: &'ctx Context,

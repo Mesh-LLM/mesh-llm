@@ -313,6 +313,124 @@ fn synchronize_after_failed_launch(
     error.context(context_message)
 }
 
+/// Kernel and launch geometry of the NInfer prompt attention
+/// (`attention_prompt_bf16`, see `stream_forward/prompt_attention.rs`).
+const PROMPT_KERNEL: &str = "attention_prompt_bf16";
+const PROMPT_SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
+const PROMPT_BLOCK: [u32; 3] = [128, 1, 1];
+const PROMPT_TILE_ROWS: usize = 64;
+
+struct PromptLaunch {
+    /// `[q, k_state, v_state, out_bf16, out_raw]`; `out_raw` is null (no FP32 plane).
+    pointers: [u64; 5],
+    /// `[rows, past, capacity]`.
+    dimensions: [u32; 3],
+    scale: f32,
+    grid: [u32; 3],
+}
+
+fn launch_prompt(function: &Function<'_, '_>, launch: PromptLaunch) -> Result<()> {
+    let mut pointers = launch.pointers;
+    let mut dimensions = launch.dimensions;
+    let mut scale = launch.scale;
+    let mut arguments: Vec<*mut c_void> = pointers
+        .iter_mut()
+        .map(|pointer| (pointer as *mut u64).cast())
+        .collect();
+    arguments.extend(
+        dimensions
+            .iter_mut()
+            .map(|dimension| (dimension as *mut u32).cast()),
+    );
+    arguments.push((&mut scale as *mut f32).cast());
+    // SAFETY: Checked query/output extents and the resident cache match the
+    // five-pointer/three-u32/scale ABI of `attention_prompt_bf16`; the null raw
+    // pointer is its documented "no FP32 plane" form. The caller raised the
+    // function's dynamic shared limit to `PROMPT_SHARED_BYTES` and keeps every
+    // buffer live through the synchronization after this launch.
+    unsafe {
+        function.launch(
+            launch.grid,
+            PROMPT_BLOCK,
+            PROMPT_SHARED_BYTES,
+            &mut arguments,
+        )
+    }
+}
+
+/// Append this chunk to persistent K/V state and run NInfer prompt attention for
+/// its queries: one launch for any `rows` in `1..=2048`, instead of the
+/// per-profile decode schedules. Requires the 24/4/256 head geometry.
+///
+/// Arithmetic differs from [`run`] (V is rounded BF16->FP16 at stage), so this is
+/// only for draft prefill whose proposals are verified by the target. The caller
+/// owns the prefix cursor.
+pub(super) fn run_prompt<'a>(
+    context: &'a Context,
+    module: &Module<'_>,
+    input: Input<'_, '_>,
+    state: &mut ResidentState<'_>,
+    state_prefix: &str,
+    shape: &Shape,
+) -> Result<Buffer<'a>> {
+    ensure!(
+        input.q.belongs_to(context)
+            && input.k.belongs_to(context)
+            && input.v.belongs_to(context)
+            && state.belongs_to(context)
+            && module.belongs_to(context),
+        "prompt attention inputs, state, and PTX module must belong to the same CUDA context"
+    );
+    ensure!(
+        (shape.query_heads, shape.kv_heads, shape.width) == (24, 4, 256),
+        "prompt attention requires 24 query heads, 4 KV heads and width 256"
+    );
+    let extents = validate_shape(shape)?;
+    validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
+
+    let key_state = state.pointer(&format!("{state_prefix}.attention.k"), extents.cache_bytes)?;
+    let value_state = state.pointer(&format!("{state_prefix}.attention.v"), extents.cache_bytes)?;
+    let append = module.function("attention_kv_append")?;
+    let attention = module.function(PROMPT_KERNEL)?;
+    attention.set_max_dynamic_shared(PROMPT_SHARED_BYTES)?;
+    let output = Buffer::new(context, extents.output_bytes)?;
+
+    let append_launch = AppendLaunch {
+        pointers: [input.k.pointer(), input.v.pointer(), key_state, value_state],
+        dimensions: extents.append_dimensions,
+        grid: extents.append_grid,
+    };
+    if let Err(error) = launch_append(&append, append_launch) {
+        return Err(synchronize_after_failed_launch(
+            context,
+            "prompt attention KV append",
+            error,
+        ));
+    }
+    let [rows, _, _, _, past, capacity] = extents.attention_dimensions;
+    let prompt_launch = PromptLaunch {
+        pointers: [
+            input.q.pointer(),
+            key_state,
+            value_state,
+            output.pointer(),
+            0,
+        ],
+        dimensions: [rows, past, capacity],
+        scale: extents.scale,
+        grid: [u32::try_from(shape.rows.div_ceil(PROMPT_TILE_ROWS))?, 24, 1],
+    };
+    if let Err(error) = launch_prompt(&attention, prompt_launch) {
+        return Err(synchronize_after_failed_launch(
+            context,
+            "prompt attention",
+            error,
+        ));
+    }
+    context.synchronize_unless_pooled()?;
+    Ok(output)
+}
+
 fn checked_product(left: usize, right: usize, label: &str) -> Result<usize> {
     left.checked_mul(right)
         .ok_or_else(|| anyhow!("{label} extent overflows usize"))

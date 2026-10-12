@@ -29,6 +29,9 @@ pub(super) type Session<'ctx> = resident_mtp::Session<'ctx>;
 const HIDDEN: usize = 5_120;
 const BF16_BYTES: usize = 2;
 const MAX_ROWS: usize = 5;
+/// Rows of one hidden-only wide forward: the smallest of the prompt attention,
+/// embedding, norm, RoPE preparation and session row limits (all 2048).
+pub(super) const MAX_WIDE_ROWS: usize = 2_048;
 const MAX_CONTEXT: usize = 262_144;
 const INTERMEDIATE: usize = 17_408;
 const QUERY_HEADS: usize = 24;
@@ -252,5 +255,36 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             "hidden-only native MTP forward takes 1 or {MAX_ROWS} rows"
         );
         execution::forward_hidden(self, ctx, module, tokens, normalized_target_hidden, session)
+    }
+
+    /// `target_hidden` for up to `MAX_WIDE_ROWS` rows in one norm launch.
+    pub(super) fn target_hidden_wide<'a>(
+        &self,
+        ctx: &'a Context,
+        module: &Module<'_>,
+        raw: &Buffer<'_>,
+        rows: usize,
+    ) -> Result<Buffer<'a>> {
+        ensure!(
+            self.target_owner.belongs_to(ctx) && module.belongs_to(ctx),
+            "target hidden owner or module belongs to another CUDA context"
+        );
+        checks::validate_wide_matrix(ctx, raw, rows, "wide target hidden")?;
+        self.target_norm.run(ctx, module, raw, rows)
+    }
+
+    /// Hidden-only prefill of `1..=MAX_WIDE_ROWS` rows: same draft state layout as
+    /// `forward_hidden`, with NInfer prompt attention and 5-row Q8 windows, so the
+    /// arithmetic may differ from the 5-row path (draft proposals only).
+    pub(super) fn forward_hidden_wide<'a>(
+        &self,
+        ctx: &'a Context,
+        module: &Module<'_>,
+        tokens: &[u32],
+        normalized_target_hidden: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'_>,
+    ) -> Result<(Buffer<'a>, usize)> {
+        let hidden = normalized_target_hidden;
+        execution::forward_hidden_wide(self, ctx, module, tokens, hidden, session)
     }
 }
