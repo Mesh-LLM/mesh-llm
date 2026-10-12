@@ -30,6 +30,8 @@ use crate::kernels::{
 use anyhow::{Context as _, Result, ensure};
 use std::time::Instant;
 
+const SERIAL_DRAFT_ROWS: usize = 2048;
+
 pub(super) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) context: &'ctx Context,
     pub(super) module: &'m Module<'ctx>,
@@ -188,7 +190,15 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         self.context.synchronize()?;
         let start = Instant::now();
         let shifted = resident_speculation::shifted_prompt(prompt, base.pending);
-        let cache = match (draft_prefill::mode()?, &self.draft) {
+        // One serial draft forward is bounded by the session row limit (2048);
+        // longer prompts take the batched path, token-identical at 512 rows.
+        let mode = match draft_prefill::mode()? {
+            draft_prefill::Mode::Serial if prompt.len() > SERIAL_DRAFT_ROWS => {
+                draft_prefill::Mode::Batched
+            }
+            mode => mode,
+        };
+        let cache = match (mode, &self.draft) {
             (draft_prefill::Mode::Batched, Draft::Native(_)) => {
                 let prefilled = self.draft_prefill_batched(&base.hidden, &shifted, &mut draft)?;
                 DraftCache {
