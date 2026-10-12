@@ -1,6 +1,6 @@
 # Wide-row native MTP draft prefill
 
-Status: Opt-in, unmeasured. Written 2026-10-12 without running cargo or a GPU; nothing here has been compiled or timed.
+Status: Default since 9102e9add (2048 rows; `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=5` restores 5-row chunks). Introduced in 31b82efad.
 
 ## Switch
 
@@ -84,3 +84,16 @@ Draft proposals may change (acceptance only; the target decides every emitted to
 - `src/kernels/cuda/resident_attention_core.rs` (`run_prompt`, `launch_prompt`)
 
 No new asm or PTX: `attention_prompt_bf16` is existing (NInfer e31bc99 `prompt_bf16.cuh`, attribution in `kernels/nvptx/attention_prompt.rs`), so `KNOWLEDGE/asm-inventory.md` has no new rows (the file does not exist in this worktree).
+
+## Measured (w54, 2026-10-12, MTP4 OUT=256, pool default)
+
+Evidence: `KNOWLEDGE/evidence/draft-prefill-wide-20261012/`.
+
+| Prompt | 5-row draft prefill | 2048-row draft prefill | Decode tok/s (5 / 2048) | md5 |
+| --- | --- | --- | --- | --- |
+| pg19-512 | 45.3 ms | 23.4 ms | 181.31 / 181.30 | 8c845ed3 both |
+| wiki-2k | 183.8 ms | 91.7 ms | 192.69 / 192.66 | 4b6b19b4 both |
+| pg19-8k | 770.6 ms | 369.0 ms | 133.70 / 133.64 | 343ccf2b both |
+
+Tokens and acceptance are identical; draft prefill is about halved. The remaining
+draft prefill cost is the Q8 projections, which still run in 5-row windows.

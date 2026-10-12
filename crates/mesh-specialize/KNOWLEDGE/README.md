@@ -8,6 +8,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [TMA CTA shared destination](findings/tma-cta-memory-20261012.md) | Default: removes 3.55 GB first-TMA reservation (25.41 -> 21.72 GB), identical tokens, prefill +3% |
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
+| [Wide-row native MTP draft prefill](findings/draft-prefill-wide-20261012.md) | Default since 9102e9add: identical tokens, draft prefill 771 -> 369 ms at 8K |
 | [Draft prefill head skip and batched default](findings/draft-prefill-batched-20261012.md) | Default since ae4ac129a: identical tokens, draft prefill 1.42 s -> 0.24 s at 2K |
 | [Device pool default](findings/device-pool-default-20261012.md) | Default since 2026-10-12: token-identical prefill/decode/chunked, sanitizers clean, MTP4 +7-8% |
 | [NInfer FP32 SiLU, norm v2, verify fused GDN defaults](findings/silu-norm-defaults-20261012.md) | Default since 5db8521f2: FP32 SiLU in decode/verify kernels, quality PASS (decode -0.0026, verify -0.0040); decode 66.5 -> 72.5, MTP4 168.3 / 123.5 |
