@@ -1,0 +1,3 @@
+4b09b232904d1e2666d8a52e415d57dcbb8ebf2159a431bc394518e151153097  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+ab1d3f03db7698502e941f902a4721f5a0e6ac9b70537eca59fdded0c060fd56  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23  /home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json
