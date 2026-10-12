@@ -1,41 +1,39 @@
 # Specialized Qwen runtime implementation plan
 
-Status (2026-10-11, see [NInfer gap summary](KNOWLEDGE/findings/ninfer-gap-summary-20261010.md)
-and the 20261011 findings): the runtime loads the NInfer artifact directly and runs
-prefill, decode and native MTP for one request. Section-9 parity against NInfer
-d44ab584 is NOT reached. Single-repetition numbers (tok/s, ours vs NInfer):
+Status (2026-10-12, see [matched runner w33](KNOWLEDGE/findings/matched-w33-20261012.md)
+and the 20261012 findings): the runtime loads the NInfer artifact directly and runs
+prefill, decode and native MTP for one request, including prompts up to 32,767 tokens.
+Section-9 parity against NInfer d44ab584 is NOT reached; in the 7-repetition w33 run
+only the MTP4 BF16 106-token cell passed. Current defaults (single runs, tok/s):
 
 | Cell | Ours | NInfer |
 | --- | --- | --- |
-| Prefill story-128 (106) | 3,610 | ~3,530 |
-| Prefill pg19-512 | 10,431 | ~10,600 |
-| Prefill wiki-2k (chunk 2048) | 11,650 | ~15,170 |
-| Prefill pg19-8k (chunk 2048) | 10,376 | ~14,400 |
-| Decode BF16 KV | 65.3 | 77.1 |
-| MTP4 pg19-512 (BF16 KV, device pool opt-in) | 121.7 | 196.9 (FP8 KV) |
-| MTP4 story-128 | 94.8 | 150.8 (FP8 KV) |
+| Prefill story-128 (106) | ~3,910 | ~3,530 |
+| Prefill pg19-512 | ~11,075 | ~10,600 |
+| Prefill wiki-2k (chunk 2048) | ~12,333 | ~15,170 |
+| Prefill pg19-8k (chunk 2048) | ~10,985 | ~14,400 |
+| Decode BF16 KV | ~73.6 | 77.1 |
+| MTP4 pg19-512 (BF16 KV) | ~181 | 196.9 (FP8 KV) |
+| MTP4 wiki-2k / pg19-8k | ~193 / ~134 | 221.7 / 169.1 (w33, BF16 KV) |
+
+Peak memory is 4-15% above NInfer (memory gate fails).
 
 Correctness gate (user decision 2026-10-11): quality parity, i.e. the
 [quality-gate](KNOWLEDGE/findings/quality-gates.md) NLL rows within +0.1% of NInfer at
-the same KV dtype plus no degeneration. Upstream NInfer itself is not token-identical
-across its BF16 MTP0 and FP8 MTP4 configs, so bit-exact output against NInfer is not
-the gate. Token md5 references remain the regression check for bit-identical changes.
+the same KV dtype, full-logit determinism, and no degeneration. Every arithmetic-changing
+default (fused GDN record, gated decode RMSNorm, single-pass RMSNorm, verify fused GDN,
+NInfer FP32 SiLU, lane-parallel verify attention) passed that gate.
 
 ## Ordered optimization continuation
 
-Choose from the largest row of the gap budget
-([collector](KNOWLEDGE/evidence/gap-budget-20261011/README.md)):
-
-1. MTP round (~26 ms vs ~16 ms): persistent per-session draft/teacher buffers,
-   single-stream round, whole-round graph; GDN fused record (+13-17% MTP4, arithmetic
-   change, needs the quality gate); verify rows use different kernels than M=1 decode
-   ([verify-vs-decode](KNOWLEDGE/findings/stream-gdn-fused-record-20261011.md)).
-2. FP8 KV for native MTP (guards relaxed, untested) for the matched MTP4 cell.
-3. Long prefill (2K/8K ~25-30% behind): profile since LDM + block-scaled FP8 defaults.
-4. Decode kernels (SwiGLU, GDN input, FP8 linear+add): codegen v2 was slower; need
-   SASS-level diagnosis.
-5. Matched runner ([matched-runner](KNOWLEDGE/evidence/matched-runner-20261011/README.md))
-   with >=7 repetitions, sanitizers on every new kernel, then section-9 table.
+1. Long prefill: 2K +23%, 8K +31%, 32K +34%. FP8 A8 projections dominate
+   (three-way q|gate+k+v launch still open), then 8K prompt attention.
+2. Long-context MTP: draft prefill (8K ~0.8 s, 32K ~10 s) needs a wider-row draft
+   forward; MTP round grows with context.
+3. MTP round at short context: ~19.5 ms vs ~16 ms (verify ~15 ms).
+4. Decode ~4.5% behind; peak memory 4-15% above NInfer.
+5. Section-9 evidence still missing: speculative edge tests, long-window quality rows,
+   sanitizers on the newest kernels, matched FP8-KV MTP4, a fresh 7-rep runner pass.
 
 ## Objective and boundaries
 
