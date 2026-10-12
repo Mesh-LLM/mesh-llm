@@ -1,0 +1,18 @@
+trial=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w22-san-20261012
+name                           tool       exit  verdict  errors  summary                                                        target_error  seconds  detail
+decode-nograph-pool-memcheck   memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            64       -
+decode-nograph-pool-synccheck  synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            46       -
+decode-nograph-pool-racecheck  racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            55       -
+decode-graph-pool-memcheck     memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            61       -
+decode-graph-pool-synccheck    synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            46       -
+decode-graph-pool-racecheck    racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            55       -
+mtp4-pg19-pool-memcheck        memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            139      -
+mtp4-pg19-pool-synccheck       synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            78       -
+mtp4-pg19-pool-racecheck       racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            123      -
+prefill-pg19-pool-memcheck     memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            53       -
+prefill-pg19-pool-synccheck    synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            44       -
+prefill-pg19-pool-racecheck    racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            54       -
+chunk-wiki2k-pool-memcheck     memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            116      -
+chunk-wiki2k-pool-synccheck    synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            67       -
+chunk-wiki2k-pool-racecheck    racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            126      -
+/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/gpu-exclusive.sh: line 16: ninfer: unbound variable

@@ -1,0 +1,2 @@
+core_pattern=|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F %I
+ulimit_c=unlimited

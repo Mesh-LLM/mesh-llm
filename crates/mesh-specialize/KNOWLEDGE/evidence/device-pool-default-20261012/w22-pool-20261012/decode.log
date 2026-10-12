@@ -1,0 +1,8 @@
+def pg19-512 exit=0 [{"d":72.4811889975236,"c":null,"a":null}]
+def story-128 exit=0 [{"d":72.66934430117213,"c":null,"a":null}]
+pool pg19-512 exit=0 [{"d":72.47501076337042,"c":null,"a":null}]
+pool story-128 exit=0 [{"d":72.65750475837774,"c":null,"a":null}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w22-pool-20261012/decode
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3405105, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB

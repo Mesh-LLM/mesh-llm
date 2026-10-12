@@ -1,0 +1,15 @@
+decode-nograph-pool-memcheck 0
+decode-nograph-pool-synccheck 0
+decode-nograph-pool-racecheck 0
+decode-graph-pool-memcheck 0
+decode-graph-pool-synccheck 0
+decode-graph-pool-racecheck 0
+mtp4-pg19-pool-memcheck 0
+mtp4-pg19-pool-synccheck 0
+mtp4-pg19-pool-racecheck 0
+prefill-pg19-pool-memcheck 0
+prefill-pg19-pool-synccheck 0
+prefill-pg19-pool-racecheck 0
+chunk-wiki2k-pool-memcheck 0
+chunk-wiki2k-pool-synccheck 0
+chunk-wiki2k-pool-racecheck 0

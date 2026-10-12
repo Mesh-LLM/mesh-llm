@@ -1,0 +1,1 @@
+ninfer-qwen38.service initial=active after=active health_attempts=2
