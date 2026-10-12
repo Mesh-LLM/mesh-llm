@@ -130,24 +130,14 @@ run_ours_one() {
   fi
   if test "$kv" = fp8 && test "$FP8_KV_OURS" != on; then
     unsupported="FP8 KV on ours disabled (FP8_KV_OURS=$FP8_KV_OURS)"
-  elif test "$n" -gt 512 && ! grep -q 'SPECULATION=off' <<< "$env_list"; then
-    unsupported="qwen-model-bench bounds prompts to 512 tokens and qwen-chunked-bench has no MTP"
   fi
   if test -n "$unsupported"; then
     python3 "$stats" sample-ours "${common[@]}" --kind model --report none --env "$env_list" --unsupported "$unsupported"
     return 0
   fi
-  local -a bench
-  if test "$n" -le 512; then
-    bench=(specialize qwen-model-bench --artifact "$model" --tokens "$(cat "$out/inputs/$name.txt")"
-      --output-tokens "$OUTPUT_TOKENS" --repetitions 1 --ptx "$ptx" --device 0 --output "$out/raw/$tag.json")
-  else
-    kind=chunked
-    env_list="$env_list MESH_SPECIALIZE_STREAM_MAX_ROWS=2048"
-    bench=(specialize qwen-chunked-bench --artifact "$model" --tokens-file "$out/inputs/$name.json"
-      --chunk-size 2048 --output-tokens "$OUTPUT_TOKENS" --repetitions 1 --ptx "$ptx" --device 0
-      --output "$out/raw/$tag.json")
-  fi
+  # qwen-model-bench chunks prompts above 2048 rows (up to 32767) for plain and MTP decode.
+  local -a bench=(specialize qwen-model-bench --artifact "$model" --tokens "@$out/inputs/$name.txt"
+    --output-tokens "$OUTPUT_TOKENS" --repetitions 1 --ptx "$ptx" --device 0 --output "$out/raw/$tag.json")
   prog "start $tag"
   start_sampler "$out/mem/$tag.log"
   local rc=0

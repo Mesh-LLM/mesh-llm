@@ -27,7 +27,7 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         output,
     ] = args
     else {
-        return Err("usage: xtask specialize qwen-model-bench --artifact PATH --tokens COMMA_IDS --output-tokens 2..512 --repetitions 1..3 --ptx PATH --device ORDINAL --output NEW_FILE".into());
+        return Err("usage: xtask specialize qwen-model-bench --artifact PATH --tokens COMMA_IDS|@FILE --output-tokens 2..512 --repetitions 1..3 --ptx PATH --device ORDINAL --output NEW_FILE".into());
     };
     if [
         artifact_flag.as_str(),
@@ -48,7 +48,14 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     ] {
         return Err("benchmark flags must follow documented order".into());
     }
+    // `@PATH` reads the comma list from a file: a 32K-token list exceeds Linux's
+    // 128 KiB per-argument limit.
+    let tokens = match tokens.strip_prefix('@') {
+        Some(path) => fs::read_to_string(path)?,
+        None => tokens.clone(),
+    };
     let tokens = tokens
+        .trim()
         .split(',')
         .map(str::parse::<u32>)
         .collect::<Result<Vec<_>, _>>()?;
