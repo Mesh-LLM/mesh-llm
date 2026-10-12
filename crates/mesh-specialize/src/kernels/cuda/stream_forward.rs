@@ -24,6 +24,7 @@ mod decode_graph;
 mod decode_graph_exec;
 mod decode_norm;
 mod fp8_a16;
+mod fp8_prefill_pair;
 mod fp8_prefill_schedule;
 mod fp8_prefill_tma;
 mod fp8_residual_schedule;

@@ -117,7 +117,10 @@ pub(super) fn gdn(
             None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
         };
         let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
-        if !e.verify_fp8_pair([(&w.qkv, &g.qkv), (&w.z, &g.z)], g.norm.out, rows)? {
+        let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
+        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
+            && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
+        {
             e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
             e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
         }
@@ -339,7 +342,10 @@ pub(super) fn attention(
     // Without input reuse the fused codes live in Q's own slots, so K and V quantize theirs.
     let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
     e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
-    if !e.verify_fp8_pair([(&w.k, &a.k), (&w.v, &a.v)], a.norm.out, rows)? {
+    let pair = [(&w.k, &a.k), (&w.v, &a.v)];
+    if !e.verify_fp8_pair(pair, a.norm.out, rows)?
+        && !e.fp8_prefill_pair(pair, a.norm.out, rows, shared_fp8)?
+    {
         e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
         e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;
     }

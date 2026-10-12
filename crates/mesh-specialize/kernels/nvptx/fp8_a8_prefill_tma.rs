@@ -261,3 +261,78 @@ tma_entry!(
     /// As `fp8_a8_prefill_tma_mxf8` except dynamic shared is `shared_bytes(4)` (99,392).
     fp8_a8_prefill_tma_mxf8_s4, true, 4
 );
+
+/// Two `fp8_a8_prefill_tma_mxf8` projections that share one activation in one launch
+/// (opt-in `MESH_SPECIALIZE_FP8_PREFILL_PAIR=on`), mirroring NInfer d44ab584's segmented
+/// A8 outputs. Blocks below `ceil(m/64) * n0/128` run matrix 0 with the unchanged raster;
+/// the rest run matrix 1 with a rebased block index, so each output is bit-identical to the
+/// single-matrix entry.
+///
+/// # Safety
+/// Grid `[ceil(m/64) * (n0 + n1)/128,1,1]`, block `[256,1,1]`, dynamic shared 74,816 bytes.
+/// Each `(weight_scales, out, unrounded, n, map_w)` set meets `fp8_a8_prefill_tma`'s
+/// contract with the shared `row_scales`, `m`, `k` and `map_a`; the two outputs are disjoint.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "ptx-kernel" fn fp8_a8_prefill_tma_mxf8_pair(
+    row_scales: *const f32,
+    m: u32,
+    k: u32,
+    map_a: *const u8,
+    weight_scales0: *const u16,
+    out0: *mut u16,
+    unrounded0: *mut f32,
+    n0: u32,
+    map_w0: *const u8,
+    weight_scales1: *const u16,
+    out1: *mut u16,
+    unrounded1: *mut f32,
+    n1: u32,
+    map_w1: *const u8,
+) {
+    if m == 0 || n0 % 128 != 0 || n1 % 128 != 0 || k % 128 != 0 || k == 0 {
+        return;
+    }
+    let [thread, global_block, ..] = ptx::coordinates();
+    let token_tiles = m.div_ceil(64);
+    let split = token_tiles * (n0 / 128);
+    let (block, weight_scales, out, unrounded, n, map_w) = if global_block < split {
+        (global_block, weight_scales0, out0, unrounded0, n0, map_w0)
+    } else {
+        (global_block - split, weight_scales1, out1, unrounded1, n1, map_w1)
+    };
+    if block >= token_tiles * (n / 128) {
+        return;
+    }
+    let token_begin = (block % token_tiles) * 64;
+    let row_begin = (block / token_tiles) * 128;
+    let base = (ptx::shared_base() + 1023) & !1023;
+    if thread == 0 {
+        for stage in 0..3 {
+            ptx::init_barrier(full::<3>(base, stage), 1);
+            ptx::init_barrier(empty::<3>(base, stage), 8);
+        }
+        ptx::fence_barrier_init();
+    }
+    ptx::sync_all();
+    let (lane, warp) = (thread & 31, thread / 32);
+    let output = epilogue::Output {
+        row_scales,
+        weight_scales,
+        out,
+        unrounded,
+        m,
+        n,
+        shared: base,
+        token_begin,
+        row_begin,
+        lane,
+        warp_token: warp / 4,
+        warp_row: warp % 4,
+    };
+    let maps = Maps { a: map_a, w: map_w };
+    let work = Work { base, token_begin, row_begin, k };
+    // SAFETY: Block-uniform selection; all 256 threads call with one matrix's operands,
+    // which the entry contract covers exactly as for `fp8_a8_prefill_tma_mxf8`.
+    unsafe { consume::<true, 3>(maps, work, &output, thread) };
+}

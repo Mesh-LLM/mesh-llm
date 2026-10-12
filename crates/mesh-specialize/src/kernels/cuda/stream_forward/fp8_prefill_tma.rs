@@ -41,6 +41,17 @@ const RAW_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_RAW";
 const STAGES_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_STAGES";
 const S4_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s4";
 const S4_SHARED: u32 = 99_392;
+const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
+const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
+
+/// `off` (default) launches shared-input projections separately; `on` pairs them.
+fn parse_pair(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{PAIR_ENV} must be on or off, got {other:?}"),
+    }
+}
 
 /// `3` (default) keeps three TMA stages; `4` deepens the mxf8 `t64r128` pipeline.
 fn parse_stages(value: Option<&str>) -> Result<u32> {
@@ -153,6 +164,8 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) threads: u32,
     pub(super) splitk: Option<SplitK<'m, 'ctx>>,
     pub(super) raw: bool,
+    /// Two-matrix entry (`MESH_SPECIALIZE_FP8_PREFILL_PAIR=on`, mxf8 `t64r128`, 3 stages).
+    pub(super) pair: Option<Function<'m, 'ctx>>,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
 }
@@ -189,6 +202,16 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         };
         let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
+        let pair = if parse_pair(std::env::var(PAIR_ENV).ok().as_deref())? {
+            if mma == Mma::Legacy || tile != 0 || stages != 3 {
+                bail!("{PAIR_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
+            }
+            let pair = module.function(PAIR_KERNEL)?;
+            pair.set_max_dynamic_shared(shared)?;
+            Some(pair)
+        } else {
+            None
+        };
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {
                 let partial = module.function("fp8_a8_prefill_splitk_partial")?;
@@ -210,6 +233,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             threads,
             splitk,
             raw: parse_raw(std::env::var(RAW_ENV).ok().as_deref())?,
+            pair,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -276,6 +300,13 @@ mod tests {
         assert_eq!(parse_stages(None).unwrap(), 3);
         assert_eq!(parse_stages(Some("4")).unwrap(), 4);
         assert!(parse_stages(Some("5")).is_err());
+    }
+
+    #[test]
+    fn pair_defaults_off_and_rejects_junk() {
+        assert!(!super::parse_pair(None).unwrap());
+        assert!(super::parse_pair(Some("on")).unwrap());
+        assert!(super::parse_pair(Some("1")).is_err());
     }
 
     #[test]
