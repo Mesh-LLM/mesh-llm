@@ -10,7 +10,7 @@
 // workspace instead of NInfer's per-CTA `[BT][BR]` blocks, and the reduce kernel runs
 // one thread per four columns and also writes the FP32 unrounded output of
 // `fp8_a8_prefill_tma`. As in `fp8_a8_prefill_tma` there is no producer warp (thread 0
-// issues after its own empty-barrier wait), the TMA form is `.shared::cluster`, maps are
+// issues after its own empty-barrier wait), the TMA destination is `.shared::cta`, maps are
 // reached through global pointers and token tails use TMA out-of-bounds zero fill. The
 // split changes the FP32 summation order, so results are not bit-identical to the
 // unsplit kernels; the K order inside a slice is the unsplit order.

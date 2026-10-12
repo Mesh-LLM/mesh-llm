@@ -14,7 +14,7 @@
 // cooperative kernel; (5) NInfer's `alpha` multiply and `silu(x) * up` run in the
 // existing `nvfp4_a4_swiglu` epilogue (factor on both branches, one BF16 rounding);
 // (6) tensor maps are 128-byte global-memory structs passed by pointer, loaded with
-// `.shared::cluster`, with `bar.warp.sync` before each empty-barrier arrival; (7)
+// `.shared::cta`, with `bar.warp.sync` before each empty-barrier arrival; (7)
 // shared base is rounded up to 1024 bytes for the 64B swizzle.
 // Modification notice (`nvfp4_a4_swiglu_prefill_tma_ws`): adds a 384-thread entry with a
 // dedicated producer warp (warp 8, lane 0 issues all TMA loads and waits on the empty

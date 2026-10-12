@@ -8,7 +8,7 @@
 // the same `mma.m16n8k32 e4m3` per K32 step with one accumulator chain per output (tile, step
 // ascending over the full K), and the same scale / BF16 / FP32 epilogue. Deviations from
 // NInfer are those of `fp8_a8_prefill_tma` (no producer warp: thread 0 issues the TMA tiles
-// after its own empty-barrier wait; `.shared::cluster` TMA form with maps reached through
+// after its own empty-barrier wait; `.shared::cta` TMA destination with maps reached through
 // global pointers; token tails use TMA out-of-bounds zero fill; no split-K), plus: every
 // thread of the block is a consumer, so the epilogue fence is the whole-block `bar.sync 0`,
 // and the epilogue tile is sized per entry (`rows + 8` BF16 stride).

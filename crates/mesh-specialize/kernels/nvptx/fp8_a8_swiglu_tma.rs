@@ -8,7 +8,7 @@
 // mapping, same legacy `kind::f8f6f4` MMA sequence, same SwiGLU epilogue module) and
 // replaces only the data movement: two cp.async stages become three TMA + mbarrier
 // stages. Deviations from NInfer follow `fp8_a8_prefill_tma`: no producer warp (thread 0
-// issues tiles after its own empty-barrier wait), the TMA form is `.shared::cluster`
+// issues tiles after its own empty-barrier wait), the TMA destination is `.shared::cta`
 // with maps reached through global pointers (shared `ptx` helpers), and token tails use
 // TMA out-of-bounds zero fill. Each stage gathers the 128 weight rows from two tensors
 // with eight [128 B, 16 row] boxes: per 32-row warp block, 16 gate rows then the 16 up

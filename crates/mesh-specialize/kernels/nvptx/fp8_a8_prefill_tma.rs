@@ -6,7 +6,7 @@
 // ldmatrix fragment mapping, same MMA sequence, same epilogue) and replaces only the data
 // movement: two cp.async stages become three TMA + mbarrier stages. Deviations from
 // NInfer: no producer warp (thread 0 of the block issues tiles after its own empty-barrier
-// wait, as in `nvfp4_a4_linear_add_tma`), the TMA form is `.shared::cluster` and maps are
+// wait, as in `nvfp4_a4_linear_add_tma`), the TMA destination is `.shared::cta` and maps are
 // reached through global pointers (shared `ptx` helpers), token tails use TMA out-of-bounds
 // zero fill instead of NInfer's `FullTokens` specialisation, there is no split-K, and the
 // kernel also writes the FP32 unrounded output of `fp8_a8_prefill_ninfer`.
