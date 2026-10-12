@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 const ROWS_PER_BLOCK: usize = 16;
 const THREADS: u32 = 256;
 
-/// `MESH_SPECIALIZE_DECODE_FP8_PAIR=on|off` (default `off`): run shared-input
+/// `MESH_SPECIALIZE_DECODE_FP8_PAIR=on|off` (default `on` since w28: bit-identical, +0.9% decode): run shared-input
 /// single-row FP8 projections (attention K and V) as one `fp8_a16_decode_pair`
 /// launch. Each matrix keeps `fp8_a16_decode`'s per-row arithmetic.
 const PAIR_ENV: &str = "MESH_SPECIALIZE_DECODE_FP8_PAIR";
@@ -29,8 +29,8 @@ pub(super) const PAIR_KERNEL: &str = "fp8_a16_decode_pair";
 
 fn parse_pair(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{PAIR_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -242,9 +242,9 @@ fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn decode_pair_defaults_off_and_rejects_junk() {
-        assert!(!super::parse_pair(None).unwrap());
-        assert!(super::parse_pair(Some("on")).unwrap());
+    fn decode_pair_defaults_on_and_rejects_junk() {
+        assert!(super::parse_pair(None).unwrap());
+        assert!(!super::parse_pair(Some("off")).unwrap());
         assert!(super::parse_pair(Some("1")).is_err());
     }
 
