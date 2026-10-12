@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn native_prefill_rejects_empty_and_oversized_inputs() {
-        let results = [0, 513, usize::MAX].map(native_direct);
+        let results = [0, 32_768, usize::MAX].map(native_direct);
         assert!(results.into_iter().all(|result| result.is_err()));
     }
 }

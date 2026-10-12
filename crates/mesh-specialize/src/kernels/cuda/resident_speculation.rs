@@ -16,7 +16,8 @@ use serde::Serialize;
 use std::time::Instant;
 
 const MIN_PROMPT_ROWS: usize = 1;
-const MAX_PROMPT_ROWS: usize = 512;
+/// Matches the model bench prompt bound; long prompts draft-prefill in whole steps.
+const MAX_PROMPT_ROWS: usize = 32_767;
 const MIN_OUTPUT_TOKENS: usize = 2;
 const MAX_OUTPUT_TOKENS: usize = 128;
 const MIN_DRAFT_DEPTH: usize = 1;
