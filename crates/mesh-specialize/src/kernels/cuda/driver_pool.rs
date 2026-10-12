@@ -1,14 +1,15 @@
-//! Opt-in exact-size device allocation pool for one CUDA context.
+//! Exact-size device allocation pool (default on) for one CUDA context.
 //!
 //! `cuMemFree_v2` implicitly synchronizes the device. The native MTP draft and
 //! teacher modules allocate and drop short-lived buffers per operation, so each
-//! drop stalls the host. With `MESH_SPECIALIZE_DEVICE_POOL=on`, a dropped buffer
+//! drop stalls the host. Unless `MESH_SPECIALIZE_DEVICE_POOL=off`, a dropped buffer
 //! is parked here and handed back to the next request of the same byte size.
 //!
 //! Reuse is stream-ordered only for work on the legacy default stream, which is
 //! where every per-op module launches. Work on non-blocking streams (graphs,
 //! explicit-stream leases) uses persistent arenas, not pooled per-op buffers.
-//! That is why the pool stays opt-in until the token and sanitizer checks pass.
+//! Default since 2026-10-12: token-identical prefill/decode/chunked/MTP4 and
+//! clean memcheck/synccheck/racecheck (KNOWLEDGE/evidence/device-pool-default-20261012).
 
 use anyhow::{Result, anyhow};
 use std::cell::RefCell;
@@ -65,8 +66,8 @@ struct PoolState {
 impl DevicePool {
     pub(super) fn from_env() -> Self {
         let enabled = std::env::var("MESH_SPECIALIZE_DEVICE_POOL")
-            .map(|value| value == "on")
-            .unwrap_or(false);
+            .map(|value| value != "off")
+            .unwrap_or(true);
         Self {
             enabled,
             cap_bytes: DEFAULT_CAP_BYTES,
