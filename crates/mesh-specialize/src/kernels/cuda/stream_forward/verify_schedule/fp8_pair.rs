@@ -5,6 +5,7 @@
 //! input; this repository keeps them as separate byte ranges, so the pair entry
 //! `fp8_a16_small_t_w16s1_pair` walks both ranges in one grid. Each CTA runs the same
 //! per-row arithmetic as `fp8_a16_small_t_w16s1`, so outputs are bit-identical.
+//! Default `on` since w21 (2026-10-12): identical MTP4 tokens, +0.5% MTP4.
 
 use super::super::super::driver::{Function, Module};
 use super::{
@@ -23,8 +24,8 @@ pub(super) const KERNEL: &str = "fp8_a16_small_t_w16s1_pair";
 
 fn parse(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{ENV} must be on or off, got {other:?}"),
     }
 }
@@ -102,8 +103,8 @@ mod tests {
     use super::parse;
 
     #[test]
-    fn pair_defaults_off_and_rejects_junk() {
-        assert!(!parse(None).unwrap());
+    fn pair_defaults_on_and_rejects_junk() {
+        assert!(parse(None).unwrap());
         assert!(!parse(Some("off")).unwrap());
         assert!(parse(Some("on")).unwrap());
         assert!(parse(Some("yes")).is_err());
