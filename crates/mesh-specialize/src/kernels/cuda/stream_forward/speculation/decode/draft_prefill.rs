@@ -11,8 +11,8 @@
 //! forwards may round differently from single-row ones; the target decides every
 //! emitted token, so only draft proposals (acceptance) can change.
 //!
-//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>` (opt-in, `6..=2048`, unset = the
-//! 5-row behavior above) runs all but the last 1..=5 prompt rows as hidden-only
+//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>` (`6..=2048`, default 2048; `5` keeps
+//! the 5-row behavior above) runs all but the last 1..=5 prompt rows as hidden-only
 //! wide forwards of up to `n` rows (NInfer prompt attention, Q8 projections in 5-row
 //! windows); the last 1..=5 rows keep the existing final-chunk path.
 
@@ -56,17 +56,18 @@ const WIDE_MIN_ROWS: usize = DRAFT_FORWARD_ROWS + 1;
 /// `resident_native_mtp_forward::MAX_WIDE_ROWS`, also the session row limit.
 const WIDE_MAX_ROWS: usize = 2_048;
 
-/// `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>`: opt-in rows per hidden-only draft
-/// forward (`6..=2048`) for the non-final part of a batched draft prefill.
-/// Unset keeps 5-row chunks.
+/// `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS=<n>`: rows per hidden-only draft forward
+/// (`6..=2048`, default 2048) for the non-final part of a batched draft prefill.
+/// `5` keeps 5-row chunks.
 fn parse_wide(value: Option<&str>) -> Result<Option<usize>> {
     let Some(text) = value else {
-        return Ok(None);
+        return Ok(Some(WIDE_MAX_ROWS));
     };
     match text.parse::<usize>() {
+        Ok(DRAFT_FORWARD_ROWS) => Ok(None),
         Ok(rows) if (WIDE_MIN_ROWS..=WIDE_MAX_ROWS).contains(&rows) => Ok(Some(rows)),
         _ => bail!(
-            "{WIDE_ENV} must be an integer in {WIDE_MIN_ROWS}..={WIDE_MAX_ROWS} (found {text:?})"
+            "{WIDE_ENV} must be an integer in {WIDE_MIN_ROWS}..={WIDE_MAX_ROWS} or 5 (found {text:?})"
         ),
     }
 }
@@ -76,7 +77,7 @@ fn wide_rows() -> Result<Option<usize>> {
     static VALUE: OnceLock<Result<Option<usize>, String>> = OnceLock::new();
     let parsed = VALUE.get_or_init(|| match std::env::var(WIDE_ENV) {
         Ok(value) => parse_wide(Some(&value)).map_err(|error| error.to_string()),
-        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotPresent) => parse_wide(None).map_err(|e| e.to_string()),
         Err(error) => Err(error.to_string()),
     });
     parsed.clone().map_err(|error| anyhow!(error))
@@ -200,12 +201,13 @@ mod tests {
     use super::{Mode, chunks, parse, parse_wide, wide_chunks, wide_head};
 
     #[test]
-    fn wide_rows_default_off_and_reject_junk() {
-        assert_eq!(parse_wide(None).unwrap(), None);
+    fn wide_rows_default_2048_and_reject_junk() {
+        assert_eq!(parse_wide(None).unwrap(), Some(2048));
+        assert_eq!(parse_wide(Some("5")).unwrap(), None);
         assert_eq!(parse_wide(Some("64")).unwrap(), Some(64));
         assert_eq!(parse_wide(Some("6")).unwrap(), Some(6));
         assert_eq!(parse_wide(Some("2048")).unwrap(), Some(2048));
-        for junk in ["", "0", "5", "2049", "-1", "64rows", "on", "1e3"] {
+        for junk in ["", "0", "4", "2049", "-1", "64rows", "on", "1e3"] {
             assert!(parse_wide(Some(junk)).is_err(), "{junk:?}");
         }
     }
