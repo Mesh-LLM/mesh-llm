@@ -303,7 +303,46 @@ fn run_repetitions(
             .push(json!(measurement));
     }
     report["active_repetition"] = Value::Null;
+    if std::env::var(PROFILE_ENV).as_deref() == Ok("prefill") {
+        report["phase"] = json!("prefill_profile");
+        report["stream_profile"] = prefill_profile(&stream, config, request.tokens, plan)?;
+    }
     Ok(())
+}
+
+const PROFILE_ENV: &str = "MESH_SPECIALIZE_STREAM_PROFILE";
+
+/// Untimed per-kernel attribution of one chunked prefill on a fresh session,
+/// run after the timed repetitions so it cannot perturb them.
+fn prefill_profile(
+    stream: &StreamForward<'_, '_, '_>,
+    config: &DecoderConfig,
+    tokens: &[u32],
+    plan: &Plan,
+) -> Result<Value> {
+    let mut session = Session::new(stream.context, config)?;
+    stream.context.synchronize()?;
+    let (token, kernels) = super::super::launch_profile::capture(stream.context, || {
+        let mut token = None;
+        for chunk in &plan.chunks {
+            let input = &tokens[chunk.start..chunk.end];
+            if chunk.end == plan.prompt_tokens {
+                token = Some(stream.forward(input, &mut session, false)?.token);
+            } else {
+                stream.prefill(input, &mut session)?;
+            }
+        }
+        token.context("prefill produced no final token")
+    })?;
+    stream.context.synchronize()?;
+    Ok(json!({
+        "phase": "prefill",
+        "prompt_tokens": plan.prompt_tokens,
+        "chunks": plan.chunks.len(),
+        "output_token_id": token,
+        "timed": false,
+        "kernels": kernels,
+    }))
 }
 
 #[derive(Serialize)]
