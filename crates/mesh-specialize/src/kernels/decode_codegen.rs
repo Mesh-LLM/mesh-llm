@@ -5,10 +5,11 @@
 //! Both variants run the same arithmetic in the same order, so tokens are bit-identical;
 //! only load instruction forms, load batching and shuffle interleave differ.
 //!
-//! `MESH_SPECIALIZE_DECODE_SILU=ninfer` (v1 only) resolves the `_ninfer_silu` entries of
+//! `MESH_SPECIALIZE_DECODE_SILU=ninfer` (default since 2026-10-12, v1 only) resolves the `_ninfer_silu` entries of
 //! `nvfp4_swiglu_a16_act` and `fp8_a16_gdn_conv_decode`, which use Ninfer's FP32
 //! `x / (1 + expf(-x))` instead of the repository FP64 stable SiLU. That changes
-//! arithmetic, so it stays opt-in until the quality gate passes. `decode` applies the
+//! arithmetic; it passed the quality gate (decode -0.00259, verify -0.00401 NLL vs
+//! NInfer, score-w18) and is +9% decode. `repo` restores the FP64 SiLU. `decode` applies the
 //! FP32 SiLU only to the one-row decode kernels and keeps the repository SiLU in the
 //! verify kernels, so MTP verification rows keep their current arithmetic.
 use anyhow::{Result, anyhow, bail};
@@ -72,8 +73,8 @@ pub enum Silu {
 
 fn parse_silu(value: Option<&str>) -> Result<Silu> {
     match value {
-        None | Some("repo") => Ok(Silu::Repo),
-        Some("ninfer") => Ok(Silu::Ninfer),
+        Some("repo") => Ok(Silu::Repo),
+        None | Some("ninfer") => Ok(Silu::Ninfer),
         Some("decode") => Ok(Silu::Decode),
         Some(other) => bail!("{SILU_ENV} must be repo, ninfer or decode (found {other:?})"),
     }
@@ -118,8 +119,9 @@ mod tests {
     use super::{Codegen, Silu, parse, parse_silu, symbol, symbol_with};
 
     #[test]
-    fn silu_defaults_to_repo_and_maps_two_v1_kernels() {
-        assert_eq!(parse_silu(None).unwrap(), Silu::Repo);
+    fn silu_defaults_to_ninfer_and_maps_two_v1_kernels() {
+        assert_eq!(parse_silu(None).unwrap(), Silu::Ninfer);
+        assert_eq!(parse_silu(Some("repo")).unwrap(), Silu::Repo);
         assert_eq!(parse_silu(Some("ninfer")).unwrap(), Silu::Ninfer);
         assert!(parse_silu(Some("f32")).is_err());
         for kernel in ["nvfp4_swiglu_a16_act", "fp8_a16_gdn_conv_decode"] {
