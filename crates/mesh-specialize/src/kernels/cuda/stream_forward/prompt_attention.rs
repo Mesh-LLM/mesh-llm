@@ -40,9 +40,22 @@ pub(super) fn validate(rows: usize, past: usize, capacity: usize) -> Result<()> 
     Ok(())
 }
 
+/// `MESH_SPECIALIZE_PROMPT_ATTENTION_RAW`: `on` (default) also stores the FP32 output
+/// plane; `off` passes null because no stream reader consumes `attn.o.raw`.
+pub(super) const RAW_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_RAW";
+
+fn parse_raw(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => anyhow::bail!("{RAW_ENV} must be on or off, got {other:?}"),
+    }
+}
+
 pub(super) struct PromptAttention<'m, 'ctx> {
     function: Function<'m, 'ctx>,
     scale: f32,
+    raw: bool,
 }
 
 impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
@@ -58,8 +71,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         );
         let function = module.function(KERNEL)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
+        let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
         Ok(Some(Self {
             function,
+            raw,
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
     }
@@ -76,9 +91,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     pub(super) fn enqueue(
         &self,
         e: &Enqueue<'_, '_, '_, '_>,
-        pointers: [u64; 5],
+        mut pointers: [u64; 5],
         step: &Step,
     ) -> Result<()> {
+        if !self.raw {
+            pointers[4] = 0;
+        }
         ensure!(
             e.position.is_none(),
             "prompt attention has no graph position variant"
@@ -102,7 +120,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": KERNEL,
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
-            "status": "unqualified opt-in"})
+            "raw": self.raw, "status": "unqualified opt-in"})
     }
 }
 
@@ -122,5 +140,12 @@ mod tests {
         assert!(validate(0, 0, 8).is_err());
         assert!(validate(2049, 0, 4096).is_err());
         assert_eq!(SHARED_BYTES, 98_304);
+    }
+
+    #[test]
+    fn raw_plane_defaults_on_and_rejects_junk() {
+        assert!(parse_raw(None).unwrap());
+        assert!(!parse_raw(Some("off")).unwrap());
+        assert!(parse_raw(Some("1")).is_err());
     }
 }

@@ -284,14 +284,17 @@ struct Output {
 /// Store two adjacent channels of one row as BF16 RNE and FP32.
 ///
 /// # Safety
-/// `row < rows`; both outputs cover `rows * 24 * 256` aligned elements.
+/// `row < rows`; `bf16` (and `raw` unless null) cover `rows * 24 * 256` aligned elements.
 #[inline(always)]
 unsafe fn store_pair(out: Output, row: u32, d: u32, lo: f32, hi: f32) {
     let index = ((row * Q_HEADS + out.q_head) * D + d) as usize;
     // SAFETY: This CTA/lane exclusively owns the even-aligned channel pair.
     unsafe {
         out.bf16.add(index).cast::<u32>().write(ops::pack_bf16x2(lo, hi));
-        out.raw.add(index).cast::<[f32; 2]>().write([lo, hi]);
+        // A null `raw` means no reader needs the FP32 plane.
+        if !out.raw.is_null() {
+            out.raw.add(index).cast::<[f32; 2]>().write([lo, hi]);
+        }
     }
 }
 
