@@ -66,3 +66,7 @@ at multiples of 2,048 above the 8,192 B activation box.
    totals at 2K and 8K.
 3. compute-sanitizer memcheck, synccheck and racecheck on `fp8_a8_swiglu_prefill_tma`.
 4. Register and spill report from ptxas.
+
+## Recheck after the CTA-shared TMA fix (w53)
+
+Evidence: `KNOWLEDGE/evidence/tma-recheck-20261012/`. stma pg19-512 11,426 vs default 11,437; story-128 3,959 vs 3,970; chunked wiki-2k/pg19-8k unchanged (~12,490/~11,107). Still neutral to negative; stays off.

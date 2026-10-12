@@ -13,3 +13,7 @@ Evidence: `KNOWLEDGE/evidence/fp8-prefill-stages-20261012/` (w25 run, `w25.sh`).
 | Chunked pg19-8k | ~10,732 | ~10,692 (-0.4%) | 81a4a05a, identical |
 
 Rule: the extra stage cuts occupancy more than deeper prefetch helps. The 2K/8K FP8 A8 gap is not caused by pipeline depth.
+
+## Recheck after the CTA-shared TMA fix (w53)
+
+Evidence: `KNOWLEDGE/evidence/tma-recheck-20261012/`. Pair off as control: pg19-512 11,180 (3 stages) vs 11,140 (4 stages); story-128 3,868 vs 3,880. Default (3 stages + pair) 11,437 / 3,970. Still negative; tokens identical.
