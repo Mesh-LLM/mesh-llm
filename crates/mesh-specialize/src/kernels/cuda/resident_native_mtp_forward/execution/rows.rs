@@ -39,6 +39,35 @@ pub(super) fn forward_rows<'a>(
     })
 }
 
+pub(super) fn forward_hidden<'a>(
+    model: &Model<'_, '_>,
+    context: &'a Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    session: &mut Session<'_>,
+) -> Result<(Buffer<'a>, usize)> {
+    super::super::checks::validate_matrix(
+        context,
+        target_hidden,
+        tokens.len(),
+        HIDDEN,
+        "native MTP target hidden",
+    )?;
+    super::super::checks::validate_session_capacity(&session.cursor, tokens.len())?;
+    let transaction = session.cursor.begin(tokens.len())?;
+    let hidden = run_hidden(
+        model,
+        context,
+        module,
+        tokens,
+        target_hidden,
+        &mut session.state,
+        transaction.past(),
+    )?;
+    Ok((hidden, transaction.commit()))
+}
+
 pub(super) fn forward_serial<'a>(
     model: &Model<'_, '_>,
     context: &'a Context,

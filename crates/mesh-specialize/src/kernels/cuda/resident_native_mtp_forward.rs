@@ -234,4 +234,23 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         }
         execution::forward_rows(self, ctx, module, tokens, normalized_target_hidden, session)
     }
+
+    /// Prefill rows whose proposal is discarded: same draft state as `forward`
+    /// (1 or 5 rows use the same row kernels), without the proposal head.
+    pub(super) fn forward_hidden<'a>(
+        &self,
+        ctx: &'a Context,
+        module: &Module<'_>,
+        tokens: &[u32],
+        normalized_target_hidden: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'_>,
+    ) -> Result<(Buffer<'a>, usize)> {
+        let rows =
+            checks::validate_forward(self, ctx, module, tokens, normalized_target_hidden, session)?;
+        ensure!(
+            rows == 1 || rows == MAX_ROWS,
+            "hidden-only native MTP forward takes 1 or {MAX_ROWS} rows"
+        );
+        execution::forward_hidden(self, ctx, module, tokens, normalized_target_hidden, session)
+    }
 }

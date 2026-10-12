@@ -38,6 +38,19 @@ pub(super) fn forward_serial<'a>(
     rows::forward_serial(model, context, module, tokens, target_hidden, session)
 }
 
+/// Draft rows without the proposal head: the K/V cache advances exactly as in
+/// `forward_rows`, but no logits or token are produced.
+pub(super) fn forward_hidden<'a>(
+    model: &Model<'_, '_>,
+    context: &'a Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    session: &mut Session<'_>,
+) -> Result<(Buffer<'a>, usize)> {
+    rows::forward_hidden(model, context, module, tokens, target_hidden, session)
+}
+
 #[cfg(test)]
 pub(super) use proposal::first_argmax;
 

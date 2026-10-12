@@ -20,6 +20,27 @@ const NATIVE_WIDTH: usize = 5_120;
 const NATIVE_MAX_ROWS: usize = 5;
 
 impl Draft<'_, '_, '_> {
+    /// Advance the draft cache by `tokens` without producing a proposal.
+    /// Native direct rows skip the proposal head; other paths run `forward`.
+    pub(in crate::kernels::cuda) fn forward_hidden<'ctx>(
+        &self,
+        context: &'ctx Context,
+        module: &Module<'_>,
+        tokens: &[u32],
+        hidden: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'ctx>,
+    ) -> Result<(Buffer<'ctx>, usize)> {
+        match self {
+            Self::Native(model) if tokens.len() == 1 || tokens.len() == NATIVE_MAX_ROWS => {
+                model.forward_hidden(context, module, tokens, hidden, session)
+            }
+            _ => {
+                let output = self.forward(context, module, tokens, hidden, session)?;
+                Ok((output.hidden, output.past))
+            }
+        }
+    }
+
     pub(in crate::kernels::cuda) fn target_hidden<'ctx>(
         &self,
         context: &'ctx Context,
@@ -95,11 +116,24 @@ impl Draft<'_, '_, '_> {
                 for (row, &token) in tokens.iter().enumerate() {
                     let input =
                         copy_hidden_rows(context, hidden, tokens.len(), row, 1, NATIVE_WIDTH)?;
-                    let output =
-                        model.forward(context, module, &[token], &input, &mut serial_session)?;
-                    validate_hidden_extent(output.hidden.len(), 1, NATIVE_WIDTH)?;
-                    output_hidden.copy_from_at(row * row_bytes, &output.hidden, 0, row_bytes)?;
-                    last_token = Some(output.token);
+                    // Only the final row's proposal is used; earlier rows skip the head.
+                    let row_hidden = if row + 1 < tokens.len() {
+                        model
+                            .forward_hidden(context, module, &[token], &input, &mut serial_session)?
+                            .0
+                    } else {
+                        let output = model.forward(
+                            context,
+                            module,
+                            &[token],
+                            &input,
+                            &mut serial_session,
+                        )?;
+                        last_token = Some(output.token);
+                        output.hidden
+                    };
+                    validate_hidden_extent(row_hidden.len(), 1, NATIVE_WIDTH)?;
+                    output_hidden.copy_from_at(row * row_bytes, &row_hidden, 0, row_bytes)?;
                 }
                 ensure!(
                     serial_session.cursor.past() == expected_past,

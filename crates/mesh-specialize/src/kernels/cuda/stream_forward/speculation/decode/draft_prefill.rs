@@ -82,13 +82,25 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             let normalized =
                 self.draft
                     .target_hidden(self.context, self.module, &raw_rows, count)?;
-            let output = self.draft.forward(
-                self.context,
-                self.module,
-                &shifted[first..first + count],
-                &normalized,
-                session,
-            )?;
+            let chunk = &shifted[first..first + count];
+            if first + count < rows {
+                // Non-final chunks only advance the draft cache.
+                let (_, past) = self.draft.forward_hidden(
+                    self.context,
+                    self.module,
+                    chunk,
+                    &normalized,
+                    session,
+                )?;
+                ensure!(
+                    Some(past) == base.checked_add(first + count),
+                    "batched draft prefill cursor differs from the chunk end"
+                );
+                continue;
+            }
+            let output =
+                self.draft
+                    .forward(self.context, self.module, chunk, &normalized, session)?;
             ensure!(
                 Some(output.past) == base.checked_add(first + count),
                 "batched draft prefill cursor differs from the chunk end"
