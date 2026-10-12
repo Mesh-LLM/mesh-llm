@@ -477,7 +477,13 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             ];
             let tiles = (w.channels / tma.rows) * rows.div_ceil(tma.tokens);
             let block = [tma.threads, 1, 1];
-            let args = linear.ptrs(&maps);
+            let raw = if tma.raw { s.raw } else { 0 };
+            let args = Args::new()
+                .ptrs(&[codes, w.weight, scales, w.scale, s.values, raw])
+                .u32(to_u32(rows)?)
+                .u32(to_u32(w.channels)?)
+                .u32(to_u32(w.width)?)
+                .ptrs(&maps);
             let grid = [to_u32(tiles)?, 1, 1];
             return self.launch_shared(&tma.function, [grid, block], tma.shared, args);
         }

@@ -231,7 +231,7 @@ tma_entry!(
     /// limit raised, no static shared. Returns (CTA-uniform) when `m == 0`, `n % 128 != 0`,
     /// `k % 128 != 0`, `k == 0`, or the block is outside the grid; the host owns shape
     /// admission. Otherwise `row_scales` covers m FP32, `weight_scales` n BF16, `out` m*n
-    /// BF16 (16-byte aligned) and `unrounded` m*n FP32, all finite, disjoint and live until
+    /// BF16 (16-byte aligned) and `unrounded` m*n FP32 or null (skips FP32 stores), all finite, disjoint and live until
     /// completion. `_a` and `_w` are kept for ABI parity and unused. Maps are
     /// 64-byte-aligned, encoded 128-byte `CUtensorMap`s in global memory (u8, rank 2, dims
     /// `[columns, rows]`, element strides 1, zero OOB fill, swizzle 128B, L2 promotion

@@ -37,6 +37,16 @@ const SHARED_BYTES: u32 = 74_816;
 const TILE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE";
 const SPLITK_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_SPLITK";
 const SPLITK_SHARED: u32 = 99_392;
+const RAW_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_RAW";
+
+/// `on` (default) keeps the FP32 plane; `off` skips it (no default-path reader).
+fn parse_raw(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => bail!("{RAW_ENV} must be on or off, got {other:?}"),
+    }
+}
 /// Output channels routed to split-K (the hidden-width projections).
 pub(super) const SPLITK_CHANNELS: usize = 5120;
 
@@ -130,6 +140,7 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) rows: usize,
     pub(super) threads: u32,
     pub(super) splitk: Option<SplitK<'m, 'ctx>>,
+    pub(super) raw: bool,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
 }
@@ -177,6 +188,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             rows,
             threads,
             splitk,
+            raw: parse_raw(std::env::var(RAW_ENV).ok().as_deref())?,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -238,6 +250,13 @@ impl<'ctx> Fp8Tma<'_, 'ctx> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn raw_plane_defaults_on_and_rejects_junk() {
+        assert!(super::parse_raw(None).unwrap());
+        assert!(!super::parse_raw(Some("off")).unwrap());
+        assert!(super::parse_raw(Some("x")).is_err());
+    }
+
     use super::{Schedule, parse, parse_splits, parse_tile};
 
     #[test]

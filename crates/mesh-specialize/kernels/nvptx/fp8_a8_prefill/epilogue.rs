@@ -46,8 +46,11 @@ impl Output {
             let v0 = scale(acc0, activation, f32::from_bits(u32::from(w0) << 16));
             let v1 = scale(acc1, activation, f32::from_bits(u32::from(w1) << 16));
             let index = u64::from(token) * u64::from(self.n) + u64::from(column);
-            // SAFETY: Accumulator mapping gives each FP32 output one writer.
-            unsafe { self.unrounded.add(index as usize).write(v0); self.unrounded.add((index + 1) as usize).write(v1); }
+            // A null plane means the host has no FP32 reader; BF16 output is unchanged.
+            if !self.unrounded.is_null() {
+                // SAFETY: Accumulator mapping gives each FP32 output one writer.
+                unsafe { self.unrounded.add(index as usize).write(v0); self.unrounded.add((index + 1) as usize).write(v1); }
+            }
             (v0, v1)
         } else { (0.0, 0.0) };
         let destination = self.shared + (token_local * 136 + column_local) * 2;
