@@ -5,14 +5,16 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [NInfer FP32 SiLU, norm v2, verify fused GDN defaults](findings/silu-norm-defaults-20261012.md) | Default since 5db8521f2: FP32 SiLU in decode/verify kernels, quality PASS (decode -0.0026, verify -0.0040); decode 66.5 -> 72.5, MTP4 168.3 / 123.5 |
+| [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Opt-in `FP8_SWIGLU_TMA=on` (bc4d33c3d): measurement pending (w20) |
 | [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |
 | [Device allocation pool](findings/stream-mtp-device-pool-20261011.md) | Opt-in `DEVICE_POOL=on`: token-identical, MTP4 +3.5% (121.7 / 94.8) |
 | [Wide decode norm](findings/decode-norm-fusion-20261011.md) | Default `DECODE_NORM=wide`: identical, decode +1.5% (65.3); gated RMSNorm default since 933097857 |
 | [Direct FP8 KV attention](findings/kv-fp8-direct-20261011.md) | Default with `KV_DTYPE=fp8`: identical to stage 1, +1.1-1.6% decode; native MTP admits FP8 target KV since 2f859dba9 |
 | [Default flips: fused GDN record + gated decode RMSNorm](findings/default-flips-quality-20261011.md) | Default 2026-10-11 (933097857): quality gate PASS vs NInfer (decode -0.0027, verify -0.0039, FP8 -0.0026 NLL); MTP4 160.5 / 113.2 |
 | [GDN fused record](findings/stream-gdn-fused-record-20261011.md) | Default since 933097857 (see default flips row) |
-| [Single-pass RMSNorm v2](findings/norm-single-pass-20261011.md) | Opt-in `NORM_KERNEL=v2`: prefill +2.3-4.8%, decode +1.4%, 2K/8K +2.5/2.1%; tokens change, quality score pending (w15) |
-| [Verify fused GDN norm+gating](findings/verify-fused-gdn-20261011.md) | Opt-in `VERIFY_FUSED_GDN=on`: MTP4 ~0 / +2.8%, tokens change, quality pending (w15) |
+| [Single-pass RMSNorm v2](findings/norm-single-pass-20261011.md) | Default since 3bf61a6f4: quality PASS (decode -0.0026, verify -0.0041, FP8 -0.0031 NLL vs NInfer); prefill +2.3-4.8%, decode +1.4% |
+| [Verify fused GDN norm+gating](findings/verify-fused-gdn-20261011.md) | Default since 3bf61a6f4: quality PASS (verify -0.0040 NLL vs NInfer); MTP4 ~0 / +2.8% |
 | [MTP round host audit](findings/mtp-round-host-audit-20261011.md) | Default: sync/upload/slicing removals, MTP4 121.7 -> 127.7 (BF16, pool on), token-identical |
 | [MTP device round](findings/stream-mtp-device-round-20261011.md) | Opt-in: identical, no measurable gain |
 | [Decode codegen v2](findings/decode-codegen-20261011.md) | Negative: identical, 4.6% slower decode |
