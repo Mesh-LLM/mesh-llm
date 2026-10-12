@@ -246,3 +246,21 @@ MTP4, OUT=256, `MESH_SPECIALIZE_DEVICE_POOL=on`, tok/s:
 
 Tokens are unchanged; acceptance 0.5455 / 0.3647 (BF16). NInfer: 196.9 / 150.8.
 Evidence: KNOWLEDGE/evidence/mtp-resident-maps-20261011/.
+
+## Device slicing and resident RoPE (2026-10-11)
+
+Commits 09d2c308e (resident RoPE tables), b57e4196f (paired gate/up SiLU),
+961621284 (device column gather for attention slices) and 9f3288909 (device stem
+concat) remove the per-call RoPE upload and the per-row synchronous DtoD copies
+from the draft forward. MTP4 OUT=256, pool on, after the fused-record defaults:
+
+| Arm | pg19-512 | story-128 | md5 |
+| --- | --- | --- | --- |
+| w9 (before) | 160.04 | 113.20 | 283e9005 / b3f8ab76 |
+| w10 pool | 160.53 | 113.25 | 283e9005 / b3f8ab76 |
+| w10 FP8 KV | 154.27 | 109.84 | 54eaabf4 / c4f81843 |
+| w10 paired SiLU off | 160.41 | — | 283e9005 |
+
+Token-identical, no measurable throughput change. The draft op chain is no longer
+limited by these copies; the round is dominated by the five-row verify forward.
+Evidence: KNOWLEDGE/evidence/mtp-host-slicing-20261011/.
