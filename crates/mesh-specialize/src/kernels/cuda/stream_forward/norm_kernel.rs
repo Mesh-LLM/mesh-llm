@@ -1,4 +1,4 @@
-//! Single-pass RMSNorm kernels (`MESH_SPECIALIZE_NORM_KERNEL=legacy|v2`, default legacy).
+//! Single-pass RMSNorm kernels (`MESH_SPECIALIZE_NORM_KERNEL=legacy|v2`, default v2 since 2026-10-12).
 //!
 //! `v2` routes every stream-forward `residual_norm_bf16` launch to
 //! `residual_norm_bf16_v2` and every `embedding_norm_bf16` launch (entry, GDN and
@@ -10,7 +10,8 @@
 //!
 //! Per-element arithmetic matches legacy, but the sum of squares is reduced in a
 //! different order, so `normalized` is not guaranteed bit-identical: this switch is
-//! arithmetic-changing and stays opt-in until a quality gate passes. The residual copy
+//! arithmetic-changing; it passed the decode, verify and FP8-KV quality gate
+//! (score-w15, NLL vs NInfer -0.0026/-0.0041/-0.0031) and is the default. The residual copy
 //! and the BF16 residual sum are bit-identical.
 //!
 //! When `v2` admits a launch it replaces `embedding_norm_bf16_wide` too; launches it
@@ -59,8 +60,8 @@ impl Schedule {
 
 fn parse(value: Option<&str>) -> Result<Schedule> {
     match value {
-        None | Some("legacy") => Ok(Schedule::Legacy),
-        Some("v2") => Ok(Schedule::V2),
+        Some("legacy") => Ok(Schedule::Legacy),
+        None | Some("v2") => Ok(Schedule::V2),
         Some(other) => bail!("{ENV} must be legacy or v2, got {other:?}"),
     }
 }
@@ -116,8 +117,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_to_legacy_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), Schedule::Legacy);
+    fn defaults_to_v2_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), Schedule::V2);
         assert_eq!(parse(Some("legacy")).unwrap(), Schedule::Legacy);
         assert_eq!(parse(Some("v2")).unwrap(), Schedule::V2);
         assert!(parse(Some("V2")).is_err());

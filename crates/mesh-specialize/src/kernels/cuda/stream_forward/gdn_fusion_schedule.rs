@@ -14,8 +14,9 @@ use std::sync::OnceLock;
 pub(super) const ENV: &str = "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE";
 pub(super) const NORM_GATING_KERNEL: &str = "gdn_norm_gating_ninfer";
 pub(super) const CONV_KERNEL: &str = "fp8_a16_gdn_conv_decode";
-/// `on` also runs the fused norm + gating kernel for 2..=8 verify rows (one
-/// grid row per token); `off` (default) keeps the separate launches for verify.
+/// `on` (default since 2026-10-12; quality gate score-w15 vfg PASS) also runs the
+/// fused norm + gating kernel for 2..=8 verify rows (one grid row per token); `off`
+/// keeps the separate launches for verify.
 pub(super) const VERIFY_ENV: &str = "MESH_SPECIALIZE_VERIFY_FUSED_GDN";
 const VERIFY_MAX_ROWS: usize = 8;
 
@@ -52,8 +53,8 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
 
 fn parse_verify(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{VERIFY_ENV} must be on or off (found {other:?})"),
     }
 }
@@ -89,8 +90,8 @@ mod tests {
     use super::{Schedule, parse, parse_verify};
 
     #[test]
-    fn verify_fusion_defaults_off_and_rejects_junk() {
-        assert!(!parse_verify(None).unwrap());
+    fn verify_fusion_defaults_on_and_rejects_junk() {
+        assert!(parse_verify(None).unwrap());
         assert!(!parse_verify(Some("off")).unwrap());
         assert!(parse_verify(Some("on")).unwrap());
         assert!(parse_verify(Some("1")).is_err());
