@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Draft prefill head skip and batched default](findings/draft-prefill-batched-20261012.md) | Default since ae4ac129a: identical tokens, draft prefill 1.42 s -> 0.24 s at 2K |
 | [Device pool default](findings/device-pool-default-20261012.md) | Default since 2026-10-12: token-identical prefill/decode/chunked, sanitizers clean, MTP4 +7-8% |
 | [NInfer FP32 SiLU, norm v2, verify fused GDN defaults](findings/silu-norm-defaults-20261012.md) | Default since 5db8521f2: FP32 SiLU in decode/verify kernels, quality PASS (decode -0.0026, verify -0.0040); decode 66.5 -> 72.5, MTP4 168.3 / 123.5 |
 | [TMA FP8 prefill without FP32 plane](findings/fp8-prefill-noraw-20261012.md) | Default: identical tokens, +0.5 to +1.3% prefill |
