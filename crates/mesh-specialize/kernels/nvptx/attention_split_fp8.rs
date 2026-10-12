@@ -7,7 +7,7 @@
 //! scores equal stage 1's decode-then-BF16-attention scores bit for bit. No whole-prefix
 //! global scratch exists. No new asm: only the shared-tile helpers of
 //! `attention_split_math.rs` and the codec helpers of `kv_fp8.rs`.
-use super::{attention_split_math as math, kv_fp8 as codec};
+use super::{attention_split::MAX_SLOTS, attention_split_math as math, kv_fp8 as codec};
 
 const THREADS: usize = 192;
 const TILE: usize = 16;
@@ -206,13 +206,13 @@ unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
         || input.past > input.capacity
         || input.rows > input.capacity - input.past
         || input.slots == 0
-        || input.slots > 85
+        || input.slots > MAX_SLOTS
         || !(input.scale > 0.0 && input.scale <= f32::MAX)
         || (DECODE && input.rows != 1)
     {
         return;
     }
-    let active = (input.past + input.rows).div_ceil(KEYS).min(85);
+    let active = (input.past + input.rows).div_ceil(KEYS).min(input.slots);
     if input.slots < active {
         return;
     }

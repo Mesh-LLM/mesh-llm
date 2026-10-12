@@ -6,6 +6,8 @@ const THREADS: usize = 192;
 const TILE: usize = 16;
 const WIDTH: usize = 256;
 const STRIDE: usize = 258;
+/// Largest workspace slot count a host plan may request (default plans use <= 85).
+pub(crate) const MAX_SLOTS: usize = 512;
 
 #[derive(Clone, Copy)]
 struct Inputs {
@@ -192,7 +194,7 @@ unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
         || input.past > input.capacity
         || input.rows > input.capacity - input.past
         || input.slots == 0
-        || input.slots > 85
+        || input.slots > MAX_SLOTS
         || !(input.scale > 0.0 && input.scale <= f32::MAX)
     {
         return;
@@ -200,7 +202,7 @@ unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
     if DECODE && input.rows != 1 {
         return;
     }
-    let active = (input.past + input.rows).div_ceil(KEYS).min(85);
+    let active = (input.past + input.rows).div_ceil(KEYS).min(input.slots);
     if input.slots < active {
         return;
     }
@@ -239,7 +241,7 @@ unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
 /// # Safety
 /// Grid [4,slots,1], block [192,1,1], dynamic shared 0. Rows=1..8, Q heads=24,
 /// KV heads=4, width=256; 0<=past, past+rows<=capacity<=262144. Positive finite
-/// scale (model uses 0.0625). slots>=min(85,ceil((past+rows)/64)) and <=85.
+/// scale (model uses 0.0625). slots>=min(85,ceil((past+rows)/64)) and <=512; active splits are min(ceil((past+rows)/KEYS),slots).
 /// Q: BF16 [rows,24,256]; K/V: BF16 [capacity,4,256], initialized through
 /// past+rows. Q/K/V and scaled scores must be finite. Workspace: aligned FP32
 /// [rows,24,slots,258]. Inputs/output are disjoint, aligned (K/V to 4 bytes),

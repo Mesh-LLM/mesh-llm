@@ -4,7 +4,7 @@ use super::attention_split_math as math;
 /// Merge all workspace slots, ignoring neutral/empty records (sum==0).
 ///
 /// # Safety
-/// Grid [rows*24,1,1], block [256,1,1], dynamic shared 0. Rows=1..8, slots=1..85.
+/// Grid [rows*24,1,1], block [256,1,1], dynamic shared 0. Rows=1..8, slots=1..=512.
 /// Workspace is FP32 [rows,24,slots,258], fully written by the partial kernel on
 /// the same stream. Each record is [max,sum,acc[256]]; empty is [-inf,0,0...].
 /// At least one split per query has a positive sum. Outputs are disjoint BF16
@@ -17,7 +17,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
     rows: u32,
     split_slots: u32,
 ) {
-    if !(1..=8).contains(&rows) || !(1..=85).contains(&split_slots) {
+    if !(1..=8).contains(&rows) || !(1..=super::attention_split::MAX_SLOTS as u32).contains(&split_slots) {
         return;
     }
     let (channel, query, _) = math::coordinates();

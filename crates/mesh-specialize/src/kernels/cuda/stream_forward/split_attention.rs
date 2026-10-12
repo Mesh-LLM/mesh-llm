@@ -19,7 +19,7 @@ use crate::kernels::{
     },
     cuda::driver::{Buffer, Context, Function, Module},
 };
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
 /// Owned by StreamForward alongside its stream and arena. Handles retain the
@@ -53,9 +53,43 @@ pub(super) fn fine_requested(value: Option<&str>) -> Result<bool> {
     }
 }
 
-/// Verify split count under `fine`: one 16-key tile per split, at most 85.
+/// Cap on verify splits under `fine`; 85 (default) matches the decode plan, larger
+/// caps add CTAs at long context and change the merge order (quality-gated).
+pub(super) const MAX_SPLITS_ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_MAX_SPLITS";
+const DEVICE_MAX_SPLITS: usize = 512;
+
+fn parse_max_splits(value: Option<&str>) -> Result<usize> {
+    match value {
+        None => Ok(MAX_SPLITS),
+        Some(text) => {
+            let cap: usize = text
+                .parse()
+                .map_err(|_| anyhow!("{MAX_SPLITS_ENV} must be an integer (found {text:?})"))?;
+            ensure!(
+                (1..=DEVICE_MAX_SPLITS).contains(&cap),
+                "{MAX_SPLITS_ENV} must be in 1..={DEVICE_MAX_SPLITS} (found {cap})"
+            );
+            Ok(cap)
+        }
+    }
+}
+
+fn max_splits() -> usize {
+    static CAP: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
+    CAP.get_or_init(|| {
+        parse_max_splits(std::env::var(MAX_SPLITS_ENV).ok().as_deref()).map_err(|e| e.to_string())
+    })
+    .clone()
+    .unwrap_or(MAX_SPLITS)
+}
+
+/// Verify split count under `fine`: one 16-key tile per split, capped by `max_splits`.
 pub(super) fn fine_slots(capacity: usize) -> usize {
-    capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS)
+    fine_slots_with(capacity, max_splits())
+}
+
+fn fine_slots_with(capacity: usize, cap: usize) -> usize {
+    capacity.div_ceil(FINE_KEYS).min(cap)
 }
 
 impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
@@ -190,7 +224,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fine_requested, fine_slots};
+    use super::{fine_requested, fine_slots, fine_slots_with, parse_max_splits};
 
     #[test]
     fn fine_schedule_is_opt_in_and_rejects_junk() {
@@ -209,5 +243,16 @@ mod tests {
         assert_eq!(fine_slots(576), 36);
         assert_eq!(fine_slots(1360), 85);
         assert_eq!(fine_slots(40960), 85);
+    }
+
+    #[test]
+    fn max_splits_defaults_to_85_and_bounds_overrides() {
+        assert_eq!(parse_max_splits(None).unwrap(), 85);
+        assert_eq!(parse_max_splits(Some("340")).unwrap(), 340);
+        assert!(parse_max_splits(Some("0")).is_err());
+        assert!(parse_max_splits(Some("513")).is_err());
+        assert!(parse_max_splits(Some("x")).is_err());
+        assert_eq!(fine_slots_with(8192, 340), 340);
+        assert_eq!(fine_slots_with(2048, 340), 128);
     }
 }
