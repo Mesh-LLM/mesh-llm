@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
 | [Draft prefill head skip and batched default](findings/draft-prefill-batched-20261012.md) | Default since ae4ac129a: identical tokens, draft prefill 1.42 s -> 0.24 s at 2K |
 | [Device pool default](findings/device-pool-default-20261012.md) | Default since 2026-10-12: token-identical prefill/decode/chunked, sanitizers clean, MTP4 +7-8% |
