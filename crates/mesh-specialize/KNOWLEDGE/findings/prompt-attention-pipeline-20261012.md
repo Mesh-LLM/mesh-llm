@@ -1,7 +1,8 @@
 # Software-pipelined prompt attention
 
-Status: Opt-in, unmeasured (`MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE=on`; default `off` keeps `attention_prompt_bf16`).
-Model target: Qwen3.8-27B NVFP4, RTX 5090 (Carrack GPU0), SM120a. No PTX, GPU or token evidence yet.
+Status: Default since the commit after bb1703412 (`MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE=off` restores `attention_prompt_bf16`).
+Model target: Qwen3.8-27B NVFP4, RTX 5090 (Carrack GPU0), SM120a. ptxas: 236 registers, 0 spill.
+Evidence: `KNOWLEDGE/evidence/prompt-attention-pipeline-20261012/` (w30, `/tmp/w30.sh`).
 
 The 8K prefill spends ~112 ms in `attention_prompt_bf16` (1.75 ms/launch average, grid `[32,24]`, block 128). NInfer
 d44ab584 `tiled_mma.cuh` (Tiled64) uses the same 64x64 tile, 128 threads and shared size, so the gap is scheduling.
@@ -53,3 +54,16 @@ Not yet shown.
 1. Build the PTX; confirm no `.local` depot and check register count versus the base kernel.
 2. Compare BF16 output bytes against `attention_prompt_bf16` on the synthetic trial and a chunked pg19-8k run.
 3. Measure per-launch time and end-to-end prefill with the switch `on`, then decide whether to promote.
+
+## Measured (w30, 2026-10-12, 2 reps per arm, token md5 identical)
+
+| Case | default | pipelined | Change | md5 |
+| --- | --- | --- | --- | --- |
+| prefill pg19-512 | 11,058 | 11,075 | +0.15% | e5ae2afa |
+| prefill story-128 | 3,908 | 3,910 | +0.05% | 83ec6843 |
+| chunked wiki-2k | ~12,285 | ~12,333 | +0.4% | f5bed0c4 |
+| chunked pg19-8k | ~10,868 | ~10,985 | +1.1% | 81a4a05a |
+
+The gain grows with context because only attention changes. It recovers about 8 ms of the ~112 ms the 8K prompt
+spends in attention, so most of the 8K attention gap to NInfer remains (NInfer also keeps V in FP16 globally and skips
+the in-shared BF16->FP16 pass).
