@@ -439,6 +439,23 @@ Same swizzled bytes as the base kernel's `swizzle_address` loads; the k-step `hi
 and tile-row offsets move into the immediate. See
 [finding](findings/prompt-attention-pipeline-20261012.md).
 
+## BF16 split attention, lane-parallel-key verify variant (opt-in, unmeasured)
+
+Kernels `attention_split_fine_bf16_v2[_position]` (`kernels/nvptx/attention_split_v2.rs`);
+same ABI, grid `[4,slots,1]`, block 192 and workspace as `attention_split_fine_bf16`,
+selected by `MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL=v2`. New sites, all in that file:
+- `.shared .align 16 .b8 attention_split_v2_tiles[49152]` + `mov.u32` of its address
+  (K0, K1, V; three BF16 [32,256] tiles).
+- `ld.shared.v4.b32` (16-byte K row chunk by lane, V row chunk by lane).
+- `shfl.sync.bfly.b32` offsets 16..1 (tile max over 32 lane-owned key scores).
+- `shfl.sync.idx.b32` (broadcast lane-owned `p_j` for the PV loop).
+Reused through `attention_prompt_ops.rs`: `cp.async.cg.shared.global ... 16`,
+`cp.async.commit_group`, `cp.async.wait_group 0`, `st.shared.v4.b32` zero chunk,
+`max.f32`, `fma.rn.f32`, `ex2.approx.f32`. Reused from `attention_split_math.rs`:
+coordinates, `bar.sync 0`, `shfl.sync.bfly.b32` (final denominator warp_sum). Reference:
+unchanged FP64 `attention_online_reference` oracle. See
+[finding](findings/verify-attention-v2-20261012.md).
+
 ## BF16 paired A/B FP32 candidate (unqualified)
 
 `kernels/nvptx/bf16_ab_decode_fp32.rs`: special-register coordinates; aligned

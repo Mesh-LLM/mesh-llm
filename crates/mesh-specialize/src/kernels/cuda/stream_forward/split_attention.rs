@@ -35,9 +35,37 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     split_slots: usize,
     /// `fine` verify kernels (eager, graph position) when that schedule is set.
     fine: Option<[Function<'m, 'ctx>; 2]>,
+    /// Lane-parallel-key replacements for `fine` (eager, graph position); set only
+    /// when `KERNEL_ENV=v2` and the schedule is `fine`. Same grid, block and workspace.
+    v2: Option<[Function<'m, 'ctx>; 2]>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
+/// `v1` (default) or `v2`: which partial kernel serves fine-schedule verify (rows > 1).
+pub(super) const KERNEL_ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL";
+const V2_KERNELS: [&str; 2] = [
+    "attention_split_fine_bf16_v2",
+    "attention_split_fine_bf16_v2_position",
+];
+
+/// `true` for `v2`, `false` for `v1` or unset.
+pub(super) fn v2_requested(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("v1") => Ok(false),
+        Some("v2") => Ok(true),
+        Some(other) => bail!("{KERNEL_ENV} must be v1 or v2 (found {other:?})"),
+    }
+}
+
+fn v2_from_env() -> Result<bool> {
+    static REQUESTED: std::sync::OnceLock<Result<bool, String>> = std::sync::OnceLock::new();
+    REQUESTED
+        .get_or_init(|| {
+            v2_requested(std::env::var(KERNEL_ENV).ok().as_deref()).map_err(|e| e.to_string())
+        })
+        .clone()
+        .map_err(|e| anyhow!(e))
+}
 const FINE_KEYS: usize = 16;
 const FINE_KERNELS: [&str; 2] = [
     "attention_split_fine_bf16",
@@ -114,6 +142,14 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 ])
             })
             .transpose()?;
+        let v2 = (fine.is_some() && v2_from_env()?)
+            .then(|| -> Result<_> {
+                Ok([
+                    module.function(V2_KERNELS[0])?,
+                    module.function(V2_KERNELS[1])?,
+                ])
+            })
+            .transpose()?;
         let mut bytes = persistent_workspace_bytes(max_rows, capacity)?;
         if fine.is_some() {
             let floats = max_rows.min(8) * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
@@ -133,6 +169,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             capacity,
             split_slots,
             fine,
+            v2,
         })
     }
 
@@ -148,6 +185,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
     ) -> Result<()> {
         let plan = self.plan(step)?;
         let fine = self.fine.as_ref().filter(|_| step.rows > 1);
+        // v2 shares the fine grid/workspace/reduce contract and the 192-thread block.
+        let fine = fine.map(|fine| self.v2.as_ref().unwrap_or(fine));
         // Captured decode and verify read past on device. Grid and workspace stride
         // already cover capacity for every past; inactive splits write neutral records.
         let position = e.position;
@@ -218,13 +257,25 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "position_abi":"by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode, (attention_split_bf16_position) under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
+            "verify_attention_kernel":if self.v2.is_some() {"v2"} else {"v1"},
+            "v2_kernels":V2_KERNELS,
             "status":"unqualified model opt-in"})
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fine_requested, fine_slots, fine_slots_with, parse_max_splits};
+    use super::{fine_requested, fine_slots, fine_slots_with, parse_max_splits, v2_requested};
+
+    #[test]
+    fn verify_kernel_defaults_to_v1_and_rejects_junk() {
+        assert!(!v2_requested(None).unwrap());
+        assert!(!v2_requested(Some("v1")).unwrap());
+        assert!(v2_requested(Some("v2")).unwrap());
+        for junk in ["", "V2", "v2 ", "v3", "on"] {
+            assert!(v2_requested(Some(junk)).is_err());
+        }
+    }
 
     #[test]
     fn fine_schedule_is_opt_in_and_rejects_junk() {

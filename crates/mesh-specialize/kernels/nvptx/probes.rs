@@ -171,6 +171,7 @@ mod gdn_replay;
 mod attention_split;
 mod attention_split_fp8;
 mod attention_split_math;
+mod attention_split_v2;
 mod kv_fp8_append;
 mod attention_split_reduce;
 
