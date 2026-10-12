@@ -43,6 +43,31 @@ pub(super) fn checked_device_pointer_offset(
         .ok_or_else(|| anyhow!("CUDA {operation} device pointer plus offset overflows u64"))
 }
 
+/// `MESH_SPECIALIZE_ALLOC_TRACE=<min_bytes>:<path>` appends every device allocation request of
+/// at least that size, with a backtrace, to `path`, to attribute peak-memory growth.
+fn trace_large_allocation(bytes: usize) {
+    static TRACE: std::sync::OnceLock<Option<(usize, String)>> = std::sync::OnceLock::new();
+    let trace = TRACE.get_or_init(|| {
+        let value = std::env::var("MESH_SPECIALIZE_ALLOC_TRACE").ok()?;
+        let (minimum, path) = value.split_once(':')?;
+        Some((minimum.parse().ok()?, path.to_owned()))
+    });
+    let Some((minimum, path)) = trace else { return };
+    if bytes < *minimum {
+        return;
+    }
+    let backtrace = std::backtrace::Backtrace::force_capture();
+    let record = format!("=== device allocation {bytes} bytes\n{backtrace}\n");
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, record.as_bytes()));
+    if let Err(error) = written {
+        tracing::warn!(%error, "failed to append device allocation trace");
+    }
+}
+
 /// Device pointer type shared with `driver.rs`.
 pub(super) type PooledPointer = u64;
 
@@ -77,6 +102,7 @@ impl DevicePool {
 
     /// Takes a parked allocation of exactly `bytes`, if one exists.
     pub(super) fn take(&self, bytes: usize) -> Option<PooledPointer> {
+        trace_large_allocation(bytes);
         if !self.enabled {
             return None;
         }

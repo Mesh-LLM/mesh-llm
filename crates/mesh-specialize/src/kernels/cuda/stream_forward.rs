@@ -390,6 +390,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         report["kv_fp8_direct_launches"] =
             json!(self.kv_direct.as_ref().map_or(0, Direct::launches));
         report["prefill_dispatch"] = prefill_dispatch_table::report();
+        report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
+            [Some(&tma.function), tma.pair.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|f| f.resources().map(|r| [r.registers, r.local_bytes]).ok())
+                .collect::<Vec<_>>()
+        }));
         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
         report["nvfp4_quantize"] = json!({
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),

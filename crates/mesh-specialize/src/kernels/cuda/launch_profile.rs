@@ -59,6 +59,46 @@ pub(super) fn begin<'a>(
     )
 }
 
+/// `MESH_SPECIALIZE_LAUNCH_MEM_TRACE=<path>` synchronizes before each default-stream launch and
+/// appends `previous_kernel used_delta_bytes` whenever device used memory grew since the last
+/// launch, to attribute driver-side reservations that bypass `Buffer::new`.
+fn trace_memory_growth(context: &Context, name: &str) {
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    thread_local! {
+        static LAST: RefCell<(usize, String)> = const { RefCell::new((0, String::new())) };
+    }
+    let Some(path) = PATH.get_or_init(|| std::env::var("MESH_SPECIALIZE_LAUNCH_MEM_TRACE").ok())
+    else {
+        return;
+    };
+    let used = match context.synchronize().and_then(|()| context.memory()) {
+        Ok((free, total)) => total - free,
+        Err(error) => {
+            tracing::warn!(%error, "launch memory trace query failed");
+            return;
+        }
+    };
+    LAST.with_borrow_mut(|(last_used, last_name)| {
+        let record = if *last_used == 0 {
+            Some(format!("start {used}\n"))
+        } else {
+            (used > *last_used).then(|| format!("{} {}\n", last_name, used - *last_used))
+        };
+        if let Some(record) = record {
+            let written = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, record.as_bytes()));
+            if let Err(error) = written {
+                tracing::warn!(%error, "failed to append launch memory trace");
+            }
+        }
+        *last_used = used;
+        name.clone_into(last_name);
+    });
+}
+
 /// Like [`begin`], recording both events on a live, non-capturing `stream` of `context`.
 pub(super) fn begin_on<'a>(
     context: &'a Context,
@@ -68,6 +108,7 @@ pub(super) fn begin_on<'a>(
     block: [u32; 3],
     dynamic_shared_bytes: u32,
 ) -> Result<Option<LaunchTimer<'a>>> {
+    trace_memory_growth(context, name);
     let Some((capture_context, capture_id)) = active_capture()? else {
         return Ok(None);
     };
