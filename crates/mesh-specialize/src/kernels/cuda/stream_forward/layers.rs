@@ -345,6 +345,7 @@ pub(super) fn attention(
     let pair = [(&w.k, &a.k), (&w.v, &a.v)];
     if !e.verify_fp8_pair(pair, a.norm.out, rows)?
         && !e.fp8_prefill_pair(pair, a.norm.out, rows, shared_fp8)?
+        && !e.fp8_a16_pair(pair, a.norm.out, rows)?
     {
         e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
         e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;

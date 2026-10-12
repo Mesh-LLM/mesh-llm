@@ -278,7 +278,14 @@ pub(super) struct WarpRows {
 /// `row_begin = blockIdx.x * 16 + warp * 2`; `None` when the whole warp is past N.
 #[inline(always)]
 pub(super) fn warp_rows(n: u32) -> Option<WarpRows> {
-    let (thread, block) = coordinates();
+    let (_, block) = coordinates();
+    warp_rows_at(n, block)
+}
+
+/// `warp_rows` for an explicit block index (paired launches rebase blocks).
+#[inline(always)]
+pub(super) fn warp_rows_at(n: u32, block: u32) -> Option<WarpRows> {
+    let (thread, _) = coordinates();
     let lane = (thread % WARP_SIZE) as usize;
     let warp = (thread / WARP_SIZE) as usize;
     let n = n as usize;
@@ -381,6 +388,55 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
             unsafe {
                 let scaled = mul_rn(total, load_scale(weight_scale.add(row)));
                 unrounded.add(row).write(scaled);
+                out.add(row).write(bf16_rn(scaled));
+            }
+        }
+    }
+}
+
+/// Two shared-input FP8 decode projections in one launch (attention k+v).
+///
+/// # Safety
+/// Each matrix meets `fp8_a16_decode`'s contract for its own `n`; the grid is
+/// `[ceil(n0/16) + ceil(n1/16), 1, 1]` with 256 threads; outputs are disjoint.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_decode_pair(
+    input: *const u16,
+    weight0: *const u8,
+    scale0: *const u16,
+    out0: *mut u16,
+    unrounded0: *mut f32,
+    n0: u32,
+    weight1: *const u8,
+    scale1: *const u16,
+    out1: *mut u16,
+    unrounded1: *mut f32,
+    n1: u32,
+    k: u32,
+) {
+    let (_, block) = coordinates();
+    let split = n0.div_ceil(ROWS_PER_CTA as u32);
+    let (weight, weight_scale, out, unrounded, n, local) = if block < split {
+        (weight0, scale0, out0, unrounded0, n0, block)
+    } else {
+        (weight1, scale1, out1, unrounded1, n1, block - split)
+    };
+    let Some(warp) = warp_rows_at(n, local) else {
+        // Warp-uniform exit: no later instruction needs this warp's lanes.
+        return;
+    };
+    // SAFETY: The launch contract covers the selected matrix's input, weight, and K bounds.
+    let acc = unsafe { mainloop(input, weight, &warp, k) };
+    for (row, chains) in warp.rows.into_iter().zip(acc) {
+        let total = warp_reduce_sum(chain_total(chains));
+        if warp.lane == 0 && row < warp.n {
+            // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
+            unsafe {
+                let scaled = mul_rn(total, load_scale(weight_scale.add(row)));
+                if !unrounded.is_null() {
+                    unrounded.add(row).write(scaled);
+                }
                 out.add(row).write(bf16_rn(scaled));
             }
         }

@@ -14,11 +14,36 @@ use super::{
     program::{NormSlots, ProjectionSlots, Slots},
     weights::{Arithmetic, ProjectionWeights},
 };
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
+use std::sync::OnceLock;
 
 /// Ninfer GEMV schedule: eight warps, two output rows per warp.
 const ROWS_PER_BLOCK: usize = 16;
 const THREADS: u32 = 256;
+
+/// `MESH_SPECIALIZE_DECODE_FP8_PAIR=on|off` (default `off`): run shared-input
+/// single-row FP8 projections (attention K and V) as one `fp8_a16_decode_pair`
+/// launch. Each matrix keeps `fp8_a16_decode`'s per-row arithmetic.
+const PAIR_ENV: &str = "MESH_SPECIALIZE_DECODE_FP8_PAIR";
+pub(super) const PAIR_KERNEL: &str = "fp8_a16_decode_pair";
+
+fn parse_pair(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{PAIR_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+pub(super) fn pair_enabled() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_pair(std::env::var(PAIR_ENV).ok().as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
 
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch `fp8_a16_decode` when the A16 schedule admits this projection and
@@ -45,6 +70,39 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.width)?);
         let grid = [to_u32(w.channels.div_ceil(ROWS_PER_BLOCK))?, 1, 1];
         self.launch(function, grid, [THREADS, 1, 1], args)?;
+        Ok(true)
+    }
+
+    /// Launch two A16-admitted FP8 projections sharing `input` as one
+    /// `fp8_a16_decode_pair` grid; `false` leaves both to the single path.
+    pub(super) fn fp8_a16_pair(
+        &self,
+        [(w0, s0), (w1, s1)]: [(&ProjectionWeights, &ProjectionSlots); 2],
+        input: u64,
+        rows: usize,
+    ) -> Result<bool> {
+        let Some(function) = self.kernels.fp8_a16_decode_pair.as_ref() else {
+            return Ok(false);
+        };
+        let admitted = |w: &ProjectionWeights| {
+            matches!(w.arithmetic, Arithmetic::Fp8)
+                && w.weight.is_multiple_of(8)
+                && self
+                    .kernels
+                    .fp8_a16(rows, w.width, w.channels)
+                    .is_ok_and(|f| f.is_some())
+        };
+        if !input.is_multiple_of(16) || w0.width != w1.width || !admitted(w0) || !admitted(w1) {
+            return Ok(false);
+        }
+        let blocks = w0.channels.div_ceil(ROWS_PER_BLOCK) + w1.channels.div_ceil(ROWS_PER_BLOCK);
+        let args = Args::new()
+            .ptrs(&[input, w0.weight, w0.scale, s0.values, s0.raw])
+            .u32(to_u32(w0.channels)?)
+            .ptrs(&[w1.weight, w1.scale, s1.values, s1.raw])
+            .u32(to_u32(w1.channels)?)
+            .u32(to_u32(w0.width)?);
+        self.launch(function, [to_u32(blocks)?, 1, 1], [THREADS, 1, 1], args)?;
         Ok(true)
     }
 
@@ -183,6 +241,13 @@ fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn decode_pair_defaults_off_and_rejects_junk() {
+        assert!(!super::parse_pair(None).unwrap());
+        assert!(super::parse_pair(Some("on")).unwrap());
+        assert!(super::parse_pair(Some("1")).is_err());
+    }
+
     use super::super::{
         plan::ArenaPlan,
         program::{Shapes, forward_program},

@@ -32,6 +32,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) fp8_linear_exact: Function<'m, 'ctx>,
     fp8_linear_exact_vector16: Option<Function<'m, 'ctx>>,
     fp8_a16_decode: Option<Function<'m, 'ctx>>,
+    pub(super) fp8_a16_decode_pair: Option<Function<'m, 'ctx>>,
     fp8_linear_add: Option<Function<'m, 'ctx>>,
     fp8_residual_schedule: fp8_residual_schedule::Schedule,
     fp8_linear_add_selected: Cell<usize>,
@@ -432,6 +433,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let fp8_a16_decode = (fp8_decode_schedule == Schedule::A16)
             .then(|| get(fp8_decode_schedule::A16_KERNEL))
             .transpose()?;
+        let fp8_a16_decode_pair = (fp8_decode_schedule == Schedule::A16
+            && super::fp8_a16::pair_enabled()?)
+        .then(|| get(super::fp8_a16::PAIR_KERNEL))
+        .transpose()?;
         let fp8_residual_schedule = fp8_residual_schedule::current()?;
         let fp8_linear_add = fp8_residual_schedule
             .is_fused()
@@ -553,6 +558,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             causal_attention_warp,
             fp8_linear_exact_vector16,
             fp8_a16_decode,
+            fp8_a16_decode_pair,
             fp8_linear_add,
             fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
