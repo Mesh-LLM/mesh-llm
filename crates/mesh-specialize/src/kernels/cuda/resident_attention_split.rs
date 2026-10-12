@@ -10,7 +10,7 @@ use anyhow::{Result, bail, ensure};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-/// `v1` (default) or `v2`: partial kernel for multi-row resident (native MTP draft) attention.
+/// `v2` (default since w38: identical tokens, 8K draft prefill 1.22 s -> 0.77 s) or `v1`: partial kernel for multi-row resident (native MTP draft) attention.
 /// `v2` reuses the lane-parallel fine-split verify kernel with 16-key slots.
 const KERNEL_ENV: &str = "MESH_SPECIALIZE_DRAFT_ATTENTION_KERNEL";
 const V2_KERNEL: &str = "attention_split_fine_bf16_v2";
@@ -18,8 +18,8 @@ const FINE_KEYS: usize = 16;
 
 fn parse_v2(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("v1") => Ok(false),
-        Some("v2") => Ok(true),
+        Some("v1") => Ok(false),
+        None | Some("v2") => Ok(true),
         Some(other) => bail!("{KERNEL_ENV} must be v1 or v2 (found {other:?})"),
     }
 }
@@ -131,8 +131,8 @@ mod tests {
     use super::parse_v2;
 
     #[test]
-    fn draft_kernel_defaults_to_v1_and_rejects_junk() {
-        assert!(!parse_v2(None).unwrap());
+    fn draft_kernel_defaults_to_v2_and_rejects_junk() {
+        assert!(parse_v2(None).unwrap());
         assert!(!parse_v2(Some("v1")).unwrap());
         assert!(parse_v2(Some("v2")).unwrap());
         for junk in ["", "V2", "on"] {
