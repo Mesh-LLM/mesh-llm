@@ -8,7 +8,9 @@
 //! `MESH_SPECIALIZE_DECODE_SILU=ninfer` (v1 only) resolves the `_ninfer_silu` entries of
 //! `nvfp4_swiglu_a16_act` and `fp8_a16_gdn_conv_decode`, which use Ninfer's FP32
 //! `x / (1 + expf(-x))` instead of the repository FP64 stable SiLU. That changes
-//! arithmetic, so it stays opt-in until the quality gate passes.
+//! arithmetic, so it stays opt-in until the quality gate passes. `decode` applies the
+//! FP32 SiLU only to the one-row decode kernels and keeps the repository SiLU in the
+//! verify kernels, so MTP verification rows keep their current arithmetic.
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
@@ -65,13 +67,15 @@ pub const SILU_ENV: &str = "MESH_SPECIALIZE_DECODE_SILU";
 pub enum Silu {
     Repo,
     Ninfer,
+    Decode,
 }
 
 fn parse_silu(value: Option<&str>) -> Result<Silu> {
     match value {
         None | Some("repo") => Ok(Silu::Repo),
         Some("ninfer") => Ok(Silu::Ninfer),
-        Some(other) => bail!("{SILU_ENV} must be repo or ninfer (found {other:?})"),
+        Some("decode") => Ok(Silu::Decode),
+        Some(other) => bail!("{SILU_ENV} must be repo, ninfer or decode (found {other:?})"),
     }
 }
 
@@ -90,9 +94,12 @@ pub fn current_silu() -> Result<Silu> {
 /// The module symbol for `kernel` under both selectors. The SiLU variant exists only
 /// for the v1 entries; v2 keeps the repository SiLU.
 pub fn symbol_with(kernel: &'static str, codegen: Codegen, silu: Silu) -> &'static str {
+    let decode_only = matches!(silu, Silu::Ninfer | Silu::Decode);
     match (codegen, silu, kernel) {
-        (Codegen::V1, Silu::Ninfer, "nvfp4_swiglu_a16_act") => "nvfp4_swiglu_a16_act_ninfer_silu",
-        (Codegen::V1, Silu::Ninfer, "fp8_a16_gdn_conv_decode") => {
+        (Codegen::V1, _, "nvfp4_swiglu_a16_act") if decode_only => {
+            "nvfp4_swiglu_a16_act_ninfer_silu"
+        }
+        (Codegen::V1, _, "fp8_a16_gdn_conv_decode") if decode_only => {
             "fp8_a16_gdn_conv_decode_ninfer_silu"
         }
         (_, Silu::Ninfer, "nvfp4_swiglu_small_t_w8s2") => "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
@@ -135,6 +142,16 @@ mod tests {
         assert_eq!(
             symbol_with("causal_conv4_bf16", Codegen::V1, Silu::Ninfer),
             "causal_conv4_bf16_ninfer_silu"
+        );
+        assert_eq!(parse_silu(Some("decode")).unwrap(), Silu::Decode);
+        assert_eq!(
+            symbol_with("nvfp4_swiglu_a16_act", Codegen::V1, Silu::Decode),
+            "nvfp4_swiglu_a16_act_ninfer_silu"
+        );
+        assert_eq!(symbol_with(verify, Codegen::V1, Silu::Decode), verify);
+        assert_eq!(
+            symbol_with("causal_conv4_bf16", Codegen::V1, Silu::Decode),
+            "causal_conv4_bf16"
         );
         let add = "fp8_a16_linear_add_decode";
         assert_eq!(symbol_with(add, Codegen::V1, Silu::Ninfer), add);
