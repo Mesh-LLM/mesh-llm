@@ -2,8 +2,8 @@
 // Derived from NInfer d44ab584, src/ops/linear/nvfp4/nvfp4_a4_tma.cuh
 // (+ linear_swiglu/nvfp4/nvfp4_linear_swiglu_a4_tma.cu, common/mbarrier.cuh)
 // Modification notice: Rust inline PTX for NInfer's mbarrier helpers and its
-// cp.async.bulk.tensor load. The TMA form is `.shared::cluster` (NInfer uses
-// `.shared::cta`), tensor maps are addressed through a generic global pointer
+// cp.async.bulk.tensor load. The TMA destination is `.shared::cta`, as in NInfer;
+// tensor maps are addressed through a generic global pointer
 // rather than a `__grid_constant__` parameter, mbarrier waits poll `try_wait` and
 // retry in Rust without the suspend-time hint, and a `bar.warp.sync` precedes each
 // empty arrival. The dynamic shared symbol is 16-byte aligned; the kernel rounds
@@ -145,7 +145,7 @@ pub(crate) fn expect_tx(address: u32, bytes: u32) {
 pub(crate) unsafe fn load_tile(shared: [u32; 2], map: *const u8, coordinates: [i32; 2]) {
     // SAFETY: Forwarded from the function contract.
     unsafe {
-        asm!("cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes \
+        asm!("cp.async.bulk.tensor.2d.shared::cta.global.tile.mbarrier::complete_tx::bytes \
               [{destination}], [{map}, {{{column}, {row}}}], [{barrier}];",
             destination = in(reg32) shared[0], barrier = in(reg32) shared[1],
             map = in(reg64) map as u64, column = in(reg32) coordinates[0],
