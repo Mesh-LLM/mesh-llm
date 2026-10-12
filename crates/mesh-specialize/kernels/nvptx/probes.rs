@@ -176,3 +176,4 @@ mod attention_split_reduce;
 
 mod attention_prompt;
 mod attention_prompt_ops;
+mod attention_prompt_pipelined;

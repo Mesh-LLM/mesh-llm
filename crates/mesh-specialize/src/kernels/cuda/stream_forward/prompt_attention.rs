@@ -52,10 +52,25 @@ fn parse_raw(value: Option<&str>) -> Result<bool> {
     }
 }
 
+/// `MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE`: `on` launches `attention_prompt_bf16_pipelined`
+/// (same ABI, grid, block and shared bytes; bit-identical output by construction, unmeasured);
+/// `off` (default) keeps `attention_prompt_bf16`.
+pub(super) const PIPELINE_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE";
+pub(super) const PIPELINED_KERNEL: &str = "attention_prompt_bf16_pipelined";
+
+fn parse_pipeline(value: Option<&str>) -> Result<bool> {
+    match value {
+        Some("on") => Ok(true),
+        None | Some("off") => Ok(false),
+        Some(other) => anyhow::bail!("{PIPELINE_ENV} must be on or off, got {other:?}"),
+    }
+}
+
 pub(super) struct PromptAttention<'m, 'ctx> {
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
+    pipeline: bool,
 }
 
 impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
@@ -69,12 +84,14 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             "{}=ninfer requires 24 query heads, 4 KV heads and width 256",
             schedule::ENV
         );
-        let function = module.function(KERNEL)?;
-        function.set_max_dynamic_shared(SHARED_BYTES)?;
         let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
+        let pipeline = parse_pipeline(std::env::var(PIPELINE_ENV).ok().as_deref())?;
+        let function = module.function(if pipeline { PIPELINED_KERNEL } else { KERNEL })?;
+        function.set_max_dynamic_shared(SHARED_BYTES)?;
         Ok(Some(Self {
             function,
             raw,
+            pipeline,
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
     }
@@ -117,10 +134,16 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     }
 
     pub(super) fn report(&self) -> Value {
-        json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": KERNEL,
+        let kernel = if self.pipeline {
+            PIPELINED_KERNEL
+        } else {
+            KERNEL
+        };
+        json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": kernel,
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
-            "raw": self.raw, "status": "unqualified opt-in"})
+            "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
+            "status": "unqualified opt-in"})
     }
 }
 
@@ -147,5 +170,13 @@ mod tests {
         assert!(!parse_raw(None).unwrap());
         assert!(parse_raw(Some("on")).unwrap());
         assert!(parse_raw(Some("1")).is_err());
+    }
+
+    #[test]
+    fn pipeline_defaults_off_and_rejects_junk() {
+        assert!(!parse_pipeline(None).unwrap());
+        assert!(!parse_pipeline(Some("off")).unwrap());
+        assert!(parse_pipeline(Some("on")).unwrap());
+        assert!(parse_pipeline(Some("1")).is_err());
     }
 }

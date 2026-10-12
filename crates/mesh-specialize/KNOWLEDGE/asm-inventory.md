@@ -424,6 +424,21 @@ regression. Reference: `reference/attention_prompt.rs` gates over the unchanged
 FP64 `attention_online_reference` oracle. No PTX/GPU evidence yet. See
 [prompt attention](optimizations/prompt-attention-ninfer.md).
 
+## NInfer BF16 prompt attention, software-pipelined variant (opt-in, unmeasured)
+
+Kernel `attention_prompt_bf16_pipelined` (`kernels/nvptx/attention_prompt_pipelined.rs`);
+same ABI, grid, block and 98,304 B shared as `attention_prompt_bf16`, selected by
+`MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE=on`. Every site of the base kernel is reused
+through `attention_prompt_ops.rs` (same shared symbol). Two new sites live in the
+pipelined file, both with a `const` byte-offset operand:
+- `ldmatrix.sync.aligned.m8n8.x4.shared.b16 {..}, [{address} + {off}]` (Q A and K B
+  fragments; `ldmatrix_x4::<OFF>`).
+- `ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {..}, [{address} + {off}]` (V B
+  fragments; `ldmatrix_x4_trans::<OFF>`).
+Same swizzled bytes as the base kernel's `swizzle_address` loads; the k-step `hi * 128`
+and tile-row offsets move into the immediate. See
+[finding](findings/prompt-attention-pipeline-20261012.md).
+
 ## BF16 paired A/B FP32 candidate (unqualified)
 
 `kernels/nvptx/bf16_ab_decode_fp32.rs`: special-register coordinates; aligned
