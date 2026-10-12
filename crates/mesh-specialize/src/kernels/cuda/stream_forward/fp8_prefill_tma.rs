@@ -44,11 +44,12 @@ const S4_SHARED: u32 = 99_392;
 const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
 const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
 
-/// `off` (default) launches shared-input projections separately; `on` pairs them.
+/// `on` (default since 2026-10-12, token-identical, +1-3% prefill) pairs
+/// shared-input projections; `off` launches them separately.
 fn parse_pair(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{PAIR_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -202,10 +203,12 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         };
         let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
-        let pair = if parse_pair(std::env::var(PAIR_ENV).ok().as_deref())? {
-            if mma == Mma::Legacy || tile != 0 || stages != 3 {
-                bail!("{PAIR_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
-            }
+        let pair_env = std::env::var(PAIR_ENV).ok();
+        let pair_supported = mma != Mma::Legacy && tile == 0 && stages == 3;
+        if pair_env.as_deref() == Some("on") && !pair_supported {
+            bail!("{PAIR_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
+        }
+        let pair = if parse_pair(pair_env.as_deref())? && pair_supported {
             let pair = module.function(PAIR_KERNEL)?;
             pair.set_max_dynamic_shared(shared)?;
             Some(pair)
@@ -303,9 +306,9 @@ mod tests {
     }
 
     #[test]
-    fn pair_defaults_off_and_rejects_junk() {
-        assert!(!super::parse_pair(None).unwrap());
-        assert!(super::parse_pair(Some("on")).unwrap());
+    fn pair_defaults_on_and_rejects_junk() {
+        assert!(super::parse_pair(None).unwrap());
+        assert!(!super::parse_pair(Some("off")).unwrap());
         assert!(super::parse_pair(Some("1")).is_err());
     }
 
