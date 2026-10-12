@@ -40,14 +40,14 @@ pub(super) fn validate(rows: usize, past: usize, capacity: usize) -> Result<()> 
     Ok(())
 }
 
-/// `MESH_SPECIALIZE_PROMPT_ATTENTION_RAW`: `on` (default) also stores the FP32 output
-/// plane; `off` passes null because no stream reader consumes `attn.o.raw`.
+/// `MESH_SPECIALIZE_PROMPT_ATTENTION_RAW`: `on` also stores the FP32 output
+/// plane; `off` (default, token-identical in w27) passes null because no stream reader consumes `attn.o.raw`.
 pub(super) const RAW_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_RAW";
 
 fn parse_raw(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("on") => Ok(true),
-        Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        None | Some("off") => Ok(false),
         Some(other) => anyhow::bail!("{RAW_ENV} must be on or off, got {other:?}"),
     }
 }
@@ -143,9 +143,9 @@ mod tests {
     }
 
     #[test]
-    fn raw_plane_defaults_on_and_rejects_junk() {
-        assert!(parse_raw(None).unwrap());
-        assert!(!parse_raw(Some("off")).unwrap());
+    fn raw_plane_defaults_off_and_rejects_junk() {
+        assert!(!parse_raw(None).unwrap());
+        assert!(parse_raw(Some("on")).unwrap());
         assert!(parse_raw(Some("1")).is_err());
     }
 }
