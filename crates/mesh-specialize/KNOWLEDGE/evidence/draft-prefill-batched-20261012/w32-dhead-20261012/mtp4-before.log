@@ -1,0 +1,7 @@
+before pg19-512 exit=0 [{"d":169.5412813103877,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+before story-128 exit=0 [{"d":124.40694338022368,"c":null,"a":null},{"d":null,"c":true,"a":0.35731414868105515},{"d":null,"c":true,"a":0.14285714285714285}]
+before wiki-2k exit=0 [{"d":173.62852030190763,"c":null,"a":null},{"d":null,"c":true,"a":0.6678700361010831},{"d":null,"c":true,"a":0.75}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w32-dhead-20261012/mtp4
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3710606, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
