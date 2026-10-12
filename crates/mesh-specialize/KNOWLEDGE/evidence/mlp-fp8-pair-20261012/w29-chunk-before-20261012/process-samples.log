@@ -1,0 +1,367 @@
+2026-10-12T06:39:04-04:00
+4 %, 429 MiB, 2917 MHz, 13801 MHz, 92.01 W, 33
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.86 W, 28
+ 06:39:04 up 4 days,  2:21,  3 users,  load average: 1.05, 0.87, 0.77
+2026-10-12T06:39:06-04:00
+0 %, 429 MiB, 982 MHz, 7001 MHz, 33.45 W, 32
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.70 W, 29
+ 06:39:06 up 4 days,  2:21,  3 users,  load average: 1.05, 0.87, 0.78
+2026-10-12T06:39:08-04:00
+0 %, 429 MiB, 435 MHz, 7001 MHz, 25.12 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.59 W, 29
+ 06:39:08 up 4 days,  2:21,  3 users,  load average: 1.05, 0.87, 0.78
+2026-10-12T06:39:10-04:00
+0 %, 429 MiB, 195 MHz, 810 MHz, 22.94 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.77 W, 28
+ 06:39:10 up 4 days,  2:21,  3 users,  load average: 1.04, 0.87, 0.78
+2026-10-12T06:39:12-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.65 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.74 W, 28
+ 06:39:12 up 4 days,  2:21,  3 users,  load average: 1.04, 0.87, 0.78
+2026-10-12T06:39:14-04:00
+0 %, 429 MiB, 202 MHz, 405 MHz, 2.39 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.42 W, 29
+ 06:39:14 up 4 days,  2:21,  3 users,  load average: 1.04, 0.87, 0.78
+2026-10-12T06:39:16-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.05 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.65 W, 28
+ 06:39:16 up 4 days,  2:21,  3 users,  load average: 1.04, 0.88, 0.78
+2026-10-12T06:39:18-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.82 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.71 W, 28
+ 06:39:18 up 4 days,  2:21,  3 users,  load average: 1.04, 0.88, 0.78
+2026-10-12T06:39:20-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.05 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 23.52 W, 29
+ 06:39:20 up 4 days,  2:21,  3 users,  load average: 1.04, 0.88, 0.78
+2026-10-12T06:39:22-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 5.26 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.93 W, 29
+ 06:39:22 up 4 days,  2:21,  3 users,  load average: 1.04, 0.88, 0.78
+2026-10-12T06:39:24-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.17 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.81 W, 28
+ 06:39:25 up 4 days,  2:21,  3 users,  load average: 1.11, 0.90, 0.79
+2026-10-12T06:39:27-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.90 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.82 W, 28
+ 06:39:27 up 4 days,  2:21,  3 users,  load average: 1.11, 0.90, 0.79
+2026-10-12T06:39:29-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.77 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.05 W, 29
+ 06:39:29 up 4 days,  2:22,  3 users,  load average: 1.11, 0.90, 0.79
+2026-10-12T06:39:31-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.72 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.91 W, 28
+ 06:39:31 up 4 days,  2:22,  3 users,  load average: 1.10, 0.90, 0.79
+2026-10-12T06:39:33-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.67 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.76 W, 28
+ 06:39:33 up 4 days,  2:22,  3 users,  load average: 1.10, 0.90, 0.79
+2026-10-12T06:39:35-04:00
+8 %, 20495 MiB, 2070 MHz, 13801 MHz, 10.11 W, 32
+0 %, 19 MiB, 210 MHz, 405 MHz, 23.72 W, 29
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:39:35 up 4 days,  2:22,  3 users,  load average: 1.10, 0.90, 0.79
+2026-10-12T06:39:37-04:00
+7 %, 20495 MiB, 2925 MHz, 13801 MHz, 78.24 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.97 W, 29
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:39:37 up 4 days,  2:22,  3 users,  load average: 1.10, 0.90, 0.79
+2026-10-12T06:39:39-04:00
+7 %, 20495 MiB, 2857 MHz, 13801 MHz, 76.66 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.73 W, 29
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:39:39 up 4 days,  2:22,  3 users,  load average: 1.10, 0.90, 0.79
+2026-10-12T06:39:41-04:00
+7 %, 20495 MiB, 2925 MHz, 13801 MHz, 76.32 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.81 W, 28
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:39:41 up 4 days,  2:22,  3 users,  load average: 1.09, 0.90, 0.79
+2026-10-12T06:39:43-04:00
+6 %, 20495 MiB, 2857 MHz, 13801 MHz, 76.67 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 25.44 W, 29
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:39:43 up 4 days,  2:22,  3 users,  load average: 1.09, 0.90, 0.79
+2026-10-12T06:39:45-04:00
+13 %, 24803 MiB, 2917 MHz, 13801 MHz, 76.71 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.04 W, 28
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 24366 MiB
+ 06:39:45 up 4 days,  2:22,  3 users,  load average: 1.08, 0.91, 0.79
+2026-10-12T06:39:47-04:00
+4 %, 25991 MiB, 2850 MHz, 13801 MHz, 431.48 W, 35
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.31 W, 28
+3659866, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 25554 MiB
+ 06:39:47 up 4 days,  2:22,  3 users,  load average: 1.08, 0.91, 0.79
+2026-10-12T06:39:49-04:00
+0 %, 429 MiB, 2542 MHz, 14001 MHz, 51.36 W, 32
+0 %, 16 MiB, 210 MHz, 405 MHz, 28.42 W, 29
+ 06:39:49 up 4 days,  2:22,  3 users,  load average: 1.08, 0.91, 0.79
+2026-10-12T06:39:51-04:00
+0 %, 429 MiB, 442 MHz, 7001 MHz, 24.86 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.85 W, 28
+ 06:39:51 up 4 days,  2:22,  3 users,  load average: 1.07, 0.91, 0.79
+2026-10-12T06:39:53-04:00
+0 %, 429 MiB, 195 MHz, 810 MHz, 8.84 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.62 W, 29
+ 06:39:54 up 4 days,  2:22,  3 users,  load average: 1.07, 0.91, 0.79
+2026-10-12T06:39:56-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.06 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.65 W, 29
+ 06:39:56 up 4 days,  2:22,  3 users,  load average: 1.07, 0.91, 0.80
+2026-10-12T06:39:58-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 3.42 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.19 W, 29
+ 06:39:58 up 4 days,  2:22,  3 users,  load average: 1.07, 0.91, 0.80
+2026-10-12T06:40:00-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.55 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.70 W, 29
+ 06:40:00 up 4 days,  2:22,  3 users,  load average: 1.06, 0.91, 0.80
+2026-10-12T06:40:02-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.61 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.62 W, 29
+ 06:40:02 up 4 days,  2:22,  3 users,  load average: 1.06, 0.91, 0.80
+2026-10-12T06:40:04-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.43 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 23.36 W, 29
+ 06:40:04 up 4 days,  2:22,  3 users,  load average: 1.06, 0.91, 0.80
+2026-10-12T06:40:06-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.93 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.17 W, 29
+ 06:40:06 up 4 days,  2:22,  3 users,  load average: 1.06, 0.91, 0.80
+2026-10-12T06:40:08-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.10 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.64 W, 29
+ 06:40:08 up 4 days,  2:22,  3 users,  load average: 1.06, 0.91, 0.80
+2026-10-12T06:40:10-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.70 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.63 W, 28
+ 06:40:10 up 4 days,  2:22,  3 users,  load average: 1.05, 0.91, 0.80
+2026-10-12T06:40:12-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 3.97 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.86 W, 29
+ 06:40:12 up 4 days,  2:22,  3 users,  load average: 1.05, 0.91, 0.80
+2026-10-12T06:40:14-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.72 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.66 W, 28
+ 06:40:14 up 4 days,  2:22,  3 users,  load average: 1.05, 0.91, 0.80
+2026-10-12T06:40:16-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.01 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.73 W, 28
+ 06:40:16 up 4 days,  2:22,  3 users,  load average: 1.05, 0.92, 0.80
+2026-10-12T06:40:18-04:00
+0 %, 935 MiB, 195 MHz, 405 MHz, 2.93 W, 31
+0 %, 19 MiB, 210 MHz, 405 MHz, 26.31 W, 29
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:40:18 up 4 days,  2:22,  3 users,  load average: 1.05, 0.92, 0.80
+2026-10-12T06:40:20-04:00
+7 %, 20495 MiB, 2857 MHz, 13801 MHz, 78.63 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 28.41 W, 29
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:40:21 up 4 days,  2:22,  3 users,  load average: 1.04, 0.92, 0.80
+2026-10-12T06:40:23-04:00
+7 %, 20495 MiB, 2925 MHz, 13801 MHz, 78.64 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.65 W, 28
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:40:23 up 4 days,  2:22,  3 users,  load average: 1.04, 0.92, 0.80
+2026-10-12T06:40:25-04:00
+7 %, 20495 MiB, 2857 MHz, 13801 MHz, 77.41 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.36 W, 29
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:40:25 up 4 days,  2:22,  3 users,  load average: 1.04, 0.92, 0.80
+2026-10-12T06:40:27-04:00
+8 %, 20495 MiB, 2865 MHz, 13801 MHz, 77.06 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.50 W, 29
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:40:27 up 4 days,  2:22,  3 users,  load average: 1.04, 0.92, 0.80
+2026-10-12T06:40:29-04:00
+7 %, 24803 MiB, 2857 MHz, 13801 MHz, 77.25 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.76 W, 28
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 24366 MiB
+ 06:40:29 up 4 days,  2:23,  3 users,  load average: 1.04, 0.92, 0.80
+2026-10-12T06:40:31-04:00
+100 %, 25991 MiB, 2737 MHz, 13801 MHz, 508.46 W, 48
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.56 W, 28
+3660237, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 25554 MiB
+ 06:40:31 up 4 days,  2:23,  3 users,  load average: 1.04, 0.92, 0.81
+2026-10-12T06:40:33-04:00
+0 %, 429 MiB, 2827 MHz, 14001 MHz, 68.15 W, 33
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.49 W, 29
+ 06:40:33 up 4 days,  2:23,  3 users,  load average: 1.04, 0.92, 0.81
+2026-10-12T06:40:35-04:00
+0 %, 429 MiB, 570 MHz, 7001 MHz, 25.17 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.82 W, 28
+ 06:40:35 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:37-04:00
+0 %, 429 MiB, 232 MHz, 810 MHz, 23.52 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.81 W, 28
+ 06:40:37 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:39-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.08 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 22.29 W, 29
+ 06:40:39 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:41-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.54 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.75 W, 29
+ 06:40:41 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:43-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.79 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.76 W, 29
+ 06:40:43 up 4 days,  2:23,  4 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:45-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.15 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.87 W, 28
+ 06:40:45 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:47-04:00
+0 %, 429 MiB, 217 MHz, 405 MHz, 2.48 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.45 W, 29
+ 06:40:47 up 4 days,  2:23,  3 users,  load average: 1.03, 0.92, 0.81
+2026-10-12T06:40:49-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.67 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.90 W, 29
+ 06:40:50 up 4 days,  2:23,  3 users,  load average: 1.27, 0.98, 0.83
+2026-10-12T06:40:52-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.66 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.86 W, 28
+ 06:40:52 up 4 days,  2:23,  3 users,  load average: 1.27, 0.98, 0.83
+2026-10-12T06:40:54-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.68 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 23.01 W, 29
+ 06:40:54 up 4 days,  2:23,  3 users,  load average: 1.27, 0.98, 0.83
+2026-10-12T06:40:56-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.62 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 22.07 W, 29
+ 06:40:56 up 4 days,  2:23,  3 users,  load average: 1.24, 0.98, 0.83
+2026-10-12T06:40:58-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.00 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.83 W, 28
+ 06:40:58 up 4 days,  2:23,  3 users,  load average: 1.24, 0.98, 0.83
+2026-10-12T06:41:00-04:00
+0 %, 429 MiB, 202 MHz, 405 MHz, 3.67 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.78 W, 28
+ 06:41:00 up 4 days,  2:23,  3 users,  load average: 1.31, 0.99, 0.83
+2026-10-12T06:41:02-04:00
+0 %, 448 MiB, 195 MHz, 405 MHz, 5.37 W, 31
+0 %, 19 MiB, 210 MHz, 405 MHz, 27.19 W, 29
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 12 MiB
+ 06:41:02 up 4 days,  2:23,  3 users,  load average: 1.31, 0.99, 0.83
+2026-10-12T06:41:04-04:00
+6 %, 20495 MiB, 2880 MHz, 13801 MHz, 78.38 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 28.60 W, 29
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:04 up 4 days,  2:23,  3 users,  load average: 1.31, 0.99, 0.83
+2026-10-12T06:41:06-04:00
+7 %, 20495 MiB, 2925 MHz, 13801 MHz, 76.87 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.02 W, 28
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:06 up 4 days,  2:23,  3 users,  load average: 1.68, 1.08, 0.86
+2026-10-12T06:41:08-04:00
+6 %, 20495 MiB, 2857 MHz, 13801 MHz, 76.43 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 23.75 W, 29
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:08 up 4 days,  2:23,  3 users,  load average: 1.68, 1.08, 0.86
+2026-10-12T06:41:10-04:00
+8 %, 20495 MiB, 2857 MHz, 13801 MHz, 77.05 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.62 W, 29
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:10 up 4 days,  2:23,  3 users,  load average: 1.87, 1.13, 0.88
+2026-10-12T06:41:12-04:00
+6 %, 25187 MiB, 2857 MHz, 13801 MHz, 77.14 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.85 W, 28
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 24750 MiB
+ 06:41:12 up 4 days,  2:23,  3 users,  load average: 1.87, 1.13, 0.88
+2026-10-12T06:41:14-04:00
+100 %, 25187 MiB, 2745 MHz, 13801 MHz, 561.84 W, 43
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.48 W, 28
+3660833, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 24750 MiB
+ 06:41:14 up 4 days,  2:23,  3 users,  load average: 1.87, 1.13, 0.88
+2026-10-12T06:41:16-04:00
+0 %, 429 MiB, 2925 MHz, 14001 MHz, 106.73 W, 34
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.78 W, 29
+ 06:41:16 up 4 days,  2:23,  3 users,  load average: 1.88, 1.14, 0.89
+2026-10-12T06:41:18-04:00
+0 %, 429 MiB, 2355 MHz, 14001 MHz, 54.17 W, 32
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.90 W, 29
+ 06:41:18 up 4 days,  2:23,  3 users,  load average: 1.88, 1.14, 0.89
+2026-10-12T06:41:20-04:00
+0 %, 429 MiB, 300 MHz, 7001 MHz, 24.71 W, 32
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.84 W, 28
+ 06:41:21 up 4 days,  2:23,  3 users,  load average: 1.81, 1.14, 0.89
+2026-10-12T06:41:23-04:00
+0 %, 429 MiB, 195 MHz, 810 MHz, 18.66 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 24.34 W, 29
+ 06:41:23 up 4 days,  2:23,  3 users,  load average: 1.81, 1.14, 0.89
+2026-10-12T06:41:25-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 7.27 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.89 W, 29
+ 06:41:25 up 4 days,  2:23,  3 users,  load average: 1.82, 1.15, 0.89
+2026-10-12T06:41:27-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.51 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.79 W, 28
+ 06:41:27 up 4 days,  2:23,  3 users,  load average: 1.82, 1.15, 0.89
+2026-10-12T06:41:29-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.88 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.89 W, 28
+ 06:41:29 up 4 days,  2:24,  3 users,  load average: 1.82, 1.15, 0.89
+2026-10-12T06:41:31-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.69 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.68 W, 29
+ 06:41:31 up 4 days,  2:24,  3 users,  load average: 1.84, 1.17, 0.90
+2026-10-12T06:41:33-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.58 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.77 W, 29
+ 06:41:33 up 4 days,  2:24,  3 users,  load average: 1.84, 1.17, 0.90
+2026-10-12T06:41:35-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.75 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.88 W, 28
+ 06:41:35 up 4 days,  2:24,  3 users,  load average: 1.85, 1.18, 0.91
+2026-10-12T06:41:37-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 2.30 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 27.40 W, 29
+ 06:41:37 up 4 days,  2:24,  3 users,  load average: 1.85, 1.18, 0.91
+2026-10-12T06:41:39-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.58 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.80 W, 28
+ 06:41:39 up 4 days,  2:24,  3 users,  load average: 1.85, 1.18, 0.91
+2026-10-12T06:41:41-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.69 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 20.73 W, 29
+ 06:41:41 up 4 days,  2:24,  3 users,  load average: 2.18, 1.26, 0.93
+2026-10-12T06:41:43-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 1.77 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 22.57 W, 29
+ 06:41:44 up 4 days,  2:24,  3 users,  load average: 2.18, 1.26, 0.93
+2026-10-12T06:41:46-04:00
+0 %, 429 MiB, 195 MHz, 405 MHz, 4.46 W, 31
+0 %, 16 MiB, 210 MHz, 405 MHz, 21.88 W, 29
+ 06:41:46 up 4 days,  2:24,  3 users,  load average: 2.57, 1.36, 0.97
+2026-10-12T06:41:48-04:00
+8 %, 20495 MiB, 2925 MHz, 13801 MHz, 78.89 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 27.55 W, 29
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:48 up 4 days,  2:24,  3 users,  load average: 2.57, 1.36, 0.97
+2026-10-12T06:41:50-04:00
+7 %, 20495 MiB, 2925 MHz, 13801 MHz, 76.49 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 21.12 W, 28
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:50 up 4 days,  2:24,  3 users,  load average: 2.44, 1.35, 0.97
+2026-10-12T06:41:52-04:00
+6 %, 20495 MiB, 2925 MHz, 13801 MHz, 75.27 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 27.67 W, 29
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:52 up 4 days,  2:24,  3 users,  load average: 2.44, 1.35, 0.97
+2026-10-12T06:41:54-04:00
+7 %, 20495 MiB, 2857 MHz, 13801 MHz, 76.62 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.89 W, 28
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:54 up 4 days,  2:24,  3 users,  load average: 2.44, 1.35, 0.97
+2026-10-12T06:41:56-04:00
+8 %, 20495 MiB, 2925 MHz, 13801 MHz, 77.08 W, 33
+0 %, 19 MiB, 210 MHz, 405 MHz, 20.71 W, 28
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 20058 MiB
+ 06:41:56 up 4 days,  2:24,  3 users,  load average: 2.33, 1.34, 0.97
+2026-10-12T06:41:58-04:00
+100 %, 25187 MiB, 2752 MHz, 13801 MHz, 593.05 W, 49
+1 %, 19 MiB, 210 MHz, 405 MHz, 21.62 W, 28
+3661275, /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask, 24750 MiB
+ 06:41:58 up 4 days,  2:24,  3 users,  load average: 2.33, 1.34, 0.97
