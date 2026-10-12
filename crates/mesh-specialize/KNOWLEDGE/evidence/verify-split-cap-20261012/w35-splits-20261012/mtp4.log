@@ -1,0 +1,13 @@
+def pg19-512 exit=0 [{"d":169.86557913882288,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+def wiki-2k exit=0 [{"d":173.55053833396474,"c":null,"a":null},{"d":null,"c":true,"a":0.6678700361010831},{"d":null,"c":true,"a":0.75}]
+def pg19-8k exit=0 [{"d":97.23671579958601,"c":null,"a":null},{"d":null,"c":true,"a":0.4426229508196721},{"d":null,"c":true,"a":1.0}]
+c340 pg19-512 exit=0 [{"d":169.49145478820728,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+c340 wiki-2k exit=0 [{"d":188.26430407043503,"c":null,"a":null},{"d":null,"c":true,"a":0.7619047619047619},{"d":null,"c":true,"a":0.75}]
+c340 pg19-8k exit=0 [{"d":97.8327166994109,"c":null,"a":null},{"d":null,"c":true,"a":0.47293447293447294},{"d":null,"c":true,"a":1.0}]
+c512 pg19-512 exit=0 [{"d":169.56039726189775,"c":null,"a":null},{"d":null,"c":true,"a":0.5874587458745875},{"d":null,"c":true,"a":0.6}]
+c512 wiki-2k exit=0 [{"d":188.21283368812388,"c":null,"a":null},{"d":null,"c":true,"a":0.7619047619047619},{"d":null,"c":true,"a":0.75}]
+c512 pg19-8k exit=0 [{"d":85.85697981271802,"c":null,"a":null},{"d":null,"c":true,"a":0.431266846361186},{"d":null,"c":true,"a":1.0}]
+T=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w35-splits-20261012/mtp4
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 3836690, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
