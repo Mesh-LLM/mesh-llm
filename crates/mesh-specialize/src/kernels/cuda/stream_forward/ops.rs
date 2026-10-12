@@ -182,6 +182,8 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
     /// `embedding_norm_bf16`: gather `ids` rows from `table`, normalize with `weight`.
     /// Decode/verify rows use the bit-identical `embedding_norm_bf16_wide` when
     /// `MESH_SPECIALIZE_DECODE_NORM` admits them (same ABI, grid and block).
+    /// `MESH_SPECIALIZE_NORM_KERNEL=v2` instead selects `embedding_norm_bf16_v2`
+    /// (same ABI and grid, 512 threads, `raw` not written) when it admits the launch.
     pub(super) fn embedding_norm(
         &self,
         [table, ids, weight]: [u64; 3],
@@ -193,15 +195,15 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .ptrs(&[table, ids, weight, out.copy, out.out, out.raw])
             .u32(to_u32(width)?)
             .f32(EPSILON);
-        self.launch(
-            self.kernels.embedding_norm_for(rows, width),
-            [to_u32(rows)?, 1, 1],
-            [256, 1, 1],
-            args,
-        )
+        let (function, threads) =
+            self.kernels
+                .embedding_norm_launch(rows, width, &[table, weight, out.copy, out.out]);
+        self.launch(function, [to_u32(rows)?, 1, 1], [threads, 1, 1], args)
     }
 
-    /// `residual_norm_bf16`: outputs `[sum, normalized, raw]`.
+    /// `residual_norm_bf16`: outputs `[sum, normalized, raw]`. Under
+    /// `MESH_SPECIALIZE_NORM_KERNEL=v2`, `residual_norm_bf16_v2` (same ABI and grid,
+    /// 512 threads, `raw` not written) when it admits the launch.
     pub(super) fn residual_norm(
         &self,
         [residual, branch, weight]: [u64; 3],
@@ -214,12 +216,11 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             .ptrs(&outputs)
             .u32(to_u32(width)?)
             .f32(EPSILON);
-        self.launch(
-            &self.kernels.residual_norm,
-            [to_u32(rows)?, 1, 1],
-            [256, 1, 1],
-            args,
-        )
+        let [sum, normalized, _raw] = outputs;
+        let (function, threads) = self
+            .kernels
+            .residual_norm_launch(width, &[residual, branch, weight, sum, normalized]);
+        self.launch(function, [to_u32(rows)?, 1, 1], [threads, 1, 1], args)
     }
 
     pub(super) fn residual_add(

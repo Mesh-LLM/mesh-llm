@@ -69,6 +69,7 @@ mod nvfp4_a4_linear_add_tma128;
 mod nvfp4_a4_swiglu;
 mod nvfp4_a4_swiglu_tma;
 mod nvfp4_a4_small;
+mod norm_v2;
 mod nvfp4_gemm;
 mod ordinary_mma;
 mod register_budget;

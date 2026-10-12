@@ -46,6 +46,7 @@ mod head_schedule;
 mod kv_fp8;
 mod layers;
 mod max_rows;
+mod norm_kernel;
 mod nvfp4_a4_tile;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_prefill_schedule;
@@ -406,6 +407,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "env": decode_norm::ENV,
             "kernel": decode_norm::KERNEL,
         });
+        report["norm_kernel"] = norm_kernel::report(self.kernels.norm_kernel_schedule);
         report["gdn_gated_norm_prefill"] = json!({
             "schedule": self.kernels.gated_norm_prefill_schedule.name(),
             "decode_gated_rmsnorm": self.kernels.gated_norm_prefill_schedule.decode_enabled(),

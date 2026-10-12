@@ -22,6 +22,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) embedding_norm: Function<'m, 'ctx>,
     embedding_norm_wide: Option<Function<'m, 'ctx>>,
     pub(super) decode_norm_schedule: super::decode_norm::Schedule,
+    pub(super) norm_kernel_schedule: super::norm_kernel::Schedule,
+    norm_v2: Option<super::norm_kernel::Kernels<Function<'m, 'ctx>>>,
     pub(super) residual_norm: Function<'m, 'ctx>,
     pub(super) residual_add: Function<'m, 'ctx>,
     pub(super) fp8_quantize: Function<'m, 'ctx>,
@@ -242,6 +244,41 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .as_ref()
             .filter(|_| self.decode_norm_schedule.admits(rows, width))
             .unwrap_or(&self.embedding_norm)
+    }
+
+    /// `(kernel, block threads)` for an embedding-norm launch: `embedding_norm_bf16_v2`
+    /// when `MESH_SPECIALIZE_NORM_KERNEL=v2` admits the width and BF16 pointers,
+    /// otherwise the legacy/wide choice of `embedding_norm_for` at 256 threads.
+    pub(super) fn embedding_norm_launch(
+        &self,
+        rows: usize,
+        width: usize,
+        pointers: &[u64],
+    ) -> (&Function<'m, 'ctx>, u32) {
+        match self
+            .norm_v2
+            .as_ref()
+            .filter(|_| self.norm_kernel_schedule.admits(width, pointers))
+        {
+            Some(v2) => (&v2.embedding, super::norm_kernel::THREADS),
+            None => (self.embedding_norm_for(rows, width), 256),
+        }
+    }
+
+    /// `(kernel, block threads)` for a residual-norm launch; see `embedding_norm_launch`.
+    pub(super) fn residual_norm_launch(
+        &self,
+        width: usize,
+        pointers: &[u64],
+    ) -> (&Function<'m, 'ctx>, u32) {
+        match self
+            .norm_v2
+            .as_ref()
+            .filter(|_| self.norm_kernel_schedule.admits(width, pointers))
+        {
+            Some(v2) => (&v2.residual, super::norm_kernel::THREADS),
+            None => (&self.residual_norm, 256),
+        }
     }
 
     pub(super) fn gdn_fusion_schedule(&self) -> gdn_fusion_schedule::Schedule {
@@ -481,6 +518,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let (gated_norm_prefill_schedule, gated_norm_prefill) =
             super::gated_norm_prefill::resolve(get)?;
         let (decode_norm_schedule, embedding_norm_wide) = super::decode_norm::resolve(get)?;
+        let (norm_kernel_schedule, norm_v2) = super::norm_kernel::resolve(get)?;
         let fp8_prefill_profile = crate::kernels::fp8_profile::current()?;
         let fp8_prefill_schedule = fp8_prefill_schedule::current()?;
         let fp8_a8_prefill = fp8_prefill_schedule
@@ -535,6 +573,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             embedding_norm: get("embedding_norm_bf16")?,
             embedding_norm_wide,
             decode_norm_schedule,
+            norm_kernel_schedule,
+            norm_v2,
             residual_norm: get("residual_norm_bf16")?,
             residual_add: get("residual_add_bf16")?,
             fp8_quantize: get("fp8_quantize_bf16")?,
