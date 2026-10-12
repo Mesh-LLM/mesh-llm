@@ -524,8 +524,14 @@ pub(super) fn mlp(
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }
     let shared_fp8 = e.prepare_projection_input(&w.gate, s.post_x, &m.gate, rows)?;
-    e.projection_with_input(&w.gate, s.post_x, &m.gate, rows, shared_fp8)?;
-    e.projection_with_input(&w.up, s.post_x, &m.up, rows, shared_fp8)?;
+    let pair = [(&w.gate, &m.gate), (&w.up, &m.up)];
+    if !e.verify_fp8_pair(pair, s.post_x, rows)?
+        && !e.fp8_prefill_pair(pair, s.post_x, rows, shared_fp8)?
+        && !e.fp8_a16_pair(pair, s.post_x, rows)?
+    {
+        e.projection_with_input(&w.gate, s.post_x, &m.gate, rows, shared_fp8)?;
+        e.projection_with_input(&w.up, s.post_x, &m.up, rows, shared_fp8)?;
+    }
     e.silu_product(
         m.gate.values,
         m.up.values,
