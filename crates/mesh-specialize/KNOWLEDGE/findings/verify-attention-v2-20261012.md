@@ -1,7 +1,17 @@
 # Verify attention v2: lane-parallel keys, double-buffered staging
 
-Status: Opt-in, unmeasured. `MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL=v2` (default `v1`). Not compiled, not run on a GPU.
-Revision: working tree on top of 518bb7505 (verify-split-cap finding). No device/toolchain evidence yet.
+Status: Default since 5a5469e89 (`MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL=v1` restores v1). Kernel added in 968b0fefc; ptxas 416-byte stack frame, 0 spill.
+Evidence: `KNOWLEDGE/evidence/verify-attention-v2-20261012/` (w36 MTP4 A/B, score-w37 quality).
+
+## Measured (RTX 5090, MTP4 OUT=256, device pool on)
+
+| Prompt | v1 tok/s | v2 tok/s | v1 acc | v2 acc | md5 v1 / v2 |
+|---|---|---|---|---|---|
+| pg19-512 | 169.82 | 180.91 (+6.5%) | 0.587 | 0.602 | 8c845ed3 / 8c845ed3 |
+| wiki-2k | 173.57 | 192.01 (+10.6%) | 0.668 | 0.663 | 4d9b66d0 / 4b6b19b4 |
+| pg19-8k | 97.25 | 133.26 (+37%) | 0.443 | 0.431 | 0c45fc34 / 343ccf2b |
+
+chain_equal true in every arm. Quality (score-w37, verify mode, BF16 KV, ctx512): NLL vs NInfer -0.00412, determinism True, verdict PASS. Rule: long-context verify attention was per-CTA latency bound (scalar per-key softmax, 16-key barrier pairs); lane-parallel keys fix it without more splits.
 
 Motivation: [verify-split-cap-20261012.md](verify-split-cap-20261012.md). `attention_split_fine_bf16` costs ~92 us at 2K and ~300 us at 8K per launch against ~19 us of ideal bandwidth at 8K. More splits did not help, so the cost is per-CTA latency: per-key dot, then 5-step shuffle reduce, then scalar online-softmax update, plus a barrier pair every 16 keys.
 
