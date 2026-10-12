@@ -38,6 +38,18 @@ const TILE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE";
 const SPLITK_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_SPLITK";
 const SPLITK_SHARED: u32 = 99_392;
 const RAW_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_RAW";
+const STAGES_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_STAGES";
+const S4_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s4";
+const S4_SHARED: u32 = 99_392;
+
+/// `3` (default) keeps three TMA stages; `4` deepens the mxf8 `t64r128` pipeline.
+fn parse_stages(value: Option<&str>) -> Result<u32> {
+    match value {
+        None | Some("3") => Ok(3),
+        Some("4") => Ok(4),
+        Some(other) => bail!("{STAGES_ENV} must be 3 or 4, got {other:?}"),
+    }
+}
 
 /// `off` (default) skips the FP32 plane (no default-path reader); `on` keeps it.
 fn parse_raw(value: Option<&str>) -> Result<bool> {
@@ -166,7 +178,16 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
                 TILES[tile].0
             );
         }
-        let function = module.function(mma.kernel(name))?;
+        let stages = parse_stages(std::env::var(STAGES_ENV).ok().as_deref())?;
+        if stages == 4 && (mma == Mma::Legacy || tile != 0) {
+            bail!("{STAGES_ENV}=4 needs the mxf8f6f4 MMA and the t64r128 tile");
+        }
+        let (name, shared) = if stages == 4 {
+            (S4_KERNEL, S4_SHARED)
+        } else {
+            (mma.kernel(name), shared)
+        };
+        let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {
@@ -250,6 +271,13 @@ impl<'ctx> Fp8Tma<'_, 'ctx> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stages_default_three_and_reject_junk() {
+        assert_eq!(parse_stages(None).unwrap(), 3);
+        assert_eq!(parse_stages(Some("4")).unwrap(), 4);
+        assert!(parse_stages(Some("5")).is_err());
+    }
+
     #[test]
     fn raw_plane_defaults_off_and_rejects_junk() {
         assert!(!super::parse_raw(None).unwrap());

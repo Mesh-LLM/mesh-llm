@@ -15,18 +15,20 @@ use crate::nvfp4_a4_swiglu_tma::ptx;
 #[path = "fp8_a8_prefill/epilogue.rs"]
 mod epilogue;
 
-const STAGES: u32 = 3;
 /// 64 tokens x 128 K bytes.
 const STAGE_A: u32 = 64 * 128;
 /// Activation box plus 128 weight rows x 128 K bytes.
 const STAGE_BYTES: u32 = STAGE_A + 128 * 128;
-const BARRIER_BASE: u32 = STAGES * STAGE_BYTES;
 
-/// Dynamic shared bytes: 1,024 of base-alignment slack, three 24,576-byte stages
-/// (73,728) and six 8-byte mbarriers rounded to 64. The 64 x 136 BF16 epilogue tile
-/// (17,408) aliases stage 0 after the last MMA read.
-pub const SHARED_BYTES: u32 = 1024 + BARRIER_BASE + 64;
-const _: () = assert!(SHARED_BYTES == 74_816 && 64 * 136 * 2 <= BARRIER_BASE);
+/// Dynamic shared bytes for `stages` pipeline stages: 1,024 of base-alignment slack, the
+/// 24,576-byte stages and `2 * stages` 8-byte mbarriers rounded to 64. The 64 x 136 BF16
+/// epilogue tile (17,408) aliases stage 0 after the last MMA read.
+pub const fn shared_bytes(stages: u32) -> u32 {
+    1024 + stages * STAGE_BYTES + 64
+}
+pub const SHARED_BYTES: u32 = shared_bytes(3);
+const _: () = assert!(SHARED_BYTES == 74_816 && shared_bytes(4) == 99_392);
+const _: () = assert!(64 * 136 * 2 <= 3 * STAGE_BYTES);
 
 #[derive(Clone, Copy)]
 struct Maps {
@@ -43,13 +45,13 @@ struct Work {
 }
 
 #[inline(always)]
-fn full(base: u32, stage: u32) -> u32 {
-    base + BARRIER_BASE + 8 * stage
+fn full<const STAGES: u32>(base: u32, stage: u32) -> u32 {
+    base + STAGES * STAGE_BYTES + 8 * stage
 }
 
 #[inline(always)]
-fn empty(base: u32, stage: u32) -> u32 {
-    base + BARRIER_BASE + 8 * (STAGES + stage)
+fn empty<const STAGES: u32>(base: u32, stage: u32) -> u32 {
+    base + STAGES * STAGE_BYTES + 8 * (STAGES + stage)
 }
 
 /// Issues K128 tile `k_tile`: one 64-token activation box and one 128-row weight box.
@@ -58,8 +60,8 @@ fn empty(base: u32, stage: u32) -> u32 {
 /// Thread 0 only, after barrier init, and (for `k_tile >= STAGES`) after the empty
 /// barrier of tile `k_tile - STAGES` completed; maps encoded per the entry contract.
 #[inline(always)]
-unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
-    let barrier = full(work.base, k_tile % STAGES);
+unsafe fn issue<const STAGES: u32>(maps: Maps, work: Work, k_tile: u32) {
+    let barrier = full::<STAGES>(work.base, k_tile % STAGES);
     // The full box bytes count toward the transaction even where OOB rows are zero filled.
     ptx::expect_tx(barrier, STAGE_BYTES);
     let stage = work.base + (k_tile % STAGES) * STAGE_BYTES;
@@ -79,7 +81,7 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
 /// Called uniformly by all 256 threads after barrier initialization; thread 0 also
 /// issues the tiles. The entry contract covers `maps` and the epilogue pointers.
 #[inline(always)]
-unsafe fn consume<const MXF8: bool>(
+unsafe fn consume<const MXF8: bool, const STAGES: u32>(
     maps: Maps, work: Work, output: &epilogue::Output, thread: u32,
 ) {
     let lane = thread & 31;
@@ -89,14 +91,14 @@ unsafe fn consume<const MXF8: bool>(
     if thread == 0 {
         for k_tile in 0..STAGES.min(tiles) {
             // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
-            unsafe { issue(maps, work, k_tile) };
+            unsafe { issue::<STAGES>(maps, work, k_tile) };
         }
     }
     ptx::sync_warp();
     let mut accumulators = [[0.0_f32; 4]; 8];
     for k_tile in 0..tiles {
         let stage = k_tile % STAGES;
-        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        ptx::wait_barrier(full::<STAGES>(work.base, stage), (k_tile / STAGES) & 1);
         let activation = work.base + stage * STAGE_BYTES;
         let weight = activation + STAGE_A;
         let f0 = fragments.load(activation, weight, 0);
@@ -128,14 +130,14 @@ unsafe fn consume<const MXF8: bool>(
         // Release only after every lane of this warp has finished its shared reads.
         ptx::sync_warp();
         if lane == 0 {
-            ptx::arrive(empty(work.base, stage));
+            ptx::arrive(empty::<STAGES>(work.base, stage));
         }
         // Thread 0 refills the stage once all eight warps released it (no register
         // room for a producer warp); the warp sync reconverges warp 0.
         if thread == 0 && k_tile + STAGES < tiles {
-            ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
+            ptx::wait_barrier(empty::<STAGES>(work.base, stage), (k_tile / STAGES) & 1);
             // SAFETY: The empty wait retired every reader of tile `k_tile`.
-            unsafe { issue(maps, work, k_tile + STAGES) };
+            unsafe { issue::<STAGES>(maps, work, k_tile + STAGES) };
         }
         ptx::sync_warp();
     }
@@ -162,7 +164,7 @@ unsafe fn consume<const MXF8: bool>(
 }
 
 macro_rules! tma_entry {
-    ($(#[$doc:meta])* $name:ident, $mxf8:literal) => {
+    ($(#[$doc:meta])* $name:ident, $mxf8:literal, $stages:literal) => {
         $(#[$doc])*
         #[unsafe(no_mangle)]
         pub unsafe extern "ptx-kernel" fn $name(
@@ -191,9 +193,9 @@ macro_rules! tma_entry {
             let row_begin = (block / token_tiles) * 128;
             let base = (ptx::shared_base() + 1023) & !1023;
             if thread == 0 {
-                for stage in 0..STAGES {
-                    ptx::init_barrier(full(base, stage), 1);
-                    ptx::init_barrier(empty(base, stage), 8);
+                for stage in 0..$stages {
+                    ptx::init_barrier(full::<$stages>(base, stage), 1);
+                    ptx::init_barrier(empty::<$stages>(base, stage), 8);
                 }
                 ptx::fence_barrier_init();
             }
@@ -216,7 +218,7 @@ macro_rules! tma_entry {
             let maps = Maps { a: map_a, w: map_w };
             let work = Work { base, token_begin, row_begin, k };
             // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
-            unsafe { consume::<$mxf8>(maps, work, &output, thread) };
+            unsafe { consume::<$mxf8, $stages>(maps, work, &output, thread) };
         }
     };
 }
@@ -238,7 +240,7 @@ tma_entry!(
     /// none): `map_a` is `[k, m]` with row stride k bytes and box `[128, 64]`; `map_w` is
     /// `[k, n]` with row stride k bytes and box `[128, 128]`. Device address arithmetic
     /// must fit usize.
-    fp8_a8_prefill_tma, false
+    fp8_a8_prefill_tma, false, 3
 );
 tma_entry!(
     /// `fp8_a8_prefill_tma` with the block-scaled `kind::mxf8f6f4` MMA at unit UE8M0 scales
@@ -248,5 +250,14 @@ tma_entry!(
     /// # Safety
     /// As `fp8_a8_prefill_tma` (same arguments, grid, block, maps and 74,816 dynamic
     /// shared bytes); the device must support `kind::mxf8f6f4` (SM120a).
-    fp8_a8_prefill_tma_mxf8, true
+    fp8_a8_prefill_tma_mxf8, true, 3
+);
+tma_entry!(
+    /// `fp8_a8_prefill_tma_mxf8` with four TMA stages (opt-in
+    /// `MESH_SPECIALIZE_FP8_PREFILL_STAGES=4`): identical tile, fragments, K order, MMA and
+    /// epilogue, so outputs are bit-identical; only the prefetch depth changes.
+    ///
+    /// # Safety
+    /// As `fp8_a8_prefill_tma_mxf8` except dynamic shared is `shared_bytes(4)` (99,392).
+    fp8_a8_prefill_tma_mxf8_s4, true, 4
 );
