@@ -13,6 +13,7 @@
 //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
 //! not bit-identical to `baseline`.
 
+mod fp8_pair;
 mod round_control;
 
 use super::super::{
@@ -312,6 +313,9 @@ pub(super) struct Verify<'m, 'ctx> {
     fallback: Cell<usize>,
     /// Device-side round decision (`MESH_SPECIALIZE_MTP_DEVICE_ROUND`), created on demand.
     round: RefCell<Option<round_control::RoundControl<'m, 'ctx>>>,
+    /// Paired two-matrix FP8 entry (`MESH_SPECIALIZE_VERIFY_FP8_PAIR=on`, ninfer only).
+    pair: Option<Function<'m, 'ctx>>,
+    paired: Cell<usize>,
 }
 
 impl<'m, 'ctx> Verify<'m, 'ctx> {
@@ -334,12 +338,19 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
         } else {
             None
         };
+        let pair = if schedule.is_ninfer() {
+            fp8_pair::resolve(module)?
+        } else {
+            None
+        };
         Ok(Self {
             schedule,
             handles,
             selected: Default::default(),
             fallback: Cell::new(0),
             round: RefCell::new(None),
+            pair,
+            paired: Cell::new(0),
         })
     }
 
@@ -389,6 +400,12 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
                 })
                 .collect::<serde_json::Map<_, _>>(),
             "fallback_in_range": self.fallback.get(),
+            "fp8_pair": {
+                "env": fp8_pair::ENV,
+                "kernel": fp8_pair::KERNEL,
+                "resolved": self.pair.is_some(),
+                "launches": self.paired.get(),
+            },
             "device_round": {
                 "env": device_round::ENV,
                 "mode": device_round::current().map_or("invalid", device_round::Mode::name),

@@ -137,7 +137,15 @@ struct Operands {
 
 #[inline(always)]
 unsafe fn run<const W: u32, const S: u32>(o: &Operands, shared: u32) {
-    let (thread, block) = ptx::coordinates();
+    let (_, block) = ptx::coordinates();
+    // SAFETY: Forward the caller's contract with the launch block index.
+    unsafe { run_block::<W, S>(o, shared, block) };
+}
+
+/// `run` for an explicit 16-row block index of `o`.
+#[inline(always)]
+unsafe fn run_block<const W: u32, const S: u32>(o: &Operands, shared: u32, block: u32) {
+    let (thread, _) = ptx::coordinates();
     let warp = Warp::new(thread, shared, o.tokens);
     let tile = Tile {
         w: &warp,
@@ -250,4 +258,50 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w8s2(
     };
     // SAFETY: Forward the entry contract.
     unsafe { run::<8, 2>(&operands, extra_ptx::fp8_w8s2_tile()) };
+}
+
+/// Two `fp8_a16_small_t_w16s1` projections of one input in a single launch (NInfer projects
+/// a layer input once; our weights are separate ranges). Blocks below `n0 / 16` compute
+/// matrix 0, the rest compute matrix 1. Per-row arithmetic is unchanged.
+///
+/// # Safety
+/// Launch `grid = [(n0 + n1) / 16, 1, 1]`, `block = [512, 1, 1]`; each matrix satisfies the
+/// `fp8_a16_small_t_w16s1` contract with the shared `input`, `k`, and `tokens`, and all four
+/// outputs are pairwise disjoint.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1_pair(
+    input: *const u16,
+    weight0: *const u8,
+    scale0: *const u16,
+    out0: *mut u16,
+    unrounded0: *mut f32,
+    n0: u32,
+    weight1: *const u8,
+    scale1: *const u16,
+    out1: *mut u16,
+    unrounded1: *mut f32,
+    n1: u32,
+    k: u32,
+    tokens: u32,
+) {
+    let (_, block) = ptx::coordinates();
+    let split = n0 / ROWS;
+    let (weight, scales, out, unrounded, n, local) = if block < split {
+        (weight0, scale0, out0, unrounded0, n0, block)
+    } else {
+        (weight1, scale1, out1, unrounded1, n1, block - split)
+    };
+    let operands = Operands {
+        input: input as u64,
+        weight: weight as u64,
+        scales: scales as u64,
+        out: out as u64,
+        unrounded: unrounded as u64,
+        n,
+        k,
+        tokens,
+    };
+    // SAFETY: Forward the entry contract for the selected matrix and its local block.
+    unsafe { run_block::<16, 1>(&operands, extra_ptx::fp8_w16s1_tile(), local) };
 }

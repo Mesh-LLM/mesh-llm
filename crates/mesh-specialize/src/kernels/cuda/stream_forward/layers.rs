@@ -117,8 +117,10 @@ pub(super) fn gdn(
             None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
         };
         let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
-        e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
-        e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+        if !e.verify_fp8_pair([(&w.qkv, &g.qkv), (&w.z, &g.z)], g.norm.out, rows)? {
+            e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
+            e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+        }
     }
     let ninfer_gating = !fused_gating
         && w.f32_params
@@ -337,8 +339,10 @@ pub(super) fn attention(
     // Without input reuse the fused codes live in Q's own slots, so K and V quantize theirs.
     let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
     e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
-    e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
-    e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;
+    if !e.verify_fp8_pair([(&w.k, &a.k), (&w.v, &a.v)], a.norm.out, rows)? {
+        e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
+        e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;
+    }
     for (input, weight, outputs, heads, with_gate) in [
         (a.q.values, w.q_norm, a.q_prepared, qh, 1),
         (a.k.values, w.k_norm, a.k_prepared, kvh, 0),
