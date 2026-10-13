@@ -45,7 +45,7 @@ pub(super) fn pair_enabled() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
-/// `MESH_SPECIALIZE_FP8_ADD_DECODE=dynamic|static` (default `dynamic`): under the fused
+/// `MESH_SPECIALIZE_FP8_ADD_DECODE=dynamic|static` (default `static`): under the fused
 /// residual schedule, `static` launches a compile-time-K `fp8_a16_linear_add_decode`
 /// entry (rolled two-phase loop, all loads issued before the FMAs; bit-identical) when
 /// K has an entry and `n % 16 == 0`. Every other shape keeps the dynamic kernel.
@@ -85,8 +85,8 @@ const _: () = {
 
 fn parse_add_decode(value: Option<&str>) -> Result<AddDecode> {
     match value {
-        None | Some("dynamic") => Ok(AddDecode::Dynamic),
-        Some("static") => Ok(AddDecode::Static),
+        Some("dynamic") => Ok(AddDecode::Dynamic),
+        None | Some("static") => Ok(AddDecode::Static),
         Some(other) => bail!("{ADD_DECODE_ENV} must be dynamic or static, got {other:?}"),
     }
 }
@@ -315,9 +315,9 @@ mod tests {
     }
 
     #[test]
-    fn add_decode_defaults_dynamic_and_rejects_junk() {
+    fn add_decode_defaults_static_and_rejects_junk() {
         use super::{AddDecode, parse_add_decode};
-        assert_eq!(parse_add_decode(None).unwrap(), AddDecode::Dynamic);
+        assert_eq!(parse_add_decode(None).unwrap(), AddDecode::Static);
         for mode in [AddDecode::Dynamic, AddDecode::Static] {
             assert_eq!(parse_add_decode(Some(mode.name())).unwrap(), mode);
         }
