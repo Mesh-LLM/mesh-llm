@@ -431,6 +431,44 @@ pub(super) fn run_prompt<'a>(
     Ok(output)
 }
 
+/// The K/V append `run_prompt` issues before attention, without the attention: rows
+/// `past..past + rows` of the cache take `k` (prepared) and `v` (raw).
+pub(super) fn append_kv(
+    context: &Context,
+    module: &Module<'_>,
+    k: &Buffer<'_>,
+    v: &Buffer<'_>,
+    state: &mut ResidentState<'_>,
+    state_prefix: &str,
+    shape: &Shape,
+) -> Result<()> {
+    ensure!(
+        k.belongs_to(context)
+            && v.belongs_to(context)
+            && state.belongs_to(context)
+            && module.belongs_to(context),
+        "KV append inputs, state, and PTX module must belong to the same CUDA context"
+    );
+    let extents = validate_shape(shape)?;
+    ensure!(
+        k.len() == extents.key_value_input_bytes && v.len() == extents.key_value_input_bytes,
+        "KV append K/V buffer lengths do not match the requested chunk shape"
+    );
+    let key_state = state.pointer(&format!("{state_prefix}.attention.k"), extents.cache_bytes)?;
+    let value_state = state.pointer(&format!("{state_prefix}.attention.v"), extents.cache_bytes)?;
+    let append = module.function("attention_kv_append")?;
+    let append_launch = AppendLaunch {
+        pointers: [k.pointer(), v.pointer(), key_state, value_state],
+        dimensions: extents.append_dimensions,
+        grid: extents.append_grid,
+    };
+    if let Err(error) = launch_append(&append, append_launch) {
+        return Err(synchronize_after_failed_launch(context, "KV append", error));
+    }
+    context.synchronize_unless_pooled()?;
+    Ok(())
+}
+
 fn checked_product(left: usize, right: usize, label: &str) -> Result<usize> {
     left.checked_mul(right)
         .ok_or_else(|| anyhow!("{label} extent overflows usize"))

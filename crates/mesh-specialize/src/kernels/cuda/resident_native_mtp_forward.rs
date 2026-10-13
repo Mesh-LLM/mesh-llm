@@ -294,4 +294,19 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         let hidden = normalized_target_hidden;
         execution::forward_hidden_wide(self, ctx, module, tokens, hidden, session)
     }
+
+    /// KV-only prefill of `1..=MAX_WIDE_ROWS` rows whose hidden output would be
+    /// discarded: runs the wide stem, the K/V projections, key norm + RoPE and the
+    /// K/V append only, leaving the same cache rows and cursor as
+    /// `forward_hidden_wide` over the same input. Returns the new `past`.
+    pub(super) fn forward_kv_wide(
+        &self,
+        ctx: &Context,
+        module: &Module<'_>,
+        tokens: &[u32],
+        target_hidden: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'_>,
+    ) -> Result<usize> {
+        execution::forward_kv_wide(self, ctx, module, tokens, target_hidden, session)
+    }
 }

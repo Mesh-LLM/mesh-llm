@@ -2,7 +2,8 @@
 // Derived from NInfer contributors' Q8 sliced-K implementation at
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d, src/ops/linear/q8/.
 // Modification notice: Rust NVPTX identity-row resident projections for MTP;
-// fixed T1/T5 entry points retain the shape-selected split counts and scale access.
+// fixed T1/T5 entry points retain the shape-selected split counts and scale access;
+// 1024-row K/V slice entries reuse the QKV schedule.
 #[path = "native_mtp_q8_projection/instructions.rs"]
 mod instructions;
 #[path = "native_mtp_q8_projection/staging.rs"]
@@ -216,3 +217,8 @@ projection_entry!(native_mtp_q8_projection_attention_output_c4, 5_120, 6_144, 8,
 projection_entry!(native_mtp_q8_projection_attention_output_c8, 5_120, 6_144, 8, true);
 projection_entry!(native_mtp_q8_projection_mlp_down_c4, 5_120, 17_408, 8, false);
 projection_entry!(native_mtp_q8_projection_mlp_down_c8, 5_120, 17_408, 8, true);
+// K-only and V-only slices of the QKV parent for KV-only draft prefill. Same warps and scale
+// staging as the QKV entries above; `ROWS` sets only the output stride, so with codes and
+// scales offset to the slice's first parent row each output row reduces exactly as its QKV row.
+projection_entry!(native_mtp_q8_projection_kv_c4, 1_024, 5_120, 8, false);
+projection_entry!(native_mtp_q8_projection_kv_c8, 1_024, 5_120, 4, true);

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // NInfer contributors, pin e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d.
-// Modified: parent-bound Rust driver launch for identity-row Q8 MTP projections.
-use super::super::{driver::Buffer, resident_native_mtp::NativeMtpQ8Binding};
+// Modified: parent-bound Rust driver launch for identity-row Q8 MTP projections and
+// K/V row slices of the QKV parent.
+use super::super::{
+    driver::{Buffer, Context, Module},
+    resident_native_mtp::NativeMtpQ8Binding,
+};
 use super::{
     DeviceProjectionRequest, OutputInitialization, ProjectionKind, ResidentProjectionRequest,
+    SliceKind, SliceProjectionRequest,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::c_void;
@@ -209,21 +214,77 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     let [rows, k] = request.kind.dimensions();
     let binding = request.resident.q8(request.carrier_view)?;
     validate_parent(&binding, request.kind)?;
-    let input_bytes = request
-        .tokens
-        .checked_mul(k)
-        .and_then(|count| count.checked_mul(2))
-        .context("Q8 projection input extent overflow")?;
+    let [codes, scales] = parent_planes(&binding)?;
+    launch_device(DeviceLaunch {
+        context: request.context,
+        module: request.module,
+        input: request.input,
+        tokens: request.tokens,
+        k,
+        rows,
+        codes,
+        scales,
+        entry: request
+            .kind
+            .entry(schedule_tokens)
+            .context("Q8 projection schedule is unsupported")?,
+        warps: request
+            .kind
+            .split_warps(schedule_tokens)
+            .context("Q8 projection split count is unsupported")?,
+        grid: [u32::try_from(request.kind.parent_rows() / 16)?, windows, 1],
+    })
+}
+
+/// The K or V rows of the QKV parent alone, with the QKV device schedule.
+pub(in crate::kernels::cuda) fn project_slice_device<'a, 'ctx>(
+    request: SliceProjectionRequest<'a, 'ctx>,
+) -> Result<Buffer<'a>> {
     ensure!(
-        request.input.belongs_to(request.context) && request.input.len() == input_bytes,
-        "Q8 projection device input context or extent mismatch"
+        request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
+        "Q8 slice projection owners belong to a different CUDA context"
     );
-    let output_bytes = request
-        .tokens
-        .checked_mul(rows)
-        .and_then(|count| count.checked_mul(2))
-        .context("Q8 projection output extent overflow")?;
-    let output = Buffer::new(request.context, output_bytes)?;
+    let (schedule_tokens, windows) = device_schedule(request.tokens)?;
+    let parent = SliceKind::PARENT;
+    let carrier = request.kind.carrier(request.resident.views());
+    parent.validate_carrier(request.resident, carrier)?;
+    let first = request.kind.first_row();
+    ensure!(
+        first + SliceKind::ROWS <= parent.parent_rows()
+            && carrier
+                .source_rows
+                .iter()
+                .copied()
+                .eq(first..first + SliceKind::ROWS),
+        "Q8 slice carrier rows differ from the physical QKV slice"
+    );
+    let binding = request.resident.q8(carrier)?;
+    validate_parent(&binding, parent)?;
+    let [codes, scales] = parent_planes(&binding)?;
+    let [code_offset, scale_offset] = request.kind.plane_offsets();
+    launch_device(DeviceLaunch {
+        context: request.context,
+        module: request.module,
+        input: request.input,
+        tokens: request.tokens,
+        k: parent.physical_k(),
+        rows: SliceKind::ROWS,
+        codes: codes
+            .checked_add(u64::try_from(code_offset)?)
+            .context("Q8 slice code pointer overflow")?,
+        scales: scales
+            .checked_add(u64::try_from(scale_offset)?)
+            .context("Q8 slice scale pointer overflow")?,
+        entry: SliceKind::entry(schedule_tokens)
+            .context("Q8 slice projection schedule is unsupported")?,
+        warps: SliceKind::split_warps(schedule_tokens)
+            .context("Q8 slice projection split count is unsupported")?,
+        grid: [u32::try_from(SliceKind::ROWS / 16)?, windows, 1],
+    })
+}
+
+/// Code and scale plane pointers of a binding, checked against its physical parent.
+fn parent_planes(binding: &NativeMtpQ8Binding<'_, '_>) -> Result<[u64; 2]> {
     let codes = binding.codes_pointer()?;
     let scales = binding.scale_bits_pointer()?;
     let parent_pointer = binding.parent().pointer()?;
@@ -238,30 +299,68 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
                     .context("Q8 scale parent pointer overflow")?,
         "Q8 projection planes do not refer to the checked physical parent"
     );
+    Ok([codes, scales])
+}
+
+/// One admitted device-input launch: `rows` output rows of `k` from the code and
+/// scale pointers (the first row the entry reads), over `tokens` input rows.
+struct DeviceLaunch<'a, 'm, 'ctx> {
+    context: &'a Context,
+    module: &'m Module<'ctx>,
+    input: &'m Buffer<'ctx>,
+    tokens: usize,
+    k: usize,
+    rows: usize,
+    codes: u64,
+    scales: u64,
+    entry: &'static str,
+    warps: usize,
+    grid: [u32; 3],
+}
+
+fn launch_device<'a>(plan: DeviceLaunch<'a, '_, '_>) -> Result<Buffer<'a>> {
+    let input_bytes = plan
+        .tokens
+        .checked_mul(plan.k)
+        .and_then(|count| count.checked_mul(2))
+        .context("Q8 projection input extent overflow")?;
     ensure!(
-        [codes, scales, request.input.pointer(), output.pointer()]
-            .iter()
-            .all(|pointer| pointer % 16 == 0),
+        plan.input.belongs_to(plan.context) && plan.input.len() == input_bytes,
+        "Q8 projection device input context or extent mismatch"
+    );
+    let output_bytes = plan
+        .tokens
+        .checked_mul(plan.rows)
+        .and_then(|count| count.checked_mul(2))
+        .context("Q8 projection output extent overflow")?;
+    let output = Buffer::new(plan.context, output_bytes)?;
+    ensure!(
+        [
+            plan.codes,
+            plan.scales,
+            plan.input.pointer(),
+            output.pointer()
+        ]
+        .iter()
+        .all(|pointer| pointer % 16 == 0),
         "Q8 projection operand is not 16-byte aligned"
     );
-    let function = request.module.function(
-        request
-            .kind
-            .entry(schedule_tokens)
-            .context("Q8 projection schedule is unsupported")?,
-    )?;
-    let threads = request
-        .kind
-        .split_warps(schedule_tokens)
-        .context("Q8 projection split count is unsupported")?
+    let function = plan.module.function(plan.entry)?;
+    let threads = plan
+        .warps
         .checked_mul(32)
         .context("Q8 projection thread count overflow")?;
     ensure!(
         function.resources()?.max_threads_per_block >= i32::try_from(threads)?,
         "Q8 projection exceeds function block limit"
     );
-    let mut pointers = [codes, scales, request.input.pointer(), output.pointer()];
-    let mut tokens = u32::try_from(request.tokens)?;
+    let mut pointers = [
+        plan.codes,
+        plan.scales,
+        plan.input.pointer(),
+        output.pointer(),
+    ];
+    let mut tokens = u32::try_from(plan.tokens)?;
     let mut arguments = [std::ptr::null_mut(); 5];
     for (argument, pointer) in arguments[..4].iter_mut().zip(&mut pointers) {
         *argument = std::ptr::from_mut(pointer).cast::<c_void>();
@@ -269,20 +368,22 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: Verified parent planes, device input/output extents and scalar rows
     // satisfy the projection ABI; the borrowed binding and buffers live through drain.
+    // The code and scale pointers name the first parent row the grid reads, and the
+    // callers keep `grid x * 16` rows from there inside the checked parent planes.
     // The T5 entry bounds its input loads and output stores by `tokens`, so a
     // 2..=4-token window touches only the live rows.
     let launch = unsafe {
         function.launch(
-            [u32::try_from(request.kind.parent_rows() / 16)?, windows, 1],
+            plan.grid,
             [u32::try_from(threads)?, 1, 1],
             0,
             &mut arguments,
         )
     };
     let drain = if launch.is_ok() {
-        request.context.synchronize_unless_pooled()
+        plan.context.synchronize_unless_pooled()
     } else {
-        request.context.synchronize()
+        plan.context.synchronize()
     };
     if let Err(error) = launch {
         return Err(error.context(format!(
@@ -295,7 +396,49 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::device_schedule;
+    use super::{ProjectionKind, SliceKind, device_schedule};
+
+    #[test]
+    fn slices_match_the_physical_qkv_rows() {
+        assert_eq!(SliceKind::Key.first_row(), 6_144);
+        assert_eq!(SliceKind::Value.first_row(), 13_312);
+        assert_eq!(
+            SliceKind::Value.first_row() + SliceKind::ROWS,
+            SliceKind::PARENT.parent_rows()
+        );
+        assert!(SliceKind::Key.first_row() + SliceKind::ROWS <= SliceKind::Value.first_row());
+        for kind in [SliceKind::Key, SliceKind::Value] {
+            // Whole 16-row CTAs of the parent, so each slice CTA is one QKV CTA.
+            assert_eq!(kind.first_row() % 16, 0);
+        }
+        assert_eq!(SliceKind::ROWS % 16, 0);
+    }
+
+    #[test]
+    fn slice_plane_offsets_are_parent_row_offsets_and_aligned() {
+        assert_eq!(SliceKind::Key.plane_offsets(), [6_144 * 5_120, 6_144 * 320]);
+        assert_eq!(
+            SliceKind::Value.plane_offsets(),
+            [13_312 * 5_120, 13_312 * 320]
+        );
+        for kind in [SliceKind::Key, SliceKind::Value] {
+            assert!(kind.plane_offsets().iter().all(|offset| offset % 16 == 0));
+        }
+    }
+
+    #[test]
+    fn slices_keep_the_qkv_schedule() {
+        for tokens in [1, 5] {
+            assert_eq!(
+                SliceKind::split_warps(tokens),
+                ProjectionKind::QueryKeyValue.split_warps(tokens)
+            );
+        }
+        assert_eq!(SliceKind::entry(1), Some("native_mtp_q8_projection_kv_c4"));
+        assert_eq!(SliceKind::entry(5), Some("native_mtp_q8_projection_kv_c8"));
+        assert_eq!(SliceKind::entry(2), None);
+        assert_eq!(SliceKind::PARENT.physical_k(), 5_120);
+    }
 
     #[test]
     fn device_schedule_keeps_t1_and_full_windows() {

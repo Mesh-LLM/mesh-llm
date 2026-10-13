@@ -92,6 +92,8 @@ pub(super) fn functions(module: &Module<'_>) -> Result<()> {
         "native_mtp_q8_sliced_k_fc_c8",
         "native_mtp_q8_projection_qkv_c4",
         "native_mtp_q8_projection_qkv_c8",
+        "native_mtp_q8_projection_kv_c4",
+        "native_mtp_q8_projection_kv_c8",
         "native_mtp_q8_projection_mlp_c4",
         "native_mtp_q8_projection_mlp_c8",
         "native_mtp_q8_projection_attention_output_c4",

@@ -54,20 +54,10 @@ fn run_hidden<'a>(
     past: usize,
 ) -> Result<Buffer<'a>> {
     let rows = tokens.len();
-    let embedding = model.embedding.run(context, module, tokens)?;
-    let hidden = model
-        .hidden_norm
-        .run(context, module, target_hidden, rows)?;
-    let fc_input = activation::concat_rows(
-        context,
-        module,
-        &embedding.normalized,
-        &hidden,
-        rows,
-        HIDDEN,
-    )?;
-    let fc = project_fc(model, context, module, &fc_input, rows)?;
-    let input_normalized = model.input_norm.run(context, module, &fc, rows)?;
+    let Stem {
+        fc,
+        input_normalized,
+    } = stem(model, context, module, tokens, target_hidden)?;
 
     let views = model.native.views();
     let qkv = project(
@@ -158,6 +148,42 @@ fn run_hidden<'a>(
     )?;
     let residual = residual_add(context, module, &post.residual, &down)?;
     model.final_norm.run(context, module, &residual, rows)
+}
+
+/// The wide stem's FC output (the attention residual) and its input norm.
+pub(super) struct Stem<'a> {
+    pub(super) fc: Buffer<'a>,
+    pub(super) input_normalized: Buffer<'a>,
+}
+
+/// Embedding, hidden norm, concat, windowed Q8 FC and input norm over `rows` rows;
+/// shared with the KV-only path (`wide_kv`) so both see the same attention input.
+pub(super) fn stem<'a>(
+    model: &Model<'_, '_>,
+    context: &'a Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+) -> Result<Stem<'a>> {
+    let rows = tokens.len();
+    let embedding = model.embedding.run(context, module, tokens)?;
+    let hidden = model
+        .hidden_norm
+        .run(context, module, target_hidden, rows)?;
+    let fc_input = activation::concat_rows(
+        context,
+        module,
+        &embedding.normalized,
+        &hidden,
+        rows,
+        HIDDEN,
+    )?;
+    let fc = project_fc(model, context, module, &fc_input, rows)?;
+    let input_normalized = model.input_norm.run(context, module, &fc, rows)?;
+    Ok(Stem {
+        fc,
+        input_normalized,
+    })
 }
 
 struct Stage<'v> {

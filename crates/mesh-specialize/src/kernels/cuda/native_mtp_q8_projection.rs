@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from NInfer contributors' Q8 sliced-K schedule at
 // e31bc99b13f517c8aae70b997b7c4a49b4dcdc5d, src/ops/linear/q8/.
-// Modified: resident Rust CUDA-driver projection and qualification helpers.
+// Modified: resident Rust CUDA-driver projection and qualification helpers; K/V slices
+// of the QKV parent for KV-only draft prefill.
 mod compare;
 mod fixture;
 pub(in crate::kernels::cuda) mod launch;
@@ -23,7 +24,7 @@ use super::{
     driver::{Buffer, Context, Module},
     resident_native_mtp::ResidentNativeMtp,
 };
-use crate::packages::qwen3_8_27b::native_mtp_views::Q8MatrixView;
+use crate::packages::qwen3_8_27b::native_mtp_views::{NativeMtpViews, Q8MatrixView};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::kernels) enum ProjectionKind {
@@ -56,6 +57,25 @@ pub(in crate::kernels::cuda) struct DeviceProjectionRequest<'a, 'ctx> {
     pub(in crate::kernels::cuda) carrier_view: &'a Q8MatrixView,
     pub(in crate::kernels::cuda) input: &'a Buffer<'ctx>,
     pub(in crate::kernels::cuda) kind: ProjectionKind,
+    pub(in crate::kernels::cuda) tokens: usize,
+}
+
+/// One contiguous 1024-row slice of the physical QKV parent: the K or V projection
+/// alone, for KV-only draft prefill. It runs the `native_mtp_q8_projection_kv_*`
+/// entries with the QKV schedule and codes/scales offset to the slice's first parent
+/// row, so each output row is bit-identical to that row of a QKV projection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::kernels::cuda) enum SliceKind {
+    Key,
+    Value,
+}
+
+pub(in crate::kernels::cuda) struct SliceProjectionRequest<'a, 'ctx> {
+    pub(in crate::kernels::cuda) context: &'a Context,
+    pub(in crate::kernels::cuda) module: &'a Module<'ctx>,
+    pub(in crate::kernels::cuda) resident: &'a ResidentNativeMtp<'ctx>,
+    pub(in crate::kernels::cuda) input: &'a Buffer<'ctx>,
+    pub(in crate::kernels::cuda) kind: SliceKind,
     pub(in crate::kernels::cuda) tokens: usize,
 }
 
@@ -134,6 +154,47 @@ impl ProjectionKind {
     }
 }
 
+impl SliceKind {
+    /// Output rows of one slice (`KV_HEADS * HEAD_WIDTH`).
+    pub(super) const ROWS: usize = 1_024;
+    /// The physical parent the slice is cut from.
+    pub(super) const PARENT: ProjectionKind = ProjectionKind::QueryKeyValue;
+
+    /// First row of the slice in the physical QKV parent.
+    pub(super) const fn first_row(self) -> usize {
+        match self {
+            Self::Key => 6_144,
+            Self::Value => 13_312,
+        }
+    }
+
+    pub(super) const fn entry(tokens: usize) -> Option<&'static str> {
+        match tokens {
+            1 => Some("native_mtp_q8_projection_kv_c4"),
+            5 => Some("native_mtp_q8_projection_kv_c8"),
+            _ => None,
+        }
+    }
+
+    /// The QKV split counts: a row's reduction order depends on them.
+    pub(super) const fn split_warps(tokens: usize) -> Option<usize> {
+        Self::PARENT.split_warps(tokens)
+    }
+
+    /// Byte offsets of the slice's first row in the parent code and FP16 scale planes.
+    pub(super) const fn plane_offsets(self) -> [usize; 2] {
+        let k = Self::PARENT.physical_k();
+        [self.first_row() * k, self.first_row() * (k / 32) * 2]
+    }
+
+    pub(super) fn carrier(self, views: &NativeMtpViews) -> &Q8MatrixView {
+        match self {
+            Self::Key => &views.key,
+            Self::Value => &views.value,
+        }
+    }
+}
+
 pub(super) fn project_resident_q8<'a, 'ctx>(
     request: ResidentProjectionRequest<'a, 'ctx>,
 ) -> anyhow::Result<Buffer<'a>> {
@@ -144,6 +205,12 @@ pub(in crate::kernels::cuda) fn project_resident_q8_device<'a, 'ctx>(
     request: DeviceProjectionRequest<'a, 'ctx>,
 ) -> anyhow::Result<Buffer<'a>> {
     launch::project_device(request)
+}
+
+pub(in crate::kernels::cuda) fn project_resident_q8_slice_device<'a, 'ctx>(
+    request: SliceProjectionRequest<'a, 'ctx>,
+) -> anyhow::Result<Buffer<'a>> {
+    launch::project_slice_device(request)
 }
 
 pub(in crate::kernels) fn qualify_real_parent(

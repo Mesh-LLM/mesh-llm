@@ -15,6 +15,10 @@
 //! the 5-row behavior above) runs all but the last 1..=5 prompt rows as hidden-only
 //! wide forwards of up to `n` rows (NInfer prompt attention, Q8 projections in 5-row
 //! windows); the last 1..=5 rows keep the existing final-chunk path.
+//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV=on` (default `off`, see `kv`) runs those wide
+//! chunks KV-only, leaving the same draft cache rows.
+
+mod kv;
 
 use super::Engines;
 use crate::kernels::cuda::{driver::Buffer, resident_mtp, resident_speculation};
@@ -122,6 +126,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let base = session.cursor.past();
         let mut last = None;
         let wide = wide_rows()?;
+        let kv_only = kv::enabled()?;
         let head = wide.map_or(0, |_| wide_head(rows));
         if let Some(chunk_rows) = wide {
             for (first, count) in wide_chunks(head, chunk_rows) {
@@ -133,13 +138,15 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                     count,
                     width,
                 )?;
-                let (_, past) = self.draft.forward_hidden_wide(
-                    self.context,
-                    self.module,
-                    &shifted[first..first + count],
-                    &raw_rows,
-                    session,
-                )?;
+                let tokens = &shifted[first..first + count];
+                // The hidden of these rows is discarded; only the cache advances.
+                let past = if kv_only {
+                    self.draft_kv_wide(tokens, &raw_rows, session)?
+                } else {
+                    self.draft
+                        .forward_hidden_wide(self.context, self.module, tokens, &raw_rows, session)?
+                        .1
+                };
                 ensure!(
                     Some(past) == base.checked_add(first + count),
                     "wide draft prefill cursor differs from the chunk end"
@@ -193,6 +200,21 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             width,
         )?;
         Ok(Prefilled { token, last_hidden })
+    }
+
+    /// KV-only `Draft::forward_hidden_wide`: the same wide target norm, then
+    /// `forward_kv_wide`, which leaves the same cache rows and returns the new `past`.
+    fn draft_kv_wide(
+        &self,
+        tokens: &[u32],
+        raw: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'ctx>,
+    ) -> Result<usize> {
+        let resident_speculation::Draft::Native(model) = &self.draft else {
+            bail!("KV-only draft prefill requires the native MTP draft");
+        };
+        let normalized = model.target_hidden_wide(self.context, self.module, raw, tokens.len())?;
+        model.forward_kv_wide(self.context, self.module, tokens, &normalized, session)
     }
 }
 

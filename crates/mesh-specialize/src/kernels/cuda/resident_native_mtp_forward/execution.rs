@@ -6,6 +6,7 @@ mod stem;
 mod stem_diagnostic;
 mod stem_weights;
 mod wide;
+mod wide_kv;
 mod wide_project;
 
 pub(super) use stem::Output as StemOutput;
@@ -63,6 +64,19 @@ pub(super) fn forward_hidden_wide<'a>(
     session: &mut Session<'_>,
 ) -> Result<(Buffer<'a>, usize)> {
     wide::forward_hidden(model, context, module, tokens, target_hidden, session)
+}
+
+/// KV-only wide prefill: advances the draft K/V cache over up to `MAX_WIDE_ROWS`
+/// rows exactly as `forward_hidden_wide` does, without the hidden output.
+pub(super) fn forward_kv_wide(
+    model: &Model<'_, '_>,
+    context: &Context,
+    module: &Module<'_>,
+    tokens: &[u32],
+    target_hidden: &Buffer<'_>,
+    session: &mut Session<'_>,
+) -> Result<usize> {
+    wide_kv::forward_kv(model, context, module, tokens, target_hidden, session)
 }
 
 #[cfg(test)]

@@ -30,6 +30,42 @@ pub(super) fn prepare<'a>(
 ) -> Result<QueryKeyValue<'a>> {
     let query_gate = query_then_gate(context, module, qkv, rows)?;
     let key = select_rows(context, module, qkv, rows, KEY_START)?;
+    let prepared_query = model.query_prepare.run(
+        context,
+        module,
+        &query_gate,
+        tables(model, rows, past)?,
+        rows,
+    )?;
+    let prepared_key = prepare_key(context, module, model, &key, rows, past)?;
+    Ok(QueryKeyValue {
+        query: prepared_query,
+        key: prepared_key,
+        value: select_rows(context, module, qkv, rows, VALUE_START)?,
+    })
+}
+
+/// Key norm and RoPE of compact `[rows, KV_HEADS * HEAD_WIDTH]` key rows at
+/// positions `past..past + rows`: the key half of `prepare`, for KV-only prefill.
+pub(super) fn prepare_key<'a>(
+    context: &'a Context,
+    module: &crate::kernels::cuda::driver::Module<'_>,
+    model: &Model<'_, '_>,
+    key: &Buffer<'_>,
+    rows: usize,
+    past: usize,
+) -> Result<super::super::resident_attention_prepare::Output<'a>> {
+    model
+        .key_prepare
+        .run(context, module, key, tables(model, rows, past)?, rows)
+}
+
+/// Resident RoPE rows for positions `past..past + rows`.
+fn tables<'t, 'ctx>(
+    model: &'t Model<'_, 'ctx>,
+    rows: usize,
+    past: usize,
+) -> Result<Tables<'t, 'ctx>> {
     let end = past
         .checked_add(rows)
         .context("native RoPE position overflow")?;
@@ -37,33 +73,10 @@ pub(super) fn prepare<'a>(
         end <= model.capacity,
         "native RoPE positions exceed draft capacity"
     );
-    let offset = past * ROPE_ROW_BYTES;
-    let prepared_query = model.query_prepare.run(
-        context,
-        module,
-        &query_gate,
-        Tables {
-            cos: &model.rope_cos,
-            sin: &model.rope_sin,
-            offset,
-        },
-        rows,
-    )?;
-    let prepared_key = model.key_prepare.run(
-        context,
-        module,
-        &key,
-        Tables {
-            cos: &model.rope_cos,
-            sin: &model.rope_sin,
-            offset,
-        },
-        rows,
-    )?;
-    Ok(QueryKeyValue {
-        query: prepared_query,
-        key: prepared_key,
-        value: select_rows(context, module, qkv, rows, VALUE_START)?,
+    Ok(Tables {
+        cos: &model.rope_cos,
+        sin: &model.rope_sin,
+        offset: past * ROPE_ROW_BYTES,
     })
 }
 
