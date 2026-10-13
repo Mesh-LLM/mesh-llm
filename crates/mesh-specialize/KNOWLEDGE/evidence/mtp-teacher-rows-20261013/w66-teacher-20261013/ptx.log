@@ -1,0 +1,21 @@
+mkdir -p target/specialize
+RUSTC="$(rustup which --toolchain nightly-2026-09-25 rustc)" RUSTC_WRAPPER= RUSTFLAGS='-Ctarget-cpu=sm_120a' rustup run nightly-2026-09-25 cargo build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release --target-dir target/specialize/nvptx
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:50:9
+   |
+50 |         unsafe { ptx::ldmatrix_x4(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+   |
+   = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:60:9
+   |
+60 |         unsafe { ptx::ldmatrix_x2(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+
+warning: `mesh-specialize-nvptx` (lib) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 0.27s
+cp target/specialize/nvptx/nvptx64-nvidia-cuda/release/mesh_specialize_nvptx.ptx target/specialize/probes.ptx
+# The 384-thread warp-specialized TMA entries must fit the register file.
+perl -0pi -e 's/(\.entry nvfp4_a4_(?:swiglu|linear_add)_prefill_tma_ws\([^)]*\))/$1\n.maxnreg 168/g' target/specialize/probes.ptx
