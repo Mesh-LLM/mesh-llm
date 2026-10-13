@@ -41,6 +41,8 @@ const RAW_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_RAW";
 const STAGES_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_STAGES";
 const S4_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s4";
 const S4_SHARED: u32 = 99_392;
+const S2_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s2";
+const S2_SHARED: u32 = 49_216;
 const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
 const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
 
@@ -54,12 +56,14 @@ fn parse_pair(value: Option<&str>) -> Result<bool> {
     }
 }
 
-/// `3` (default) keeps three TMA stages; `4` deepens the mxf8 `t64r128` pipeline.
+/// `3` (default) keeps three TMA stages; `4` deepens the mxf8 `t64r128` pipeline; `2`
+/// halves it so two CTAs fit one SM.
 fn parse_stages(value: Option<&str>) -> Result<u32> {
     match value {
         None | Some("3") => Ok(3),
         Some("4") => Ok(4),
-        Some(other) => bail!("{STAGES_ENV} must be 3 or 4, got {other:?}"),
+        Some("2") => Ok(2),
+        Some(other) => bail!("{STAGES_ENV} must be 2, 3 or 4, got {other:?}"),
     }
 }
 
@@ -193,13 +197,13 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             );
         }
         let stages = parse_stages(std::env::var(STAGES_ENV).ok().as_deref())?;
-        if stages == 4 && (mma == Mma::Legacy || tile != 0) {
-            bail!("{STAGES_ENV}=4 needs the mxf8f6f4 MMA and the t64r128 tile");
+        if stages != 3 && (mma == Mma::Legacy || tile != 0) {
+            bail!("{STAGES_ENV}={stages} needs the mxf8f6f4 MMA and the t64r128 tile");
         }
-        let (name, shared) = if stages == 4 {
-            (S4_KERNEL, S4_SHARED)
-        } else {
-            (mma.kernel(name), shared)
+        let (name, shared) = match stages {
+            4 => (S4_KERNEL, S4_SHARED),
+            2 => (S2_KERNEL, S2_SHARED),
+            _ => (mma.kernel(name), shared),
         };
         let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
@@ -302,6 +306,7 @@ mod tests {
     fn stages_default_three_and_reject_junk() {
         assert_eq!(parse_stages(None).unwrap(), 3);
         assert_eq!(parse_stages(Some("4")).unwrap(), 4);
+        assert_eq!(parse_stages(Some("2")).unwrap(), 2);
         assert!(parse_stages(Some("5")).is_err());
     }
 

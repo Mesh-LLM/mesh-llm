@@ -28,7 +28,11 @@ pub const fn shared_bytes(stages: u32) -> u32 {
 }
 pub const SHARED_BYTES: u32 = shared_bytes(3);
 const _: () = assert!(SHARED_BYTES == 74_816 && shared_bytes(4) == 99_392);
-const _: () = assert!(64 * 136 * 2 <= 3 * STAGE_BYTES);
+const _: () = assert!(64 * 136 * 2 <= 2 * STAGE_BYTES);
+/// Two stages without alignment slack (the extern is 1,024-aligned): 49,216 bytes, so two
+/// CTAs fit one SM's 102,400 bytes including the 1,024 reserved per CTA.
+pub const S2_SHARED_BYTES: u32 = 2 * STAGE_BYTES + 64;
+const _: () = assert!(2 * (S2_SHARED_BYTES + 1024) <= 102_400);
 
 #[derive(Clone, Copy)]
 struct Maps {
@@ -260,6 +264,16 @@ tma_entry!(
     /// # Safety
     /// As `fp8_a8_prefill_tma_mxf8` except dynamic shared is `shared_bytes(4)` (99,392).
     fp8_a8_prefill_tma_mxf8_s4, true, 4
+);
+tma_entry!(
+    /// `fp8_a8_prefill_tma_mxf8` with two TMA stages and no alignment slack (opt-in
+    /// `MESH_SPECIALIZE_FP8_PREFILL_STAGES=2`) so two CTAs share an SM. Identical tile,
+    /// fragments, K order, MMA and epilogue, so outputs are bit-identical.
+    ///
+    /// # Safety
+    /// As `fp8_a8_prefill_tma_mxf8` except dynamic shared is `S2_SHARED_BYTES` (49,216),
+    /// which relies on the 1,024-byte-aligned dynamic shared extern.
+    fp8_a8_prefill_tma_mxf8_s2, true, 2
 );
 
 /// Two `fp8_a8_prefill_tma_mxf8` projections that share one activation in one launch

@@ -25,7 +25,9 @@ pub(crate) const SETMAXNREG: bool = true;
 const _: () = assert!(128 * PRODUCER_REGISTERS + 256 * CONSUMER_REGISTERS <= 65_536);
 const _: () = assert!(PRODUCER_REGISTERS % 8 == 0 && CONSUMER_REGISTERS % 8 == 0);
 
-global_asm!(".extern .shared .align 16 .b8 nvfp4_a4_tma_shared[];");
+// 1,024-byte alignment makes the TMA entries' `(base + 1023) & !1023` rounding a no-op,
+// so `fp8_a8_prefill_tma_mxf8_s2` can request shared without the alignment slack.
+global_asm!(".extern .shared .align 1024 .b8 nvfp4_a4_tma_shared[];");
 
 /// `[tid.x, ctaid.x, ctaid.y, nctaid.x, nctaid.y]`.
 #[inline(always)]
