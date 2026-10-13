@@ -10,8 +10,9 @@ Start with [the implementation plan](../PLAN.md) and the
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
 | [Pool cap fixes 8K wide draft prefill rounds](findings/draft-prefill-8k-regression-20261012.md) | Default since b2b32b78b: pool parks <=64 MiB; pg19-8k MTP4 122.7 -> 133.7 tok/s, identical tokens |
+| [Static-K FP8 linear-add decode](findings/fp8-add-static-k-20261013.md) | Default: loads issued before math as NInfer; K=6144 22.46 us (NInfer 22.2), decode 73.5 -> 74.0 tok/s, identical tokens |
 | [mxf8 FP8 SwiGLU prefill + 512-row large tile](findings/fp8-swiglu-mxf8-20261013.md) | Default: SwiGLU prefill on mxf8 (-1.5% at 2K/8K), large tile from 512 rows; identical tokens |
-| [Device-side MTP draft token chain](findings/mtp-device-tokens-20261013.md) | Opt-in: draft 2.05 -> 1.98 ms/round, +0.4% steady, identical tokens; hardened version pending re-measure |
+| [Device-side MTP draft token chain](findings/mtp-device-tokens-20261013.md) | Default: draft 2.05 -> 1.98 ms/round, +0.4% steady, identical tokens |
 | [128x256 mxf8 FP8 prefill tile](findings/fp8-prefill-large-20261013.md) | Default: chunks >=1024 rows; prefill 163.7 -> 144.8 ms at 2K, 737 -> 661 ms at 8K, 4039 -> 3750 ms at 32K, identical tokens |
 | [Graph memcheck exit 11](findings/sanitizer-exit11-20261013.md) | Resolved: sanitizer crash in cuGraphLaunch with a kernel-name filter; unfiltered graph memcheck clean |
 | [KV-only native MTP draft prefill](findings/draft-prefill-kv-only-20261013.md) | Default: non-final draft rows run stem + K/V + append only; draft prefill 305 -> 29 ms at 8K, 1271 -> 113 ms at 32K, identical tokens |
