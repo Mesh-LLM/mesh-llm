@@ -126,6 +126,21 @@ fn reduce_store(tile: &Tile<'_>, mut acc: [f32; 4]) {
 #[inline(always)]
 unsafe fn contract<const SHARED_SCALES: bool>(operands: Operands) {
     let (thread, block) = ptx::coordinates();
+    // Grid y selects a five-token window; token columns are independent, so a short final
+    // window computes the same per-column values as a rerun full window.
+    let first = ptx::window() * 5;
+    if first >= operands.tokens {
+        return;
+    }
+    let operands = Operands {
+        codes: operands.codes,
+        scales: operands.scales,
+        // SAFETY: `first < tokens` and the caller supplies `tokens` input and output rows.
+        input: unsafe { operands.input.add((first * 10240) as usize) },
+        // SAFETY: As above, for the output plane.
+        output: unsafe { operands.output.add((first * 5120) as usize) },
+        tokens: (operands.tokens - first).min(5),
+    };
     let tile = Tile {
         operands: &operands,
         shared: staging::base::<SHARED_SCALES>(),
@@ -181,7 +196,8 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q8_sliced_k_fc_c4(
 /// Unregistered C8 FC candidate, static K10240, capacity eight, ExactTokens=false.
 ///
 /// # Safety
-/// Same allocation, alignment and launch contract as C4, except tokens=5.
+/// Same allocation, alignment and launch contract as C4, except tokens is 5..=2048 and
+/// grid y covers `ceil(tokens / 5)` five-token windows.
 /// Shared scale staging occupies 16896 bytes; C4 uses 16400 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn native_mtp_q8_sliced_k_fc_c8(

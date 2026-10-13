@@ -203,14 +203,24 @@ fn project<'a>(
     Ok(output.finish())
 }
 
-/// The stem's Q8 FC over `rows` rows as a sequence of T1/T5 kernel launches.
+/// The stem's Q8 FC over `rows` rows: one windowed launch for five or more rows, else T1 launches.
 fn project_fc<'a>(
     model: &Model<'_, '_>,
     context: &'a Context,
     module: &Module<'_>,
-    input: &Buffer<'_>,
+    input: &Buffer<'a>,
     rows: usize,
 ) -> Result<Buffer<'a>> {
+    if rows >= 5 {
+        return fc_launch::run_device_input(FcDeviceInput {
+            context,
+            module,
+            resident: model.native,
+            view: &model.native.views().fc,
+            input,
+            tokens: rows,
+        });
+    }
     let output = Rows::new(
         context,
         Widths {

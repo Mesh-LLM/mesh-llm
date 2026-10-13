@@ -16,6 +16,14 @@ pub(super) fn coordinates() -> (u32, u32) {
 }
 
 #[inline(always)]
+pub(super) fn window() -> u32 {
+    let window: u32;
+    // SAFETY: Register-only read of the CTA's grid-y identifier.
+    unsafe { asm!("mov.u32 {window}, %ctaid.y;", window = out(reg32) window, options(nomem, nostack)) };
+    window
+}
+
+#[inline(always)]
 pub(super) fn barrier() {
     // SAFETY: All 256 threads reach every CTA barrier uniformly.
     unsafe { asm!("bar.sync 0;", options(nostack)) };

@@ -222,8 +222,8 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     request: DeviceInputRequest<'request, 'ctx, 'owner>,
 ) -> Result<Buffer<'ctx>> {
     ensure!(
-        matches!(request.tokens, 1 | 5),
-        "Q8 FC supports one or five device input rows"
+        request.tokens == 1 || (5..=2048).contains(&request.tokens),
+        "Q8 FC supports one or 5..=2048 device input rows"
     );
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
@@ -245,11 +245,12 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
             .all(|pointer| pointer % 16 == 0),
         "resident FC operand is not 16-byte aligned"
     );
-    let entry = match request.tokens {
-        1 => "native_mtp_q8_sliced_k_fc_c4",
-        5 => "native_mtp_q8_sliced_k_fc_c8",
-        _ => unreachable!(),
+    let entry = if request.tokens == 1 {
+        "native_mtp_q8_sliced_k_fc_c4"
+    } else {
+        "native_mtp_q8_sliced_k_fc_c8"
     };
+    let windows = u32::try_from(request.tokens.div_ceil(5))?;
     let function = request.module.function(entry)?;
     ensure!(
         function.resources()?.max_threads_per_block >= 256,
@@ -264,7 +265,7 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: The verified complete FC planes, exact device input/output extents,
     // and scalar token count match the C4/C8 ABI and remain live through drain.
-    let launch = unsafe { function.launch([320, 1, 1], [256, 1, 1], 0, &mut arguments) };
+    let launch = unsafe { function.launch([320, windows, 1], [256, 1, 1], 0, &mut arguments) };
     let drain = if launch.is_ok() {
         request.context.synchronize_unless_pooled()
     } else {
