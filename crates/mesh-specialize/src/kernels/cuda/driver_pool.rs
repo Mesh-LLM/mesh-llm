@@ -74,6 +74,9 @@ pub(super) type PooledPointer = u64;
 /// Upper bound on bytes parked in the pool; larger frees go to the driver.
 const DEFAULT_CAP_BYTES: usize = 1 << 30;
 
+/// Largest single allocation the pool parks.
+const MAX_PARKED_BYTES: usize = 64 << 20;
+
 pub(super) struct DevicePool {
     enabled: bool,
     cap_bytes: usize,
@@ -123,7 +126,9 @@ impl DevicePool {
 
     /// Parks an allocation. Returns `false` when the caller must free it.
     pub(super) fn park(&self, bytes: usize, pointer: PooledPointer) -> bool {
-        if !self.enabled {
+        // Large one-shot prefill buffers would fill the cap with sizes rounds never
+        // reuse, forcing every later per-op drop back to a synchronizing free.
+        if !self.enabled || bytes > MAX_PARKED_BYTES {
             return false;
         }
         let mut state = self.state.borrow_mut();
@@ -189,6 +194,13 @@ mod tests {
         assert_eq!(pool.counters(), (1, 2));
         assert_eq!(pool.drain(), vec![0x1000]);
         assert!(pool.park(300, 0x4000));
+    }
+
+    #[test]
+    fn never_parks_oversized_allocations() {
+        let pool = enabled_pool(DEFAULT_CAP_BYTES);
+        assert!(!pool.park(MAX_PARKED_BYTES + 1, 0x1000));
+        assert!(pool.park(MAX_PARKED_BYTES, 0x2000));
     }
 
     #[test]
