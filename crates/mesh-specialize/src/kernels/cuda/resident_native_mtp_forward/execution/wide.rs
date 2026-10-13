@@ -4,7 +4,7 @@
 //! Rows scale through the embedding, norms, concat, RoPE preparation, gate and
 //! residual kernels (all admit 2048 rows) and through NInfer prompt attention
 //! (`attention_prompt_bf16`, one launch). The Q8 projections and the Q8 FC only
-//! ship T1/T5 kernels, so those run over 5-row windows (see `wide_project`).
+//! Q8 projections run as one windowed launch; the Q8 FC still runs 5-row windows (see `wide_project`).
 use super::super::{
     HEAD_WIDTH, HIDDEN, INTERMEDIATE, KV_HEADS, Model, QUERY_HEADS, Session, activation,
     attention_ops, checks,
@@ -165,15 +165,27 @@ struct Stage<'v> {
     widths: Widths,
 }
 
-/// One Q8 projection over `rows` rows as a sequence of T1/T5 kernel launches.
+/// One Q8 projection over `rows` rows. Five or more rows run as one launch whose grid y
+/// covers every five-token window; fewer rows fall back to T1 launches.
 fn project<'a>(
-    model: &Model<'_, '_>,
+    model: &'a Model<'_, '_>,
     context: &'a Context,
-    module: &Module<'_>,
-    stage: &Stage<'_>,
-    input: &Buffer<'_>,
+    module: &'a Module<'_>,
+    stage: &Stage<'a>,
+    input: &'a Buffer<'_>,
     rows: usize,
 ) -> Result<Buffer<'a>> {
+    if rows >= 5 {
+        return native_mtp_q8_projection::project_resident_q8_device(DeviceProjectionRequest {
+            context,
+            module,
+            resident: model.native,
+            carrier_view: stage.view,
+            input,
+            kind: stage.kind,
+            tokens: rows,
+        });
+    }
     let output = Rows::new(context, stage.widths, rows)?;
     for window in windows(rows) {
         let chunk = output.chunk(context, input, window)?;

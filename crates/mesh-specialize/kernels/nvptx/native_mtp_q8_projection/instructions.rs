@@ -21,6 +21,15 @@ pub(super) fn coordinates() -> (u32, u32) {
     (thread, block)
 }
 
+/// Five-token window index of a wide projection launch (grid y); zero for one-window launches.
+#[inline(always)]
+pub(super) fn window() -> u32 {
+    let window: u32;
+    // SAFETY: Register-only read of the CTA's grid-y identifier.
+    unsafe { asm!("mov.u32 {window}, %ctaid.y;", window = out(reg32) window, options(nomem, nostack)) };
+    window
+}
+
 #[inline(always)]
 pub(super) fn commit() {
     // SAFETY: Commits the issuing thread's valid asynchronous global-to-shared copies.

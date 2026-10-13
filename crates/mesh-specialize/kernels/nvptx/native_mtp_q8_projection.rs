@@ -138,6 +138,21 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
     operands: Operands,
 ) {
     let (thread, block) = ptx::coordinates();
+    // Grid y selects a five-token window; each token column is independent, so a short final
+    // window computes the same per-column values as a rerun full window.
+    let window = ptx::window();
+    let first = window * 5;
+    if first >= operands.tokens {
+        return;
+    }
+    let operands = Operands {
+        // SAFETY: `first < tokens` and the caller supplies `tokens` rows of input and output.
+        input: unsafe { operands.input.add((first * K) as usize) },
+        // SAFETY: As above for the token-major output plane.
+        output: unsafe { operands.output.add((first * ROWS) as usize) },
+        tokens: (operands.tokens - first).min(5),
+        ..operands
+    };
     let tile = Tile {
         operands: &operands,
         shared: staging::base::<K_WARPS, SHARED_SCALES>(),
@@ -169,7 +184,8 @@ macro_rules! projection_entry {
         ///
         /// # Safety
         /// Launch the fixed K-split CTA grid with complete disjoint aligned Q8 and BF16 planes.
-        /// The token count is one or five and all activation values must be finite.
+        /// Grid y covers `ceil(tokens / 5)` five-token windows (one window for one or five tokens);
+        /// all activation values must be finite.
         #[unsafe(no_mangle)]
         pub unsafe extern "ptx-kernel" fn $name(
             codes: *const u8,

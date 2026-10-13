@@ -190,9 +190,11 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
         "Q8 projection owners belong to a different CUDA context"
     );
     ensure!(
-        matches!(request.tokens, 1 | 5),
-        "Q8 projection supports T1 or T5"
+        request.tokens == 1 || (5..=2048).contains(&request.tokens),
+        "Q8 projection supports T1 or 5..=2048 tokens in five-token windows"
     );
+    let schedule_tokens = request.tokens.min(5);
+    let windows = u32::try_from(request.tokens.div_ceil(5))?;
     request
         .kind
         .validate_carrier(request.resident, request.carrier_view)?;
@@ -237,12 +239,12 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     let function = request.module.function(
         request
             .kind
-            .entry(request.tokens)
+            .entry(schedule_tokens)
             .context("Q8 projection schedule is unsupported")?,
     )?;
     let threads = request
         .kind
-        .split_warps(request.tokens)
+        .split_warps(schedule_tokens)
         .context("Q8 projection split count is unsupported")?
         .checked_mul(32)
         .context("Q8 projection thread count overflow")?;
@@ -261,7 +263,7 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     // satisfy the projection ABI; the borrowed binding and buffers live through drain.
     let launch = unsafe {
         function.launch(
-            [u32::try_from(request.kind.parent_rows() / 16)?, 1, 1],
+            [u32::try_from(request.kind.parent_rows() / 16)?, windows, 1],
             [u32::try_from(threads)?, 1, 1],
             0,
             &mut arguments,
