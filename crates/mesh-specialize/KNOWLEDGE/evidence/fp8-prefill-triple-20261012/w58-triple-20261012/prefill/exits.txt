@@ -1,0 +1,4 @@
+def-pg19-512 0
+triple-pg19-512 1
+def-story-128 0
+triple-story-128 0

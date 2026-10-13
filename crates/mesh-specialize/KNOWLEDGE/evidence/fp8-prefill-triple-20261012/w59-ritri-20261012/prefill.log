@@ -1,0 +1,4 @@
+ninfer-qwen38.service initial=active after=active
+battlecity-comfy.service initial=inactive after=inactive
+GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 328529, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve, 29790 MiB
+GPU-6b7fe24c-5f15-4ac5-88d6-c8934135a4ea, 328298, /home/runner/_work/mesh-llm/mesh-llm/target/release/mesh-llm, 736 MiB

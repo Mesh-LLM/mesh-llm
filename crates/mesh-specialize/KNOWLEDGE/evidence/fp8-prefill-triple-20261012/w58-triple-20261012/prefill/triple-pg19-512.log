@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w58-triple-20261012/prefill/triple-pg19-512.json"
+}
+error: model benchmark failed; inspect saved report

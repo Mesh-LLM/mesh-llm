@@ -1,0 +1,7 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w59-chunk-20261012/ritri-wiki-2k-r2.json",
+  "partition_check_passed": null,
+  "partition_check_status": "not_run"
+}
+error: chunked benchmark failed; inspect saved report

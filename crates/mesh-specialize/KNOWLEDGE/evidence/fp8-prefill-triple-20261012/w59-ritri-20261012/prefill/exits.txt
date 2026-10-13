@@ -1,0 +1,6 @@
+def-pg19-512 0
+ri-pg19-512 1
+ritri-pg19-512 1
+def-story-128 0
+ri-story-128 1
+ritri-story-128 1

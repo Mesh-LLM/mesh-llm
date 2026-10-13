@@ -1,0 +1,8 @@
+d2048-wiki-2k-r1 0
+triple-wiki-2k-r1 1
+triple-wiki-2k-r2 1
+d2048-wiki-2k-r2 0
+d2048-pg19-8k-r1 0
+triple-pg19-8k-r1 1
+triple-pg19-8k-r2 1
+d2048-pg19-8k-r2 0

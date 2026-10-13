@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w59-ritri-20261012/prefill/ritri-pg19-512.json"
+}
+error: model benchmark failed; inspect saved report
