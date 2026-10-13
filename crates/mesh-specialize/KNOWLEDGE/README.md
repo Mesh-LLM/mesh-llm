@@ -14,6 +14,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [Device pool default](findings/device-pool-default-20261012.md) | Default since 2026-10-12: token-identical prefill/decode/chunked, sanitizers clean, MTP4 +7-8% |
 | [NInfer FP32 SiLU, norm v2, verify fused GDN defaults](findings/silu-norm-defaults-20261012.md) | Default since 5db8521f2: FP32 SiLU in decode/verify kernels, quality PASS (decode -0.0026, verify -0.0040); decode 66.5 -> 72.5, MTP4 168.3 / 123.5 |
 | [TMA FP8 prefill without FP32 plane](findings/fp8-prefill-noraw-20261012.md) | Default: identical tokens, +0.5 to +1.3% prefill |
+| [Three-way Q/K/V TMA FP8 prefill](findings/fp8-prefill-triple-20261012.md) | Blocked (opt-in) | needs reuse-input quantize schedule, which is rejected with ninfer verify; broken run bound ~+1.6% |
 | [Two-stage TMA FP8 prefill](findings/fp8-prefill-s2-20261012.md) | Negative | s2 (2 CTAs/SM) -1.3% short, +0.8% 2K/8K vs unpaired control; never beats paired default; tokens identical |
 | [Four-stage TMA FP8 prefill](findings/fp8-prefill-stages-20261012.md) | Negative: identical tokens, -0.4 to -0.5% prefill; opt-in only |
 | [Paired TMA FP8 prefill projections](findings/fp8-prefill-pair-20261012.md) | Default since b39502679: identical tokens, +2.2% prefill 512, +2.7% story-128, +1.1-1.3% chunked |
