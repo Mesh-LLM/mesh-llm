@@ -3,7 +3,8 @@
 //! stem, K/V projections, key norm + RoPE and the K/V append, without Q/gate,
 //! attention, MLP or the final norm, whose hidden output those chunks discard.
 //! The cache rows match the hidden-only wide forward bit for bit, so proposals and
-//! emitted tokens are unchanged. `off` (default) keeps `forward_hidden_wide`.
+//! emitted tokens are unchanged. `on` is the default (w68: identical tokens, draft
+//! prefill 305 -> 29 ms at 8K); `off` keeps `forward_hidden_wide`.
 //! It applies only when `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_ROWS` selects wide chunks;
 //! the final 1..=5 rows always take the full forward.
 
@@ -14,8 +15,8 @@ const ENV: &str = "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV";
 
 fn parse(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{ENV} must be on or off (found {other:?})"),
     }
 }
@@ -36,14 +37,14 @@ mod tests {
     use super::parse;
 
     #[test]
-    fn kv_prefill_defaults_off() {
-        assert!(!parse(None).unwrap());
-        assert!(!parse(Some("off")).unwrap());
+    fn kv_prefill_defaults_on() {
+        assert!(parse(None).unwrap());
+        assert!(parse(Some("on")).unwrap());
     }
 
     #[test]
-    fn kv_prefill_accepts_on() {
-        assert!(parse(Some("on")).unwrap());
+    fn kv_prefill_accepts_off() {
+        assert!(!parse(Some("off")).unwrap());
     }
 
     #[test]

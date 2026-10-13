@@ -15,8 +15,8 @@
 //! the 5-row behavior above) runs all but the last 1..=5 prompt rows as hidden-only
 //! wide forwards of up to `n` rows (NInfer prompt attention, Q8 projections in 5-row
 //! windows); the last 1..=5 rows keep the existing final-chunk path.
-//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV=on` (default `off`, see `kv`) runs those wide
-//! chunks KV-only, leaving the same draft cache rows.
+//! `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV` (default `on`, see `kv`) runs those wide
+//! chunks KV-only, leaving the same draft cache rows; `off` keeps the hidden-only forward.
 
 mod kv;
 
