@@ -45,6 +45,18 @@ const S2_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s2";
 const S2_SHARED: u32 = 49_216;
 const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
 const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
+const TRIPLE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE";
+const TRIPLE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_triple";
+
+/// `on` launches attention Q|gate, K and V as one grid; `off` (default) keeps
+/// Q separate and pairs K with V.
+fn parse_triple(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{TRIPLE_ENV} must be on or off, got {other:?}"),
+    }
+}
 
 /// `on` (default since 2026-10-12, token-identical, +1-3% prefill) pairs
 /// shared-input projections; `off` launches them separately.
@@ -171,6 +183,8 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) raw: bool,
     /// Two-matrix entry (`MESH_SPECIALIZE_FP8_PREFILL_PAIR=on`, mxf8 `t64r128`, 3 stages).
     pub(super) pair: Option<Function<'m, 'ctx>>,
+    /// Three-matrix entry (`MESH_SPECIALIZE_FP8_PREFILL_TRIPLE=on`, same constraints as `pair`).
+    pub(super) triple: Option<Function<'m, 'ctx>>,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
 }
@@ -219,6 +233,18 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         } else {
             None
         };
+        let triple_env = std::env::var(TRIPLE_ENV).ok();
+        let triple_on = parse_triple(triple_env.as_deref())?;
+        if triple_on && !pair_supported {
+            bail!("{TRIPLE_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
+        }
+        let triple = if triple_on {
+            let triple = module.function(TRIPLE_KERNEL)?;
+            triple.set_max_dynamic_shared(shared)?;
+            Some(triple)
+        } else {
+            None
+        };
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {
                 let partial = module.function("fp8_a8_prefill_splitk_partial")?;
@@ -241,6 +267,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             splitk,
             raw: parse_raw(std::env::var(RAW_ENV).ok().as_deref())?,
             pair,
+            triple,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -308,6 +335,13 @@ mod tests {
         assert_eq!(parse_stages(Some("4")).unwrap(), 4);
         assert_eq!(parse_stages(Some("2")).unwrap(), 2);
         assert!(parse_stages(Some("5")).is_err());
+    }
+
+    #[test]
+    fn triple_defaults_off_and_rejects_junk() {
+        assert!(!super::parse_triple(None).unwrap());
+        assert!(super::parse_triple(Some("on")).unwrap());
+        assert!(super::parse_triple(Some("1")).is_err());
     }
 
     #[test]
