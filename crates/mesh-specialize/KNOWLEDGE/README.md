@@ -10,6 +10,8 @@ Start with [the implementation plan](../PLAN.md) and the
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
 | [Pool cap fixes 8K wide draft prefill rounds](findings/draft-prefill-8k-regression-20261012.md) | Default since b2b32b78b: pool parks <=64 MiB; pg19-8k MTP4 122.7 -> 133.7 tok/s, identical tokens |
+| [128x256 mxf8 FP8 prefill tile](findings/fp8-prefill-large-20261013.md) | Default: chunks >=1024 rows; prefill 163.7 -> 144.8 ms at 2K, 737 -> 661 ms at 8K, 4039 -> 3750 ms at 32K, identical tokens |
+| [Graph memcheck exit 11](findings/sanitizer-exit11-20261013.md) | Resolved: sanitizer crash in cuGraphLaunch with a kernel-name filter; unfiltered graph memcheck clean |
 | [KV-only native MTP draft prefill](findings/draft-prefill-kv-only-20261013.md) | Default: non-final draft rows run stem + K/V + append only; draft prefill 305 -> 29 ms at 8K, 1271 -> 113 ms at 32K, identical tokens |
 | [One-pass MTP teacher rows](findings/mtp-teacher-rows-20261013.md) | Default: 2..4 teacher rows in one T5 pass; teacher 1.88 -> 1.63 ms/round at 512, MTP4 +0.7-1.4%, identical tokens |
 | [Gap budget 2026-10-13 (w64)](findings/gap-budget-20261013.md) | Measurement: draft prefill is the largest full-request gap (75/299/1271 ms at 2K/8K/32K vs ~0 for NInfer); 32K round 22.5 ms |
