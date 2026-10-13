@@ -1,7 +1,7 @@
 //! Exact greedy selection with persistent reduction scratch and a 16-byte readback.
 use super::{
     driver::{Buffer, Context, Module},
-    resident_workspace::ResidentWorkspace,
+    resident_workspace::{RegionSpan, ResidentWorkspace},
 };
 use crate::engine::workspace::WorkspaceLayout;
 use anyhow::{Result, ensure};
@@ -11,6 +11,9 @@ pub(super) struct Selector<'ctx> {
     context: &'ctx Context,
     vocabulary: usize,
     workspace: ResidentWorkspace<'ctx>,
+    /// Region spans resolved once at construction; every lease reuses them.
+    partials: RegionSpan,
+    result: RegionSpan,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Selection {
@@ -23,17 +26,19 @@ impl<'ctx> Selector<'ctx> {
             (1..=262144).contains(&vocabulary),
             "invalid greedy vocabulary"
         );
-        let layout = WorkspaceLayout::new(
-            8192,
-            [
-                ("partials".into(), vocabulary.div_ceil(1024) * 16),
-                ("result".into(), 16),
-            ],
-        )?;
+        let workspace = ResidentWorkspace::new(context, selector_layout(vocabulary)?)?;
+        let partials = workspace.resolve("partials")?;
+        let result = workspace.resolve("result")?;
+        ensure!(
+            result.bytes() == RECORD_BYTES,
+            "greedy result region is not one record"
+        );
         Ok(Self {
             context,
             vocabulary,
-            workspace: ResidentWorkspace::new(context, layout)?,
+            workspace,
+            partials,
+            result,
         })
     }
     pub(super) fn select(&mut self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<Selection> {
@@ -76,20 +81,19 @@ impl<'ctx> Selector<'ctx> {
     ) -> Result<[u32; 4]> {
         self.validate(module, logits)?;
         let vocabulary = u32::try_from(self.vocabulary)?;
+        let (partials_span, result_span) = (self.partials, self.result);
         let step = self.workspace.begin_step()?;
-        let partials = step.region("partials")?.pointer();
-        let result = step.region("result")?.pointer();
+        let partials = step.span(partials_span)?.pointer();
+        let result = step.span(result_span)?.pointer();
         launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
         if drain {
             step.complete()?;
         } else {
             step.complete_unless_pooled()?;
         }
-        let bytes = self.workspace.read_region("result")?;
-        let words = std::array::from_fn(|i| {
-            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))
-        });
-        check_record(words, vocabulary)
+        let mut bytes = [0_u8; RECORD_BYTES];
+        self.workspace.read_span(result_span, &mut bytes)?;
+        check_record(record_words(&bytes), vocabulary)
     }
 
     /// Enqueue the selection into `result`, four caller-owned device `u32` words that
@@ -104,8 +108,9 @@ impl<'ctx> Selector<'ctx> {
     ) -> Result<()> {
         self.validate(module, logits)?;
         let vocabulary = u32::try_from(self.vocabulary)?;
+        let partials_span = self.partials;
         let step = self.workspace.begin_step()?;
-        let partials = step.region("partials")?.pointer();
+        let partials = step.span(partials_span)?.pointer();
         launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
         step.complete_unless_pooled()
     }
@@ -121,6 +126,31 @@ impl<'ctx> Selector<'ctx> {
         );
         Ok(())
     }
+}
+
+/// One selection record: four little-endian `u32` words.
+const RECORD_BYTES: usize = 16;
+
+/// The persistent scratch plan: per-tile partial records and one result record.
+fn selector_layout(vocabulary: usize) -> Result<WorkspaceLayout> {
+    WorkspaceLayout::new(
+        8192,
+        [
+            ("partials".into(), vocabulary.div_ceil(1024) * 16),
+            ("result".into(), RECORD_BYTES),
+        ],
+    )
+}
+
+fn record_words(bytes: &[u8; RECORD_BYTES]) -> [u32; 4] {
+    std::array::from_fn(|i| {
+        u32::from_le_bytes([
+            bytes[i * 4],
+            bytes[i * 4 + 1],
+            bytes[i * 4 + 2],
+            bytes[i * 4 + 3],
+        ])
+    })
 }
 
 /// Launch the tile and finish kernels on the legacy stream. The caller holds the
@@ -191,4 +221,29 @@ pub(super) fn selected_row(words: [u32; 4], vocabulary: u32) -> Result<u32> {
     let words = check_record(words, vocabulary)?;
     ensure!(words[1] == 0, "nonfinite logit at {}", words[2]);
     Ok(words[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RECORD_BYTES, record_words, selector_layout};
+
+    #[test]
+    fn selector_regions_resolve_to_disjoint_planned_ranges() {
+        let layout = selector_layout(248_320).unwrap();
+        let partials = layout.region("partials").unwrap();
+        let result = layout.region("result").unwrap();
+        assert_eq!(partials.length, 243 * 16);
+        assert_eq!(result.length, RECORD_BYTES as u64);
+        assert!(partials.offset + partials.length <= result.offset);
+        assert!(result.offset + result.length <= layout.high_water_bytes() as u64);
+    }
+
+    #[test]
+    fn decodes_the_record_from_a_fixed_readback() {
+        let mut bytes = [0_u8; RECORD_BYTES];
+        for (word, value) in [7_u32, 0, u32::MAX, 0x3f80].iter().enumerate() {
+            bytes[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(record_words(&bytes), [7, 0, u32::MAX, 0x3f80]);
+    }
 }

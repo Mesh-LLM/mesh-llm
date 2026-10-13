@@ -1,6 +1,7 @@
 use super::{
+    HOST_ID_BYTES, HOST_ROWS,
     binding::{encoded_table, validate_shape},
-    output_extents, token_bytes, validate_tokens,
+    output_extents, pack_tokens, token_bytes, validate_tokens,
 };
 use crate::artifact::schema::DType;
 
@@ -50,4 +51,21 @@ fn validates_first_and_last_tokens_and_rejects_out_of_range_ids() {
 fn serializes_token_ids_in_little_endian_order() {
     assert_eq!(token_bytes(&[0x0102_0304], 4).unwrap(), [4, 3, 2, 1]);
     assert!(token_bytes(&[1], 8).is_err());
+}
+
+#[test]
+fn packs_one_to_five_tokens_into_the_fixed_upload_array() {
+    let tokens = [0x0102_0304, 7, 248_319, 0, u32::MAX];
+    for rows in 1..=HOST_ROWS {
+        let (bytes, length) = pack_tokens(&tokens[..rows]).unwrap();
+        assert_eq!(length, rows * 4);
+        assert_eq!(
+            &bytes[..length],
+            token_bytes(&tokens[..rows], rows * 4).unwrap()
+        );
+        assert!(bytes[length..].iter().all(|&byte| byte == 0));
+    }
+    assert_eq!(pack_tokens(&tokens).unwrap().0.len(), HOST_ID_BYTES);
+    assert!(pack_tokens(&[]).is_err());
+    assert!(pack_tokens(&[0; HOST_ROWS + 1]).is_err());
 }

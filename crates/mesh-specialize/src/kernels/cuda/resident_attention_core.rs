@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, anyhow, ensure};
-use std::ffi::c_void;
+use std::{cell::RefCell, ffi::c_void};
 
 use super::{
     driver::{Buffer, Context, Function, Module},
@@ -62,10 +62,7 @@ pub(super) fn run<'a>(
     let extents = validate_shape(shape)?;
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
 
-    let key_state_name = format!("{state_prefix}.attention.k");
-    let value_state_name = format!("{state_prefix}.attention.v");
-    let key_state = state.pointer(&key_state_name, extents.cache_bytes)?;
-    let value_state = state.pointer(&value_state_name, extents.cache_bytes)?;
+    let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function("attention_kv_append")?;
     let profile = crate::kernels::attention_profile::current()?;
     let warp = profile.uses_warp(shape.rows);
@@ -262,15 +259,19 @@ struct AppendLaunch {
 fn launch_append(function: &Function<'_, '_>, launch: AppendLaunch) -> Result<()> {
     let mut pointers = launch.pointers;
     let mut dimensions = launch.dimensions;
-    let mut arguments: Vec<*mut c_void> = pointers
-        .iter_mut()
-        .map(|pointer| (pointer as *mut u64).cast())
-        .collect();
-    arguments.extend(
-        dimensions
-            .iter_mut()
-            .map(|dimension| (dimension as *mut u32).cast()),
-    );
+    let [p0, p1, p2, p3] = &mut pointers;
+    let [d0, d1, d2, d3, d4] = &mut dimensions;
+    let mut arguments: [*mut c_void; 9] = [
+        (p0 as *mut u64).cast(),
+        (p1 as *mut u64).cast(),
+        (p2 as *mut u64).cast(),
+        (p3 as *mut u64).cast(),
+        (d0 as *mut u32).cast(),
+        (d1 as *mut u32).cast(),
+        (d2 as *mut u32).cast(),
+        (d3 as *mut u32).cast(),
+        (d4 as *mut u32).cast(),
+    ];
     // SAFETY: Checked source and state extents match the four-pointer/five-u32 ABI. Input pointers
     // name the current chunk directly; state and input buffers remain live through final sync.
     unsafe { function.launch(launch.grid, [THREADS, 1, 1], 0, &mut arguments) }
@@ -288,16 +289,22 @@ fn launch_attention(function: &Function<'_, '_>, launch: AttentionLaunch) -> Res
     let mut pointers = launch.pointers;
     let mut dimensions = launch.dimensions;
     let mut scale = launch.scale;
-    let mut arguments: Vec<*mut c_void> = pointers
-        .iter_mut()
-        .map(|pointer| (pointer as *mut u64).cast())
-        .collect();
-    arguments.extend(
-        dimensions
-            .iter_mut()
-            .map(|dimension| (dimension as *mut u32).cast()),
-    );
-    arguments.push((&mut scale as *mut f32).cast());
+    let [p0, p1, p2, p3, p4] = &mut pointers;
+    let [d0, d1, d2, d3, d4, d5] = &mut dimensions;
+    let mut arguments: [*mut c_void; 12] = [
+        (p0 as *mut u64).cast(),
+        (p1 as *mut u64).cast(),
+        (p2 as *mut u64).cast(),
+        (p3 as *mut u64).cast(),
+        (p4 as *mut u64).cast(),
+        (d0 as *mut u32).cast(),
+        (d1 as *mut u32).cast(),
+        (d2 as *mut u32).cast(),
+        (d3 as *mut u32).cast(),
+        (d4 as *mut u32).cast(),
+        (d5 as *mut u32).cast(),
+        (&mut scale as *mut f32).cast(),
+    ];
     // SAFETY: Checked query/cache/output extents match the five-pointer/six-u32/scale ABI. The
     // output allocations and resident cache live until the synchronization after this launch.
     // Warp geometry is admitted before KV mutation; other profiles keep the control geometry.
@@ -393,8 +400,7 @@ pub(super) fn run_prompt<'a>(
     let extents = validate_shape(shape)?;
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
 
-    let key_state = state.pointer(&format!("{state_prefix}.attention.k"), extents.cache_bytes)?;
-    let value_state = state.pointer(&format!("{state_prefix}.attention.v"), extents.cache_bytes)?;
+    let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function("attention_kv_append")?;
     let attention = module.function(PROMPT_KERNEL)?;
     attention.set_max_dynamic_shared(PROMPT_SHARED_BYTES)?;
@@ -459,8 +465,7 @@ pub(super) fn append_kv(
         k.len() == extents.key_value_input_bytes && v.len() == extents.key_value_input_bytes,
         "KV append K/V buffer lengths do not match the requested chunk shape"
     );
-    let key_state = state.pointer(&format!("{state_prefix}.attention.k"), extents.cache_bytes)?;
-    let value_state = state.pointer(&format!("{state_prefix}.attention.v"), extents.cache_bytes)?;
+    let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function("attention_kv_append")?;
     let append_launch = AppendLaunch {
         pointers: [k.pointer(), v.pointer(), key_state, value_state],
@@ -474,6 +479,60 @@ pub(super) fn append_kv(
     Ok(())
 }
 
+/// Distinct attention state prefixes are one per model layer; past this bound the
+/// name cache starts over rather than grow without limit.
+const STATE_NAME_ENTRIES: usize = 256;
+
+/// `{prefix}.attention.k` / `.v` state region names, built once per prefix.
+struct StateNames {
+    prefix: Box<str>,
+    key: Box<str>,
+    value: Box<str>,
+}
+
+thread_local! {
+    /// Per-thread (state buffers are thread-bound) cache of state region names.
+    /// Names only: pointers are still resolved against each call's own state
+    /// layout, so a pooled arena reused at the same address can never go stale.
+    static STATE_NAMES: RefCell<Vec<StateNames>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The cached names for `prefix`, inserting them on first use.
+fn state_names<'c>(cache: &'c mut Vec<StateNames>, prefix: &str) -> &'c StateNames {
+    let index = match cache.iter().position(|names| &*names.prefix == prefix) {
+        Some(index) => index,
+        None => {
+            if cache.len() >= STATE_NAME_ENTRIES {
+                cache.clear();
+            }
+            cache.push(StateNames {
+                prefix: prefix.into(),
+                key: format!("{prefix}.attention.k").into(),
+                value: format!("{prefix}.attention.v").into(),
+            });
+            cache.len() - 1
+        }
+    };
+    &cache[index]
+}
+
+/// Device pointers of the K and V cache regions of `prefix`, each checked to span
+/// exactly `cache_bytes` of `state`.
+fn state_pointers(
+    state: &ResidentState<'_>,
+    prefix: &str,
+    cache_bytes: usize,
+) -> Result<(u64, u64)> {
+    STATE_NAMES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let names = state_names(&mut cache, prefix);
+        Ok((
+            state.pointer(&names.key, cache_bytes)?,
+            state.pointer(&names.value, cache_bytes)?,
+        ))
+    })
+}
+
 fn checked_product(left: usize, right: usize, label: &str) -> Result<usize> {
     left.checked_mul(right)
         .ok_or_else(|| anyhow!("{label} extent overflows usize"))
@@ -482,8 +541,8 @@ fn checked_product(left: usize, right: usize, label: &str) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_CAPACITY, MAX_HEADS, MAX_ROWS, MAX_WIDTH, Shape, checked_product,
-        validate_input_lengths, validate_shape,
+        MAX_CAPACITY, MAX_HEADS, MAX_ROWS, MAX_WIDTH, STATE_NAME_ENTRIES, Shape, checked_product,
+        state_names, validate_input_lengths, validate_shape,
     };
 
     fn shape() -> Shape {
@@ -577,6 +636,30 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn caches_state_names_once_per_prefix() {
+        let mut cache = Vec::new();
+        let names = state_names(&mut cache, "layers.3");
+        assert_eq!(
+            (&*names.key, &*names.value),
+            ("layers.3.attention.k", "layers.3.attention.v")
+        );
+        state_names(&mut cache, "mtp");
+        let again = state_names(&mut cache, "layers.3");
+        assert_eq!(&*again.key, "layers.3.attention.k");
+        assert_eq!(cache.len(), 2);
+        // A prefix that extends another is a distinct key.
+        assert_eq!(
+            &*state_names(&mut cache, "layers.31").value,
+            "layers.31.attention.v"
+        );
+        assert_eq!(cache.len(), 3);
+        for layer in 0..STATE_NAME_ENTRIES {
+            state_names(&mut cache, &format!("x.{layer}"));
+        }
+        assert!(cache.len() <= STATE_NAME_ENTRIES);
     }
 
     #[test]

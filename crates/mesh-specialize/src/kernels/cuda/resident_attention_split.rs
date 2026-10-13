@@ -34,6 +34,10 @@ fn v2_enabled() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
+/// The split workspace stays a per-call pooled `Buffer`: with the pool on, `new`
+/// takes a parked allocation without a driver call, and a persistent owner would
+/// need a session handle threaded through callers outside this module.
+///
 /// Module and allocation owners can have distinct borrow lifetimes. Their actual
 /// CUDA context identity is checked in `new`; the caller retains all source/state
 /// and output allocations and drains the stream before dropping this object.
@@ -90,16 +94,22 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         ];
         let mut dimensions = self.plan.dimensions();
         let mut scale = SCALE;
-        let mut arguments: Vec<*mut c_void> = partial_pointers
-            .iter_mut()
-            .map(|p| (p as *mut u64).cast())
-            .collect();
-        arguments.extend(
-            dimensions
-                .iter_mut()
-                .map(|d| (d as *mut u32).cast::<c_void>()),
-        );
-        arguments.push((&mut scale as *mut f32).cast());
+        let [p0, p1, p2, p3] = &mut partial_pointers;
+        let [d0, d1, d2, d3, d4, d5, d6] = &mut dimensions;
+        let mut arguments: [*mut c_void; 12] = [
+            (p0 as *mut u64).cast(),
+            (p1 as *mut u64).cast(),
+            (p2 as *mut u64).cast(),
+            (p3 as *mut u64).cast(),
+            (d0 as *mut u32).cast(),
+            (d1 as *mut u32).cast(),
+            (d2 as *mut u32).cast(),
+            (d3 as *mut u32).cast(),
+            (d4 as *mut u32).cast(),
+            (d5 as *mut u32).cast(),
+            (d6 as *mut u32).cast(),
+            (&mut scale as *mut f32).cast(),
+        ];
         // SAFETY: Prepared plan fixes the four-pointer/seven-u32/FP32 ABI. Sources
         // and workspace satisfy the caller's launch/lifetime contract above.
         unsafe {
@@ -108,15 +118,15 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         }
         let mut reduce_pointers = [self.workspace.pointer(), pointers[3], pointers[4]];
         let mut dimensions = [self.plan.rows as u32, self.plan.split_slots as u32];
-        let mut arguments: Vec<*mut c_void> = reduce_pointers
-            .iter_mut()
-            .map(|p| (p as *mut u64).cast())
-            .collect();
-        arguments.extend(
-            dimensions
-                .iter_mut()
-                .map(|d| (d as *mut u32).cast::<c_void>()),
-        );
+        let [p0, p1, p2] = &mut reduce_pointers;
+        let [d0, d1] = &mut dimensions;
+        let mut arguments: [*mut c_void; 5] = [
+            (p0 as *mut u64).cast(),
+            (p1 as *mut u64).cast(),
+            (p2 as *mut u64).cast(),
+            (d0 as *mut u32).cast(),
+            (d1 as *mut u32).cast(),
+        ];
         // SAFETY: All slots are overwritten by the stream-ordered partial launch;
         // caller retains both outputs and this workspace through final drain.
         unsafe {

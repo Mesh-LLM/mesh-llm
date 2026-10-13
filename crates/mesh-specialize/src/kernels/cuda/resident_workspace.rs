@@ -99,6 +99,24 @@ impl<'ctx> ResidentWorkspace<'ctx> {
         )?;
         Ok(result)
     }
+    /// Resolve a planned region once; the layout and allocation never change for the
+    /// life of this workspace, so the span stays valid for every later lease.
+    pub(super) fn resolve(&self, name: &str) -> Result<RegionSpan> {
+        let region = self.layout.region(name)?;
+        resolve_span(name, region.offset, region.length, self.allocation.len())
+    }
+
+    /// Read a completed resolved region into caller storage of exactly its length,
+    /// never during an active mutable lease.
+    pub(super) fn read_span(&self, span: RegionSpan, bytes: &mut [u8]) -> Result<()> {
+        ensure!(!self.poisoned, "cannot read poisoned workspace");
+        ensure!(
+            bytes.len() == span.bytes && span.end()? <= self.allocation.len(),
+            "workspace span readback extent mismatch"
+        );
+        self.allocation.download_at(span.offset, bytes)
+    }
+
     /// Read completed scratch for diagnostics, never during an active mutable lease.
     pub(super) fn read_region(&self, name: &str) -> Result<Vec<u8>> {
         ensure!(!self.poisoned, "cannot read poisoned workspace");
@@ -124,27 +142,25 @@ pub(super) struct WorkspaceStep<'workspace, 'ctx> {
 impl<'workspace, 'ctx> WorkspaceStep<'workspace, 'ctx> {
     /// Borrow a checked, non-owning device view for one planned region.
     pub(super) fn region(&self, name: &str) -> Result<DeviceRegion<'_, 'ctx>> {
-        let region = self.owner.layout.region(name)?;
-        let end = region
-            .offset
-            .checked_add(region.length)
-            .ok_or_else(|| anyhow!("CUDA workspace region `{name}` range overflows u64"))?;
-        let allocation_bytes = u64::try_from(self.owner.allocation.len())
-            .context("CUDA workspace allocation size does not fit the device pointer range")?;
+        self.span(self.owner.resolve(name)?)
+    }
+
+    /// Borrow a region resolved earlier by `ResidentWorkspace::resolve`, without a
+    /// name lookup. The extent is rechecked against this workspace's allocation.
+    pub(super) fn span(&self, span: RegionSpan) -> Result<DeviceRegion<'_, 'ctx>> {
         ensure!(
-            end <= allocation_bytes,
-            "CUDA workspace region `{name}` exceeds its backing allocation"
+            span.end()? <= self.owner.allocation.len(),
+            "CUDA workspace span exceeds its backing allocation"
         );
         let pointer = self
             .owner
             .allocation
             .pointer()
-            .checked_add(region.offset)
+            .checked_add(u64::try_from(span.offset)?)
             .ok_or_else(|| anyhow!("CUDA workspace device pointer plus region offset overflows"))?;
         Ok(DeviceRegion {
             pointer,
-            bytes: usize::try_from(region.length)
-                .context("CUDA workspace region length does not fit usize")?,
+            bytes: span.bytes,
             _workspace: PhantomData,
         })
     }
@@ -227,6 +243,49 @@ impl Drop for WorkspaceStep<'_, '_> {
     }
 }
 
+/// A planned region's checked byte range inside one workspace allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RegionSpan {
+    offset: usize,
+    bytes: usize,
+}
+
+impl RegionSpan {
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn end(&self) -> Result<usize> {
+        self.offset
+            .checked_add(self.bytes)
+            .context("CUDA workspace span end overflows usize")
+    }
+}
+
+/// Check a planned region against the allocation that backs it.
+fn resolve_span(
+    name: &str,
+    offset: u64,
+    length: u64,
+    allocation_bytes: usize,
+) -> Result<RegionSpan> {
+    let end = offset
+        .checked_add(length)
+        .ok_or_else(|| anyhow!("CUDA workspace region `{name}` range overflows u64"))?;
+    let allocation_bytes = u64::try_from(allocation_bytes)
+        .context("CUDA workspace allocation size does not fit the device pointer range")?;
+    ensure!(
+        end <= allocation_bytes,
+        "CUDA workspace region `{name}` exceeds its backing allocation"
+    );
+    Ok(RegionSpan {
+        offset: usize::try_from(offset)
+            .context("CUDA workspace region offset does not fit usize")?,
+        bytes: usize::try_from(length)
+            .context("CUDA workspace region length does not fit usize")?,
+    })
+}
+
 /// Checked device address and byte length, valid only while its workspace step is borrowed.
 pub(super) struct DeviceRegion<'step, 'ctx> {
     pointer: u64,
@@ -242,5 +301,41 @@ impl DeviceRegion<'_, '_> {
 
     pub(super) fn bytes(&self) -> usize {
         self.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RegionSpan, resolve_span};
+    use crate::engine::workspace::WorkspaceLayout;
+
+    #[test]
+    fn resolves_planned_regions_once_against_the_allocation() {
+        let layout = WorkspaceLayout::new(8192, [("a".into(), 48), ("result".into(), 16)]).unwrap();
+        let bytes = layout.high_water_bytes();
+        let span = |name: &str| {
+            let region = layout.region(name).unwrap();
+            resolve_span(name, region.offset, region.length, bytes).unwrap()
+        };
+        assert_eq!(
+            span("a"),
+            RegionSpan {
+                offset: 0,
+                bytes: 48
+            }
+        );
+        let result = span("result");
+        assert_eq!(result.bytes(), 16);
+        assert_eq!(result.offset, 256);
+        assert_eq!(result.end().unwrap(), 272);
+        // A cached span is a plain copy: resolving again yields the same range.
+        assert_eq!(span("result"), result);
+    }
+
+    #[test]
+    fn rejects_spans_outside_or_overflowing_the_allocation() {
+        assert!(resolve_span("r", 256, 16, 271).is_err());
+        assert!(resolve_span("r", 256, 16, 272).is_ok());
+        assert!(resolve_span("r", u64::MAX, 1, usize::MAX).is_err());
     }
 }

@@ -16,6 +16,11 @@ use std::{cell::Cell, ffi::c_void};
 
 pub(super) use binding::bind_table;
 
+/// Host-token rows served by the persistent id buffers: the native MTP forward's
+/// widest pass (the teacher's verify rows); wider calls (prefill) upload per call.
+const HOST_ROWS: usize = 5;
+const HOST_ID_BYTES: usize = HOST_ROWS * 4;
+
 pub(super) struct Embedding<'w, 'ctx> {
     owner: &'w ResidentWeights<'ctx>,
     table: u64,
@@ -29,6 +34,11 @@ pub(super) struct Embedding<'w, 'ctx> {
     /// One-row token id already on the device (native MTP device token chain);
     /// while set, `run` embeds it instead of uploading its host token.
     device_ids: Cell<Option<u64>>,
+    /// Persistent upload target for up to `HOST_ROWS` host token ids.
+    host_ids: Buffer<'ctx>,
+    /// Persistent `0..HOST_ROWS` row map for the FP8 gather when no identity map
+    /// is bound; written once at construction and never rewritten.
+    row_map: Option<Buffer<'ctx>>,
 }
 
 pub(super) struct NativeMtpEmbeddingConfig<'view> {
@@ -49,6 +59,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         validate_shape(vocabulary, width, epsilon)?;
         let (table, scale) = bind_table(owner, table_name, vocabulary, width)?;
         let norm = Norm::new(owner, norm_name, width, epsilon)?;
+        let row_map = scale.map(|_| sequential_row_map(owner)).transpose()?;
         Ok(Self {
             owner,
             table,
@@ -59,6 +70,8 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             epsilon,
             identity: None,
             device_ids: Cell::new(None),
+            host_ids: Buffer::new(owner.context(), HOST_ID_BYTES)?,
+            row_map,
         })
     }
 
@@ -89,6 +102,8 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             epsilon: config.epsilon,
             identity,
             device_ids: Cell::new(None),
+            host_ids: Buffer::new(owner.context(), HOST_ID_BYTES)?,
+            row_map: None,
         })
     }
 
@@ -118,9 +133,18 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             }
             None => {
                 validate_tokens(self.vocabulary, tokens)?;
-                let ids = Buffer::new(context, id_bytes)?;
-                ids.upload(&token_bytes(tokens, id_bytes)?)?;
-                DeviceIds::Owned(ids)
+                if tokens.len() <= HOST_ROWS {
+                    // The synchronous pageable upload drains the legacy stream first,
+                    // so the previous call's kernels (the only readers of this
+                    // buffer, all on that stream) finish before it is overwritten.
+                    let (bytes, length) = pack_tokens(tokens)?;
+                    self.host_ids.upload(&bytes[..length])?;
+                    DeviceIds::Borrowed(self.host_ids.pointer())
+                } else {
+                    let ids = Buffer::new(context, id_bytes)?;
+                    ids.upload(&token_bytes(tokens, id_bytes)?)?;
+                    DeviceIds::Owned(ids)
+                }
             }
         };
         let residual = Buffer::new(context, bf16_bytes)?;
@@ -143,19 +167,25 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         ];
         let mut width = u32::try_from(self.width).context("embedding width does not fit u32")?;
         let mut epsilon = self.epsilon;
-        let mut args: Vec<*mut c_void> = pointers
-            .iter_mut()
-            .map(|pointer| (pointer as *mut u64).cast())
-            .collect();
-        args.push((&mut width as *mut u32).cast());
-        args.push((&mut epsilon as *mut f32).cast());
+        let [p0, p1, p2, p3, p4, p5] = &mut pointers;
+        let mut args: [*mut c_void; 8] = [
+            (p0 as *mut u64).cast(),
+            (p1 as *mut u64).cast(),
+            (p2 as *mut u64).cast(),
+            (p3 as *mut u64).cast(),
+            (p4 as *mut u64).cast(),
+            (p5 as *mut u64).cast(),
+            (&mut width as *mut u32).cast(),
+            (&mut epsilon as *mut f32).cast(),
+        ];
         // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI. Host
         // tokens are checked here; a device id is a validated proposal-map entry
         // or placeholder 0, both below the vocabulary (`native_mtp_proposal_token`
         // range-checks the record row before it reads the map). All allocations
-        // have exact extents, and resident weights, module, and temporaries belong
-        // to this context and live through sync (or stay parked in the pool,
-        // reused in legacy-stream order).
+        // have at least the extents read, and resident weights, module, the
+        // persistent id buffers and temporaries belong to this context and live
+        // through sync (or stay parked in the pool, reused in legacy-stream order;
+        // the persistent host ids are rewritten only by a legacy-ordered upload).
         unsafe {
             module.function("embedding_norm_bf16")?.launch(
                 [u32::try_from(tokens.len())?, 1, 1],
@@ -196,9 +226,10 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             return Ok(None);
         };
         let output = Buffer::new(context, bytes)?;
-        let ids = match self.identity {
-            Some(pointer) => DeviceIds::Borrowed(pointer),
-            None => {
+        let ids = match (self.identity, &self.row_map) {
+            (Some(pointer), _) => DeviceIds::Borrowed(pointer),
+            (None, Some(row_map)) if rows <= HOST_ROWS => DeviceIds::Borrowed(row_map.pointer()),
+            (None, _) => {
                 let ids = Buffer::new(context, rows * 4)?;
                 let sequential: Vec<u32> = (0..u32::try_from(rows)?).collect();
                 ids.upload(&token_bytes(&sequential, rows * 4)?)?;
@@ -207,11 +238,14 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         };
         let mut pointers = [self.table, scale, tokens, output.pointer()];
         let mut width = u32::try_from(self.width)?;
-        let mut args: Vec<*mut c_void> = pointers
-            .iter_mut()
-            .map(|p| (p as *mut u64).cast())
-            .collect();
-        args.push((&mut width as *mut u32).cast());
+        let [p0, p1, p2, p3] = &mut pointers;
+        let mut args: [*mut c_void; 5] = [
+            (p0 as *mut u64).cast(),
+            (p1 as *mut u64).cast(),
+            (p2 as *mut u64).cast(),
+            (p3 as *mut u64).cast(),
+            (&mut width as *mut u32).cast(),
+        ];
         // SAFETY: Constructor verified the encoded table/scale extents; run checked
         // host token IDs and contexts, and device ids are validated proposal-map
         // entries or placeholder 0. Output is rows*width BF16, not a vocabulary table.
@@ -228,8 +262,18 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
     }
 }
 
-/// Device row ids: borrowed (persistent identity, or a device token chain slot)
-/// or a per-call upload kept live through the launch.
+/// Upload `0..HOST_ROWS` once into a persistent row map for the FP8 gather.
+fn sequential_row_map<'ctx>(owner: &ResidentWeights<'ctx>) -> Result<Buffer<'ctx>> {
+    let sequential: [u32; HOST_ROWS] = std::array::from_fn(|row| row as u32);
+    let (bytes, length) = pack_tokens(&sequential)?;
+    let row_map = Buffer::new(owner.context(), HOST_ID_BYTES)?;
+    row_map.upload(&bytes[..length])?;
+    Ok(row_map)
+}
+
+/// Device row ids: borrowed (persistent identity or row map, persistent host
+/// ids, or a device token chain slot) or a per-call upload kept live through
+/// the launch.
 enum DeviceIds<'a> {
     Borrowed(u64),
     Owned(Buffer<'a>),
@@ -279,6 +323,20 @@ fn output_extents(rows: usize, width: usize) -> Result<(usize, usize, usize, usi
         .checked_mul(4)
         .context("embedding token byte extent overflows usize")?;
     Ok((count, bf16_bytes, fp32_bytes, id_bytes))
+}
+
+/// Pack `1..=HOST_ROWS` token ids little-endian into a fixed array; returns the
+/// array and the number of leading bytes that carry ids.
+fn pack_tokens(tokens: &[u32]) -> Result<([u8; HOST_ID_BYTES], usize)> {
+    ensure!(
+        (1..=HOST_ROWS).contains(&tokens.len()),
+        "packed embedding token count is out of range"
+    );
+    let mut bytes = [0_u8; HOST_ID_BYTES];
+    for (slot, token) in bytes.chunks_exact_mut(4).zip(tokens) {
+        slot.copy_from_slice(&token.to_le_bytes());
+    }
+    Ok((bytes, tokens.len() * 4))
 }
 
 fn token_bytes(tokens: &[u32], expected_bytes: usize) -> Result<Vec<u8>> {
