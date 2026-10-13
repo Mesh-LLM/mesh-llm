@@ -10,6 +10,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
 | [Pool cap fixes 8K wide draft prefill rounds](findings/draft-prefill-8k-regression-20261012.md) | Default since b2b32b78b: pool parks <=64 MiB; pg19-8k MTP4 122.7 -> 133.7 tok/s, identical tokens |
+| [Batched GDN fold + draft plumbing](findings/gdn-fold-batched-20261013.md) | Default: one fold launch; teacher 1.62 -> 0.76 ms/round; MTP4 183.8 -> 195.4 tok/s at 512 (+6.3% total), identical tokens |
 | [Static-K FP8 linear-add decode](findings/fp8-add-static-k-20261013.md) | Default: loads issued before math as NInfer; K=6144 22.46 us (NInfer 22.2), decode 73.5 -> 74.0 tok/s, identical tokens |
 | [mxf8 FP8 SwiGLU prefill + 512-row large tile](findings/fp8-swiglu-mxf8-20261013.md) | Default: SwiGLU prefill on mxf8 (-1.5% at 2K/8K), large tile from 512 rows; identical tokens |
 | [Device-side MTP draft token chain](findings/mtp-device-tokens-20261013.md) | Default: draft 2.05 -> 1.98 ms/round, +0.4% steady, identical tokens |
