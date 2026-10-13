@@ -19,6 +19,11 @@
 //! state and the per-row deltas as it goes, and the fold replays them with
 //! `gdn_replay_state_fma` (the live kernel's FMA update form). Other schedules keep
 //! the scratch record.
+//!
+//! `MESH_SPECIALIZE_GDN_FOLD=batched` (default `per-layer`) enqueues the fold as one
+//! table-driven launch over every GDN layer; see `fold.rs`.
+
+mod fold;
 
 use super::{
     ActiveStream, ResidentState, StreamForward, complete,
@@ -276,6 +281,8 @@ pub(super) struct GdnRecord<'m, 'ctx> {
     record: Function<'m, 'ctx>,
     replay: Function<'m, 'ctx>,
     fused: Option<Fused<'m, 'ctx>>,
+    /// The batched fold, resolved only under `MESH_SPECIALIZE_GDN_FOLD=batched`.
+    batched: Option<fold::Batched<'m, 'ctx>>,
     /// Mode of the last recorded layer; every layer of one forward shares it.
     mode: Cell<Mode>,
     dims: Dims,
@@ -300,11 +307,16 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         } else {
             None
         };
+        let batched = match fold::strategy_requested()? {
+            fold::Strategy::PerLayer => None,
+            fold::Strategy::Batched => Some(fold::Batched::new(context, module, layers)?),
+        };
         Ok(Self {
             buffer: Buffer::new(context, layout.total())?,
             record: module.function(RECORD_KERNEL)?,
             replay: module.function(REPLAY_KERNEL)?,
             fused,
+            batched,
             mode: Cell::new(Mode::Scratch),
             dims,
             layout,
@@ -313,7 +325,7 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        self.buffer.len()
+        self.buffer.len() + self.batched.as_ref().map_or(0, fold::Batched::bytes)
     }
 
     fn at(&self, offset: usize) -> Result<u64> {
@@ -580,6 +592,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         state: &ResidentState<'_>,
         rows: usize,
     ) -> Result<()> {
+        if let Some(batched) = record.batched.as_ref() {
+            return self.enqueue_fold_batched(active, record, batched, state, rows);
+        }
         // SAFETY: Record, state and weights outlive the stream synchronize in `fold_gdn`;
         // every address is a live allocation of this context sized by the record layout
         // or by the checked state region extents.
