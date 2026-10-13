@@ -9,6 +9,7 @@ pub mod fp8_quantize_schedule;
 pub mod gdn_decode_schedule;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;
+mod model_bench_request;
 mod native_mtp_checks;
 mod native_mtp_q8_projection_cases;
 pub mod nvfp4_decode_schedule;
@@ -18,6 +19,7 @@ pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
 
+pub use model_bench_request::ModelBenchRequest;
 pub use native_mtp_checks::*;
 
 pub use native_mtp_q8_projection_cases::Q8ProjectionCaseRange;
@@ -210,11 +212,6 @@ pub fn qwen_chunked_benchmark(
     }
 }
 
-pub struct ModelBenchRequest<'a> {
-    pub tokens: &'a [u32],
-    pub output_tokens: usize,
-    pub repetitions: usize,
-}
 pub fn model_benchmark(
     ptx: &str,
     device: i32,
