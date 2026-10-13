@@ -9,6 +9,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [TMA CTA shared destination](findings/tma-cta-memory-20261012.md) | Default: removes 3.55 GB first-TMA reservation (25.41 -> 21.72 GB), identical tokens, prefill +3% |
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
+| [Windowed native MTP Q8 draft projections](findings/draft-q8-window-20261012.md) | Default since 47eceab93: identical tokens, draft prefill 369 -> 312 ms at 8K |
 | [Wide-row native MTP draft prefill](findings/draft-prefill-wide-20261012.md) | Default since 9102e9add: identical tokens, draft prefill 771 -> 369 ms at 8K |
 | [Draft prefill head skip and batched default](findings/draft-prefill-batched-20261012.md) | Default since ae4ac129a: identical tokens, draft prefill 1.42 s -> 0.24 s at 2K |
 | [Device pool default](findings/device-pool-default-20261012.md) | Default since 2026-10-12: token-identical prefill/decode/chunked, sanitizers clean, MTP4 +7-8% |
