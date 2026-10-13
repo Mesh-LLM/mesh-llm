@@ -406,11 +406,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         report["fp8_swiglu_prefill"] = json!({
             "schedule": self.kernels.fp8_swiglu_prefill_schedule.name(),
             "env": fp8_swiglu_prefill::ENV,
-            "kernel": self.kernels.fp8_swiglu_prefill.as_ref().map(|_| fp8_swiglu_prefill::KERNEL),
+            "kernel": self.kernels.fp8_swiglu_prefill.as_ref()
+                .and_then(|_| fp8_swiglu_prefill_tma::current_mma().ok())
+                .map(fp8_swiglu_prefill::kernel),
+            "mma": {
+                "env": fp8_swiglu_prefill_tma::MMA_ENV,
+                "mode": fp8_swiglu_prefill_tma::current_mma().map(|m| m.name()).unwrap_or("invalid"),
+            },
             "tma": {
                 "env": fp8_swiglu_prefill_tma::ENV,
                 "mode": fp8_swiglu_prefill_tma::current().map(|m| m.name()).unwrap_or("invalid"),
-                "kernel": self.fp8_swiglu_tma.as_ref().map(|_| fp8_swiglu_prefill_tma::KERNEL),
+                "kernel": self.fp8_swiglu_tma.as_ref().map(|tma| tma.kernel),
             },
         });
         report["nvfp4_swiglu_prefill"] = json!({

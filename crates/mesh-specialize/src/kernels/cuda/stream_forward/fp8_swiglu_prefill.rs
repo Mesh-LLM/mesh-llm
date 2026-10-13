@@ -2,9 +2,13 @@
 //! MMA launch that reads gate and up weights and writes the BF16
 //! `silu(gate) * up` activation. It replaces the separate gate/up A8 GEMMs and
 //! the `mlp_silu_product` launch on the FP8 MLP layers.
+//!
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default `legacy`) loads
+//! `fp8_a8_swiglu_prefill_mxf8`, the same kernel issuing the block-scaled
+//! `kind::mxf8f6f4` MMA at unit UE8M0 scales; the TMA form follows the same switch.
 
 use super::{
-    fp8_swiglu_prefill_tma::{ACTIVATION_BOX_ROWS, WEIGHT_BOX_ROWS},
+    fp8_swiglu_prefill_tma::{ACTIVATION_BOX_ROWS, Mma, WEIGHT_BOX_ROWS, current_mma},
     ops::{Args, Enqueue, to_u32},
     plan::BufferSpec,
     program::MlpSlots,
@@ -15,6 +19,7 @@ use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_PREFILL_SCHEDULE";
 pub(super) const KERNEL: &str = "fp8_a8_swiglu_prefill";
+const MXF8_KERNEL: &str = "fp8_a8_swiglu_prefill_mxf8";
 const THREADS: u32 = 256;
 const TILE_TOKENS: usize = 64;
 /// Output channels per CTA: 128 weight rows, half gate and half up.
@@ -65,11 +70,27 @@ pub(super) fn current() -> Result<Schedule> {
         .map_err(|error| anyhow!(error))
 }
 
-/// Read the schedule and resolve the fused kernel when it is selected.
+/// cp.async entry symbol for an MMA form (`MESH_SPECIALIZE_FP8_SWIGLU_MMA`).
+pub(super) const fn kernel(mma: Mma) -> &'static str {
+    match mma {
+        Mma::Legacy => KERNEL,
+        Mma::Mxf8 => MXF8_KERNEL,
+    }
+}
+
+/// Read the schedule and MMA switches and resolve the fused kernel when it is selected.
+/// The MMA switch is validated either way so a junk value never passes silently.
 pub(super) fn resolve<T>(get: impl Fn(&str) -> Result<T>) -> Result<(Schedule, Option<T>)> {
-    let schedule = current()?;
+    select(current()?, current_mma()?, get)
+}
+
+fn select<T>(
+    schedule: Schedule,
+    mma: Mma,
+    get: impl Fn(&str) -> Result<T>,
+) -> Result<(Schedule, Option<T>)> {
     let function = (schedule == Schedule::Ninfer)
-        .then(|| get(KERNEL))
+        .then(|| get(kernel(mma)))
         .transpose()?;
     Ok((schedule, function))
 }
@@ -203,6 +224,30 @@ mod tests {
         assert_eq!(parse(None).unwrap(), Schedule::Ninfer);
         assert_eq!(parse(Some("split")).unwrap(), Schedule::Split);
         assert!(parse(Some("Ninfer")).is_err());
+    }
+
+    #[test]
+    fn mma_switch_selects_the_cp_async_entry() {
+        assert_eq!(kernel(Mma::Legacy), "fp8_a8_swiglu_prefill");
+        assert_eq!(kernel(Mma::Mxf8), "fp8_a8_swiglu_prefill_mxf8");
+        let get = |name: &str| -> Result<String> { Ok(name.to_owned()) };
+        for (mma, expected) in [(Mma::Legacy, KERNEL), (Mma::Mxf8, MXF8_KERNEL)] {
+            let (schedule, function) = select(Schedule::Ninfer, mma, get).unwrap();
+            assert_eq!((schedule, function.as_deref()), (Schedule::Ninfer, Some(expected)));
+            let (schedule, function) = select(Schedule::Split, mma, get).unwrap();
+            assert_eq!((schedule, function), (Schedule::Split, None));
+        }
+    }
+
+    #[test]
+    fn mma_switch_selects_matching_entries_on_both_paths() {
+        let pairs = [
+            (Mma::Legacy, "fp8_a8_swiglu_prefill", "fp8_a8_swiglu_prefill_tma"),
+            (Mma::Mxf8, "fp8_a8_swiglu_prefill_mxf8", "fp8_a8_swiglu_prefill_tma_mxf8"),
+        ];
+        for (mma, cp_async, tma) in pairs {
+            assert_eq!((kernel(mma), mma.kernel()), (cp_async, tma));
+        }
     }
 
     #[test]

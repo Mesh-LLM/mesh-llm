@@ -6,32 +6,23 @@
 // as separate E4M3 tensors, 64x128x128 tile, 64 output channels per CTA) with the
 // SwiGLU epilogue; reuses that kernel's coordinates, ldmatrix, MMA, barrier and wait
 // helpers, and replaces its FP32 output with a single BF16 write.
+// `fp8_a8_swiglu_prefill_mxf8` differs only in issuing the block-scaled `kind::mxf8f6f4`
+// MMA at unit UE8M0 scales (`instructions::mma_mxf8`), as `fp8_a8_prefill_tma_mxf8`.
 use crate::fp8_a8_prefill::instructions;
 #[path = "fp8_a8_swiglu/staging.rs"]
 mod staging;
 #[path = "fp8_a8_swiglu/epilogue.rs"]
 mod epilogue;
 
-/// Fused FP8 A8 gate/up GEMM with SwiGLU, from NInfer's 64x128x128 schedule.
-///
-/// `out[t * n + c] = bf16_rne(silu(g) * u)` with `g = (acc_gate * row_scales[t]) *
-/// gate_scale[c]` and `u = (acc_up * row_scales[t]) * up_scale[c]`, all `mul.rn.f32`,
-/// `silu(x) = x / (1 + exp(-x))` in FP32. A CTA's 128 local weight rows yield 64
-/// channels: warp block `warp % 4` owns channels `64*row_tile + 16*warp_row + 0..16`;
-/// its first 16 rows are those gate rows and the last 16 the up rows of the same channels.
+/// Shared body of both entries; `MXF8` selects `instructions::mma_mxf8` (unit UE8M0
+/// scales) over the legacy `instructions::mma`. Fragments, K order and epilogue are
+/// identical.
 ///
 /// # Safety
-/// SM120a. Launch grid `[n/64 * ceil(m/64),1,1]` (token tile = block % ceil(m/64), row
-/// tile = block / ceil(m/64)), block `[256,1,1]`, dynamic shared 0; static shared is
-/// 49152 bytes (the 9216-byte BF16 epilogue tile aliases it after the last MMA read).
-/// Returns CTA-uniformly without work unless 9<=m<=2048, n%64==0, k%128==0, k>=256,
-/// and (n,k)==(17408,5120), the only admitted shape. `a` covers row-major E4M3FN
-/// [m,k]; `gate_w` and `up_w` each cover E4M3FN [n,k]; all are 16-byte aligned and
-/// finite. `row_scales` covers m FP32, `gate_scales` and `up_scales` each n BF16,
-/// finite. `out` covers m*n BF16, 16-byte aligned. All allocations are disjoint,
-/// element-aligned, and live until completion. Device address arithmetic must fit usize.
-#[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fp8_a8_swiglu_prefill(
+/// The `fp8_a8_swiglu_prefill` entry contract, called from an entry by all 256 threads.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn swiglu<const MXF8: bool>(
     a: *const u8,
     gate_w: *const u8,
     gate_scales: *const u16,
@@ -73,16 +64,20 @@ pub unsafe extern "ptx-kernel" fn fp8_a8_swiglu_prefill(
         let weight = shared + 16384 + (tile_k & 1) * 16384;
         let f0 = fragments.load(activation, weight, 0);
         // Literal accumulator indices survive Rust codegen without indexed local depots.
+        // `MXF8` is a const generic, so each entry keeps exactly one MMA form.
+        let mma = |a: [u32; 4], b: [u32; 2], c: [f32; 4]| {
+            if MXF8 { instructions::mma_mxf8(a, b, c) } else { instructions::mma(a, b, c) }
+        };
         macro_rules! compute {
             ($f:ident) => {{
-                accumulators[0] = instructions::mma($f.a0, $f.b0, accumulators[0]);
-                accumulators[1] = instructions::mma($f.a0, $f.b1, accumulators[1]);
-                accumulators[2] = instructions::mma($f.a0, $f.b2, accumulators[2]);
-                accumulators[3] = instructions::mma($f.a0, $f.b3, accumulators[3]);
-                accumulators[4] = instructions::mma($f.a1, $f.b0, accumulators[4]);
-                accumulators[5] = instructions::mma($f.a1, $f.b1, accumulators[5]);
-                accumulators[6] = instructions::mma($f.a1, $f.b2, accumulators[6]);
-                accumulators[7] = instructions::mma($f.a1, $f.b3, accumulators[7]);
+                accumulators[0] = mma($f.a0, $f.b0, accumulators[0]);
+                accumulators[1] = mma($f.a0, $f.b1, accumulators[1]);
+                accumulators[2] = mma($f.a0, $f.b2, accumulators[2]);
+                accumulators[3] = mma($f.a0, $f.b3, accumulators[3]);
+                accumulators[4] = mma($f.a1, $f.b0, accumulators[4]);
+                accumulators[5] = mma($f.a1, $f.b1, accumulators[5]);
+                accumulators[6] = mma($f.a1, $f.b2, accumulators[6]);
+                accumulators[7] = mma($f.a1, $f.b3, accumulators[7]);
             }};
         }
         // Ping-pong fragments: load the next K32 before computing the current K32.
@@ -119,4 +114,64 @@ pub unsafe extern "ptx-kernel" fn fp8_a8_swiglu_prefill(
     instructions::barrier();
     // SAFETY: All BF16 pairs are staged; vector stores guard the public token extent.
     unsafe { output.finish(thread) };
+}
+
+/// Fused FP8 A8 gate/up GEMM with SwiGLU, from NInfer's 64x128x128 schedule.
+///
+/// `out[t * n + c] = bf16_rne(silu(g) * u)` with `g = (acc_gate * row_scales[t]) *
+/// gate_scale[c]` and `u = (acc_up * row_scales[t]) * up_scale[c]`, all `mul.rn.f32`,
+/// `silu(x) = x / (1 + exp(-x))` in FP32. A CTA's 128 local weight rows yield 64
+/// channels: warp block `warp % 4` owns channels `64*row_tile + 16*warp_row + 0..16`;
+/// its first 16 rows are those gate rows and the last 16 the up rows of the same channels.
+///
+/// # Safety
+/// SM120a. Launch grid `[n/64 * ceil(m/64),1,1]` (token tile = block % ceil(m/64), row
+/// tile = block / ceil(m/64)), block `[256,1,1]`, dynamic shared 0; static shared is
+/// 49152 bytes (the 9216-byte BF16 epilogue tile aliases it after the last MMA read).
+/// Returns CTA-uniformly without work unless 9<=m<=2048, n%64==0, k%128==0, k>=256,
+/// and (n,k)==(17408,5120), the only admitted shape. `a` covers row-major E4M3FN
+/// [m,k]; `gate_w` and `up_w` each cover E4M3FN [n,k]; all are 16-byte aligned and
+/// finite. `row_scales` covers m FP32, `gate_scales` and `up_scales` each n BF16,
+/// finite. `out` covers m*n BF16, 16-byte aligned. All allocations are disjoint,
+/// element-aligned, and live until completion. Device address arithmetic must fit usize.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a8_swiglu_prefill(
+    a: *const u8,
+    gate_w: *const u8,
+    gate_scales: *const u16,
+    up_w: *const u8,
+    up_scales: *const u16,
+    row_scales: *const f32,
+    out: *mut u16,
+    m: u32,
+    n: u32,
+    k: u32,
+) {
+    // SAFETY: The caller upholds this entry's contract, which is the body's contract.
+    unsafe { swiglu::<false>(a, gate_w, gate_scales, up_w, up_scales, row_scales, out, m, n, k) };
+}
+
+/// `fp8_a8_swiglu_prefill` with the block-scaled `kind::mxf8f6f4` MMA at unit UE8M0 scales
+/// (opt-in `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8`). Same tile, fragments, K order and SwiGLU
+/// epilogue; see `findings/prefill-gemm-regs-20261011.md` for the numerics argument made
+/// for `fp8_a8_prefill_tma_mxf8`.
+///
+/// # Safety
+/// As `fp8_a8_swiglu_prefill` (same arguments, grid, block, admission and 49,152 static
+/// shared bytes); the device must support `kind::mxf8f6f4` (SM120a).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a8_swiglu_prefill_mxf8(
+    a: *const u8,
+    gate_w: *const u8,
+    gate_scales: *const u16,
+    up_w: *const u8,
+    up_scales: *const u16,
+    row_scales: *const f32,
+    out: *mut u16,
+    m: u32,
+    n: u32,
+    k: u32,
+) {
+    // SAFETY: As `fp8_a8_swiglu_prefill`; the contract is identical.
+    unsafe { swiglu::<true>(a, gate_w, gate_scales, up_w, up_scales, row_scales, out, m, n, k) };
 }
