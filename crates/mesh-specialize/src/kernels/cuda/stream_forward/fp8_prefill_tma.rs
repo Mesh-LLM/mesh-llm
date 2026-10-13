@@ -23,12 +23,14 @@
 //! FP32 slices, `fp8_a8_prefill_splitk_reduce` sums them in split order. The sum
 //! order changes, so it stays opt-in until a quality score passes.
 //!
-//! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256` (default `off`) launches NInfer's "Bulk"
+//! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256` (default; `off` disables it) launches NInfer's "Bulk"
 //! 128x256 tile (`fp8_a8_prefill_tma_mxf8_t128r256`, 64x64 warp tiles, two stages, and its
 //! `_pair` entry) for chunks of at least `MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS` rows
 //! (default 1024) whose output widths are multiples of 256; other chunks keep the default
 //! tile. Same MMA, fragments, K order and epilogue, so outputs stay bit-identical. It needs
-//! the mxf8f6f4 MMA and the `t64r128` base tile.
+//! the mxf8f6f4 MMA and the `t64r128` base tile: by default it steps aside when another
+//! MMA or tile is selected, and an explicit `t128r256` there is an error. w71 measured
+//! identical tokens and prefill 163.7 -> 144.8 ms at 2K, 736.9 -> 660.5 ms at 8K.
 
 use super::super::driver::{
     Buffer, Context, Function, Module,
@@ -68,24 +70,38 @@ const _: () = assert!(LARGE_SHARED == 99_392 && LARGE_SHARED <= 101_376);
 /// Smallest chunk the large tile takes by default; chunks are capped at 2,048 rows.
 const LARGE_DEFAULT_ROWS: usize = 1024;
 
-/// `t128r256` enables the large tile for chunks of at least `rows` rows (default 1,024,
-/// bounded by the 9..=2048 A8 admission range); `off` (default) returns `None`.
-fn parse_large(value: Option<&str>, rows: Option<&str>) -> Result<Option<usize>> {
-    match value {
-        None | Some("off") => Ok(None),
-        Some("t128r256") => match rows {
-            None => Ok(Some(LARGE_DEFAULT_ROWS)),
-            Some(text) => match text.parse::<usize>() {
-                Ok(threshold @ 9..=2048) => Ok(Some(threshold)),
-                _ => bail!("{LARGE_ROWS_ENV} must be 9..=2048, got {text:?}"),
-            },
-        },
-        Some(other) => bail!("{LARGE_ENV} must be off or t128r256, got {other:?}"),
-    }
+/// Large-tile setting: the row threshold, and whether `t128r256` was set explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LargeSetting {
+    threshold: usize,
+    explicit: bool,
 }
 
-fn current_large() -> Result<Option<usize>> {
-    static VALUE: OnceLock<std::result::Result<Option<usize>, String>> = OnceLock::new();
+/// `t128r256` (the default when unset) enables the large tile for chunks of at least
+/// `rows` rows (default 1,024, bounded by the 9..=2048 A8 admission range); `off`
+/// returns `None`.
+fn parse_large(value: Option<&str>, rows: Option<&str>) -> Result<Option<LargeSetting>> {
+    let explicit = match value {
+        Some("off") => return Ok(None),
+        None => false,
+        Some("t128r256") => true,
+        Some(other) => bail!("{LARGE_ENV} must be off or t128r256, got {other:?}"),
+    };
+    let threshold = match rows {
+        None => LARGE_DEFAULT_ROWS,
+        Some(text) => match text.parse::<usize>() {
+            Ok(threshold @ 9..=2048) => threshold,
+            _ => bail!("{LARGE_ROWS_ENV} must be 9..=2048, got {text:?}"),
+        },
+    };
+    Ok(Some(LargeSetting {
+        threshold,
+        explicit,
+    }))
+}
+
+fn current_large() -> Result<Option<LargeSetting>> {
+    static VALUE: OnceLock<std::result::Result<Option<LargeSetting>, String>> = OnceLock::new();
     VALUE
         .get_or_init(|| {
             let value = std::env::var(LARGE_ENV).ok();
@@ -248,15 +264,23 @@ pub(super) struct Large<'m, 'ctx> {
 }
 
 impl<'m, 'ctx> Large<'m, 'ctx> {
-    /// `None` unless `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`. `supported` is the
-    /// mxf8f6f4 MMA on the `t64r128` base tile (the large tile's bit-identity control);
-    /// `pair` loads the two-matrix entry alongside the default pair.
+    /// `None` when `MESH_SPECIALIZE_FP8_PREFILL_LARGE=off`, or when the default setting
+    /// meets an unsupported base. `supported` is the mxf8f6f4 MMA on the `t64r128` base
+    /// tile (the large tile's bit-identity control); `pair` loads the two-matrix entry
+    /// alongside the default pair.
     fn load(module: &'m Module<'ctx>, supported: bool, pair: bool) -> Result<Option<Self>> {
-        let Some(threshold) = current_large()? else {
+        let Some(LargeSetting {
+            threshold,
+            explicit,
+        }) = current_large()?
+        else {
             return Ok(None);
         };
         if !supported {
-            bail!("{LARGE_ENV}=t128r256 needs the mxf8f6f4 MMA and the t64r128 tile");
+            if explicit {
+                bail!("{LARGE_ENV}=t128r256 needs the mxf8f6f4 MMA and the t64r128 tile");
+            }
+            return Ok(None);
         }
         let function = module.function(LARGE_KERNEL)?;
         function.set_max_dynamic_shared(LARGE_SHARED)?;
@@ -539,15 +563,17 @@ mod tests {
     }
 
     use super::{Schedule, parse, parse_splits, parse_stages, parse_tile};
-    use super::{LARGE_SHARED, map_key, parse_large, takes_large, tiles};
+    use super::{LARGE_SHARED, LargeSetting, map_key, parse_large, takes_large, tiles};
 
     #[test]
-    fn large_is_opt_in_with_bounded_threshold() {
-        assert_eq!(parse_large(None, None).unwrap(), None);
+    fn large_is_default_with_bounded_threshold() {
+        let setting = |threshold, explicit| Some(LargeSetting { threshold, explicit });
+        assert_eq!(parse_large(None, None).unwrap(), setting(1024, false));
+        assert_eq!(parse_large(None, Some("512")).unwrap(), setting(512, false));
         assert_eq!(parse_large(Some("off"), Some("4096")).unwrap(), None);
-        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), Some(1024));
-        assert_eq!(parse_large(Some("t128r256"), Some("9")).unwrap(), Some(9));
-        assert_eq!(parse_large(Some("t128r256"), Some("2048")).unwrap(), Some(2048));
+        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), setting(1024, true));
+        assert_eq!(parse_large(Some("t128r256"), Some("9")).unwrap(), setting(9, true));
+        assert_eq!(parse_large(Some("t128r256"), Some("2048")).unwrap(), setting(2048, true));
         for junk in ["", "on", "T128R256", "t128r128", "t64r256"] {
             assert!(parse_large(Some(junk), None).is_err(), "{junk:?}");
         }
