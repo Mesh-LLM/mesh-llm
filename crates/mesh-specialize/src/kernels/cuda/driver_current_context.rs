@@ -108,7 +108,12 @@ thread_local! {
 /// Run `f` on this thread's mirror, or `None` during thread-local teardown.
 fn with_mirror<T>(f: impl FnOnce(&mut Mirror) -> T) -> Option<T> {
     MIRROR
-        .try_with(|mirror| mirror.try_borrow_mut().ok().map(|mut mirror| f(&mut *mirror)))
+        .try_with(|mirror| {
+            mirror
+                .try_borrow_mut()
+                .ok()
+                .map(|mut mirror| f(&mut *mirror))
+        })
         .ok()
         .flatten()
 }
@@ -281,7 +286,11 @@ mod tests {
                     if self.fail_pop.get() {
                         return ERROR;
                     }
-                    *popped = self.stack.borrow_mut().pop().unwrap_or(std::ptr::null_mut());
+                    *popped = self
+                        .stack
+                        .borrow_mut()
+                        .pop()
+                        .unwrap_or(std::ptr::null_mut());
                     CUDA_SUCCESS
                 },
                 |popped| {

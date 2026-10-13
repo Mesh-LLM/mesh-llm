@@ -66,7 +66,10 @@ pub(super) fn input_slot(step: usize) -> Option<usize> {
 }
 
 fn slot_offset(slot: usize) -> Result<usize> {
-    ensure!(slot < MAX_STEPS, "device token slot {slot} exceeds {MAX_STEPS}");
+    ensure!(
+        slot < MAX_STEPS,
+        "device token slot {slot} exceeds {MAX_STEPS}"
+    );
     Ok(slot * SLOT_BYTES)
 }
 
@@ -158,7 +161,10 @@ pub(super) fn encode_map(target_id: impl Fn(usize) -> Option<u32>) -> Result<Vec
     let mut bytes = Vec::with_capacity(PROPOSAL_ROWS * 4);
     for row in 0..PROPOSAL_ROWS {
         let id = target_id(row).context("native proposal map row is missing")?;
-        ensure!(id < vocabulary, "native proposal target ID exceeds vocabulary");
+        ensure!(
+            id < vocabulary,
+            "native proposal target ID exceeds vocabulary"
+        );
         bytes.extend_from_slice(&id.to_le_bytes());
     }
     Ok(bytes)
@@ -219,7 +225,9 @@ pub(super) fn enqueue_token(
 }
 
 fn word(bytes: &[u8], offset: usize) -> Result<u32> {
-    let end = offset.checked_add(4).context("device token word offset overflows")?;
+    let end = offset
+        .checked_add(4)
+        .context("device token word offset overflows")?;
     let chunk = bytes
         .get(offset..end)
         .context("device token readback is truncated")?;
@@ -290,7 +298,10 @@ mod tests {
 
     fn raw_slot(record: [u32; 4], id: u32, flag: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for word in record.into_iter().chain([id, flag, 0xdead_beef, 0xdead_beef]) {
+        for word in record
+            .into_iter()
+            .chain([id, flag, 0xdead_beef, 0xdead_beef])
+        {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
         assert_eq!(bytes.len(), SLOT_BYTES);

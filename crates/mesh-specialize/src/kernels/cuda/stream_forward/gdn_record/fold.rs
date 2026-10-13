@@ -273,7 +273,10 @@ mod tests {
     #[test]
     fn strategy_defaults_to_per_layer_and_rejects_other_values() {
         assert_eq!(parse_strategy(None).unwrap(), Strategy::PerLayer);
-        assert_eq!(parse_strategy(Some("per-layer")).unwrap(), Strategy::PerLayer);
+        assert_eq!(
+            parse_strategy(Some("per-layer")).unwrap(),
+            Strategy::PerLayer
+        );
         assert_eq!(parse_strategy(Some("batched")).unwrap(), Strategy::Batched);
         assert!(parse_strategy(Some("graph")).is_err());
         assert!(parse_strategy(Some("")).is_err());

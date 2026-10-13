@@ -117,7 +117,9 @@ fn current_large() -> Result<Option<LargeSetting>> {
 fn takes_large(threshold: Option<usize>, rows: usize, channels: &[usize]) -> bool {
     threshold.is_some_and(|threshold| rows >= threshold)
         && !channels.is_empty()
-        && channels.iter().all(|&width| width > 0 && width.is_multiple_of(LARGE_TILE_ROWS))
+        && channels
+            .iter()
+            .all(|&width| width > 0 && width.is_multiple_of(LARGE_TILE_ROWS))
 }
 
 /// CTAs of a TokenFast grid over `channels` output rows (one 1-D block per tile).
@@ -291,7 +293,11 @@ impl<'m, 'ctx> Large<'m, 'ctx> {
         } else {
             None
         };
-        Ok(Some(Self { function, pair, threshold }))
+        Ok(Some(Self {
+            function,
+            pair,
+            threshold,
+        }))
     }
 }
 
@@ -484,7 +490,9 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         {
             return Some(tile);
         }
-        channels.is_multiple_of(self.rows).then(|| self.default_tile(&self.function))
+        channels
+            .is_multiple_of(self.rows)
+            .then(|| self.default_tile(&self.function))
     }
 
     /// Two-matrix tile, `None` when the pair entry is off. The caller still checks that
@@ -562,23 +570,40 @@ mod tests {
         assert!(super::parse_raw(Some("x")).is_err());
     }
 
-    use super::{Schedule, parse, parse_splits, parse_stages, parse_tile};
     use super::{LARGE_SHARED, LargeSetting, map_key, parse_large, takes_large, tiles};
+    use super::{Schedule, parse, parse_splits, parse_stages, parse_tile};
 
     #[test]
     fn large_is_default_with_bounded_threshold() {
-        let setting = |threshold, explicit| Some(LargeSetting { threshold, explicit });
+        let setting = |threshold, explicit| {
+            Some(LargeSetting {
+                threshold,
+                explicit,
+            })
+        };
         assert_eq!(parse_large(None, None).unwrap(), setting(512, false));
         assert_eq!(parse_large(None, Some("512")).unwrap(), setting(512, false));
         assert_eq!(parse_large(Some("off"), Some("4096")).unwrap(), None);
-        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), setting(512, true));
-        assert_eq!(parse_large(Some("t128r256"), Some("9")).unwrap(), setting(9, true));
-        assert_eq!(parse_large(Some("t128r256"), Some("2048")).unwrap(), setting(2048, true));
+        assert_eq!(
+            parse_large(Some("t128r256"), None).unwrap(),
+            setting(512, true)
+        );
+        assert_eq!(
+            parse_large(Some("t128r256"), Some("9")).unwrap(),
+            setting(9, true)
+        );
+        assert_eq!(
+            parse_large(Some("t128r256"), Some("2048")).unwrap(),
+            setting(2048, true)
+        );
         for junk in ["", "on", "T128R256", "t128r128", "t64r256"] {
             assert!(parse_large(Some(junk), None).is_err(), "{junk:?}");
         }
         for rows in ["0", "8", "2049", "-1", "", "1k"] {
-            assert!(parse_large(Some("t128r256"), Some(rows)).is_err(), "{rows:?}");
+            assert!(
+                parse_large(Some("t128r256"), Some(rows)).is_err(),
+                "{rows:?}"
+            );
         }
     }
 
@@ -589,7 +614,9 @@ mod tests {
         assert!(takes_large(Some(1024), 1024, &[17_408]));
         assert!(takes_large(Some(1024), 2048, &[10_240, 6144]));
         // Every admitted A8 width is a multiple of 256; anything else keeps the default.
-        for width in [14_336, 12_288, 1024, 16_384, 10_240, 6144, 34_816, 17_408, 5120] {
+        for width in [
+            14_336, 12_288, 1024, 16_384, 10_240, 6144, 34_816, 17_408, 5120,
+        ] {
             assert!(takes_large(Some(9), 9, &[width]), "{width}");
         }
         assert!(!takes_large(Some(1024), 2048, &[128 * 3]));
@@ -620,9 +647,18 @@ mod tests {
     #[test]
     fn map_keys_differ_by_box_rows() {
         let address = 0x7f00_0000_0000;
-        assert_ne!(map_key(address, 2048, 5120, 64), map_key(address, 2048, 5120, 128));
-        assert_ne!(map_key(address, 17_408, 5120, 128), map_key(address, 17_408, 5120, 256));
-        assert_eq!(map_key(address, 2048, 5120, 128), map_key(address, 2048, 5120, 128));
+        assert_ne!(
+            map_key(address, 2048, 5120, 64),
+            map_key(address, 2048, 5120, 128)
+        );
+        assert_ne!(
+            map_key(address, 17_408, 5120, 128),
+            map_key(address, 17_408, 5120, 256)
+        );
+        assert_eq!(
+            map_key(address, 2048, 5120, 128),
+            map_key(address, 2048, 5120, 128)
+        );
     }
 
     #[test]

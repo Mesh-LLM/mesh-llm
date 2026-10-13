@@ -233,7 +233,10 @@ mod tests {
         let get = |name: &str| -> Result<String> { Ok(name.to_owned()) };
         for (mma, expected) in [(Mma::Legacy, KERNEL), (Mma::Mxf8, MXF8_KERNEL)] {
             let (schedule, function) = select(Schedule::Ninfer, mma, get).unwrap();
-            assert_eq!((schedule, function.as_deref()), (Schedule::Ninfer, Some(expected)));
+            assert_eq!(
+                (schedule, function.as_deref()),
+                (Schedule::Ninfer, Some(expected))
+            );
             let (schedule, function) = select(Schedule::Split, mma, get).unwrap();
             assert_eq!((schedule, function), (Schedule::Split, None));
         }
@@ -242,8 +245,16 @@ mod tests {
     #[test]
     fn mma_switch_selects_matching_entries_on_both_paths() {
         let pairs = [
-            (Mma::Legacy, "fp8_a8_swiglu_prefill", "fp8_a8_swiglu_prefill_tma"),
-            (Mma::Mxf8, "fp8_a8_swiglu_prefill_mxf8", "fp8_a8_swiglu_prefill_tma_mxf8"),
+            (
+                Mma::Legacy,
+                "fp8_a8_swiglu_prefill",
+                "fp8_a8_swiglu_prefill_tma",
+            ),
+            (
+                Mma::Mxf8,
+                "fp8_a8_swiglu_prefill_mxf8",
+                "fp8_a8_swiglu_prefill_tma_mxf8",
+            ),
         ];
         for (mma, cp_async, tma) in pairs {
             assert_eq!((kernel(mma), mma.kernel()), (cp_async, tma));

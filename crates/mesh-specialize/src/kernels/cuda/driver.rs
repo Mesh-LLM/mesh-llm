@@ -1,15 +1,15 @@
 //! CUDA Driver API ownership for the specialized runtime.
 
+#[path = "driver_current_context.rs"]
+mod current_context;
 #[path = "driver_pool.rs"]
 mod driver_pool;
+#[path = "driver_function_cache.rs"]
+mod function_cache;
 #[path = "driver_graph.rs"]
 pub(super) mod graph;
 #[path = "driver_launch_limits.rs"]
 mod launch_limits;
-#[path = "driver_current_context.rs"]
-mod current_context;
-#[path = "driver_function_cache.rs"]
-mod function_cache;
 
 use anyhow::{Result, anyhow, bail};
 use libloading::Library;

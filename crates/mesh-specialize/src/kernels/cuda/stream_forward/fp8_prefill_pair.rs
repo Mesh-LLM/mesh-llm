@@ -107,7 +107,12 @@ impl Enqueue<'_, '_, '_, '_> {
         }
         let channels: usize = matrices.iter().map(|(w, _)| w.channels).sum();
         let grid = [to_u32(tile.tiles(rows, channels))?, 1, 1];
-        self.launch_shared(tile.function, [grid, [tile.threads, 1, 1]], tile.shared, args)?;
+        self.launch_shared(
+            tile.function,
+            [grid, [tile.threads, 1, 1]],
+            tile.shared,
+            args,
+        )?;
         Ok(true)
     }
 }
