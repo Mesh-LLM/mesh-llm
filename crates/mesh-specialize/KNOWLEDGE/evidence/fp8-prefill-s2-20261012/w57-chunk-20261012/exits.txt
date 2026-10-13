@@ -1,0 +1,12 @@
+d2048-wiki-2k-r1 0
+s3np-wiki-2k-r1 0
+s2-wiki-2k-r1 0
+s2-wiki-2k-r2 0
+s3np-wiki-2k-r2 0
+d2048-wiki-2k-r2 0
+d2048-pg19-8k-r1 0
+s3np-pg19-8k-r1 0
+s2-pg19-8k-r1 0
+s2-pg19-8k-r2 0
+s3np-pg19-8k-r2 0
+d2048-pg19-8k-r2 0

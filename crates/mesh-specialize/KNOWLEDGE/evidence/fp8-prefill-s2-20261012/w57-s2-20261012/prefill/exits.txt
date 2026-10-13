@@ -1,0 +1,6 @@
+def-pg19-512 0
+s3np-pg19-512 0
+s2-pg19-512 0
+def-story-128 0
+s3np-story-128 0
+s2-story-128 0

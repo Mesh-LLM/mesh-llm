@@ -1,0 +1,15 @@
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:50:9
+50 |         unsafe { ptx::ldmatrix_x4(address) }
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:60:9
+60 |         unsafe { ptx::ldmatrix_x2(address) }
+warning: `mesh-specialize-nvptx` (lib) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 10.33s
+175e85ee41157241c554cdd84ac94f63b284a45c2abac636e796039f4fa779c0  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+-- nvfp4_a4_swiglu_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+-- nvfp4_a4_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
