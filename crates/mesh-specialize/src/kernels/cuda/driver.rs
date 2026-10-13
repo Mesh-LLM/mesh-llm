@@ -6,15 +6,20 @@ mod driver_pool;
 pub(super) mod graph;
 #[path = "driver_launch_limits.rs"]
 mod launch_limits;
+#[path = "driver_current_context.rs"]
+mod current_context;
+#[path = "driver_function_cache.rs"]
+mod function_cache;
 
 use anyhow::{Result, anyhow, bail};
 use libloading::Library;
 use serde::Serialize;
-use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::ptr;
 use std::rc::Rc;
 
+pub(super) use current_context::CurrentContextGuard;
 use driver_pool::{DevicePool, check_transfer_range, checked_device_pointer_offset};
 type CuResult = c_int;
 type CuDevice = c_int;
@@ -187,69 +192,6 @@ fn report_cleanup_error(operation: &str, result: CuResult) {
             result_code = result,
             "CUDA cleanup operation failed"
         );
-    }
-}
-/// Temporarily make one context current and restore the prior context on drop.
-pub(super) struct CurrentContextGuard<'api> {
-    api: &'api Api,
-    context: CuContext,
-    active: bool,
-    _thread_bound: PhantomData<Rc<()>>,
-}
-impl<'api> CurrentContextGuard<'api> {
-    fn push(api: &'api Api, context: CuContext) -> Result<Self> {
-        // SAFETY: The context is live for the guard's lifetime and CUDA pushes it on this thread.
-        check_cuda(
-            unsafe { (api.cu_ctx_push_current_v2)(context) },
-            "cuCtxPushCurrent_v2",
-        )?;
-        Ok(Self {
-            api,
-            context,
-            active: true,
-            _thread_bound: PhantomData,
-        })
-    }
-    fn adopt_current(api: &'api Api, context: CuContext) -> Self {
-        Self {
-            api,
-            context,
-            active: true,
-            _thread_bound: PhantomData,
-        }
-    }
-    fn pop(mut self) -> Result<()> {
-        self.pop_inner()
-    }
-    fn pop_inner(&mut self) -> Result<()> {
-        if !self.active {
-            return Ok(());
-        }
-        let mut popped = ptr::null_mut();
-        // SAFETY: `popped` is writable and this guard owns the most recent context-stack push.
-        let result = unsafe { (self.api.cu_ctx_pop_current_v2)(&mut popped) };
-        self.active = false;
-        check_cuda(result, "cuCtxPopCurrent_v2")?;
-        if popped != self.context {
-            if !popped.is_null() {
-                // SAFETY: Restore the unexpected context returned by pop to preserve the caller's
-                // prior stack entry while reporting that our own context was not on top.
-                let restore_result = unsafe { (self.api.cu_ctx_push_current_v2)(popped) };
-                report_cleanup_error("cuCtxPushCurrent_v2 after unexpected pop", restore_result);
-            }
-            bail!(
-                "cuCtxPopCurrent_v2 returned context {popped:p}, expected {expected:p}",
-                expected = self.context
-            );
-        }
-        Ok(())
-    }
-}
-impl Drop for CurrentContextGuard<'_> {
-    fn drop(&mut self) {
-        if let Err(error) = self.pop_inner() {
-            tracing::warn!(error = %error, "failed to restore prior CUDA context");
-        }
     }
 }
 /// Selected CUDA device properties collected when creating a context.
@@ -611,6 +553,7 @@ pub(super) struct Module<'ctx> {
     context: &'ctx Context,
     raw: CuModule,
     jit_log: String,
+    functions: function_cache::FunctionCache,
     max_threads: launch_limits::MaxThreadsCache,
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -683,6 +626,7 @@ impl<'ctx> Module<'ctx> {
             context,
             raw,
             jit_log,
+            functions: function_cache::FunctionCache::default(),
             max_threads: launch_limits::MaxThreadsCache::default(),
             _thread_bound: PhantomData,
         })
@@ -691,21 +635,24 @@ impl<'ctx> Module<'ctx> {
     pub(super) fn jit_log(&self) -> &str {
         &self.jit_log
     }
-    /// Resolve a named kernel function from this module.
+    /// Resolve a named kernel function from this module; the driver is asked once per name.
     pub(super) fn function<'module>(&'module self, name: &str) -> Result<Function<'module, 'ctx>> {
         graph::ensure_driver_operation_allowed("resolve function")?;
-        let name = CString::new(name)
-            .map_err(|error| anyhow!("CUDA function name contains an interior NUL: {error}"))?;
-        let _current_context = self.context.activate()?;
-        let mut raw = ptr::null_mut();
-        // SAFETY: `raw` is writable, `name` is NUL-terminated, and the borrowed module is alive.
-        check_cuda(
-            unsafe { (self.context.api.cu_module_get_function)(&mut raw, self.raw, name.as_ptr()) },
-            "cuModuleGetFunction",
-        )?;
-        if raw.is_null() {
-            bail!("cuModuleGetFunction succeeded but returned a null function");
-        }
+        let (raw, name) = self.functions.get_or_resolve(name, |name| {
+            let _current_context = self.context.activate()?;
+            let mut raw = ptr::null_mut();
+            // SAFETY: `raw` is writable, `name` is NUL-terminated, and the borrowed module is alive.
+            check_cuda(
+                unsafe {
+                    (self.context.api.cu_module_get_function)(&mut raw, self.raw, name.as_ptr())
+                },
+                "cuModuleGetFunction",
+            )?;
+            if raw.is_null() {
+                bail!("cuModuleGetFunction succeeded but returned a null function");
+            }
+            Ok(raw)
+        })?;
         Ok(Function {
             module: self,
             raw,
@@ -740,7 +687,7 @@ pub(super) struct FunctionResources {
 pub(super) struct Function<'module, 'ctx> {
     module: &'module Module<'ctx>,
     raw: CuFunction,
-    name: CString,
+    name: Rc<CStr>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl Function<'_, '_> {

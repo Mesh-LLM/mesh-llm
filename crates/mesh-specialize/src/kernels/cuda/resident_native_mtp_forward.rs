@@ -281,6 +281,9 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
     ) -> Result<Output<'a>> {
         let rows =
             checks::validate_forward(self, ctx, module, tokens, normalized_target_hidden, session)?;
+        // One context push for the whole forward; the per-launch, lookup and copy
+        // wrappers inside join it instead of pushing and popping per driver call.
+        let _current_context = ctx.activate()?;
         if (2..MAX_ROWS).contains(&rows) && teacher_rows::mode()? == teacher_rows::Mode::Serial {
             return execution::forward_serial(
                 self,
@@ -368,6 +371,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             rows == 1 || rows == MAX_ROWS,
             "hidden-only native MTP forward takes 1 or {MAX_ROWS} rows"
         );
+        let _current_context = ctx.activate()?;
         execution::forward_hidden(self, ctx, module, tokens, normalized_target_hidden, session)
     }
 
@@ -399,6 +403,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         session: &mut resident_mtp::Session<'_>,
     ) -> Result<(Buffer<'a>, usize)> {
         let hidden = normalized_target_hidden;
+        let _current_context = ctx.activate()?;
         execution::forward_hidden_wide(self, ctx, module, tokens, hidden, session)
     }
 
@@ -414,6 +419,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         target_hidden: &Buffer<'_>,
         session: &mut resident_mtp::Session<'_>,
     ) -> Result<usize> {
+        let _current_context = ctx.activate()?;
         execution::forward_kv_wide(self, ctx, module, tokens, target_hidden, session)
     }
 }

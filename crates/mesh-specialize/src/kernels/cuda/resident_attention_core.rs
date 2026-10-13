@@ -90,7 +90,11 @@ pub(super) fn run<'a>(
             )
         })
         .transpose()?;
-    let attention = module.function(profile.kernel_for_rows(shape.rows))?;
+    // The plain kernel runs only when neither split nor staged attention does.
+    let attention = match (&split, &staged) {
+        (None, None) => Some(module.function(profile.kernel_for_rows(shape.rows))?),
+        _ => None,
+    };
     let output = Buffer::new(context, extents.output_bytes)?;
     let unrounded = Buffer::new(context, extents.unrounded_bytes)?;
 
@@ -133,10 +137,11 @@ pub(super) fn run<'a>(
         // success/error drain, including failure after only one stage was queued.
         unsafe { staged.launch(attention_launch.pointers) }
     } else {
-        match &split {
+        match (&split, &attention) {
             // SAFETY: Append precedes this launch; all owners survive the drain below.
-            Some(split) => unsafe { split.launch(attention_launch.pointers) },
-            None => launch_attention(&attention, attention_launch),
+            (Some(split), _) => unsafe { split.launch(attention_launch.pointers) },
+            (None, Some(attention)) => launch_attention(attention, attention_launch),
+            (None, None) => Err(anyhow!("causal attention kernel was not prepared")),
         }
     };
     if let Err(error) = launched {
