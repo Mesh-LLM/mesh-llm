@@ -10,6 +10,7 @@ Start with [the implementation plan](../PLAN.md) and the
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
 | [Seven-rep matched runner vs NInfer](findings/matched-w33-20261012.md) | Measurement: only mtp4 at 106 tokens passes section 9 |
 | [Pool cap fixes 8K wide draft prefill rounds](findings/draft-prefill-8k-regression-20261012.md) | Default since b2b32b78b: pool parks <=64 MiB; pg19-8k MTP4 122.7 -> 133.7 tok/s, identical tokens |
+| [Gap budget 2026-10-13 (w64)](findings/gap-budget-20261013.md) | Measurement: draft prefill is the largest full-request gap (75/299/1271 ms at 2K/8K/32K vs ~0 for NInfer); 32K round 22.5 ms |
 | [Windowed native MTP Q8 draft FC](findings/draft-fc-window-20261012.md) | Default since ee75e0e47: identical tokens, draft prefill 311 -> 299 ms at 8K |
 | [Windowed native MTP Q8 draft projections](findings/draft-q8-window-20261012.md) | Default since 47eceab93: identical tokens, draft prefill 369 -> 312 ms at 8K |
 | [Wide-row native MTP draft prefill](findings/draft-prefill-wide-20261012.md) | Default since 9102e9add: identical tokens, draft prefill 771 -> 369 ms at 8K |
