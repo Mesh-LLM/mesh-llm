@@ -44,15 +44,47 @@ impl<'ctx> Selector<'ctx> {
             bits: result[3] as u16,
         })
     }
+    /// `select` without draining the whole context: with the pool on, the lease closes
+    /// without a synchronize and the synchronous readback waits only for the legacy
+    /// stream that ran the selection kernels. Work queued on other streams (the target's
+    /// GDN fold) keeps running. Same kernels, same record and token as `select`.
+    pub(super) fn select_ordered(
+        &mut self,
+        module: &Module<'_>,
+        logits: &Buffer<'_>,
+    ) -> Result<Selection> {
+        let result = self.read_selection(module, logits, false)?;
+        ensure!(result[1] == 0, "nonfinite logit at {}", result[2]);
+        Ok(Selection {
+            token: result[0],
+            bits: result[3] as u16,
+        })
+    }
+
     /// Diagnostic status readback; invalid values never become selected tokens.
     pub(super) fn inspect(&mut self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<[u32; 4]> {
+        self.read_selection(module, logits, true)
+    }
+
+    /// Launch the selection and read its record. `drain` synchronizes the context before
+    /// the readback; otherwise the lease closes as `complete_unless_pooled` does.
+    fn read_selection(
+        &mut self,
+        module: &Module<'_>,
+        logits: &Buffer<'_>,
+        drain: bool,
+    ) -> Result<[u32; 4]> {
         self.validate(module, logits)?;
         let vocabulary = u32::try_from(self.vocabulary)?;
         let step = self.workspace.begin_step()?;
         let partials = step.region("partials")?.pointer();
         let result = step.region("result")?.pointer();
         launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
-        step.complete()?;
+        if drain {
+            step.complete()?;
+        } else {
+            step.complete_unless_pooled()?;
+        }
         let bytes = self.workspace.read_region("result")?;
         let words = std::array::from_fn(|i| {
             u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))

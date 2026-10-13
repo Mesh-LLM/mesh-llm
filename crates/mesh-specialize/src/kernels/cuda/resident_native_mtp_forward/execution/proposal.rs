@@ -33,7 +33,8 @@ pub(super) fn run<'a>(
     }
     let (logits_words, proposal_row) = match &model.selector {
         Some(selector) => {
-            let selection = selector.borrow_mut().select(module, &logits)?;
+            // Ordered readback: the target's GDN fold may still run on its own stream.
+            let selection = selector.borrow_mut().select_ordered(module, &logits)?;
             (Vec::new(), usize::try_from(selection.token)?)
         }
         None => {
