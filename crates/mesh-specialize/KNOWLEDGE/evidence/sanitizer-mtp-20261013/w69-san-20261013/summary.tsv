@@ -1,0 +1,7 @@
+name	tool	exit	verdict	errors	summary	target_error	seconds	detail
+mtp4-pg19-default-memcheck	memcheck	11	exit-11	0	ERROR SUMMARY: 0 errors	yes	76	-
+mtp4-pg19-default-synccheck	synccheck	0	clean	0	ERROR SUMMARY: 0 errors	no	68	-
+mtp4-pg19-default-racecheck	racecheck	0	clean	0+0w	RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)	no	89	-
+mtp4-pg19-nograph-default-memcheck	memcheck	0	clean	0	ERROR SUMMARY: 0 errors	no	82	-
+mtp4-pg19-nograph-default-synccheck	synccheck	0	clean	0	ERROR SUMMARY: 0 errors	no	67	-
+mtp4-pg19-nograph-default-racecheck	racecheck	0	clean	0+0w	RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)	no	89	-

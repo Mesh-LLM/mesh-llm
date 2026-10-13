@@ -1,0 +1,60 @@
+           PID: 891239 (xtask)
+           TID: 891239 (xtask)
+           UID: 1000 (ndizazzo)
+           GID: 1000 (ndizazzo)
+        Signal: 11 (SEGV) si_code: SEGV_MAPERR
+     Timestamp: Tue 2026-10-13 01:03:04 EDT (8min ago)
+    Executable: /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+ Control Group: /user.slice/user-1000.slice/user@1000.service/app.slice/san-mtp4-pg19-default-memcheck-1791867708.scope
+          Unit: user@1000.service
+     User Unit: san-mtp4-pg19-default-memcheck-1791867708.scope
+         Slice: user-1000.slice
+     Owner UID: 1000 (ndizazzo)
+       Boot ID: 0b6086cb0c964a09bcfa804e6563a8ea
+    Machine ID: e6738c782c7c485db1699c3da98d8b99
+      Hostname: carrack
+       Storage: /var/lib/systemd/coredump/core.xtask.1000.0b6086cb0c964a09bcfa804e6563a8ea.891239.1791867784000000.zst (present)
+  Size on Disk: 16M
+       Message: Process 891239 (xtask) of user 1000 dumped core.
+                
+                Module libsanitizer-public.so without build-id.
+                Module libTreeLauncherTargetInjection.so without build-id.
+                Module libInterceptorInjectionTarget.so without build-id.
+                Module libTreeLauncherTargetUpdatePreloadInjection.so without build-id.
+                Module libsanitizer-collection.so without build-id.
+                Stack trace of thread 891239:
+                #0  0x00007f671a7245c9 n/a (libcuda.so.1 + 0x3245c9)
+                #1  0x00007f671a727a94 n/a (libcuda.so.1 + 0x327a94)
+                #2  0x00007f671a8f6b3c n/a (libcuda.so.1 + 0x4f6b3c)
+                #3  0x00007f671a03e25a n/a (libsanitizer-public.so + 0x3e25a)
+                #4  0x00007f671a04318c n/a (libsanitizer-public.so + 0x4318c)
+                #5  0x00007f671a04b635 n/a (libsanitizer-public.so + 0x4b635)
+                #6  0x00007f671b779ca3 n/a (libcuda.so.1 + 0x1379ca3)
+                #7  0x00007f671a6edb96 n/a (libcuda.so.1 + 0x2edb96)
+                #8  0x00007f671a810ca6 n/a (libcuda.so.1 + 0x410ca6)
+                #9  0x00007f671a7f365a cuGraphLaunch (libcuda.so.1 + 0x3f365a)
+                #10 0x0000564f905685eb _RNvMs5_NtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda6driver5graphNtB5_9GraphExec6launch (xtask + 0x4175eb)
+                #11 0x0000564f905771d9 _RNvMs_NtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forward17verify_graph_execNtB6_13StreamForward20forward_verify_graph (xtask + 0x4261d9)
+                #12 0x0000564f9057cdb6 _RNvMs_NtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forward6verifyNtB6_13StreamForward14forward_verify (xtask + 0x42bdb6)
+                #13 0x0000564f9058450e _RNvMs_NtNtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB4_7Engines9speculate (xtask + 0x43350e)
+                #14 0x0000564f90547667 _RNvMNtNtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forward11speculation5benchNtB2_10Speculator6decode (xtask + 0x3f6667)
+                #15 0x0000564f9075f563 _RNvNtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda20resident_model_bench11speculation3run (xtask + 0x60e563)
+                #16 0x0000564f906a7708 _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda20resident_model_bench3run (xtask + 0x556708)
+                #17 0x0000564f90725fca _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize8packages11qwen3_8_27b15model_benchmark3run (xtask + 0x5d4fca)
+                #18 0x0000564f90ac74c4 _RNvNtNtCs2AJ40MpJYRX_5xtask10specialize11model_bench3run (xtask + 0x9764c4)
+                #19 0x0000564f90a73189 _RNvCs2AJ40MpJYRX_5xtask4main (xtask + 0x922189)
+                #20 0x0000564f90a246eb _RINvNtNtCs5sLIpkBkczP_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs2AJ40MpJYRX_5xtask (xtask + 0x8d36eb)
+                #21 0x0000564f90a71a89 _RNCINvNtCs5sLIpkBkczP_3std2rt10lang_startuE0Cs2AJ40MpJYRX_5xtask (xtask + 0x920a89)
+                #22 0x0000564f90921278 _RNvNtCs5sLIpkBkczP_3std2rt19lang_start_internal (xtask + 0x7d0278)
+                #23 0x0000564f90b1a295 main (xtask + 0x9c9295)
+                #24 0x00007f6721827d0e n/a (libc.so.6 + 0x27d0e)
+                #25 0x00007f6721827e4b __libc_start_main (libc.so.6 + 0x27e4b)
+                #26 0x0000564f903a6725 _start (xtask + 0x255725)
+                
+                Stack trace of thread 891240:
+                #0  0x00007f67218b5a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f672194f178 epoll_wait (libc.so.6 + 0x14f178)
+                #2  0x00007f6721c84076 n/a (libTreeLauncherTargetInjection.so + 0x84076)
+                #3  0x00007f6721c5a9bd _ZNSt6thread11_State_implINS_8_InvokerISt5tupleIJZN2NV11ProcessTree14LauncherTargetC4EvEUlvE_EEEEE6_M_runEv (libTreeLauncherTargetInjection.so + 0x5a9bd)
+                #4  0x00007f6721eb1397 n/a (libTreeLauncherTargetInjection.so + 0x2b1397)
+                #5  0x00007f67218ac93f n/a (libc.so.6 + 0xac93f)

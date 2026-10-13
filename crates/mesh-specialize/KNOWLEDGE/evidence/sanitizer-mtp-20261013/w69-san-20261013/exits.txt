@@ -1,0 +1,6 @@
+mtp4-pg19-default-memcheck 11
+mtp4-pg19-default-synccheck 0
+mtp4-pg19-default-racecheck 0
+mtp4-pg19-nograph-default-memcheck 0
+mtp4-pg19-nograph-default-synccheck 0
+mtp4-pg19-nograph-default-racecheck 0
