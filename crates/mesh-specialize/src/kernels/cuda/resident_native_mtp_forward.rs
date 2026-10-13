@@ -6,6 +6,7 @@ mod execution;
 mod selection;
 #[path = "../../../reference/native_mtp_stem.rs"]
 pub(super) mod stem_reference;
+mod teacher_rows;
 pub(super) use execution::StemCase;
 #[cfg(test)]
 mod tests;
@@ -172,6 +173,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         selection::validate_views(views)?;
         let rope = TextRope::new(ROTARY_DIM, config.attention_shape.rope_theta)?;
         let (rope_cos, rope_sin) = rope_tables(native.context(), &rope, config.capacity)?;
+        // Admit the teacher-row mode at construction so a bad value fails early.
+        teacher_rows::mode()?;
         let selector = device_selection()?
             .then(|| Selector::new(native.context(), PROPOSAL_ROWS).map(RefCell::new))
             .transpose()?;
@@ -215,6 +218,10 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         self.target_norm.run(ctx, module, raw, rows)
     }
 
+    /// Draft forward of `1..=MAX_ROWS` rows. One and five rows run one pass of the
+    /// draft block; 2..=4 rows follow `MESH_SPECIALIZE_MTP_TEACHER_ROWS` (serial
+    /// per-row passes by default, or one batched pass). Either way the output holds
+    /// every row's hidden and the proposal of the last row.
     pub(super) fn forward<'a>(
         &self,
         ctx: &'a Context,
@@ -225,7 +232,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
     ) -> Result<Output<'a>> {
         let rows =
             checks::validate_forward(self, ctx, module, tokens, normalized_target_hidden, session)?;
-        if rows == 2 || rows == 3 || rows == 4 {
+        if (2..MAX_ROWS).contains(&rows) && teacher_rows::mode()? == teacher_rows::Mode::Serial {
             return execution::forward_serial(
                 self,
                 ctx,

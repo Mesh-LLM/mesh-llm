@@ -182,6 +182,19 @@ fn validate_parent(binding: &NativeMtpQ8Binding<'_, '_>, kind: ProjectionKind) -
     Ok(())
 }
 
+/// Device-input schedule: `(entry tokens, grid-y windows)`. One token takes the
+/// T1 entry; `2..=2048` tokens take the T5 entry in `ceil(tokens / 5)` five-token
+/// windows, and the kernel masks the columns of a short window (2..=4 tokens run
+/// as one partial window).
+fn device_schedule(tokens: usize) -> Result<(usize, u32)> {
+    ensure!(
+        (1..=2048).contains(&tokens),
+        "Q8 projection supports T1 or 2..=2048 tokens in five-token windows (found {tokens})"
+    );
+    let schedule_tokens = if tokens == 1 { 1 } else { 5 };
+    Ok((schedule_tokens, u32::try_from(tokens.div_ceil(5))?))
+}
+
 pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     request: DeviceProjectionRequest<'a, 'ctx>,
 ) -> Result<Buffer<'a>> {
@@ -189,12 +202,7 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "Q8 projection owners belong to a different CUDA context"
     );
-    ensure!(
-        request.tokens == 1 || (5..=2048).contains(&request.tokens),
-        "Q8 projection supports T1 or 5..=2048 tokens in five-token windows"
-    );
-    let schedule_tokens = request.tokens.min(5);
-    let windows = u32::try_from(request.tokens.div_ceil(5))?;
+    let (schedule_tokens, windows) = device_schedule(request.tokens)?;
     request
         .kind
         .validate_carrier(request.resident, request.carrier_view)?;
@@ -261,6 +269,8 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: Verified parent planes, device input/output extents and scalar rows
     // satisfy the projection ABI; the borrowed binding and buffers live through drain.
+    // The T5 entry bounds its input loads and output stores by `tokens`, so a
+    // 2..=4-token window touches only the live rows.
     let launch = unsafe {
         function.launch(
             [u32::try_from(request.kind.parent_rows() / 16)?, windows, 1],
@@ -281,4 +291,30 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
     }
     drain.context("Q8 projection synchronized drain failed")?;
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::device_schedule;
+
+    #[test]
+    fn device_schedule_keeps_t1_and_full_windows() {
+        assert_eq!(device_schedule(1).unwrap(), (1, 1));
+        assert_eq!(device_schedule(5).unwrap(), (5, 1));
+        assert_eq!(device_schedule(6).unwrap(), (5, 2));
+        assert_eq!(device_schedule(2048).unwrap(), (5, 410));
+    }
+
+    #[test]
+    fn device_schedule_runs_two_to_four_tokens_as_one_t5_window() {
+        for tokens in 2..=4 {
+            assert_eq!(device_schedule(tokens).unwrap(), (5, 1));
+        }
+    }
+
+    #[test]
+    fn device_schedule_rejects_empty_and_oversized_requests() {
+        assert!(device_schedule(0).is_err());
+        assert!(device_schedule(2049).is_err());
+    }
 }

@@ -218,13 +218,27 @@ pub(super) fn run_bound(request: BoundRequest<'_, '_, '_>) -> Result<BoundOutput
     })
 }
 
+/// Device-input schedule: `(entry, grid-y windows)`. One row takes the C4 entry;
+/// `2..=2048` rows take the C8 entry in `ceil(tokens / 5)` five-token windows, and
+/// the kernel masks the columns of a short window (2..=4 rows run as one partial
+/// window).
+fn device_schedule(tokens: usize) -> Result<(&'static str, u32)> {
+    ensure!(
+        (1..=2048).contains(&tokens),
+        "Q8 FC supports one or 2..=2048 device input rows (found {tokens})"
+    );
+    let entry = if tokens == 1 {
+        "native_mtp_q8_sliced_k_fc_c4"
+    } else {
+        "native_mtp_q8_sliced_k_fc_c8"
+    };
+    Ok((entry, u32::try_from(tokens.div_ceil(5))?))
+}
+
 pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     request: DeviceInputRequest<'request, 'ctx, 'owner>,
 ) -> Result<Buffer<'ctx>> {
-    ensure!(
-        request.tokens == 1 || (5..=2048).contains(&request.tokens),
-        "Q8 FC supports one or 5..=2048 device input rows"
-    );
+    let (entry, windows) = device_schedule(request.tokens)?;
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "resident FC owners belong to a different CUDA context"
@@ -245,12 +259,6 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
             .all(|pointer| pointer % 16 == 0),
         "resident FC operand is not 16-byte aligned"
     );
-    let entry = if request.tokens == 1 {
-        "native_mtp_q8_sliced_k_fc_c4"
-    } else {
-        "native_mtp_q8_sliced_k_fc_c8"
-    };
-    let windows = u32::try_from(request.tokens.div_ceil(5))?;
     let function = request.module.function(entry)?;
     ensure!(
         function.resources()?.max_threads_per_block >= 256,
@@ -265,6 +273,8 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: The verified complete FC planes, exact device input/output extents,
     // and scalar token count match the C4/C8 ABI and remain live through drain.
+    // C8 bounds its input loads and output stores by `tokens`, so a 2..=4-row
+    // window touches only the live rows.
     let launch = unsafe { function.launch([320, windows, 1], [256, 1, 1], 0, &mut arguments) };
     let drain = if launch.is_ok() {
         request.context.synchronize_unless_pooled()
@@ -325,4 +335,33 @@ fn validate_device_input(
         "resident FC device input context or extent mismatch"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::device_schedule;
+
+    const C4: &str = "native_mtp_q8_sliced_k_fc_c4";
+    const C8: &str = "native_mtp_q8_sliced_k_fc_c8";
+
+    #[test]
+    fn device_schedule_keeps_c4_and_full_windows() {
+        assert_eq!(device_schedule(1).unwrap(), (C4, 1));
+        assert_eq!(device_schedule(5).unwrap(), (C8, 1));
+        assert_eq!(device_schedule(11).unwrap(), (C8, 3));
+        assert_eq!(device_schedule(2048).unwrap(), (C8, 410));
+    }
+
+    #[test]
+    fn device_schedule_runs_two_to_four_rows_as_one_c8_window() {
+        for tokens in 2..=4 {
+            assert_eq!(device_schedule(tokens).unwrap(), (C8, 1));
+        }
+    }
+
+    #[test]
+    fn device_schedule_rejects_empty_and_oversized_requests() {
+        assert!(device_schedule(0).is_err());
+        assert!(device_schedule(2049).is_err());
+    }
 }

@@ -1,4 +1,4 @@
-use super::super::{HIDDEN, Model};
+use super::super::{HIDDEN, MAX_ROWS, Model};
 use crate::kernels::cuda::native_mtp_q8_fc_operator::launch::{
     self as fc_launch, DeviceInputRequest as FcDeviceInput,
 };
@@ -24,7 +24,10 @@ pub(in crate::kernels::cuda::resident_native_mtp_forward) fn run<'a>(
     target_hidden: &Buffer<'_>,
 ) -> Result<Output<'a>> {
     let rows = tokens.len();
-    anyhow::ensure!(matches!(rows, 1 | 5), "native stem requires T1 or T5");
+    anyhow::ensure!(
+        (1..=MAX_ROWS).contains(&rows),
+        "native stem requires 1..={MAX_ROWS} rows"
+    );
     let embedding = model.embedding.run(context, module, tokens)?;
     let hidden = model
         .hidden_norm
