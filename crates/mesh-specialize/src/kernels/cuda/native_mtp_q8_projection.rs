@@ -141,10 +141,10 @@ impl ProjectionKind {
     ) -> anyhow::Result<()> {
         let views = resident.views();
         let valid = match self {
-            Self::QueryKeyValue => [&views.query_gate, &views.key, &views.value].contains(&view),
-            Self::MlpGateUp => views.mlp_gate == *view || views.mlp_up == *view,
-            Self::AttentionOutput => views.attention_output == *view,
-            Self::MlpDown => views.mlp_down == *view,
+            Self::QueryKeyValue => is_saved(&[&views.query_gate, &views.key, &views.value], view),
+            Self::MlpGateUp => is_saved(&[&views.mlp_gate, &views.mlp_up], view),
+            Self::AttentionOutput => is_saved(&[&views.attention_output], view),
+            Self::MlpDown => is_saved(&[&views.mlp_down], view),
         };
         anyhow::ensure!(
             valid,
@@ -152,6 +152,13 @@ impl ProjectionKind {
         );
         Ok(())
     }
+}
+
+/// Whether `view` is one of `saved`: by address first (the forward passes the
+/// saved views themselves), then by full metadata so equal clones still match.
+fn is_saved(saved: &[&Q8MatrixView], view: &Q8MatrixView) -> bool {
+    saved.iter().any(|candidate| std::ptr::eq(*candidate, view))
+        || saved.iter().any(|candidate| *candidate == view)
 }
 
 impl SliceKind {

@@ -16,13 +16,14 @@ pub(super) fn run<'a>(
 ) -> Result<(Buffer<'a>, Vec<u16>, usize, u32)> {
     super::super::checks::validate_proposal_parent(model)?;
     let rows = hidden.len() / (HIDDEN * BF16_BYTES);
-    let proposal_input = last_row(context, &hidden, rows, HIDDEN)?;
+    // One row (every M=1 draft step) is already the last row: the head reads it in place.
+    let copied = last_row(context, &hidden, rows, HIDDEN)?;
     let logits = q4_launch::run_device_input(Q4DeviceInput {
         context,
         module,
         resident: model.native,
         view: &model.native.views().proposal_head,
-        input: &proposal_input,
+        input: copied.as_ref().unwrap_or(&hidden),
     })?;
     if let Some(slot) = model.chain.get() {
         enqueue_chained(model, context, module, &logits, slot)?;
@@ -73,16 +74,21 @@ fn enqueue_chained(
     device_tokens::enqueue_token(context, module, map, slot)
 }
 
+/// A copy of the last of `rows` rows, or `None` when `input` is that single row
+/// and can be read in place. Both cases check the same context and extent.
 fn last_row<'a>(
     context: &'a Context,
     input: &Buffer<'_>,
     rows: usize,
     width: usize,
-) -> Result<Buffer<'a>> {
+) -> Result<Option<Buffer<'a>>> {
     ensure!(
         rows > 0 && input.belongs_to(context) && input.len() == rows * width * BF16_BYTES,
         "native MTP final hidden extent mismatch"
     );
+    if reads_in_place(rows) {
+        return Ok(None);
+    }
     let row_bytes = width
         .checked_mul(BF16_BYTES)
         .context("native MTP final hidden row extent overflow")?;
@@ -92,7 +98,12 @@ fn last_row<'a>(
         .context("native MTP final hidden offset overflow")?;
     let output = Buffer::new(context, row_bytes)?;
     output.copy_from_at(0, input, offset, row_bytes)?;
-    Ok(output)
+    Ok(Some(output))
+}
+
+/// A one-row hidden is its own last row, so the proposal head needs no copy.
+const fn reads_in_place(rows: usize) -> bool {
+    rows == 1
 }
 
 fn download_words(input: &Buffer<'_>, count: usize) -> Result<Vec<u16>> {
@@ -138,7 +149,15 @@ pub(in crate::kernels::cuda::resident_native_mtp_forward) fn first_argmax(
 
 #[cfg(test)]
 mod tests {
-    use super::first_argmax;
+    use super::{first_argmax, reads_in_place};
+
+    #[test]
+    fn only_a_single_hidden_row_skips_the_last_row_copy() {
+        assert!(reads_in_place(1));
+        for rows in 2..=5 {
+            assert!(!reads_in_place(rows), "{rows} rows must copy the last row");
+        }
+    }
 
     #[test]
     fn shortlist_argmax_keeps_the_first_tied_row() {

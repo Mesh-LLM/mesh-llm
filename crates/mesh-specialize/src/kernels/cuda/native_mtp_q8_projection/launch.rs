@@ -114,9 +114,8 @@ pub(super) fn launch<'a, 'ctx>(request: ResidentProjectionRequest<'a, 'ctx>) -> 
         .context("Q8 projection split count is unsupported")?
         .checked_mul(32)
         .context("Q8 projection thread count overflow")?;
-    let resources = function.resources()?;
     ensure!(
-        resources.max_threads_per_block >= i32::try_from(threads)?,
+        function.max_threads_per_block()? >= i32::try_from(threads)?,
         "Q8 projection exceeds function block limit"
     );
     let mut pointers = [codes, scales, request.input.pointer(), output.pointer()];
@@ -249,16 +248,13 @@ pub(in crate::kernels::cuda) fn project_slice_device<'a, 'ctx>(
     let carrier = request.kind.carrier(request.resident.views());
     parent.validate_carrier(request.resident, carrier)?;
     let first = request.kind.first_row();
+    // The carrier's row run was recorded once at load; no per-launch row scan.
+    let binding = request.resident.q8(carrier)?;
     ensure!(
         first + SliceKind::ROWS <= parent.parent_rows()
-            && carrier
-                .source_rows
-                .iter()
-                .copied()
-                .eq(first..first + SliceKind::ROWS),
+            && binding.rows_are(first..first + SliceKind::ROWS),
         "Q8 slice carrier rows differ from the physical QKV slice"
     );
-    let binding = request.resident.q8(carrier)?;
     validate_parent(&binding, parent)?;
     let [codes, scales] = parent_planes(&binding)?;
     let [code_offset, scale_offset] = request.kind.plane_offsets();
@@ -351,7 +347,7 @@ fn launch_device<'a>(plan: DeviceLaunch<'a, '_, '_>) -> Result<Buffer<'a>> {
         .checked_mul(32)
         .context("Q8 projection thread count overflow")?;
     ensure!(
-        function.resources()?.max_threads_per_block >= i32::try_from(threads)?,
+        function.max_threads_per_block()? >= i32::try_from(threads)?,
         "Q8 projection exceeds function block limit"
     );
     let mut pointers = [

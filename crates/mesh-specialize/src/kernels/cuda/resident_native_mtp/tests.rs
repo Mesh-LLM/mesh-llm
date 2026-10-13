@@ -1,4 +1,6 @@
-use super::checks::{device_pointer, parent_range, saved_view};
+use super::checks::{
+    contiguous_rows, device_pointer, parent_range, rows_match, saved_position, saved_view,
+};
 use crate::packages::qwen3_8_27b::native_mtp_views::{
     Bf16NormView, BytePlane, Q4MatrixView, Q8MatrixView,
 };
@@ -153,4 +155,74 @@ fn native_norm_binding_rejects_view_with_changed_saved_extent() {
     let result = saved_view([&saved], &requested);
 
     assert!(result.is_err());
+}
+
+#[test]
+fn saved_position_resolves_a_saved_reference_by_address() {
+    let first = q8();
+    let second = first.clone();
+
+    let (index, bound) = saved_position([&first, &second], &second).unwrap();
+
+    // An equal-valued earlier view would win a metadata search; the address wins here.
+    assert_eq!(index, 1);
+    assert!(std::ptr::eq(bound, &second));
+}
+
+#[test]
+fn saved_position_falls_back_to_metadata_for_an_equal_clone() {
+    let fc = q8();
+    let mut down = q8();
+    down.object_id = "down".into();
+    let requested = down.clone();
+
+    let (index, bound) = saved_position([&fc, &down], &requested).unwrap();
+
+    assert_eq!(index, 1);
+    assert!(std::ptr::eq(bound, &down));
+}
+
+#[test]
+fn saved_position_rejects_a_clone_with_a_changed_row_map() {
+    let saved = q8();
+    let mut requested = saved.clone();
+    requested.source_rows[1] = 0;
+
+    let result = saved_position([&saved], &requested);
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn contiguous_rows_records_identity_and_offset_runs() {
+    let identity: Vec<usize> = (0..131_072).collect();
+    let slice: Vec<usize> = (6_144..7_168).collect();
+
+    assert_eq!(contiguous_rows(&identity), Some(0..131_072));
+    assert_eq!(contiguous_rows(&slice), Some(6_144..7_168));
+}
+
+#[test]
+fn contiguous_rows_rejects_non_identity_maps_at_load() {
+    let mut head: Vec<usize> = (0..131_072).collect();
+    head[131_071] = 0;
+    let mut swapped: Vec<usize> = (0..5_120).collect();
+    swapped.swap(7, 8);
+
+    assert_eq!(contiguous_rows(&head), None);
+    assert_eq!(contiguous_rows(&swapped), None);
+    assert_eq!(contiguous_rows(&[]), None);
+    assert_eq!(contiguous_rows(&[usize::MAX, 0]), None);
+}
+
+#[test]
+fn rows_match_requires_the_exact_recorded_run() {
+    let identity = contiguous_rows(&(0..5_120).collect::<Vec<_>>());
+    let broken = contiguous_rows(&[0, 2, 1]);
+
+    assert!(rows_match(identity.as_ref(), &(0..5_120)));
+    assert!(!rows_match(identity.as_ref(), &(0..5_119)));
+    assert!(!rows_match(identity.as_ref(), &(1..5_121)));
+    assert!(!rows_match(broken.as_ref(), &(0..3)));
+    assert!(!rows_match(None, &(0..0)));
 }

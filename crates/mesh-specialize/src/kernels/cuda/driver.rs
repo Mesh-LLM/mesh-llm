@@ -4,6 +4,8 @@
 mod driver_pool;
 #[path = "driver_graph.rs"]
 pub(super) mod graph;
+#[path = "driver_launch_limits.rs"]
+mod launch_limits;
 
 use anyhow::{Result, anyhow, bail};
 use libloading::Library;
@@ -609,6 +611,7 @@ pub(super) struct Module<'ctx> {
     context: &'ctx Context,
     raw: CuModule,
     jit_log: String,
+    max_threads: launch_limits::MaxThreadsCache,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl<'ctx> Module<'ctx> {
@@ -680,6 +683,7 @@ impl<'ctx> Module<'ctx> {
             context,
             raw,
             jit_log,
+            max_threads: launch_limits::MaxThreadsCache::default(),
             _thread_bound: PhantomData,
         })
     }
@@ -818,14 +822,12 @@ impl Function<'_, '_> {
     fn attribute(&self, attribute: c_int, label: &str) -> Result<c_int> {
         let _current_context = self.module.context.activate()?;
         let mut value = 0;
+        let api = &self.module.context.api;
         // SAFETY: `value` is a writable output and `raw` is a live function from the borrowed module.
-        check_cuda(
-            unsafe {
-                (self.module.context.api.cu_func_get_attribute)(&mut value, attribute, self.raw)
-            },
-            &format!("cuFuncGetAttribute ({label})"),
-        )?;
-        Ok(value)
+        match unsafe { (api.cu_func_get_attribute)(&mut value, attribute, self.raw) } {
+            CUDA_SUCCESS => Ok(value),
+            result => bail!("cuFuncGetAttribute ({label}) failed with CUDA result code {result}"),
+        }
     }
 }
 /// A CUDA event that belongs to and borrows its context.

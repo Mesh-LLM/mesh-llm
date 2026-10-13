@@ -297,12 +297,10 @@ impl<'m, 'ctx, 'tw, 'dw> Engines<'m, 'ctx, 'tw, 'dw> {
             "MTP and target session cursors differ after prefill"
         );
         validate_hidden_extent(draft_output.hidden.len(), prompt.len(), self.config.hidden)?;
-        let last_hidden = copy_hidden_rows(
+        let last_hidden = last_hidden_row(
             self.context,
-            &draft_output.hidden,
+            draft_output.hidden,
             prompt.len(),
-            prompt.len() - 1,
-            1,
             self.config.hidden,
         )?;
         let cache = DraftCache {
@@ -517,12 +515,10 @@ impl<'m, 'ctx, 'tw, 'dw> Engines<'m, 'ctx, 'tw, 'dw> {
             "MTP session cursor differs after correction replay"
         );
         validate_hidden_extent(draft_output.hidden.len(), teacher_rows, self.config.hidden)?;
-        let last_hidden = copy_hidden_rows(
+        let last_hidden = last_hidden_row(
             self.context,
-            &draft_output.hidden,
+            draft_output.hidden,
             teacher_rows,
-            teacher_rows - 1,
-            1,
             self.config.hidden,
         )?;
         state.pending = correction;
@@ -666,6 +662,35 @@ pub(super) fn copy_hidden_rows<'ctx>(
     Ok(output)
 }
 
+/// The last of `source_rows` hidden rows as its own buffer. A one-row source is
+/// already that row, so it moves through without a device copy; both paths check
+/// the source extent and that the buffer belongs to `context`.
+pub(super) fn last_hidden_row<'ctx>(
+    context: &'ctx Context,
+    source: Buffer<'ctx>,
+    source_rows: usize,
+    width: usize,
+) -> Result<Buffer<'ctx>> {
+    if let Some(first_row) = last_row_copy_start(source_rows)? {
+        return copy_hidden_rows(context, &source, source_rows, first_row, 1, width);
+    }
+    validate_hidden_extent(source.len(), 1, width)?;
+    ensure!(
+        source.belongs_to(context),
+        "speculation hidden row belongs to another CUDA context"
+    );
+    Ok(source)
+}
+
+/// The row to copy for the last of `source_rows` rows, or `None` when the single
+/// source row is the last row and moves without a copy.
+fn last_row_copy_start(source_rows: usize) -> Result<Option<usize>> {
+    let last = source_rows
+        .checked_sub(1)
+        .context("speculation hidden has no rows")?;
+    Ok((last > 0).then_some(last))
+}
+
 fn checked_add_counter(counter: &mut usize, amount: usize, label: &str) -> Result<()> {
     *counter = counter
         .checked_add(amount)
@@ -676,9 +701,18 @@ fn checked_add_counter(counter: &mut usize, amount: usize, label: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_DRAFT_DEPTH, MAX_OUTPUT_TOKENS, MAX_PROMPT_ROWS, hidden_bytes, longest_accepted_prefix,
-        shifted_prompt, teacher_tokens, validate_bounds, validate_hidden_extent,
+        MAX_DRAFT_DEPTH, MAX_OUTPUT_TOKENS, MAX_PROMPT_ROWS, hidden_bytes, last_row_copy_start,
+        longest_accepted_prefix, shifted_prompt, teacher_tokens, validate_bounds,
+        validate_hidden_extent,
     };
+
+    #[test]
+    fn last_hidden_row_moves_a_single_row_and_copies_the_last_of_several() {
+        assert_eq!(last_row_copy_start(1).unwrap(), None);
+        assert_eq!(last_row_copy_start(2).unwrap(), Some(1));
+        assert_eq!(last_row_copy_start(5).unwrap(), Some(4));
+        assert!(last_row_copy_start(0).is_err());
+    }
 
     #[test]
     fn acceptance_handles_forced_rejection_full_acceptance_and_mixed_prefixes() {

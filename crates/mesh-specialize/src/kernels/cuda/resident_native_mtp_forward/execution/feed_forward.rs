@@ -4,7 +4,8 @@ use crate::kernels::cuda::{
     native_mtp_q8_projection::{self, DeviceProjectionRequest, ProjectionKind},
     resident_norm::residual_add,
 };
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
+use std::sync::OnceLock;
 
 pub(super) fn run<'a>(
     model: &Model<'_, '_>,
@@ -44,9 +45,21 @@ pub(super) fn run<'a>(
 const PAIRED_ENV: &str = "MESH_SPECIALIZE_MTP_PAIRED_SILU";
 
 /// `on` (default) reads the fused gate/up rows directly; `off` restores the
-/// per-row split copies. Both run the same per-element arithmetic.
+/// per-row split copies. Both run the same per-element arithmetic. Process-fixed:
+/// the environment is read and parsed once, not on every forward.
 fn paired_activation() -> Result<bool> {
-    parse_paired(std::env::var(PAIRED_ENV).ok().as_deref())
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    cached_paired(&VALUE, || std::env::var(PAIRED_ENV).ok())
+}
+
+/// The parse of the first `read`, kept in `cell` (errors included) for every later call.
+fn cached_paired(
+    cell: &OnceLock<Result<bool, String>>,
+    read: impl FnOnce() -> Option<String>,
+) -> Result<bool> {
+    let parsed =
+        cell.get_or_init(|| parse_paired(read().as_deref()).map_err(|error| error.to_string()));
+    parsed.clone().map_err(|error| anyhow!(error))
 }
 
 fn parse_paired(value: Option<&str>) -> Result<bool> {
@@ -99,7 +112,42 @@ fn split_gate_up<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_paired;
+    use super::{cached_paired, parse_paired};
+    use std::sync::OnceLock;
+
+    #[test]
+    fn paired_activation_reads_the_environment_once() {
+        let cell = OnceLock::new();
+        let mut reads = 0;
+
+        let first = cached_paired(&cell, || {
+            reads += 1;
+            Some("off".into())
+        });
+        let second = cached_paired(&cell, || {
+            reads += 1;
+            Some("on".into())
+        });
+
+        assert!(!first.unwrap());
+        assert!(!second.unwrap());
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
+    fn paired_activation_keeps_the_first_parse_error() {
+        let cell = OnceLock::new();
+
+        let first = cached_paired(&cell, || Some("yes".into()));
+        let second = cached_paired(&cell, || None);
+
+        let message = first.unwrap_err().to_string();
+        assert!(
+            message.contains("must be on or off, found yes"),
+            "{message}"
+        );
+        assert_eq!(second.unwrap_err().to_string(), message);
+    }
 
     #[test]
     fn paired_activation_defaults_on_and_rejects_other_values() {

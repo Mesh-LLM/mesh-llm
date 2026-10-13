@@ -261,7 +261,7 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     );
     let function = request.module.function(entry)?;
     ensure!(
-        function.resources()?.max_threads_per_block >= 256,
+        function.max_threads_per_block()? >= 256,
         "Q8 FC block exceeds function limit"
     );
     let mut pointers = [codes, scales, request.input.pointer(), output.pointer()];
@@ -317,7 +317,7 @@ fn validate_device_input(
         .checked_add(scale_bytes)
         .context("resident FC parent extent overflow")?;
     ensure!(
-        view.source_rows.iter().copied().eq(0..ROWS)
+        binding.rows_are(0..ROWS)
             && view.codes.offset == 0
             && view.codes.bytes == u64::try_from(code_bytes)?
             && view.scale_bits.offset == u64::try_from(scale_offset)?

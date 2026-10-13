@@ -228,7 +228,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 )?;
                 DraftCache {
                     token: output.token,
-                    last_hidden: self.last_row(&output.hidden, prompt.len())?,
+                    last_hidden: self.last_row(output.hidden, prompt.len())?,
                 }
             }
         };
@@ -466,7 +466,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         );
         state.cache = DraftCache {
             token: output.token,
-            last_hidden: self.last_row(&output.hidden, rows)?,
+            last_hidden: self.last_row(output.hidden, rows)?,
         };
         Ok(())
     }
@@ -495,14 +495,13 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         })
     }
 
-    fn last_row(&self, hidden: &Buffer<'_>, rows: usize) -> Result<Buffer<'ctx>> {
-        let last = rows.checked_sub(1).context("draft hidden has no rows")?;
-        resident_speculation::copy_hidden_rows(
+    /// The draft's last hidden row; a one-row teach moves its hidden instead of copying it.
+    fn last_row(&self, hidden: Buffer<'ctx>, rows: usize) -> Result<Buffer<'ctx>> {
+        rows.checked_sub(1).context("draft hidden has no rows")?;
+        resident_speculation::last_hidden_row(
             self.context,
             hidden,
             rows,
-            last,
-            1,
             self.stream.hidden_width(),
         )
     }

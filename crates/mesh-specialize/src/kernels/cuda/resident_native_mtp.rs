@@ -10,7 +10,7 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, ensure};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 mod checks;
 mod norm_binding;
@@ -29,6 +29,10 @@ pub(super) struct ResidentNativeMtp<'ctx> {
     views: NativeMtpViews,
     /// Identity Q4 head row map, uploaded once instead of once per draft head.
     head_row_map: Buffer<'ctx>,
+    /// Contiguous parent-row run of each `saved_q8` view, scanned once at load.
+    q8_rows: [Option<Range<usize>>; 8],
+    /// Contiguous parent-row run of the proposal head, scanned once at load.
+    head_rows: Option<Range<usize>>,
 }
 
 pub(super) struct NativeMtpParentBinding<'owner, 'ctx> {
@@ -40,11 +44,27 @@ pub(super) struct NativeMtpParentBinding<'owner, 'ctx> {
 pub(super) struct NativeMtpQ8Binding<'owner, 'ctx> {
     parent: NativeMtpParentBinding<'owner, 'ctx>,
     view: &'owner Q8MatrixView,
+    rows: &'owner Option<Range<usize>>,
 }
 
 pub(super) struct NativeMtpQ4Binding<'owner, 'ctx> {
     parent: NativeMtpParentBinding<'owner, 'ctx>,
     view: &'owner Q4MatrixView,
+    rows: &'owner Option<Range<usize>>,
+}
+
+/// The saved Q8 views in the order `q8_rows` records their row runs.
+fn saved_q8(views: &NativeMtpViews) -> [&Q8MatrixView; 8] {
+    [
+        &views.fc,
+        &views.query_gate,
+        &views.key,
+        &views.value,
+        &views.attention_output,
+        &views.mlp_gate,
+        &views.mlp_up,
+        &views.mlp_down,
+    ]
 }
 
 impl<'ctx> ResidentNativeMtp<'ctx> {
@@ -76,12 +96,17 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
         let row_bytes: Vec<u8> = (0..HEAD_ROWS).flat_map(u32::to_le_bytes).collect();
         let head_row_map = Buffer::new(context, row_bytes.len())?;
         head_row_map.upload(&row_bytes)?;
+        // `views` is never mutated after load, so these runs stay valid for its lifetime.
+        let q8_rows = saved_q8(&views).map(|view| checks::contiguous_rows(&view.source_rows));
+        let head_rows = checks::contiguous_rows(&views.proposal_head.source_rows);
         Ok(Self {
             arena,
             layout,
             hashes,
             views,
             head_row_map,
+            q8_rows,
+            head_rows,
         })
     }
 
@@ -127,36 +152,26 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
     }
 
     pub(super) fn q8(&self, view: &Q8MatrixView) -> Result<NativeMtpQ8Binding<'_, 'ctx>> {
-        let saved = checks::saved_view(
-            [
-                &self.views.fc,
-                &self.views.query_gate,
-                &self.views.key,
-                &self.views.value,
-                &self.views.attention_output,
-                &self.views.mlp_gate,
-                &self.views.mlp_up,
-                &self.views.mlp_down,
-            ],
-            view,
-        )?;
+        let (index, saved) = checks::saved_position(saved_q8(&self.views), view)?;
         let parent = self.parent(&saved.object_id)?;
         parent.plane_pointer(&saved.codes)?;
         parent.plane_pointer(&saved.scale_bits)?;
         Ok(NativeMtpQ8Binding {
             parent,
             view: saved,
+            rows: &self.q8_rows[index],
         })
     }
 
     pub(super) fn q4(&self, view: &Q4MatrixView) -> Result<NativeMtpQ4Binding<'_, 'ctx>> {
-        let saved = checks::saved_view([&self.views.proposal_head], view)?;
+        let (_, saved) = checks::saved_position([&self.views.proposal_head], view)?;
         let parent = self.parent(&saved.object_id)?;
         parent.plane_pointer(&saved.codes)?;
         parent.plane_pointer(&saved.scale_bits)?;
         Ok(NativeMtpQ4Binding {
             parent,
             view: saved,
+            rows: &self.head_rows,
         })
     }
 
@@ -245,6 +260,12 @@ impl<'owner, 'ctx> NativeMtpQ8Binding<'owner, 'ctx> {
     pub(super) fn scale_bits_pointer(&self) -> Result<u64> {
         self.parent.plane_pointer(&self.view.scale_bits)
     }
+
+    /// Whether the saved row map is exactly `expected` (never for an empty range),
+    /// from the run recorded at load instead of a per-launch `source_rows` scan.
+    pub(super) fn rows_are(&self, expected: Range<usize>) -> bool {
+        checks::rows_match(self.rows.as_ref(), &expected)
+    }
 }
 
 impl<'owner, 'ctx> NativeMtpQ4Binding<'owner, 'ctx> {
@@ -262,5 +283,11 @@ impl<'owner, 'ctx> NativeMtpQ4Binding<'owner, 'ctx> {
 
     pub(super) fn scale_bits_pointer(&self) -> Result<u64> {
         self.parent.plane_pointer(&self.view.scale_bits)
+    }
+
+    /// Whether the saved row map is exactly `expected` (never for an empty range),
+    /// from the run recorded at load instead of a per-launch `source_rows` scan.
+    pub(super) fn rows_are(&self, expected: Range<usize>) -> bool {
+        checks::rows_match(self.rows.as_ref(), &expected)
     }
 }

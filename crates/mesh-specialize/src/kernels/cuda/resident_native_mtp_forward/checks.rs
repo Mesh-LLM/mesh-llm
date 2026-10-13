@@ -150,15 +150,11 @@ pub(super) fn validate_session_capacity(
     Ok(())
 }
 
+/// Per-forward proposal-parent admission. The saved head binds by address and its
+/// identity row map was recorded once at load, so no `source_rows` scan runs here.
 pub(super) fn validate_proposal_parent(model: &Model<'_, '_>) -> Result<()> {
-    crate::kernels::cuda::native_mtp_q4_operator::resident::validate_head(
-        &model.native.views().proposal_head,
-        model
-            .native
-            .layout()
-            .region(&model.native.views().proposal_head.object_id)?
-            .length,
-    )
+    let binding = model.native.q4(&model.native.views().proposal_head)?;
+    crate::kernels::cuda::native_mtp_q4_operator::resident::validate_bound_head(&binding)
 }
 
 pub(super) fn validate_matrix(

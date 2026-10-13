@@ -176,17 +176,19 @@ pub(super) fn run_bound(request: BoundInput<'_, '_>) -> Result<BoundOutput> {
     })
 }
 
-pub(in crate::kernels::cuda) struct DeviceInput<'run, 'ctx> {
-    pub(in crate::kernels::cuda) context: &'run Context,
+/// The logits borrow only `context` (`'out`), so the caller may move `input`
+/// (a one-row hidden read in place) while the logits are still alive.
+pub(in crate::kernels::cuda) struct DeviceInput<'run, 'out, 'ctx> {
+    pub(in crate::kernels::cuda) context: &'out Context,
     pub(in crate::kernels::cuda) module: &'run Module<'ctx>,
     pub(in crate::kernels::cuda) resident: &'run ResidentNativeMtp<'ctx>,
     pub(in crate::kernels::cuda) view: &'run Q4MatrixView,
     pub(in crate::kernels::cuda) input: &'run Buffer<'ctx>,
 }
 
-pub(in crate::kernels::cuda) fn run_device_input<'run, 'ctx>(
-    request: DeviceInput<'run, 'ctx>,
-) -> Result<Buffer<'run>> {
+pub(in crate::kernels::cuda) fn run_device_input<'out>(
+    request: DeviceInput<'_, 'out, '_>,
+) -> Result<Buffer<'out>> {
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "native Q4 owners belong to a different CUDA context"
@@ -197,7 +199,7 @@ pub(in crate::kernels::cuda) fn run_device_input<'run, 'ctx>(
         view.shape == [131_072, 5_120]
             && view.padded_k == 5_120
             && view.group_size == 64
-            && view.source_rows.iter().copied().eq(0..131_072),
+            && binding.rows_are(0..131_072),
         "native Q4 shortlist view differs from the checked full parent"
     );
     ensure!(

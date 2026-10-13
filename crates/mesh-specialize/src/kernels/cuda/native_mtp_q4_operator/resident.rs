@@ -1,6 +1,6 @@
 use super::super::{
     driver::{Context, Module},
-    resident_native_mtp::ResidentNativeMtp,
+    resident_native_mtp::{NativeMtpQ4Binding, ResidentNativeMtp},
 };
 use crate::{
     native_mtp_q4_gemv_reference, packages::qwen3_8_27b::native_source::NativeModelSource,
@@ -157,6 +157,26 @@ pub(in crate::kernels::cuda) fn validate_head(
     view: &crate::packages::qwen3_8_27b::native_mtp_views::Q4MatrixView,
     parent_bytes: u64,
 ) -> Result<()> {
+    let identity = view.source_rows.iter().copied().eq(0..PROPOSAL_ROWS);
+    validate_head_with(view, parent_bytes, identity)
+}
+
+/// [`validate_head`] for a saved resident binding: the row-map identity comes from
+/// the run `ResidentNativeMtp` recorded for its saved view at load, not a scan of
+/// all 131,072 `source_rows` per forward. The geometry checks still run per call.
+pub(in crate::kernels::cuda) fn validate_bound_head(
+    binding: &NativeMtpQ4Binding<'_, '_>,
+) -> Result<()> {
+    let identity = binding.rows_are(0..PROPOSAL_ROWS);
+    validate_head_with(binding.view(), binding.parent().bytes(), identity)
+}
+
+/// `identity` says whether `view.source_rows` is exactly `0..PROPOSAL_ROWS`.
+fn validate_head_with(
+    view: &crate::packages::qwen3_8_27b::native_mtp_views::Q4MatrixView,
+    parent_bytes: u64,
+    identity: bool,
+) -> Result<()> {
     ensure!(
         view.shape == [PROPOSAL_ROWS, LOGICAL_K],
         "native proposal head shape mismatch"
@@ -169,10 +189,7 @@ pub(in crate::kernels::cuda) fn validate_head(
         view.padded_k == LOGICAL_K,
         "native proposal head padded K mismatch"
     );
-    ensure!(
-        view.source_rows.iter().copied().eq(0..PROPOSAL_ROWS),
-        "native proposal head row map must be identity"
-    );
+    ensure!(identity, "native proposal head row map must be identity");
     let code_bytes = PROPOSAL_ROWS
         .checked_mul(LOGICAL_K / 2)
         .context("native proposal code extent overflows")?;
