@@ -1,0 +1,8 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-san-large-20261013/chunk-wiki2k-large-synccheck.json",
+  "partition_check_passed": true,
+  "partition_check_status": "completed"
+}
+========= ERROR SUMMARY: 0 errors

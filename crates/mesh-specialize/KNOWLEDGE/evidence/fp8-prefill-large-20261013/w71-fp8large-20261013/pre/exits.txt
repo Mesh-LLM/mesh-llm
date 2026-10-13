@@ -1,0 +1,10 @@
+def wiki-2k exit=0
+large wiki-2k exit=0
+large2 wiki-2k exit=0
+def2 wiki-2k exit=0
+def pg19-8k exit=0
+large pg19-8k exit=0
+large2 pg19-8k exit=0
+def2 pg19-8k exit=0
+large wiki-32k exit=0
+def wiki-32k exit=0

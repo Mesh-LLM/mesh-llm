@@ -1,0 +1,3 @@
+chunk-wiki2k-large-memcheck 0
+chunk-wiki2k-large-synccheck 0
+chunk-wiki2k-large-racecheck 0

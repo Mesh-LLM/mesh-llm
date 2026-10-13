@@ -1,0 +1,6 @@
+b7be839efadaa1292e9de7a781d41e70d2197df7fcefaf077d921c6755761dec  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/release/xtask
+d3e58508a4139a25beacd2ee73fb367c6cc2d8ddd7647ae0ecd3820ee0bb9e1d  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx
+ffdc10c7a230485d34f23f56971812a9f52f51933d40fa1214bd60cbf05cff9f  /home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/tokens-pg19-512.txt
+13caf608d054a67b32c230e6ba57c50f8f621c0b93b08d86edece1d563bdf284  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/crates/mesh-specialize/KNOWLEDGE/evidence/sanitizer-20261011/san.sh
+13caf608d054a67b32c230e6ba57c50f8f621c0b93b08d86edece1d563bdf284  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/crates/mesh-specialize/KNOWLEDGE/evidence/sanitizer-20261011/san.sh
+1e32c71c1549ef10fb5cddd00dc66033bb494f6aeab9923441a279e677831cad  wiki-2k.json

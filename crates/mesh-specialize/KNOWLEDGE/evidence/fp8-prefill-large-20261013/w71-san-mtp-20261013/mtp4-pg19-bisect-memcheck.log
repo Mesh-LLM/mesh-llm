@@ -1,0 +1,6 @@
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-san-mtp-20261013/mtp4-pg19-bisect-memcheck.json"
+}
+========= ERROR SUMMARY: 0 errors

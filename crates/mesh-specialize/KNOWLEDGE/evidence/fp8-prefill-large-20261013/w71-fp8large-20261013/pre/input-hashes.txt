@@ -1,0 +1,3 @@
+00ea02a4ef5dae6edfcf4426981cc1b2f29b01a8023927b72e9ee575f4e1e04b  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-fp8large-20261013/pre/tok-pg19-8k.json
+1e32c71c1549ef10fb5cddd00dc66033bb494f6aeab9923441a279e677831cad  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-fp8large-20261013/pre/tok-wiki-2k.json
+3d1826d6f41c4910c86dd2c63119882c2d89dd8ff04f8ac4e445cc881a974ab7  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-fp8large-20261013/pre/tok-wiki-32k.json

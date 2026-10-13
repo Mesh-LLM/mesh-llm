@@ -1,0 +1,6 @@
+trial=/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w71-san-large-20261013
+name                          tool       exit  verdict  errors  summary                                                        target_error  seconds  detail
+chunk-wiki2k-large-memcheck   memcheck   0     clean    0       ERROR SUMMARY: 0 errors                                        no            95       -
+chunk-wiki2k-large-synccheck  synccheck  0     clean    0       ERROR SUMMARY: 0 errors                                        no            55       -
+chunk-wiki2k-large-racecheck  racecheck  0     clean    0+0w    RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)  no            111      -
+/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/gpu-exclusive.sh: line 16: ninfer: unbound variable
