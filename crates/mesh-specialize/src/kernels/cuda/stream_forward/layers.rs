@@ -342,7 +342,10 @@ pub(super) fn attention(
     // Without input reuse the fused codes live in Q's own slots, so K and V quantize theirs.
     let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
     let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
-    let tripled = e.fp8_prefill_triple(triple, a.norm.out, rows, first)?;
+    // The fused grid reads one code buffer for all three outputs; only the reuse
+    // schedule keeps those codes live past Q, so baseline must not fuse.
+    let tripled =
+        shared_fp8.is_some() && e.fp8_prefill_triple(triple, a.norm.out, rows, shared_fp8)?;
     if !tripled {
         e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
     }
