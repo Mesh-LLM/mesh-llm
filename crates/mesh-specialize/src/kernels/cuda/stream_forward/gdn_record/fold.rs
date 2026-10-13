@@ -1,8 +1,9 @@
 //! Batched GDN fold: one launch over every GDN layer.
 //!
-//! `MESH_SPECIALIZE_GDN_FOLD=per-layer` (default) keeps the per-layer fold: per
+//! `MESH_SPECIALIZE_GDN_FOLD=per-layer` keeps the per-layer fold: per
 //! GDN layer one pre-state copy, one replay launch and one or two history copies
-//! (three to four driver calls, about 150-190 for 48 layers). `batched` replaces
+//! (three to four driver calls, about 150-190 for 48 layers). `batched` (default;
+//! w75: teacher 1.62 -> 0.76 ms/round, MTP4 +4-6%, identical tokens) replaces
 //! them with one `gdn_fold_batched` (or `gdn_fold_batched_fma`) launch with
 //! `grid = [value_heads, layers, 1]`. The kernel reads each layer's addresses from
 //! a small device table, replays from the saved pre-state straight into the
@@ -44,8 +45,8 @@ pub(super) enum Strategy {
 
 fn parse_strategy(value: Option<&str>) -> Result<Strategy> {
     match value {
-        None | Some("per-layer") => Ok(Strategy::PerLayer),
-        Some("batched") => Ok(Strategy::Batched),
+        Some("per-layer") => Ok(Strategy::PerLayer),
+        None | Some("batched") => Ok(Strategy::Batched),
         Some(other) => bail!("{FOLD_ENV} must be per-layer or batched (found {other:?})"),
     }
 }
@@ -271,8 +272,8 @@ mod tests {
     }
 
     #[test]
-    fn strategy_defaults_to_per_layer_and_rejects_other_values() {
-        assert_eq!(parse_strategy(None).unwrap(), Strategy::PerLayer);
+    fn strategy_defaults_to_batched_and_rejects_other_values() {
+        assert_eq!(parse_strategy(None).unwrap(), Strategy::Batched);
         assert_eq!(
             parse_strategy(Some("per-layer")).unwrap(),
             Strategy::PerLayer
