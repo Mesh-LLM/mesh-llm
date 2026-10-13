@@ -1,9 +1,11 @@
 //! Row windows for the wide hidden-only draft path.
 //!
-//! The native Q8 projection and FC kernels only exist for T1 and T5, so a wide
-//! projection runs the same kernels over consecutive 5-row windows and stitches
-//! the results into one `[rows, output]` BF16 buffer. A short tail re-runs the
-//! last full window and keeps only its final rows, so no T2..T4 launch is needed.
+//! Five or more rows run as one windowed Q8 launch and never reach this module.
+//! For fewer than five rows the native Q8 projection and FC kernels have no
+//! matching width, so each row runs a T1 launch and the results are stitched
+//! into one `[rows, output]` BF16 buffer. `windows` still plans T5 windows for
+//! five or more rows (a short tail re-runs the last full window); only its tests
+//! use that branch now.
 use super::super::BF16_BYTES;
 use crate::kernels::cuda::{
     driver::{Buffer, Context},

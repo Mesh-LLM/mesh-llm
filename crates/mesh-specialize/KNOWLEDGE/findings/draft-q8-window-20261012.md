@@ -6,7 +6,7 @@ Evidence: `KNOWLEDGE/evidence/draft-q8-window-20261012/` (w60, MTP4, OUT=256, tw
 
 ## Change
 
-Wide draft prefill previously ran the native Q8 projections as one launch per 5-row window. For a tail shorter than 5 rows, it re-ran the last full window, and each window added DtoD chunk and store copies. The projection kernels now read the window index from `%ctaid.y`. One launch covers every window: input and output are offset by `5*y` rows, and each window processes `min(5, rows - 5y)` tokens. Token columns are independent in the MMA, so the results match the per-window launches bit for bit. The FC stem projection still uses 5-row windows.
+Wide draft prefill previously ran the native Q8 projections as one launch per 5-row window. For a tail shorter than 5 rows, it re-ran the last full window, and each window added DtoD chunk and store copies. The projection kernels now read the window index from `%ctaid.y`. One launch covers every window: input and output are offset by `5*y` rows, and each window processes `min(5, rows - 5y)` tokens. Token columns are independent in the MMA, so the results match the per-window launches bit for bit. The FC stem projection kept 5-row windows until ee75e0e47 (see `draft-fc-window-20261012.md`).
 
 ## Result (vs w54 wide-row default)
 

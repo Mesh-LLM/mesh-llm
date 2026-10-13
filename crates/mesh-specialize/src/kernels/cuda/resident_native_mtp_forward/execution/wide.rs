@@ -3,8 +3,9 @@
 //!
 //! Rows scale through the embedding, norms, concat, RoPE preparation, gate and
 //! residual kernels (all admit 2048 rows) and through NInfer prompt attention
-//! (`attention_prompt_bf16`, one launch). The Q8 projections and the Q8 FC only
-//! Q8 projections run as one windowed launch; the Q8 FC still runs 5-row windows (see `wide_project`).
+//! (`attention_prompt_bf16`, one launch). The Q8 projections and the Q8 FC each
+//! run as one launch whose grid y covers every 5-row window; fewer than five
+//! rows fall back to T1 launches (see `wide_project`).
 use super::super::{
     HEAD_WIDTH, HIDDEN, INTERMEDIATE, KV_HEADS, Model, QUERY_HEADS, Session, activation,
     attention_ops, checks,

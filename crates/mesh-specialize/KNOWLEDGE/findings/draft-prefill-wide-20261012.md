@@ -43,6 +43,8 @@ New admission: `checks::validate_wide_forward` and `validate_wide_matrix` accept
 
 ## Still looped in 5-row batches
 
+Superseded: 47eceab93 (projections) and ee75e0e47 (FC) launch one grid over all windows. Weights are still re-read once per 5 rows. See `draft-q8-window-20261012.md` and `draft-fc-window-20261012.md`.
+
 The Q8 projection and FC kernels have no wide variant in this crate, and the NInfer repo's wide Q8 GEMM was not ported here. So per forward:
 
 - 4 Q8 projections + 1 Q8 FC run as `ceil(rows/5)` T5 launches each, plus a device copy of the input window and of the output window. A tail shorter than 5 re-runs the last full window and keeps only the new rows, so only T1 and T5 kernels are ever launched.
