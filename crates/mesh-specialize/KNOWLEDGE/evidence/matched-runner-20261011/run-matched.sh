@@ -226,3 +226,4 @@ report_rc=0
 python3 "$stats" report --jsonl "$samples" --expect-cells "$out/cells.txt" \
   --out-md "$out/report.md" --out-json "$out/report.json" > /dev/null || report_rc=$?
 prog "matched report exit=$report_rc out=$out"
+exit "$report_rc"
