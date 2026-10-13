@@ -10,7 +10,8 @@ use std::{
     ptr,
 };
 
-const MAX_LAUNCHES: u64 = 8192;
+/// Enough for a 32K-token chunked prefill (16 chunks of 2048 rows).
+const MAX_LAUNCHES: u64 = 65_536;
 const PROFILE_SCOPE: &str = "per-launch synchronized CUDA events; instrumentation changes wall time; excludes host allocation/copies";
 
 thread_local! {
