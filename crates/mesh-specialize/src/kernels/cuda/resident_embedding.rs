@@ -12,7 +12,7 @@ use super::{
     resident_weights::ResidentWeights,
 };
 use anyhow::{Context as _, Result, ensure};
-use std::ffi::c_void;
+use std::{cell::Cell, ffi::c_void};
 
 pub(super) use binding::bind_table;
 
@@ -26,6 +26,9 @@ pub(super) struct Embedding<'w, 'ctx> {
     epsilon: f32,
     /// Persistent identity row map (native MTP only); replaces per-call gather ids.
     identity: Option<u64>,
+    /// One-row token id already on the device (native MTP device token chain);
+    /// while set, `run` embeds it instead of uploading its host token.
+    device_ids: Cell<Option<u64>>,
 }
 
 pub(super) struct NativeMtpEmbeddingConfig<'view> {
@@ -55,6 +58,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             width,
             epsilon,
             identity: None,
+            device_ids: Cell::new(None),
         })
     }
 
@@ -84,6 +88,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             width,
             epsilon: config.epsilon,
             identity,
+            device_ids: Cell::new(None),
         })
     }
 
@@ -102,16 +107,27 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             module.belongs_to(context),
             "resident embedding module belongs to another context"
         );
-        validate_tokens(self.vocabulary, tokens)?;
         let (_count, bf16_bytes, fp32_bytes, id_bytes) = output_extents(tokens.len(), self.width)?;
-        let ids_host = token_bytes(tokens, id_bytes)?;
-        let ids = Buffer::new(context, id_bytes)?;
-        ids.upload(&ids_host)?;
+        let ids = match self.device_ids.get() {
+            // `native_mtp_proposal_token` wrote either a validated proposal-map
+            // entry or its in-vocabulary placeholder (rejected record); the host
+            // checks the slot after the round's batched readback.
+            Some(pointer) => {
+                ensure!(tokens.len() == 1, "device token ids embed one row");
+                DeviceIds::Borrowed(pointer)
+            }
+            None => {
+                validate_tokens(self.vocabulary, tokens)?;
+                let ids = Buffer::new(context, id_bytes)?;
+                ids.upload(&token_bytes(tokens, id_bytes)?)?;
+                DeviceIds::Owned(ids)
+            }
+        };
         let residual = Buffer::new(context, bf16_bytes)?;
         let normalized = Buffer::new(context, bf16_bytes)?;
         let unrounded = Buffer::new(context, fp32_bytes)?;
 
-        let gathered = self.gather(context, module, &ids, tokens.len(), bf16_bytes)?;
+        let gathered = self.gather(context, module, ids.pointer(), tokens.len(), bf16_bytes)?;
         let (table, row_ids) = gathered
             .as_ref()
             .map_or((self.table, ids.pointer()), |(table, ids)| {
@@ -133,9 +149,13 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             .collect();
         args.push((&mut width as *mut u32).cast());
         args.push((&mut epsilon as *mut f32).cast());
-        // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI. Tokens
-        // are in range, all allocations have exact extents, and resident weights,
-        // module, and temporaries belong to this context and live through sync.
+        // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI. Host
+        // tokens are checked here; a device id is a validated proposal-map entry
+        // or placeholder 0, both below the vocabulary (`native_mtp_proposal_token`
+        // range-checks the record row before it reads the map). All allocations
+        // have exact extents, and resident weights, module, and temporaries belong
+        // to this context and live through sync (or stay parked in the pool,
+        // reused in legacy-stream order).
         unsafe {
             module.function("embedding_norm_bf16")?.launch(
                 [u32::try_from(tokens.len())?, 1, 1],
@@ -157,29 +177,35 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         self.owner.belongs_to(context) && self.norm.belongs_to(context)
     }
 
+    /// Route the next `run` calls to a one-row device token id (`None` restores
+    /// host tokens). The caller clears it when its forward returns.
+    pub(super) fn set_device_ids(&self, pointer: Option<u64>) {
+        self.device_ids.set(pointer);
+    }
+
     /// Dequantize only requested rows, retaining temporaries through the norm launch.
     fn gather<'a>(
         &self,
         context: &'a Context,
         module: &Module<'_>,
-        tokens: &Buffer<'_>,
+        tokens: u64,
         rows: usize,
         bytes: usize,
-    ) -> Result<Option<(Buffer<'a>, GatherIds<'a>)>> {
+    ) -> Result<Option<(Buffer<'a>, DeviceIds<'a>)>> {
         let Some(scale) = self.scale else {
             return Ok(None);
         };
         let output = Buffer::new(context, bytes)?;
         let ids = match self.identity {
-            Some(pointer) => GatherIds::Identity(pointer),
+            Some(pointer) => DeviceIds::Borrowed(pointer),
             None => {
                 let ids = Buffer::new(context, rows * 4)?;
                 let sequential: Vec<u32> = (0..u32::try_from(rows)?).collect();
                 ids.upload(&token_bytes(&sequential, rows * 4)?)?;
-                GatherIds::Owned(ids)
+                DeviceIds::Owned(ids)
             }
         };
-        let mut pointers = [self.table, scale, tokens.pointer(), output.pointer()];
+        let mut pointers = [self.table, scale, tokens, output.pointer()];
         let mut width = u32::try_from(self.width)?;
         let mut args: Vec<*mut c_void> = pointers
             .iter_mut()
@@ -187,7 +213,8 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             .collect();
         args.push((&mut width as *mut u32).cast());
         // SAFETY: Constructor verified the encoded table/scale extents; run checked
-        // token IDs and contexts. Output is rows*width BF16, not a vocabulary table.
+        // host token IDs and contexts, and device ids are validated proposal-map
+        // entries or placeholder 0. Output is rows*width BF16, not a vocabulary table.
         unsafe {
             module.function("fp8_embedding_gather")?.launch(
                 [u32::try_from(rows)?, 1, 1],
@@ -201,16 +228,17 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
     }
 }
 
-/// Sequential row ids for the gathered table: persistent identity or a per-call upload.
-enum GatherIds<'a> {
-    Identity(u64),
+/// Device row ids: borrowed (persistent identity, or a device token chain slot)
+/// or a per-call upload kept live through the launch.
+enum DeviceIds<'a> {
+    Borrowed(u64),
     Owned(Buffer<'a>),
 }
 
-impl GatherIds<'_> {
+impl DeviceIds<'_> {
     fn pointer(&self) -> u64 {
         match self {
-            Self::Identity(pointer) => *pointer,
+            Self::Borrowed(pointer) => *pointer,
             Self::Owned(ids) => ids.pointer(),
         }
     }

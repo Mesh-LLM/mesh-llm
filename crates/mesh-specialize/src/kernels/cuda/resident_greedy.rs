@@ -46,6 +46,39 @@ impl<'ctx> Selector<'ctx> {
     }
     /// Diagnostic status readback; invalid values never become selected tokens.
     pub(super) fn inspect(&mut self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<[u32; 4]> {
+        self.validate(module, logits)?;
+        let vocabulary = u32::try_from(self.vocabulary)?;
+        let step = self.workspace.begin_step()?;
+        let partials = step.region("partials")?.pointer();
+        let result = step.region("result")?.pointer();
+        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
+        step.complete()?;
+        let bytes = self.workspace.read_region("result")?;
+        let words = std::array::from_fn(|i| {
+            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))
+        });
+        check_record(words, vocabulary)
+    }
+
+    /// Enqueue the selection into `result`, four caller-owned device `u32` words that
+    /// must stay live until the caller's later stream-ordered readback, which checks
+    /// the record with `selected_row`. No readback happens here, and with the context
+    /// pool on the lease closes without a drain (later launches share the stream).
+    pub(super) fn enqueue(
+        &mut self,
+        module: &Module<'_>,
+        logits: &Buffer<'_>,
+        result: u64,
+    ) -> Result<()> {
+        self.validate(module, logits)?;
+        let vocabulary = u32::try_from(self.vocabulary)?;
+        let step = self.workspace.begin_step()?;
+        let partials = step.region("partials")?.pointer();
+        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
+        step.complete_unless_pooled()
+    }
+
+    fn validate(&self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<()> {
         ensure!(
             module.belongs_to(self.context) && logits.belongs_to(self.context),
             "greedy context mismatch"
@@ -54,59 +87,76 @@ impl<'ctx> Selector<'ctx> {
             logits.len() == self.vocabulary * 2,
             "greedy logit extent mismatch"
         );
-        let step = self.workspace.begin_step()?;
-        let mut source = logits.pointer();
-        let mut partials = step.region("partials")?.pointer();
-        let mut result = step.region("result")?.pointer();
-        let mut vocabulary = self.vocabulary as u32;
-        let mut tiles = vocabulary.div_ceil(1024);
-        let mut tile_args = [
-            (&mut source as *mut u64).cast::<c_void>(),
-            (&mut partials as *mut u64).cast(),
-            (&mut vocabulary as *mut u32).cast(),
-        ];
-        // SAFETY: Validated contiguous BF16 input and planned tile records remain
-        // live until lease completion. Both kernels use the same ordered stream.
-        unsafe {
-            module.function("greedy_bf16_tiles")?.launch(
-                [tiles, 1, 1],
-                [128, 1, 1],
-                0,
-                &mut tile_args,
-            )?;
-        }
-        let mut finish_args = [
-            (&mut partials as *mut u64).cast::<c_void>(),
-            (&mut result as *mut u64).cast(),
-            (&mut tiles as *mut u32).cast(),
-        ];
-        // SAFETY: Every tile record is initialized by the preceding launch, and
-        // the result region has four writable u32 words. Error drop drains work.
-        unsafe {
-            module.function("greedy_bf16_finish")?.launch(
-                [1, 1, 1],
-                [128, 1, 1],
-                0,
-                &mut finish_args,
-            )?;
-        }
-        step.complete()?;
-        let bytes = self.workspace.read_region("result")?;
-        let words = std::array::from_fn(|i| {
-            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))
-        });
-        ensure!(words[1] <= 1, "invalid GPU greedy status");
-        if words[1] == 0 {
-            ensure!(
-                words[0] < vocabulary
-                    && words[2] == u32::MAX
-                    && words[3] <= u16::MAX as u32
-                    && words[3] & 0x7f80 != 0x7f80,
-                "invalid finite GPU selection"
-            );
-        } else {
-            ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
-        }
-        Ok(words)
+        Ok(())
     }
+}
+
+/// Launch the tile and finish kernels on the legacy stream. The caller holds the
+/// workspace lease that owns `partials` until both kernels have run.
+fn launch_selection(
+    module: &Module<'_>,
+    mut source: u64,
+    mut partials: u64,
+    mut result: u64,
+    mut vocabulary: u32,
+) -> Result<()> {
+    let mut tiles = vocabulary.div_ceil(1024);
+    let mut tile_args = [
+        (&mut source as *mut u64).cast::<c_void>(),
+        (&mut partials as *mut u64).cast(),
+        (&mut vocabulary as *mut u32).cast(),
+    ];
+    // SAFETY: Validated contiguous BF16 input and planned tile records remain
+    // live until lease completion. Both kernels use the same ordered stream; a
+    // lease closed without a drain (pool on) leaves freed inputs parked in the
+    // pool, whose reuse is ordered after these kernels on that stream.
+    unsafe {
+        module.function("greedy_bf16_tiles")?.launch(
+            [tiles, 1, 1],
+            [128, 1, 1],
+            0,
+            &mut tile_args,
+        )?;
+    }
+    let mut finish_args = [
+        (&mut partials as *mut u64).cast::<c_void>(),
+        (&mut result as *mut u64).cast(),
+        (&mut tiles as *mut u32).cast(),
+    ];
+    // SAFETY: Every tile record is initialized by the preceding launch, and
+    // `result` (the workspace region, or a caller slot kept live through its
+    // readback) has four writable u32 words. Error drop drains work.
+    unsafe {
+        module.function("greedy_bf16_finish")?.launch(
+            [1, 1, 1],
+            [128, 1, 1],
+            0,
+            &mut finish_args,
+        )?;
+    }
+    Ok(())
+}
+
+/// The status checks every readback applies before a record is used.
+fn check_record(words: [u32; 4], vocabulary: u32) -> Result<[u32; 4]> {
+    ensure!(words[1] <= 1, "invalid GPU greedy status");
+    if words[1] == 0 {
+        ensure!(
+            words[0] < vocabulary
+                && words[2] == u32::MAX
+                && words[3] <= u16::MAX as u32
+                && words[3] & 0x7f80 != 0x7f80,
+            "invalid finite GPU selection"
+        );
+    } else {
+        ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
+    }
+    Ok(words)
+}
+
+/// The selected row of a record read back after `enqueue`, with `select`'s checks.
+pub(super) fn selected_row(words: [u32; 4], vocabulary: u32) -> Result<u32> {
+    let words = check_record(words, vocabulary)?;
+    ensure!(words[1] == 0, "nonfinite logit at {}", words[2]);
+    Ok(words[0])
 }

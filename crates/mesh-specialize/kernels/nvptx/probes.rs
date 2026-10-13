@@ -161,6 +161,7 @@ mod native_mtp_q8;
 mod native_mtp_q8_sliced_k_fc;
 mod native_mtp_q8_projection;
 mod native_mtp_q4;
+mod native_mtp_proposal_token;
 mod mtp_source_ops;
 
 mod mlp_activation;

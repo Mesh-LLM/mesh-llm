@@ -1,4 +1,7 @@
-use super::super::{BF16_BYTES, HIDDEN, Model, PROPOSAL_ROWS};
+use super::super::{
+    BF16_BYTES, HIDDEN, Model, PROPOSAL_ROWS,
+    device_tokens::{self, ChainSlot},
+};
 use crate::kernels::cuda::{
     driver::{Buffer, Context, Module},
     native_mtp_q4_operator::resident::launch::{self as q4_launch, DeviceInput as Q4DeviceInput},
@@ -21,6 +24,12 @@ pub(super) fn run<'a>(
         view: &model.native.views().proposal_head,
         input: &proposal_input,
     })?;
+    if let Some(slot) = model.chain.get() {
+        enqueue_chained(model, context, module, &logits, slot)?;
+        // The proposal stays on the device; `Model::read_chain` decodes it. The
+        // placeholder row and token never leave `Model::forward_chained`.
+        return Ok((hidden, Vec::new(), 0, 0));
+    }
     let (logits_words, proposal_row) = match &model.selector {
         Some(selector) => {
             let selection = selector.borrow_mut().select(module, &logits)?;
@@ -39,6 +48,29 @@ pub(super) fn run<'a>(
         .target_id(proposal_row)
         .context("native proposal row is missing from target token map")?;
     Ok((hidden, logits_words, proposal_row, target.value()))
+}
+
+/// Device token chain step: the greedy record goes to `slot.record`, then
+/// `native_mtp_proposal_token` writes its target id (or the in-vocabulary
+/// placeholder for a rejected record) to `slot.id` and its flag to `slot.flag`,
+/// with no drain or readback (the context pool on).
+fn enqueue_chained(
+    model: &Model<'_, '_>,
+    context: &Context,
+    module: &Module<'_>,
+    logits: &Buffer<'_>,
+    slot: ChainSlot,
+) -> Result<()> {
+    let selector = model
+        .selector
+        .as_ref()
+        .context("device token chain requires device proposal selection")?;
+    let map = model
+        .device_map
+        .as_ref()
+        .context("device token chain requires the device proposal map")?;
+    selector.borrow_mut().enqueue(module, logits, slot.record)?;
+    device_tokens::enqueue_token(context, module, map, slot)
 }
 
 fn last_row<'a>(

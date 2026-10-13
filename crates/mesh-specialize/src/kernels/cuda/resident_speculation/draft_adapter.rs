@@ -1,9 +1,10 @@
 use super::{MAX_PROMPT_ROWS, copy_hidden_rows, hidden_bytes, validate_hidden_extent};
 use crate::kernels::cuda::{
     driver::{Buffer, Context, Module},
-    resident_mtp, resident_native_mtp_forward,
+    resident_mtp,
+    resident_native_mtp_forward::{self, ChainStep, TokenChain},
 };
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 
 pub(in crate::kernels::cuda) enum Draft<'m, 'w, 'ctx> {
     Legacy(&'m resident_mtp::Model<'w, 'ctx>),
@@ -56,6 +57,47 @@ impl Draft<'_, '_, '_> {
         };
         let normalized = model.target_hidden_wide(context, module, raw, tokens.len())?;
         model.forward_hidden_wide(context, module, tokens, &normalized, session)
+    }
+
+    /// A per-round device token chain for `steps` M=1 draft steps, or `None` when
+    /// there are no steps, the draft is legacy, or the switch is off.
+    pub(in crate::kernels::cuda) fn token_chain<'ctx>(
+        &self,
+        context: &'ctx Context,
+        steps: usize,
+    ) -> Result<Option<TokenChain<'ctx>>> {
+        match self {
+            Self::Native(model) if steps > 0 => model.token_chain(context, steps),
+            _ => Ok(None),
+        }
+    }
+
+    /// One M=1 step of a device token chain (native drafts only); the proposal
+    /// stays on the device until `read_chain`. Returns the hidden row and `past`.
+    pub(in crate::kernels::cuda) fn forward_chained<'ctx>(
+        &self,
+        context: &'ctx Context,
+        module: &Module<'_>,
+        hidden: &Buffer<'_>,
+        session: &mut resident_mtp::Session<'ctx>,
+        step: ChainStep<'_, '_>,
+    ) -> Result<(Buffer<'ctx>, usize)> {
+        let Self::Native(model) = self else {
+            bail!("device token chains require the native MTP draft");
+        };
+        model.forward_chained(context, module, hidden, session, step)
+    }
+
+    /// The chain's proposals from one batched download of `steps` slots.
+    pub(in crate::kernels::cuda) fn read_chain(
+        &self,
+        chain: &TokenChain<'_>,
+        steps: usize,
+    ) -> Result<Vec<u32>> {
+        let Self::Native(model) = self else {
+            bail!("device token chains require the native MTP draft");
+        };
+        model.read_chain(chain, steps)
     }
 
     pub(in crate::kernels::cuda) fn target_hidden<'ctx>(

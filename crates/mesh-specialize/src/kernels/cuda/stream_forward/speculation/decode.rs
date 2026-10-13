@@ -13,6 +13,11 @@
 //! the teacher reads the accepted prefix from the persistent verify export
 //! instead of allocating and synchronously copying it. Target selections come
 //! from the device greedy records; no target logits are downloaded.
+//!
+//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` (native draft) chains the M=1 draft
+//! steps through device slots: each step embeds the previous step's selected id
+//! with no per-step drain, readback or token upload, and the round reads every
+//! proposal in one download before verify. Proposals are identical to `off`.
 
 mod draft_prefill;
 
@@ -23,6 +28,7 @@ use crate::kernels::{
         driver::{Buffer, Context, Module},
         resident_model::Session,
         resident_mtp,
+        resident_native_mtp_forward::{ChainStep, TokenChain},
         resident_speculation::{self, Draft},
         stream_forward::StreamForward,
     },
@@ -362,6 +368,15 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     /// `count` proposals: the cached one, then recursive draft steps fed by the
     /// draft's own output hidden. The draft cursor returns to the round base.
     fn propose(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
+        let steps = count.saturating_sub(1);
+        match self.draft.token_chain(self.context, steps)? {
+            Some(chain) => self.propose_chained(state, &chain, steps),
+            None => self.propose_host(state, count),
+        }
+    }
+
+    /// Host chain: each step reads its proposal back before the next is embedded.
+    fn propose_host(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
         let base = state.draft.cursor.past();
         let mut proposals = Vec::with_capacity(count);
         proposals.push(state.cache.token);
@@ -380,6 +395,52 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             previous = Some(output.hidden);
         }
         state.draft.cursor.rewind(base)?;
+        Ok(proposals)
+    }
+
+    /// Device chain: step `k` embeds slot `k - 1` (step 0 the cached proposal), and
+    /// the `steps` drafted proposals come back in one download after the last step.
+    /// On error the context is drained before the chain's slots can be released.
+    fn propose_chained(
+        &self,
+        state: &mut State<'ctx>,
+        chain: &TokenChain<'ctx>,
+        steps: usize,
+    ) -> Result<Vec<u32>> {
+        let base = state.draft.cursor.past();
+        let first_token = state.cache.token;
+        let drafted = (|| -> Result<Vec<u32>> {
+            let mut previous: Option<Buffer<'ctx>> = None;
+            for step in 0..steps {
+                let hidden = previous.as_ref().unwrap_or(&state.cache.last_hidden);
+                let (output, _past) = self.draft.forward_chained(
+                    self.context,
+                    self.module,
+                    hidden,
+                    &mut state.draft,
+                    ChainStep {
+                        chain,
+                        step,
+                        first_token,
+                    },
+                )?;
+                previous = Some(output);
+            }
+            self.draft.read_chain(chain, steps)
+        })();
+        let drafted = match drafted {
+            Ok(drafted) => drafted,
+            Err(error) => {
+                let drain = self.context.synchronize();
+                return Err(error.context(format!(
+                    "device token chain failed; synchronized drain: {drain:?}"
+                )));
+            }
+        };
+        state.draft.cursor.rewind(base)?;
+        let mut proposals = Vec::with_capacity(steps + 1);
+        proposals.push(first_token);
+        proposals.extend(drafted);
         Ok(proposals)
     }
 

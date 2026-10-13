@@ -192,6 +192,27 @@ impl<'workspace, 'ctx> WorkspaceStep<'workspace, 'ctx> {
             }
         }
     }
+
+    /// Close a legacy-stream lease without a drain when the context pool is on.
+    /// Every later lease of this arena launches on the same legacy stream, so its
+    /// work runs after this step's; results left in caller memory are read later
+    /// by a stream-ordered download. Without the pool, and for explicit-stream
+    /// leases, this drains like `complete`.
+    pub(super) fn complete_unless_pooled(mut self) -> Result<()> {
+        if self.stream.is_some() {
+            return self.complete();
+        }
+        match self.owner.context.synchronize_unless_pooled() {
+            Ok(()) => {
+                self.closed = true;
+                Ok(())
+            }
+            Err(error) => {
+                self.owner.poisoned = true;
+                Err(error.context("completing CUDA workspace step"))
+            }
+        }
+    }
 }
 
 impl Drop for WorkspaceStep<'_, '_> {
