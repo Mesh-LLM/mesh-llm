@@ -540,9 +540,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             prompt.plan(&step)?;
         }
         if let Some(kv) = &self.kv_fp8 {
-            for w in self.attention_weights() {
-                kv.bind(&session.state, w, &step)?;
-            }
+            kv.validate_once(&session.state, self.attention_weights(), &step)?;
             if let Some(direct) = self.kv_direct.as_ref().filter(|d| d.admits(step.rows)) {
                 direct.plan(&step)?;
             }

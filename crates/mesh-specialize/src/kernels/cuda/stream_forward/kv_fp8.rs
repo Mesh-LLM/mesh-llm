@@ -32,7 +32,10 @@ use crate::kernels::{
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+};
 
 const THREADS: u32 = 256;
 const BF16_ROW_BYTES: usize = ROW_WIDTH * 2;
@@ -51,6 +54,13 @@ pub(super) struct KvFp8<'ctx> {
     capacity: usize,
     encode_launches: Cell<usize>,
     decode_launches: Cell<usize>,
+    /// State extent for which every layer's planes passed `bind`.
+    validated: Cell<Option<(u64, usize)>>,
+    /// Status planes in layer order (key, then value) for the extent in the pair.
+    status_planes: RefCell<Option<((u64, usize), Vec<StatusPlane>)>>,
+    /// Device staging for one forward's statuses, plane-major, grown on demand.
+    status_staging: RefCell<Option<Buffer<'ctx>>>,
+    context: &'ctx Context,
 }
 
 /// One cache's persistent FP8 planes in session state.
@@ -59,6 +69,22 @@ struct Planes {
     codes: u64,
     scales: u64,
     status: u64,
+}
+
+/// One cache's status plane: the cache name for errors and the state region to read.
+struct StatusPlane {
+    cache: String,
+    region: String,
+}
+
+impl StatusPlane {
+    /// Key and value status planes of one attention layer, in encode order.
+    fn for_layer(w: &AttentionWeights) -> [Self; 2] {
+        [&w.key_state, &w.value_state].map(|cache| Self {
+            cache: cache.clone(),
+            region: status_region(cache),
+        })
+    }
 }
 
 /// One attention layer's state planes, bound to this executor's scratch.
@@ -91,7 +117,37 @@ impl<'ctx> KvFp8<'ctx> {
             capacity,
             encode_launches: Cell::new(0),
             decode_launches: Cell::new(0),
+            validated: Cell::new(None),
+            status_planes: RefCell::new(None),
+            status_staging: RefCell::new(None),
+            context,
         })
+    }
+
+    /// Validate every layer's planes once per state extent, and cache the status
+    /// regions the encode check reads. Capacity is still checked on every call.
+    pub(super) fn validate_once<'w>(
+        &self,
+        state: &ResidentState<'_>,
+        layers: impl Iterator<Item = &'w AttentionWeights>,
+        step: &Step,
+    ) -> Result<()> {
+        ensure!(
+            step.capacity == self.capacity,
+            "FP8 KV session capacity differs from the configured scratch"
+        );
+        let extent = state.extent();
+        if self.validated.get() == Some(extent) {
+            return Ok(());
+        }
+        let mut planes = Vec::new();
+        for w in layers {
+            self.bind(state, w, step)?;
+            planes.extend(StatusPlane::for_layer(w));
+        }
+        *self.status_planes.borrow_mut() = Some((extent, planes));
+        self.validated.set(Some(extent));
+        Ok(())
     }
 
     /// Resolve and extent-check one layer's planes. Also used before the first
@@ -131,24 +187,53 @@ impl<'ctx> KvFp8<'ctx> {
     ) -> Result<()> {
         let first = self.rows(step.past)?;
         let count = self.rows(step.rows)?;
-        let mut bytes = vec![0_u8; count * STATUS_BYTES];
-        for w in layers {
-            for cache in [&w.key_state, &w.value_state] {
-                let region = status_region(cache);
-                state.read_region_at(&region, first * STATUS_BYTES, &mut bytes)?;
-                for (index, word) in bytes.as_chunks::<STATUS_BYTES>().0.iter().enumerate() {
-                    let status = u32::from_le_bytes(*word);
-                    if status != 0 {
-                        let row = first + index;
-                        bail!(
-                            "FP8 KV encode failed for {cache} token {} head {}: status {status:#x} ({})",
-                            row / self.kv_heads,
-                            row % self.kv_heads,
-                            describe(status)
-                        );
-                    }
-                }
+        let extent = state.extent();
+        let stale = self.status_planes.borrow().as_ref().map(|(e, _)| *e) != Some(extent);
+        if stale {
+            let planes = layers.flat_map(StatusPlane::for_layer).collect();
+            *self.status_planes.borrow_mut() = Some((extent, planes));
+        }
+        let cached = self.status_planes.borrow();
+        let (_, planes) = cached
+            .as_ref()
+            .context("FP8 KV status planes were not cached")?;
+        // Gather every plane's rows into one device staging buffer, plane-major, with
+        // device copies on the legacy stream, then read it back once: the synchronous
+        // download orders after the copies, which order after the synchronized forward.
+        let total = plane_span(planes.len(), count)?.start;
+        let mut bytes = vec![0_u8; total];
+        if total > 0 {
+            let mut staging = self.status_staging.borrow_mut();
+            if staging.as_ref().is_none_or(|buffer| buffer.len() < total) {
+                *staging = Some(Buffer::new(self.context, total)?);
             }
+            let staging = staging
+                .as_ref()
+                .context("FP8 KV status staging is missing")?;
+            for (index, plane) in planes.iter().enumerate() {
+                let span = plane_span(index, count)?;
+                state.copy_region_to(
+                    &plane.region,
+                    first * STATUS_BYTES,
+                    staging,
+                    span.start,
+                    span.len(),
+                )?;
+            }
+            staging.download_at(0, &mut bytes)?;
+        }
+        if let Some((plane, index, status)) = first_encode_failure(&bytes, count) {
+            let cache = &planes
+                .get(plane)
+                .context("FP8 KV status plane index out of range")?
+                .cache;
+            let row = first + index;
+            bail!(
+                "FP8 KV encode failed for {cache} token {} head {}: status {status:#x} ({})",
+                row / self.kv_heads,
+                row % self.kv_heads,
+                describe(status)
+            );
         }
         Ok(())
     }
@@ -286,6 +371,37 @@ fn offset(base: u64, row: usize, row_bytes: usize) -> Result<u64> {
         .context("FP8 KV address overflow")
 }
 
+/// Byte range of plane `index` in a plane-major buffer of `count` rows per plane.
+fn plane_span(index: usize, count: usize) -> Result<Range<usize>> {
+    let plane_bytes = count
+        .checked_mul(STATUS_BYTES)
+        .context("FP8 KV status plane size overflows usize")?;
+    let start = index
+        .checked_mul(plane_bytes)
+        .context("FP8 KV status plane offset overflows usize")?;
+    let end = start
+        .checked_add(plane_bytes)
+        .context("FP8 KV status plane end overflows usize")?;
+    Ok(start..end)
+}
+
+/// First nonzero status in a plane-major buffer of `count` rows per plane, as
+/// `(plane, row within plane, status)`.
+fn first_encode_failure(bytes: &[u8], count: usize) -> Option<(usize, usize, u32)> {
+    if count == 0 {
+        return None;
+    }
+    bytes
+        .as_chunks::<STATUS_BYTES>()
+        .0
+        .iter()
+        .enumerate()
+        .find_map(|(index, word)| {
+            let status = u32::from_le_bytes(*word);
+            (status != 0).then_some((index / count, index % count, status))
+        })
+}
+
 fn describe(status: u32) -> &'static str {
     match status {
         STATUS_NONFINITE_BF16 => "nonfinite BF16 input",
@@ -296,7 +412,7 @@ fn describe(status: u32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, offset, scale_region, status_region};
+    use super::{describe, first_encode_failure, offset, plane_span, scale_region, status_region};
 
     #[test]
     fn plane_names_extend_the_cache_region_name() {
@@ -322,5 +438,27 @@ mod tests {
         assert_eq!(describe(1), "nonfinite BF16 input");
         assert_eq!(describe(2), "row maximum needs a scale above FP16 range");
         assert_eq!(describe(3), "unknown encode status bits");
+    }
+
+    #[test]
+    fn staging_plane_offsets_are_plane_major() {
+        assert_eq!(plane_span(0, 3).unwrap(), 0..12);
+        assert_eq!(plane_span(2, 3).unwrap(), 24..36);
+        assert_eq!(plane_span(1, 0).unwrap(), 0..0);
+        assert!(plane_span(usize::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn first_encode_failure_reports_plane_and_row() {
+        // Two planes of three rows; the only nonzero status is plane 1, row 1.
+        let mut bytes = vec![0_u8; 2 * 3 * 4];
+        assert_eq!(first_encode_failure(&bytes, 3), None);
+        let at = plane_span(1, 3).unwrap().start + 4;
+        bytes[at..at + 4].copy_from_slice(&2_u32.to_le_bytes());
+        assert_eq!(first_encode_failure(&bytes, 3), Some((1, 1, 2)));
+        // An earlier failure in plane 0 wins over the later one.
+        bytes[8..12].copy_from_slice(&1_u32.to_le_bytes());
+        assert_eq!(first_encode_failure(&bytes, 3), Some((0, 2, 1)));
+        assert_eq!(first_encode_failure(&bytes, 0), None);
     }
 }
