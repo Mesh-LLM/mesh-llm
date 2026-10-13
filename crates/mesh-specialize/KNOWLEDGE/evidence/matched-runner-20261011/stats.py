@@ -228,6 +228,12 @@ def cmd_sample_ours(args) -> int:
                 reasons.append(f"prompt_tokens {report.get('prompt_tokens')} != {args.input_tokens}")
             if args.expect_kv and info.get("kv_dtype") not in (None, args.expect_kv):
                 reasons.append(f"kv_dtype {info.get('kv_dtype')} != {args.expect_kv}")
+            if args.expect_capacity is not None:
+                capacity = info.get("configured_capacity")
+                if type(capacity) is not int:
+                    reasons.append(f"configured_capacity {capacity!r} is not an integer")
+                elif capacity != args.expect_capacity:
+                    reasons.append(f"configured_capacity {capacity} != {args.expect_capacity}")
             metrics["peak_mem_mib"] = peak_mib(args.mem_log)
             sample.update(status="ok", valid=not reasons, reasons=reasons, info=info)
             sample["metrics"].update(metrics)
@@ -506,6 +512,7 @@ def main() -> int:
     p.add_argument("--input-tokens", type=int, required=True)
     p.add_argument("--kind", choices=("model", "chunked"), required=True)
     p.add_argument("--expect-kv")
+    p.add_argument("--expect-capacity", type=int)
     p.add_argument("--unsupported", help="reason; emits a null-metric unsupported sample")
     p.set_defaults(func=cmd_sample_ours)
     p = sub.add_parser("sample-ninfer")

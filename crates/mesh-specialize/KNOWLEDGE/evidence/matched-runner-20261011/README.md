@@ -127,9 +127,11 @@ excluding draft prefill. On NInfer's side it holds the client
     as `unsupported` and FAIL.
   - `draft_prefill_ms` and `mtp_round_ms` for prompts over 512 tokens.
   - FP8 KV, which stays off until `FP8_KV_OURS=on`.
-- **Capacity mismatch.** Our benches size the KV capacity to prompt + outputs (+ MTP
-  slack), not 40960. Nothing exposes a capacity override. The actual
-  `configured_capacity` is recorded in each sample's info.
+- **Capacity.** The runner requests capacity 40960 for both NInfer and our bench,
+  and the sample collector checks that our report's actual `configured_capacity`
+  matches that request. Archived runs from before this fix used bench-derived
+  capacity (prompt + outputs + MTP slack), so their actual capacity could differ
+  from NInfer's 40960.
 - **TTFT boundary.** Our TTFT is in-process prefill with no HTTP, tokenizer or
   queue. NInfer's TTFT is the engine-side `ttft`. Neither includes client HTTP
   latency; NInfer's client `first_visible_ms` is in info only.

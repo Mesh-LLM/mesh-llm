@@ -137,7 +137,8 @@ run_ours_one() {
   fi
   # qwen-model-bench chunks prompts above 2048 rows (up to 32767) for plain and MTP decode.
   local -a bench=(specialize qwen-model-bench --artifact "$model" --tokens "@$out/inputs/$name.txt"
-    --output-tokens "$OUTPUT_TOKENS" --repetitions 1 --ptx "$ptx" --device 0 --output "$out/raw/$tag.json")
+    --output-tokens "$OUTPUT_TOKENS" --repetitions 1 --ptx "$ptx" --device 0 --output "$out/raw/$tag.json"
+    --capacity "$CAPACITY")
   prog "start $tag"
   start_sampler "$out/mem/$tag.log"
   local rc=0
@@ -146,7 +147,7 @@ run_ours_one() {
     timeout --kill-after=30s 1800 "$xtask" "${bench[@]}" > "$out/raw/$tag.log" 2>&1 || rc=$?
   stop_sampler
   python3 "$stats" sample-ours "${common[@]}" --kind "$kind" --report "$out/raw/$tag.json" --rc "$rc" \
-    --mem-log "$out/mem/$tag.log" --env "$env_list" --expect-kv "${kv/fastest/}"
+    --mem-log "$out/mem/$tag.log" --env "$env_list" --expect-kv "${kv/fastest/}" --expect-capacity "$CAPACITY"
   prog "done $tag exit=$rc"
 }
 
