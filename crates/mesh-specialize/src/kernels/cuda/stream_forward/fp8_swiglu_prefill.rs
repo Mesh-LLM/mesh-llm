@@ -3,7 +3,7 @@
 //! `silu(gate) * up` activation. It replaces the separate gate/up A8 GEMMs and
 //! the `mlp_silu_product` launch on the FP8 MLP layers.
 //!
-//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default `legacy`) loads
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default; `legacy` opts out) loads
 //! `fp8_a8_swiglu_prefill_mxf8`, the same kernel issuing the block-scaled
 //! `kind::mxf8f6f4` MMA at unit UE8M0 scales; the TMA form follows the same switch.
 

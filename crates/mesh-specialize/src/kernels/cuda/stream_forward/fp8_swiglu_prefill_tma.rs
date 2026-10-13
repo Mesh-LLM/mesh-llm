@@ -6,7 +6,7 @@
 //! with three TMA stages, so outputs are expected to be bit-identical. Unmeasured until
 //! `KNOWLEDGE/findings/fp8-swiglu-tma-20261012.md` is filled in.
 //!
-//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default `legacy`) loads
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default; `legacy` opts out) loads
 //! `fp8_a8_swiglu_prefill_tma_mxf8` instead: the same kernel issuing the block-scaled
 //! `kind::mxf8f6f4` MMA at unit UE8M0 scales, as `MESH_SPECIALIZE_FP8_MMA` already does for
 //! the projections. The same switch selects `fp8_a8_swiglu_prefill_mxf8` on the default
@@ -57,8 +57,8 @@ fn parse(value: Option<&str>) -> Result<Mode> {
     }
 }
 
-/// MMA instruction of both SwiGLU kernels. `Legacy` (default) is `kind::f8f6f4`;
-/// `Mxf8` is the block-scaled `kind::mxf8f6f4` form at unit UE8M0 scales.
+/// MMA instruction of both SwiGLU kernels. `Legacy` is `kind::f8f6f4`;
+/// `Mxf8` (default) is the block-scaled `kind::mxf8f6f4` form at unit UE8M0 scales.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mma {
     Legacy,
@@ -84,8 +84,8 @@ impl Mma {
 
 fn parse_mma(value: Option<&str>) -> Result<Mma> {
     match value {
-        None | Some("legacy") => Ok(Mma::Legacy),
-        Some("mxf8") => Ok(Mma::Mxf8),
+        Some("legacy") => Ok(Mma::Legacy),
+        None | Some("mxf8") => Ok(Mma::Mxf8),
         Some(other) => bail!("{MMA_ENV} must be legacy or mxf8, got {other:?}"),
     }
 }
@@ -193,8 +193,8 @@ mod tests {
     }
 
     #[test]
-    fn mma_is_legacy_by_default_and_rejects_junk() {
-        assert_eq!(parse_mma(None).unwrap(), Mma::Legacy);
+    fn mma_is_mxf8_by_default_and_rejects_junk() {
+        assert_eq!(parse_mma(None).unwrap(), Mma::Mxf8);
         assert_eq!(parse_mma(Some("legacy")).unwrap(), Mma::Legacy);
         assert_eq!(parse_mma(Some("mxf8")).unwrap(), Mma::Mxf8);
         for junk in ["", "on", "off", "MXF8", "mxf8f6f4", "f8f6f4", "1"] {
