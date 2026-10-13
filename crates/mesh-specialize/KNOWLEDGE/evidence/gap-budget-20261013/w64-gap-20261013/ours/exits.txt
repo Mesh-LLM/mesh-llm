@@ -1,0 +1,14 @@
+prof-decode-pg19-512 exit=0
+prof-verify-pg19-512 exit=0
+prof-prefill-pg19-512 exit=0
+prof-decode-wiki-2k exit=0
+prof-verify-wiki-2k exit=0
+prof-prefill-wiki-2k exit=0
+prof-decode-pg19-8k exit=0
+prof-verify-pg19-8k exit=0
+prof-prefill-pg19-8k exit=0
+mtp4-pg19-512 exit=0
+timed-pg19-512 exit=0
+chunk-wiki-2k exit=0
+chunk-pg19-8k exit=0
+prof-prefill-pg19-8k-first2k exit=0

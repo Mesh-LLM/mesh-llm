@@ -1,0 +1,5 @@
+mtp4-32k exit=0
+timed-32k exit=0
+prof-verify-32k exit=0
+prof-decode-32k exit=0
+chunkprof-32k exit=1

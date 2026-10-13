@@ -1,0 +1,2267 @@
+{
+  "mode": "trial",
+  "trial": "/private/tmp/claude-501/-Users-ndizazzo--codex-worktrees-issue-1393-feasibility/643067f6-0e1f-4173-952e-28b8b41c67f5/scratchpad/w64-budget",
+  "ninfer_pass": "warm",
+  "serve": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010",
+  "sections": [
+    {
+      "id": "decode",
+      "title": "Plain decode token (pg19-512, BF16 KV)",
+      "unit": "ms/token",
+      "rows": [
+        {
+          "key": "total",
+          "label": "Whole token (timed, graph on)",
+          "kind": "total",
+          "ours_ms": 13.596956706349204,
+          "ninfer_ms": 13.021567515686273,
+          "diff_ms": 0.5753891906629303,
+          "cause": "unexplained",
+          "source": "ours/timed-pg19-512.json decode_tokens_per_second; KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010/mtp0-bf16/trial-pg19-512-r1.json predicted_per_token_ms",
+          "extra": {}
+        },
+        {
+          "key": "fp8_linear_add",
+          "label": "FP8 linear+add",
+          "kind": "class",
+          "ours_ms": 1.998032001312822,
+          "ninfer_ms": 1.598976,
+          "diff_ms": 0.39905600131282215,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 72.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "fp8add_a16",
+                  "T": 1,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 22.208,
+                  "calls": 72,
+                  "calls_from": "model geometry",
+                  "file": "fp8add_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 1.598976,
+            "top_kernels": [
+              [
+                "fp8_a16_linear_add_decode",
+                15.984256010502577
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_input_proj",
+          "label": "FP8 GDN input proj (+conv)",
+          "kind": "class",
+          "ours_ms": 2.676735979039222,
+          "ninfer_ms": 2.555904,
+          "diff_ms": 0.12083197903922205,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 48.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gdn_in_a16",
+                  "T": 1,
+                  "cache": "cold",
+                  "median_us": 53.248,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gdn_in_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 2.555904,
+            "top_kernels": [
+              [
+                "fp8_a16_gdn_conv_decode_ninfer_silu",
+                21.413887832313776
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_gating",
+          "label": "GDN gating",
+          "kind": "class",
+          "ours_ms": 0.19373600027756765,
+          "ninfer_ms": 0.196608,
+          "diff_ms": -0.00287199972243235,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 48.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gating",
+                  "T": 1,
+                  "cache": "cold",
+                  "median_us": 4.096,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gating.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.196608,
+            "top_kernels": [
+              [
+                "gdn_norm_gating_ninfer",
+                1.5498880022205412
+              ]
+            ]
+          }
+        },
+        {
+          "key": "rmsnorm",
+          "label": "RMSNorm",
+          "kind": "class",
+          "ours_ms": 0.3260720010730438,
+          "ninfer_ms": 0.335872,
+          "diff_ms": -0.00979999892695621,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 82.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "rmsnorm",
+                  "T": 1,
+                  "cache": "cold",
+                  "median_us": 4.096,
+                  "calls": 82.0,
+                  "calls_from": "our launch count",
+                  "file": "rmsnorm.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.335872,
+            "top_kernels": [
+              [
+                "embedding_norm_bf16_v2",
+                2.6085760085843503
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_swiglu",
+          "label": "NVFP4 SwiGLU",
+          "kind": "class",
+          "ours_ms": 3.6396279400214553,
+          "ninfer_ms": 3.6538880000000002,
+          "diff_ms": -0.014260059978544959,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "swiglu_a16",
+                  "T": 1,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 65.248,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "swiglu_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 3.6538880000000002,
+            "top_kernels": [
+              [
+                "nvfp4_swiglu_a16_act_ninfer_silu",
+                29.117023520171642
+              ]
+            ]
+          }
+        },
+        {
+          "key": "lm_head",
+          "label": "LM head",
+          "kind": "class",
+          "ours_ms": 0.7530999928712845,
+          "ninfer_ms": 0.76976,
+          "diff_ms": -0.016660007128715515,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 1.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "head",
+                  "T": 1,
+                  "cache": "graph",
+                  "median_us": 769.76,
+                  "calls": 1,
+                  "calls_from": "model geometry",
+                  "file": "head.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.76976,
+            "top_kernels": [
+              [
+                "fp8_a16_head_mma",
+                6.024799942970276
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attn_input_proj",
+          "label": "FP8 attention input proj",
+          "kind": "class",
+          "ours_ms": 0.6580640017054975,
+          "ninfer_ms": 0.753664,
+          "diff_ms": -0.0955999982945025,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 16.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "attn_in_a16",
+                  "T": 1,
+                  "cache": "cold",
+                  "median_us": 47.104,
+                  "calls": 16,
+                  "calls_from": "model geometry",
+                  "file": "attn_in_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.753664,
+            "top_kernels": [
+              [
+                "fp8_a16_decode",
+                5.26451201364398
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_linear_add",
+          "label": "NVFP4 linear+add (MLP down)",
+          "kind": "class",
+          "ours_ms": 1.941899986937642,
+          "ninfer_ms": 2.046464,
+          "diff_ms": -0.10456401306235774,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "add_a16",
+                  "T": 1,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 36.544,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "add_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 2.046464,
+            "top_kernels": [
+              [
+                "nvfp4_decode_exact_prmt",
+                15.535199895501137
+              ]
+            ]
+          }
+        },
+        {
+          "key": "unclassified",
+          "label": "Unclassified kernels",
+          "kind": "class",
+          "ours_ms": 1.0854559930739924,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 24.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_a16_decode_pair",
+                8.68364794459194
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attention",
+          "label": "Attention core",
+          "kind": "class",
+          "ours_ms": 0.7469000005949056,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "attention_split_decode_bf16",
+                3.9019200038164854
+              ],
+              [
+                "attention_qk_prepare",
+                1.009599999524653
+              ],
+              [
+                "attention_split_reduce_bf16",
+                0.511071999790147
+              ],
+              [
+                "attention_gate_bf16",
+                0.30588799982797354
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_other",
+          "label": "GDN conv/norm/other",
+          "kind": "class",
+          "ours_ms": 0.3738240007078275,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_qk_norm",
+                1.525440007681027
+              ],
+              [
+                "gdn_gated_rms_norm_ninfer",
+                1.465151997981593
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_recurrence",
+          "label": "GDN recurrence/chunk",
+          "kind": "class",
+          "ours_ms": 0.35665200027870014,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 48.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_recurrent_ninfer",
+                2.853216002229601
+              ]
+            ]
+          }
+        },
+        {
+          "key": "misc",
+          "label": "Misc (residual, gather, greedy, BF16)",
+          "kind": "class",
+          "ours_ms": 0.23155599978053942,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 67.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "residual_add_bf16",
+                1.3114559992682189
+              ],
+              [
+                "mlp_silu_product",
+                0.37388799898326397
+              ],
+              [
+                "fp8_embedding_gather",
+                0.08883200027048588
+              ],
+              [
+                "greedy_bf16_tiles",
+                0.046688000205904245
+              ]
+            ]
+          }
+        },
+        {
+          "key": "quantize",
+          "label": "Activation quantize",
+          "kind": "class",
+          "ours_ms": 0.2221160017652437,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-decode-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "nvfp4_quantize_ninfer",
+                1.7769280141219497
+              ]
+            ]
+          }
+        },
+        {
+          "key": "remainder",
+          "label": "Remainder (total diff - class diffs with both sides)",
+          "kind": "remainder",
+          "ours_ms": null,
+          "ninfer_ms": null,
+          "diff_ms": 0.29925728742439534,
+          "cause": "unexplained",
+          "source": "computed",
+          "extra": {}
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "verify5",
+      "title": "Verify forward, 5 rows (pg19-512, eager)",
+      "unit": "ms/forward",
+      "rows": [
+        {
+          "key": "fp8_small_t_proj",
+          "label": "FP8 small-T projections (all; ours may include FP8 MLP)",
+          "kind": "class",
+          "ours_ms": 6.315583985298872,
+          "ninfer_ms": 5.2101120000000005,
+          "diff_ms": 1.1054719852988715,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 160.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gdn_in_a16",
+                  "T": 5,
+                  "cache": "cold",
+                  "median_us": 55.296,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gdn_in_a16.csv"
+                },
+                {
+                  "bench": "attn_in_a16",
+                  "T": 5,
+                  "cache": "cold",
+                  "median_us": 49.152,
+                  "calls": 16,
+                  "calls_from": "model geometry",
+                  "file": "attn_in_a16.csv"
+                },
+                {
+                  "bench": "fp8add_a16",
+                  "T": 5,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 24.576,
+                  "calls": 72,
+                  "calls_from": "model geometry",
+                  "file": "fp8add_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 5.2101120000000005,
+            "top_kernels": [
+              [
+                "fp8_a16_small_t_w16s1_pair",
+                3.759583981707692
+              ],
+              [
+                "fp8_a16_small_t_w8s2",
+                1.8944960068911314
+              ],
+              [
+                "fp8_a16_small_t_w16s1",
+                0.6615039967000484
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_linear_add",
+          "label": "NVFP4 linear+add (MLP down)",
+          "kind": "class",
+          "ours_ms": 2.3049600161612034,
+          "ninfer_ms": 2.179072,
+          "diff_ms": 0.12588801616120326,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "add_a16",
+                  "T": 5,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 38.912,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "add_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 2.179072,
+            "top_kernels": [
+              [
+                "nvfp4_a16_small_t_w4s2",
+                2.3049600161612034
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_swiglu",
+          "label": "NVFP4 SwiGLU",
+          "kind": "class",
+          "ours_ms": 3.770496003329754,
+          "ninfer_ms": 3.670016,
+          "diff_ms": 0.10048000332975393,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "swiglu_a16",
+                  "T": 5,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 65.536,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "swiglu_a16.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 3.670016,
+            "top_kernels": [
+              [
+                "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
+                3.770496003329754
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_gating",
+          "label": "GDN gating",
+          "kind": "class",
+          "ours_ms": 0.39087999891489744,
+          "ninfer_ms": 0.294912,
+          "diff_ms": 0.09596799891489743,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gating",
+                  "T": 5,
+                  "cache": "cold",
+                  "median_us": 6.144,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gating.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.294912,
+            "top_kernels": [
+              [
+                "gdn_gating_small_t_partial",
+                0.19827199913561344
+              ],
+              [
+                "gdn_gating_ninfer_finish",
+                0.192607999779284
+              ]
+            ]
+          }
+        },
+        {
+          "key": "lm_head",
+          "label": "LM head",
+          "kind": "class",
+          "ours_ms": 0.7597439885139465,
+          "ninfer_ms": 0.770048,
+          "diff_ms": -0.010304011486053422,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 1.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "head",
+                  "T": 5,
+                  "cache": "graph",
+                  "median_us": 770.048,
+                  "calls": 1,
+                  "calls_from": "model geometry",
+                  "file": "head.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.770048,
+            "top_kernels": [
+              [
+                "fp8_a16_head_mma_rows",
+                0.7597439885139465
+              ]
+            ]
+          }
+        },
+        {
+          "key": "rmsnorm",
+          "label": "RMSNorm",
+          "kind": "class",
+          "ours_ms": 0.5080000013113022,
+          "ninfer_ms": 0.5324800000000001,
+          "diff_ms": -0.02447999868869788,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 130.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "rmsnorm",
+                  "T": 2,
+                  "cache": "cold",
+                  "median_us": 4.096,
+                  "calls": 130.0,
+                  "calls_from": "our launch count",
+                  "file": "rmsnorm.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.5324800000000001,
+            "top_kernels": [
+              [
+                "residual_norm_bf16_v2",
+                0.2548800001386553
+              ],
+              [
+                "embedding_norm_bf16_v2",
+                0.2531200011726469
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attention",
+          "label": "Attention core",
+          "kind": "class",
+          "ours_ms": 0.6011840018909425,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "attention_split_fine_bf16_v2",
+                0.2633600030094385
+              ],
+              [
+                "attention_split_reduce_bf16",
+                0.1299200002104044
+              ],
+              [
+                "attention_qk_prepare",
+                0.1242559994570911
+              ],
+              [
+                "attention_gate_bf16",
+                0.04294399975333363
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_other",
+          "label": "GDN conv/norm/other",
+          "kind": "class",
+          "ours_ms": 0.5583039976190776,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 144.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_qk_norm",
+                0.19311999855563045
+              ],
+              [
+                "causal_conv4_bf16_ninfer_silu",
+                0.18723200005479157
+              ],
+              [
+                "gdn_gated_rms_norm_ninfer",
+                0.17795199900865555
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_recurrence",
+          "label": "GDN recurrence/chunk",
+          "kind": "class",
+          "ours_ms": 0.48105600010603666,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 48.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_recurrent_ninfer",
+                0.48105600010603666
+              ]
+            ]
+          }
+        },
+        {
+          "key": "misc",
+          "label": "Misc (residual, gather, greedy, BF16)",
+          "kind": "class",
+          "ours_ms": 0.32736000046133995,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-verify-pg19-512.json rows5",
+          "extra": {
+            "launches_per_unit": 83.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "residual_add_bf16",
+                0.20723199960775673
+              ],
+              [
+                "mlp_silu_product",
+                0.0649280003271997
+              ],
+              [
+                "greedy_bf16_tiles",
+                0.029696000274270773
+              ],
+              [
+                "greedy_bf16_finish",
+                0.014079999877139926
+              ]
+            ]
+          }
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "mtp4",
+      "title": "MTP4 round split (pg19-512; NInfer FP8 KV, ours BF16 KV)",
+      "unit": "ms/round",
+      "rows": [
+        {
+          "key": "round",
+          "label": "Round total",
+          "kind": "total",
+          "ours_ms": 18.73048323333333,
+          "ninfer_ms": 16.043667481481474,
+          "diff_ms": 2.6868157518518565,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds decode_total_seconds/rounds; KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010/mtp4-fp8-requests.jsonl timings_seconds.decode/rounds",
+          "extra": {}
+        },
+        {
+          "key": "host",
+          "label": "Host / unattributed",
+          "kind": "class",
+          "ours_ms": 0.00025421333333349355,
+          "ninfer_ms": 0.06662451851851851,
+          "diff_ms": -0.06637030518518502,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds decode_total - phases; NInfer engine_timing.host_exposed_seconds.total/rounds",
+          "extra": {}
+        },
+        {
+          "key": "verify",
+          "label": "Verify",
+          "kind": "class",
+          "ours_ms": 14.688222999999999,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds",
+          "extra": {
+            "ninfer": "no per-phase split (mtp_round bench failed 2026-10-09)"
+          }
+        },
+        {
+          "key": "draft",
+          "label": "Draft",
+          "kind": "class",
+          "ours_ms": 2.048360786666667,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds",
+          "extra": {
+            "ninfer": "no per-phase split (mtp_round bench failed 2026-10-09)"
+          }
+        },
+        {
+          "key": "teacher",
+          "label": "Teacher",
+          "kind": "class",
+          "ours_ms": 1.87855624,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds",
+          "extra": {
+            "ninfer": "no per-phase split (mtp_round bench failed 2026-10-09)"
+          }
+        },
+        {
+          "key": "fold",
+          "label": "Fold",
+          "kind": "class",
+          "ours_ms": 0.11508899333333333,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/mtp4-pg19-512.json repetitions[].speculation.phase_seconds",
+          "extra": {
+            "ninfer": "no per-phase split (mtp_round bench failed 2026-10-09)"
+          }
+        },
+        {
+          "key": "remainder",
+          "label": "Remainder (total diff - class diffs with both sides)",
+          "kind": "remainder",
+          "ours_ms": null,
+          "ninfer_ms": null,
+          "diff_ms": 2.7531860570370417,
+          "cause": "unexplained",
+          "source": "computed",
+          "extra": {}
+        }
+      ],
+      "notes": [
+        "our acceptance 0.602"
+      ]
+    },
+    {
+      "id": "prefill512",
+      "title": "Prefill pg19-512 (512-row chunks x1)",
+      "unit": "ms/prompt",
+      "rows": [
+        {
+          "key": "total",
+          "label": "Whole prefill (timed)",
+          "kind": "total",
+          "ours_ms": 44.7512885,
+          "ninfer_ms": 48.294646,
+          "diff_ms": -3.543357499999999,
+          "cause": "unexplained",
+          "source": "ours/timed-pg19-512.json prefill_input_tokens_per_second; KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010/mtp0-bf16/trial-pg19-512-r1.json prompt_ms",
+          "extra": {}
+        },
+        {
+          "key": "fp8_prefill_proj",
+          "label": "FP8 A8 prefill projections (all; ours may include FP8 MLP)",
+          "kind": "class",
+          "ours_ms": 17.17180802859366,
+          "ninfer_ms": 12.168703999999998,
+          "diff_ms": 5.003104028593661,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 152.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gdn_in_a8",
+                  "T": 512,
+                  "cache": "cold",
+                  "median_us": 135.2,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gdn_in_a8.csv"
+                },
+                {
+                  "bench": "attn_in_a8",
+                  "T": 512,
+                  "cache": "cold",
+                  "median_us": 116.768,
+                  "calls": 16,
+                  "calls_from": "model geometry",
+                  "file": "attn_in_a8.csv"
+                },
+                {
+                  "bench": "fp8add_a8",
+                  "T": 512,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 52.928,
+                  "calls": 72,
+                  "calls_from": "model geometry",
+                  "file": "fp8add_a8.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 12.168703999999998,
+            "top_kernels": [
+              [
+                "fp8_a8_prefill_tma_mxf8_pair",
+                9.141664082184434
+              ],
+              [
+                "fp8_a8_prefill_tma_mxf8",
+                8.030143946409225
+              ]
+            ]
+          }
+        },
+        {
+          "key": "rmsnorm",
+          "label": "RMSNorm",
+          "kind": "class",
+          "ours_ms": 1.2751680025830865,
+          "ninfer_ms": 0.79872,
+          "diff_ms": 0.4764480025830865,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 130.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "rmsnorm",
+                  "T": 256,
+                  "cache": "cold",
+                  "median_us": 6.144,
+                  "calls": 130.0,
+                  "calls_from": "our launch count",
+                  "file": "rmsnorm.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.79872,
+            "top_kernels": [
+              [
+                "residual_norm_bf16_v2",
+                0.7636160003021359
+              ],
+              [
+                "embedding_norm_bf16_v2",
+                0.5115520022809505
+              ]
+            ]
+          }
+        },
+        {
+          "key": "lm_head",
+          "label": "LM head",
+          "kind": "class",
+          "ours_ms": 0.7678719758987427,
+          "ninfer_ms": 0.76976,
+          "diff_ms": -0.001888024101257324,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 1.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "head",
+                  "T": 1,
+                  "cache": "graph",
+                  "median_us": 769.76,
+                  "calls": 1,
+                  "calls_from": "model geometry",
+                  "file": "head.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.76976,
+            "top_kernels": [
+              [
+                "fp8_a16_head_mma",
+                0.7678719758987427
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_gating",
+          "label": "GDN gating",
+          "kind": "class",
+          "ours_ms": 0.6735679970588535,
+          "ninfer_ms": 0.786432,
+          "diff_ms": -0.11286400294114651,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gating_pre",
+                  "T": 512,
+                  "cache": "cold",
+                  "median_us": 16.384,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gating_pre.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.786432,
+            "top_kernels": [
+              [
+                "gdn_gating_ninfer_partial_split8",
+                0.4859839966520667
+              ],
+              [
+                "gdn_gating_ninfer_finish",
+                0.1875840004067868
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_swiglu",
+          "label": "NVFP4 SwiGLU",
+          "kind": "class",
+          "ours_ms": 9.096447959542274,
+          "ninfer_ms": 9.289728,
+          "diff_ms": -0.19328004045772573,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "swiglu_a4",
+                  "T": 512,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 165.888,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "swiglu_a4.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 9.289728,
+            "top_kernels": [
+              [
+                "nvfp4_a4_swiglu_prefill_tma_ldm",
+                9.096447959542274
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_linear_add",
+          "label": "NVFP4 linear+add (MLP down)",
+          "kind": "class",
+          "ours_ms": 5.146783970296383,
+          "ninfer_ms": 5.945856,
+          "diff_ms": -0.7990720297036171,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "add_a4",
+                  "T": 512,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 106.176,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "add_a4.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 5.945856,
+            "top_kernels": [
+              [
+                "nvfp4_a4_linear_add_prefill_tma128_ldm",
+                5.146783970296383
+              ]
+            ]
+          }
+        },
+        {
+          "key": "fp8_mlp_gate_up",
+          "label": "FP8 MLP gate/up (no NInfer bench)",
+          "kind": "class",
+          "ours_ms": 3.669152021408081,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 8.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_a8_swiglu_prefill",
+                3.669152021408081
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_recurrence",
+          "label": "GDN recurrence/chunk",
+          "kind": "class",
+          "ours_ms": 2.9413760090246797,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_chunk_ninfer_recurrence",
+                2.350240007042885
+              ],
+              [
+                "gdn_chunk_ninfer_prepare",
+                0.5911360019817948
+              ]
+            ]
+          }
+        },
+        {
+          "key": "quantize",
+          "label": "Activation quantize",
+          "kind": "class",
+          "ours_ms": 2.1178879872895777,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 272.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_quantize_bf16",
+                1.2361919940449297
+              ],
+              [
+                "nvfp4_quantize_ninfer",
+                0.881695993244648
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_other",
+          "label": "GDN conv/norm/other",
+          "kind": "class",
+          "ours_ms": 1.879392011091113,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 144.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_qk_norm",
+                0.8801280204206705
+              ],
+              [
+                "causal_conv4_ninfer_prefill",
+                0.7175999907776713
+              ],
+              [
+                "gdn_gated_rms_norm_ninfer",
+                0.28166399989277124
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attention",
+          "label": "Attention core",
+          "kind": "class",
+          "ours_ms": 1.5829120026901364,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 80.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "attention_prompt_bf16_pipelined",
+                0.8202240020036697
+              ],
+              [
+                "attention_qk_prepare",
+                0.4775040000677109
+              ],
+              [
+                "attention_gate_bf16",
+                0.22470399923622608
+              ],
+              [
+                "attention_kv_append",
+                0.060480001382529736
+              ]
+            ]
+          }
+        },
+        {
+          "key": "misc",
+          "label": "Misc (residual, gather, greedy, BF16)",
+          "kind": "class",
+          "ours_ms": 0.10182399931363761,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-512.json",
+          "extra": {
+            "launches_per_unit": 11.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "residual_add_bf16",
+                0.07459200033918023
+              ],
+              [
+                "fp8_embedding_gather",
+                0.01775999926030636
+              ],
+              [
+                "greedy_bf16_tiles",
+                0.005663999821990728
+              ],
+              [
+                "greedy_bf16_finish",
+                0.0038079998921602964
+              ]
+            ]
+          }
+        },
+        {
+          "key": "remainder",
+          "label": "Remainder (total diff - class diffs with both sides)",
+          "kind": "remainder",
+          "ours_ms": null,
+          "ninfer_ms": null,
+          "diff_ms": -7.915805433973,
+          "cause": "unexplained",
+          "source": "computed",
+          "extra": {}
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "prefill2k",
+      "title": "Prefill wiki-2k (2048-row chunks x1)",
+      "unit": "ms/prompt",
+      "rows": [
+        {
+          "key": "total",
+          "label": "Whole prefill (timed)",
+          "kind": "total",
+          "ours_ms": 163.74797,
+          "ninfer_ms": 134.906724,
+          "diff_ms": 28.841246000000012,
+          "cause": "unexplained",
+          "source": "ours/chunk-wiki-2k.json prefill_sum_seconds; KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010/mtp0-bf16/trial-wiki-2k-r1.json prompt_ms",
+          "extra": {}
+        },
+        {
+          "key": "fp8_prefill_proj",
+          "label": "FP8 A8 prefill projections (all; ours may include FP8 MLP)",
+          "kind": "class",
+          "ours_ms": 64.56425616890192,
+          "ninfer_ms": 42.560512,
+          "diff_ms": 22.003744168901918,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 152.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gdn_in_a8",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 452.64,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gdn_in_a8.csv"
+                },
+                {
+                  "bench": "attn_in_a8",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 409.6,
+                  "calls": 16,
+                  "calls_from": "model geometry",
+                  "file": "attn_in_a8.csv"
+                },
+                {
+                  "bench": "fp8add_a8",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 198.336,
+                  "calls": 72,
+                  "calls_from": "model geometry",
+                  "file": "fp8add_a8.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 42.597632,
+            "top_kernels": [
+              [
+                "fp8_a8_prefill_tma_mxf8_pair",
+                33.749760158360004
+              ],
+              [
+                "fp8_a8_prefill_tma_mxf8",
+                30.814496010541916
+              ]
+            ]
+          }
+        },
+        {
+          "key": "rmsnorm",
+          "label": "RMSNorm",
+          "kind": "class",
+          "ours_ms": 3.1500800028443336,
+          "ninfer_ms": 2.12576,
+          "diff_ms": 1.0243200028443336,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 130.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "rmsnorm",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 16.352,
+                  "calls": 130.0,
+                  "calls_from": "our launch count",
+                  "file": "rmsnorm.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 2.1299200000000003,
+            "top_kernels": [
+              [
+                "residual_norm_bf16_v2",
+                1.9264320023357868
+              ],
+              [
+                "embedding_norm_bf16_v2",
+                1.2236480005085468
+              ]
+            ]
+          }
+        },
+        {
+          "key": "lm_head",
+          "label": "LM head",
+          "kind": "class",
+          "ours_ms": 0.7750719785690308,
+          "ninfer_ms": 0.76976,
+          "diff_ms": 0.005311978569030762,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 1.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "head",
+                  "T": 1,
+                  "cache": "graph",
+                  "median_us": 769.76,
+                  "calls": 1,
+                  "calls_from": "model geometry",
+                  "file": "head.log"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 0.76976,
+            "top_kernels": [
+              [
+                "fp8_a16_head_mma",
+                0.7750719785690308
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_gating",
+          "label": "GDN gating",
+          "kind": "class",
+          "ours_ms": 1.4527039926033467,
+          "ninfer_ms": 2.064384,
+          "diff_ms": -0.6116800073966533,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gating_pre",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 43.008,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gating_pre.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 2.064384,
+            "top_kernels": [
+              [
+                "gdn_gating_ninfer_partial_split4",
+                1.2628159932792187
+              ],
+              [
+                "gdn_gating_ninfer_finish",
+                0.18988799932412803
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_linear_add",
+          "label": "NVFP4 linear+add (MLP down)",
+          "kind": "class",
+          "ours_ms": 16.112415999174118,
+          "ninfer_ms": 17.070592,
+          "diff_ms": -0.9581760008258833,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "add_a4",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 304.832,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "add_a4.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 17.070592,
+            "top_kernels": [
+              [
+                "nvfp4_a4_linear_add_prefill_tma_ldm",
+                16.112415999174118
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_swiglu",
+          "label": "NVFP4 SwiGLU",
+          "kind": "class",
+          "ours_ms": 29.390207827091217,
+          "ninfer_ms": 30.621696000000004,
+          "diff_ms": -1.2314881729087865,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 56.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "swiglu_a4",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 546.816,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "swiglu_a4.csv"
+                }
+              ],
+              "chunks": 1
+            },
+            "ninfer_other_pass_ms": 30.621696000000004,
+            "top_kernels": [
+              [
+                "nvfp4_a4_swiglu_prefill_tma_ldm",
+                29.390207827091217
+              ]
+            ]
+          }
+        },
+        {
+          "key": "fp8_mlp_gate_up",
+          "label": "FP8 MLP gate/up (no NInfer bench)",
+          "kind": "class",
+          "ours_ms": 14.305663824081421,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 8.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_a8_swiglu_prefill",
+                14.305663824081421
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attention",
+          "label": "Attention core",
+          "kind": "class",
+          "ours_ms": 11.648863980546594,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 80.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "attention_prompt_bf16_pipelined",
+                7.384031981229782
+              ],
+              [
+                "attention_qk_prepare",
+                2.1221119854599237
+              ],
+              [
+                "attention_gate_bf16",
+                1.983616016805172
+              ],
+              [
+                "attention_kv_append",
+                0.15910399705171585
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_recurrence",
+          "label": "GDN recurrence/chunk",
+          "kind": "class",
+          "ours_ms": 10.058624062687159,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 96.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_chunk_ninfer_recurrence",
+                8.493472054600716
+              ],
+              [
+                "gdn_chunk_ninfer_prepare",
+                1.565152008086443
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_other",
+          "label": "GDN conv/norm/other",
+          "kind": "class",
+          "ours_ms": 6.905759984627366,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 144.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_qk_norm",
+                3.142399936914444
+              ],
+              [
+                "causal_conv4_ninfer_prefill",
+                2.698016043752432
+              ],
+              [
+                "gdn_gated_rms_norm_ninfer",
+                1.0653440039604902
+              ]
+            ]
+          }
+        },
+        {
+          "key": "quantize",
+          "label": "Activation quantize",
+          "kind": "class",
+          "ours_ms": 5.919264005497098,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 272.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_quantize_bf16",
+                3.1985919922590256
+              ],
+              [
+                "nvfp4_quantize_ninfer",
+                2.7206720132380724
+              ]
+            ]
+          }
+        },
+        {
+          "key": "misc",
+          "label": "Misc (residual, gather, greedy, BF16)",
+          "kind": "class",
+          "ours_ms": 0.33177600149065256,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-wiki-2k.json",
+          "extra": {
+            "launches_per_unit": 11.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "residual_add_bf16",
+                0.29017600044608116
+              ],
+              [
+                "fp8_embedding_gather",
+                0.031968001276254654
+              ],
+              [
+                "greedy_bf16_tiles",
+                0.005727999843657017
+              ],
+              [
+                "greedy_bf16_finish",
+                0.003903999924659729
+              ]
+            ]
+          }
+        },
+        {
+          "key": "remainder",
+          "label": "Remainder (total diff - class diffs with both sides)",
+          "kind": "remainder",
+          "ours_ms": null,
+          "ninfer_ms": null,
+          "diff_ms": 8.609214030816055,
+          "cause": "unexplained",
+          "source": "computed",
+          "extra": {}
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "prefill8k",
+      "title": "Prefill pg19-8k (2048-row chunks x4)",
+      "unit": "ms/prompt",
+      "rows": [
+        {
+          "key": "total",
+          "label": "Whole prefill (timed)",
+          "kind": "total",
+          "ours_ms": 736.848725,
+          "ninfer_ms": 568.6535120000001,
+          "diff_ms": 168.19521299999985,
+          "cause": "unexplained",
+          "source": "ours/chunk-pg19-8k.json prefill_sum_seconds; KNOWLEDGE/evidence/combined-sweep-20261010/sweep-ninfer-20261010/mtp0-bf16/trial-pg19-8k-r1.json prompt_ms",
+          "extra": {}
+        },
+        {
+          "key": "fp8_prefill_proj",
+          "label": "FP8 A8 prefill projections (all; ours may include FP8 MLP)",
+          "kind": "class",
+          "ours_ms": 261.50473629683256,
+          "ninfer_ms": 170.242048,
+          "diff_ms": 91.26268829683255,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 608.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gdn_in_a8",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 452.64,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gdn_in_a8.csv"
+                },
+                {
+                  "bench": "attn_in_a8",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 409.6,
+                  "calls": 16,
+                  "calls_from": "model geometry",
+                  "file": "attn_in_a8.csv"
+                },
+                {
+                  "bench": "fp8add_a8",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 198.336,
+                  "calls": 72,
+                  "calls_from": "model geometry",
+                  "file": "fp8add_a8.csv"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 170.390528,
+            "top_kernels": [
+              [
+                "fp8_a8_prefill_tma_mxf8_pair",
+                137.20176016539335
+              ],
+              [
+                "fp8_a8_prefill_tma_mxf8",
+                124.30297613143921
+              ]
+            ]
+          }
+        },
+        {
+          "key": "rmsnorm",
+          "label": "RMSNorm",
+          "kind": "class",
+          "ours_ms": 12.636095990659669,
+          "ninfer_ms": 8.453984,
+          "diff_ms": 4.182111990659669,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 517.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "rmsnorm",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 16.352,
+                  "calls": 129.25,
+                  "calls_from": "our launch count",
+                  "file": "rmsnorm.log"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 8.470528,
+            "top_kernels": [
+              [
+                "residual_norm_bf16_v2",
+                7.730623988434672
+              ],
+              [
+                "embedding_norm_bf16_v2",
+                4.905472002224997
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_linear_add",
+          "label": "NVFP4 linear+add (MLP down)",
+          "kind": "class",
+          "ours_ms": 66.40121573209763,
+          "ninfer_ms": 68.282368,
+          "diff_ms": -1.8811522679023795,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 224.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "add_a4",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 304.832,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "add_a4.csv"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 68.282368,
+            "top_kernels": [
+              [
+                "nvfp4_a4_linear_add_prefill_tma_ldm",
+                66.40121573209763
+              ]
+            ]
+          }
+        },
+        {
+          "key": "nvfp4_swiglu",
+          "label": "NVFP4 SwiGLU",
+          "kind": "class",
+          "ours_ms": 120.25795209407806,
+          "ninfer_ms": 122.48678400000001,
+          "diff_ms": -2.2288319059219504,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 224.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "swiglu_a4",
+                  "T": 2048,
+                  "cache": "cold (L2 flush)",
+                  "median_us": 546.816,
+                  "calls": 56,
+                  "calls_from": "model geometry",
+                  "file": "swiglu_a4.csv"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 122.48678400000001,
+            "top_kernels": [
+              [
+                "nvfp4_a4_swiglu_prefill_tma_ldm",
+                120.25795209407806
+              ]
+            ]
+          }
+        },
+        {
+          "key": "lm_head",
+          "label": "LM head",
+          "kind": "class",
+          "ours_ms": 0.7745599746704102,
+          "ninfer_ms": 3.07904,
+          "diff_ms": -2.30448002532959,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 1.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "head",
+                  "T": 1,
+                  "cache": "graph",
+                  "median_us": 769.76,
+                  "calls": 1,
+                  "calls_from": "model geometry",
+                  "file": "head.log"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 3.07904,
+            "top_kernels": [
+              [
+                "fp8_a16_head_mma",
+                0.7745599746704102
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_gating",
+          "label": "GDN gating",
+          "kind": "class",
+          "ours_ms": 5.778272035997361,
+          "ninfer_ms": 8.257536,
+          "diff_ms": -2.479263964002639,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 384.0,
+            "ninfer": {
+              "used": [
+                {
+                  "bench": "gating_pre",
+                  "T": 2048,
+                  "cache": "cold",
+                  "median_us": 43.008,
+                  "calls": 48,
+                  "calls_from": "model geometry",
+                  "file": "gating_pre.csv"
+                }
+              ],
+              "chunks": 4
+            },
+            "ninfer_other_pass_ms": 8.257536,
+            "top_kernels": [
+              [
+                "gdn_gating_ninfer_partial_split4",
+                5.035136030986905
+              ],
+              [
+                "gdn_gating_ninfer_finish",
+                0.7431360050104558
+              ]
+            ]
+          }
+        },
+        {
+          "key": "attention",
+          "label": "Attention core",
+          "kind": "class",
+          "ours_ms": 118.65936004463583,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 320.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "attention_prompt_bf16_pipelined",
+                101.51788812875748
+              ],
+              [
+                "attention_qk_prepare",
+                8.5472958907485
+              ],
+              [
+                "attention_gate_bf16",
+                7.964544028043747
+              ],
+              [
+                "attention_kv_append",
+                0.6296319970861077
+              ]
+            ]
+          }
+        },
+        {
+          "key": "fp8_mlp_gate_up",
+          "label": "FP8 MLP gate/up (no NInfer bench)",
+          "kind": "class",
+          "ours_ms": 57.27231967449188,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 32.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_a8_swiglu_prefill",
+                57.27231967449188
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_recurrence",
+          "label": "GDN recurrence/chunk",
+          "kind": "class",
+          "ours_ms": 40.22444821894169,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 384.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_chunk_ninfer_recurrence",
+                33.97635219991207
+              ],
+              [
+                "gdn_chunk_ninfer_prepare",
+                6.248096019029617
+              ]
+            ]
+          }
+        },
+        {
+          "key": "gdn_other",
+          "label": "GDN conv/norm/other",
+          "kind": "class",
+          "ours_ms": 27.849311845377088,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 576.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "gdn_qk_norm",
+                12.678111739456654
+              ],
+              [
+                "causal_conv4_ninfer_prefill",
+                10.911424081772566
+              ],
+              [
+                "gdn_gated_rms_norm_ninfer",
+                4.259776024147868
+              ]
+            ]
+          }
+        },
+        {
+          "key": "quantize",
+          "label": "Activation quantize",
+          "kind": "class",
+          "ours_ms": 24.05065600667149,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 1088.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "fp8_quantize_bf16",
+                12.9274239577353
+              ],
+              [
+                "nvfp4_quantize_ninfer",
+                11.123232048936188
+              ]
+            ]
+          }
+        },
+        {
+          "key": "misc",
+          "label": "Misc (residual, gather, greedy, BF16)",
+          "kind": "class",
+          "ours_ms": 1.2752960100769997,
+          "ninfer_ms": null,
+          "diff_ms": null,
+          "cause": "unexplained",
+          "source": "ours/prof-prefill-pg19-8k.json",
+          "extra": {
+            "launches_per_unit": 38.0,
+            "ninfer": {
+              "reason": "no NInfer op bench for this class"
+            },
+            "ninfer_other_pass_ms": null,
+            "top_kernels": [
+              [
+                "residual_add_bf16",
+                1.1588800065219402
+              ],
+              [
+                "fp8_embedding_gather",
+                0.10710400342941284
+              ],
+              [
+                "greedy_bf16_tiles",
+                0.005632000043988228
+              ],
+              [
+                "greedy_bf16_finish",
+                0.0036800000816583633
+              ]
+            ]
+          }
+        },
+        {
+          "key": "remainder",
+          "label": "Remainder (total diff - class diffs with both sides)",
+          "kind": "remainder",
+          "ours_ms": null,
+          "ninfer_ms": null,
+          "diff_ms": 81.6441408756642,
+          "cause": "unexplained",
+          "source": "computed",
+          "extra": {}
+        }
+      ],
+      "notes": []
+    }
+  ]
+}

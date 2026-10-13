@@ -1,0 +1,7 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w64-run-20261013/l32k/chunkprof-32k.json",
+  "partition_check_passed": null,
+  "partition_check_status": "not_run"
+}
+error: chunked benchmark failed; inspect saved report
