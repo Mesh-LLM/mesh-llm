@@ -5,6 +5,7 @@ Start with [the implementation plan](../PLAN.md) and the
 
 | Entry | Status |
 | --- | --- |
+| [w77 revision identity qualification](findings/w77-fp8kv-identity-20261013.md) | Bounded: ten revision pairs match all 256 generated IDs; two pinned short graph synccheck runs clean; quality, matched capacity, memory, and speedup unqualified |
 | [Sanitizers on current defaults](findings/sanitizer-defaults-20261012.md) | Clean: 18/18 memcheck/synccheck/racecheck runs over decode, MTP4 (graph and eager), prefill, chunked |
 | [TMA CTA shared destination](findings/tma-cta-memory-20261012.md) | Default: removes 3.55 GB first-TMA reservation (25.41 -> 21.72 GB), identical tokens, prefill +3% |
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |
