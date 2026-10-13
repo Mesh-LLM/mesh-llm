@@ -5,8 +5,8 @@
 //! per-round buffer, `native_mtp_proposal_token` turns the selected shortlist row
 //! into its target token id in the same slot, and step `k + 1` embeds that id
 //! straight from the slot. The round reads every slot in one download before
-//! verify. `off` (default) keeps the per-step selector drain, 16-byte readback and
-//! host token upload. The same selection and draft kernels run on the same inputs
+//! verify. This is the default (w74: draft 2.05 -> 1.98 ms/round, identical tokens);
+//! `off` keeps the per-step selector drain, 16-byte readback and host token upload. The same selection and draft kernels run on the same inputs
 //! either way, so proposals are identical; the host checks each record, flag and id
 //! after the batched download.
 //!
@@ -42,8 +42,8 @@ const FLAG_ACCEPTED: u32 = 0;
 
 fn parse(value: Option<&str>) -> Result<bool> {
     match value {
-        Some("on") => Ok(true),
-        None | Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
         Some(other) => bail!("{ENV} must be on or off (found {other:?})"),
     }
 }
@@ -298,8 +298,8 @@ mod tests {
     }
 
     #[test]
-    fn device_tokens_default_to_off() {
-        assert!(!parse(None).unwrap());
+    fn device_tokens_default_to_on() {
+        assert!(parse(None).unwrap());
         assert!(!parse(Some("off")).unwrap());
         assert!(parse(Some("on")).unwrap());
     }
