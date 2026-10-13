@@ -26,7 +26,7 @@
 //! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256` (default; `off` disables it) launches NInfer's "Bulk"
 //! 128x256 tile (`fp8_a8_prefill_tma_mxf8_t128r256`, 64x64 warp tiles, two stages, and its
 //! `_pair` entry) for chunks of at least `MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS` rows
-//! (default 1024) whose output widths are multiples of 256; other chunks keep the default
+//! (default 512) whose output widths are multiples of 256; other chunks keep the default
 //! tile. Same MMA, fragments, K order and epilogue, so outputs stay bit-identical. It needs
 //! the mxf8f6f4 MMA and the `t64r128` base tile: by default it steps aside when another
 //! MMA or tile is selected, and an explicit `t128r256` there is an error. w71 measured
@@ -68,7 +68,7 @@ const LARGE_THREADS: u32 = 256;
 const LARGE_SHARED: u32 = 1024 + 2 * (128 * 128 + 256 * 128) + 64;
 const _: () = assert!(LARGE_SHARED == 99_392 && LARGE_SHARED <= 101_376);
 /// Smallest chunk the large tile takes by default; chunks are capped at 2,048 rows.
-const LARGE_DEFAULT_ROWS: usize = 1024;
+const LARGE_DEFAULT_ROWS: usize = 512;
 
 /// Large-tile setting: the row threshold, and whether `t128r256` was set explicitly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ struct LargeSetting {
 }
 
 /// `t128r256` (the default when unset) enables the large tile for chunks of at least
-/// `rows` rows (default 1,024, bounded by the 9..=2048 A8 admission range); `off`
+/// `rows` rows (default 512, bounded by the 9..=2048 A8 admission range); `off`
 /// returns `None`.
 fn parse_large(value: Option<&str>, rows: Option<&str>) -> Result<Option<LargeSetting>> {
     let explicit = match value {
@@ -568,10 +568,10 @@ mod tests {
     #[test]
     fn large_is_default_with_bounded_threshold() {
         let setting = |threshold, explicit| Some(LargeSetting { threshold, explicit });
-        assert_eq!(parse_large(None, None).unwrap(), setting(1024, false));
+        assert_eq!(parse_large(None, None).unwrap(), setting(512, false));
         assert_eq!(parse_large(None, Some("512")).unwrap(), setting(512, false));
         assert_eq!(parse_large(Some("off"), Some("4096")).unwrap(), None);
-        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), setting(1024, true));
+        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), setting(512, true));
         assert_eq!(parse_large(Some("t128r256"), Some("9")).unwrap(), setting(9, true));
         assert_eq!(parse_large(Some("t128r256"), Some("2048")).unwrap(), setting(2048, true));
         for junk in ["", "on", "T128R256", "t128r128", "t64r256"] {
