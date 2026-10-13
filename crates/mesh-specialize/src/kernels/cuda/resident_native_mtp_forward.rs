@@ -219,8 +219,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
     }
 
     /// Draft forward of `1..=MAX_ROWS` rows. One and five rows run one pass of the
-    /// draft block; 2..=4 rows follow `MESH_SPECIALIZE_MTP_TEACHER_ROWS` (serial
-    /// per-row passes by default, or one batched pass). Either way the output holds
+    /// draft block; 2..=4 rows follow `MESH_SPECIALIZE_MTP_TEACHER_ROWS` (one batched
+    /// pass by default, or serial per-row passes). Either way the output holds
     /// every row's hidden and the proposal of the last row.
     pub(super) fn forward<'a>(
         &self,

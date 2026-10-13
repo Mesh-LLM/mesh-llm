@@ -1,12 +1,13 @@
 //! Native MTP teacher rows: the 2..=4-row draft forward that advances the draft
 //! over the rows accepted in a speculative round.
 //!
-//! `MESH_SPECIALIZE_MTP_TEACHER_ROWS=serial` (default) runs the draft block once
-//! per row with T1 kernels and copies each row's hidden into the output.
-//! `batched` runs all rows in one pass of the draft block: T5 Q8 kernels in one
-//! masked five-token window and one multi-row attention launch. Batched columns
-//! may round differently from T1 launches; the target verifies every emitted
-//! token, so only draft proposals (acceptance) can change. One and five rows
+//! `MESH_SPECIALIZE_MTP_TEACHER_ROWS=batched` (default) runs all rows in one pass
+//! of the draft block: T5 Q8 kernels in one masked five-token window and one
+//! multi-row attention launch. `serial` runs the draft block once per row with T1
+//! kernels and copies each row's hidden into the output. Batched columns may round
+//! differently from T1 launches; the target verifies every emitted token, so only
+//! draft proposals (acceptance) can change. w66 measured identical tokens and
+//! acceptance and a 0.25 ms shorter teacher phase per round. One and five rows
 //! always take the single-pass path and are unaffected.
 
 use anyhow::{Result, anyhow, bail};
@@ -22,8 +23,8 @@ pub(super) enum Mode {
 
 fn parse(value: Option<&str>) -> Result<Mode> {
     match value {
-        None | Some("serial") => Ok(Mode::Serial),
-        Some("batched") => Ok(Mode::Batched),
+        Some("serial") => Ok(Mode::Serial),
+        None | Some("batched") => Ok(Mode::Batched),
         Some(other) => bail!("{ENV} must be serial or batched (found {other:?})"),
     }
 }
@@ -44,14 +45,14 @@ mod tests {
     use super::{Mode, parse};
 
     #[test]
-    fn teacher_rows_default_to_serial() {
-        assert_eq!(parse(None).unwrap(), Mode::Serial);
-        assert_eq!(parse(Some("serial")).unwrap(), Mode::Serial);
+    fn teacher_rows_default_to_batched() {
+        assert_eq!(parse(None).unwrap(), Mode::Batched);
+        assert_eq!(parse(Some("batched")).unwrap(), Mode::Batched);
     }
 
     #[test]
-    fn teacher_rows_accept_batched() {
-        assert_eq!(parse(Some("batched")).unwrap(), Mode::Batched);
+    fn teacher_rows_accept_serial() {
+        assert_eq!(parse(Some("serial")).unwrap(), Mode::Serial);
     }
 
     #[test]
