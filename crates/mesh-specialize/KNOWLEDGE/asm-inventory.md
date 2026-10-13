@@ -241,6 +241,24 @@ their v1 entries. Every new asm site below is a load-form or issue-order change 
 Controls: `fp8_a16_linear_add_decode`, `fp8_a16_gdn_conv_decode` and
 `nvfp4_swiglu_a16_act` (v1). Expected: bit-identical BF16 outputs and decode tokens.
 
+Static-K FP8 linear-add (2026-10-13, candidate, unbuilt, unmeasured; selector
+`MESH_SPECIALIZE_FP8_ADD_DECODE=static`, default `dynamic`). New entries
+`fp8_a16_linear_add_decode_k6144` (GDN and attention out) and
+`fp8_a16_linear_add_decode_k17408` (MLP down) run `fp8_a16_decode.rs::mainloop_static`
+for N % 16 == 0: one code pointer (row 1 at `+K`), a rolled loop of K / 512 iterations,
+and per iteration four code loads then two activation loads before the first FMA. The
+FMA chains, phase order, reduction and epilogue match `fp8_a16_linear_add_decode`. The
+host falls back to the dynamic entry for any other K or N.
+
+| Source symbol | Instructions | Reference | Status |
+| --- | --- | --- | --- |
+| `kernels/nvptx/fp8_a16_decode.rs::load_codes_ordered` | `ld.global.nc.v2.u32` (E4M3 code pack, default L1 policy, not `pure`, so the iteration's loads keep source order) | `load_codes`; same bytes and instruction | Unbuilt, unqualified; opt-in static |
+| `kernels/nvptx/fp8_a16_decode.rs::load_activation_pairs_ordered` | coherent `ld.global.v4.u32` (BF16 activations, not `pure`) | `load_activation_pairs`; same bytes and instruction | Unbuilt, unqualified; opt-in static |
+| `kernels/nvptx/fp8_a16_decode.rs::opaque_u32` | `mov.u32` of the K / 512 trip count, so LLVM keeps the loop rolled while ptxas still sees the immediate | none (register move only) | Unbuilt, unqualified; opt-in static |
+
+Control: `fp8_a16_linear_add_decode`. Expected: bit-identical BF16 outputs and decode
+tokens.
+
 F02 experimental `fp8_native_prefill.rs` adds native SM120a FP8 MMA, shared
 loads/stores and `cp.async` staging with explicit waits/barriers. The independent
 FP64 oracle and 32x64x64 launch contract are in `optimizations/feature-f02-prefill.md`.

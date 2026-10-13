@@ -7,12 +7,14 @@
 // linear_finish_row) with src/ops/linear/common/output.cuh (LinearBf16Output::store).
 // Modification notice: Rust NVPTX port with dynamic N/K (K % 256 == 0), guarded tail
 // rows, explicit PTX arithmetic, and separate residual input and output pointers
-// (NInfer updates the residual in place; both are accepted here).
+// (NInfer updates the residual in place; both are accepted here). Compile-time-K entries
+// (`_k6144`, `_k17408`, for N % 16 == 0) mirror NInfer's static-K instantiation: a rolled
+// two-phase loop with a constant trip count that issues all of its loads first.
 use core::arch::asm;
 
 use super::fp8_a16_decode::{
     bf16_rn, chain_total, fma_rn, lane0_load_nc_u16, lane0_load_u16, load_scale, mainloop,
-    mainloop_v2, warp_reduce_pair, warp_reduce_sum, warp_rows,
+    mainloop_static, mainloop_v2, warp_reduce_pair, warp_reduce_sum, warp_rows,
 };
 
 #[inline(always)]
@@ -143,4 +145,79 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_v2(
             }
         }
     }
+}
+
+/// `fp8_a16_linear_add_decode` with a compile-time `K` and no tail rows: the
+/// `mainloop_static` loop, then the dynamic entry's reduction and epilogue unchanged.
+///
+/// # Safety
+/// `fp8_a16_linear_add_decode`'s contract with `k == K` and `n % 16 == 0`.
+#[inline(always)]
+unsafe fn linear_add_static<const K: usize>(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+) {
+    let Some(warp) = warp_rows(n) else {
+        // Warp-uniform exit: no later instruction needs this warp's lanes.
+        return;
+    };
+    // SAFETY: `n % 16 == 0` keeps both of this warp's rows below N; the launch contract
+    // covers the input and weight extents for `K`.
+    let acc = unsafe { mainloop_static::<K>(input, weight, &warp) };
+    for (row, chains) in warp.rows.into_iter().zip(acc) {
+        let total = warp_reduce_sum(chain_total(chains));
+        if warp.lane == 0 && row < warp.n {
+            // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`; the
+            // residual element is read before the (possibly aliased) output write.
+            unsafe {
+                let scale = load_scale(weight_scale.add(row));
+                let sum = fma_rn(total, scale, load_bf16(residual.add(row)));
+                out.add(row).write(bf16_rn(sum));
+            }
+        }
+    }
+}
+
+/// `MESH_SPECIALIZE_FP8_ADD_DECODE=static` entry for K = 6144 (GDN and attention
+/// output projections). Bit-identical to `fp8_a16_linear_add_decode`.
+///
+/// # Safety
+/// `fp8_a16_linear_add_decode`'s contract with `k == 6144` and `n % 16 == 0`; `k` is
+/// accepted for ABI parity and ignored.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_k6144(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    _k: u32,
+) {
+    // SAFETY: Forwarded launch contract with K = 6144.
+    unsafe { linear_add_static::<6144>(input, weight, weight_scale, residual, out, n) }
+}
+
+/// `MESH_SPECIALIZE_FP8_ADD_DECODE=static` entry for K = 17408 (MLP down projection).
+/// Bit-identical to `fp8_a16_linear_add_decode`.
+///
+/// # Safety
+/// `fp8_a16_linear_add_decode`'s contract with `k == 17408` and `n % 16 == 0`; `k` is
+/// accepted for ABI parity and ignored.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_k17408(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    _k: u32,
+) {
+    // SAFETY: Forwarded launch contract with K = 17408.
+    unsafe { linear_add_static::<17408>(input, weight, weight_scale, residual, out, n) }
 }

@@ -45,6 +45,72 @@ pub(super) fn pair_enabled() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
+/// `MESH_SPECIALIZE_FP8_ADD_DECODE=dynamic|static` (default `dynamic`): under the fused
+/// residual schedule, `static` launches a compile-time-K `fp8_a16_linear_add_decode`
+/// entry (rolled two-phase loop, all loads issued before the FMAs; bit-identical) when
+/// K has an entry and `n % 16 == 0`. Every other shape keeps the dynamic kernel.
+pub(super) const ADD_DECODE_ENV: &str = "MESH_SPECIALIZE_FP8_ADD_DECODE";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AddDecode {
+    Dynamic,
+    Static,
+}
+
+impl AddDecode {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Dynamic => "dynamic",
+            Self::Static => "static",
+        }
+    }
+}
+
+/// K values one static iteration consumes (two 256-value phases).
+const STATIC_ADD_ITERATION: usize = 512;
+/// `(K, entry)` for each compile-time-K linear-add entry. Qwen decode: GDN out
+/// (48 x 128) and attention out (24 x 256) are K = 6144; MLP down is K = 17408.
+pub(super) const STATIC_ADD_KERNELS: [(usize, &str); 2] = [
+    (6144, "fp8_a16_linear_add_decode_k6144"),
+    (17408, "fp8_a16_linear_add_decode_k17408"),
+];
+const _: () = {
+    let mut index = 0;
+    while index < STATIC_ADD_KERNELS.len() {
+        let k = STATIC_ADD_KERNELS[index].0;
+        assert!(k > 0 && k.is_multiple_of(STATIC_ADD_ITERATION));
+        index += 1;
+    }
+};
+
+fn parse_add_decode(value: Option<&str>) -> Result<AddDecode> {
+    match value {
+        None | Some("dynamic") => Ok(AddDecode::Dynamic),
+        Some("static") => Ok(AddDecode::Static),
+        Some(other) => bail!("{ADD_DECODE_ENV} must be dynamic or static, got {other:?}"),
+    }
+}
+
+pub(super) fn add_decode() -> Result<AddDecode> {
+    static VALUE: OnceLock<Result<AddDecode, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_add_decode(std::env::var(ADD_DECODE_ENV).ok().as_deref())
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
+/// Index into `STATIC_ADD_KERNELS` for a `(K, N)` linear-add, or `None` for the dynamic
+/// kernel. The static entries have no tail-row clamp, so N must fill whole CTAs.
+pub(super) fn static_add_index(width: usize, channels: usize) -> Option<usize> {
+    if channels == 0 || !channels.is_multiple_of(ROWS_PER_BLOCK) {
+        return None;
+    }
+    STATIC_ADD_KERNELS.iter().position(|&(k, _)| k == width)
+}
+
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch `fp8_a16_decode` when the A16 schedule admits this projection and
     /// report whether it did. Mirrors the resident A16 launch: arguments
@@ -246,6 +312,38 @@ mod tests {
         assert!(super::parse_pair(None).unwrap());
         assert!(!super::parse_pair(Some("off")).unwrap());
         assert!(super::parse_pair(Some("1")).is_err());
+    }
+
+    #[test]
+    fn add_decode_defaults_dynamic_and_rejects_junk() {
+        use super::{AddDecode, parse_add_decode};
+        assert_eq!(parse_add_decode(None).unwrap(), AddDecode::Dynamic);
+        for mode in [AddDecode::Dynamic, AddDecode::Static] {
+            assert_eq!(parse_add_decode(Some(mode.name())).unwrap(), mode);
+        }
+        for junk in ["", "Static", "static ", "on", "1", "v2"] {
+            assert!(parse_add_decode(Some(junk)).is_err(), "{junk:?}");
+        }
+    }
+
+    #[test]
+    fn static_add_entry_matches_k_and_whole_ctas_only() {
+        use super::{STATIC_ADD_KERNELS, static_add_index};
+        let name = |k, n| static_add_index(k, n).map(|index| STATIC_ADD_KERNELS[index].1);
+        assert_eq!(name(6144, 5120), Some("fp8_a16_linear_add_decode_k6144"));
+        assert_eq!(name(17408, 5120), Some("fp8_a16_linear_add_decode_k17408"));
+        assert_eq!(name(6144, 16), Some("fp8_a16_linear_add_decode_k6144"));
+        // Tail rows (N % 16 != 0) and empty N fall back to the dynamic kernel.
+        assert_eq!(name(6144, 5128), None);
+        assert_eq!(name(17408, 5121), None);
+        assert_eq!(name(6144, 0), None);
+        // K without an entry falls back, including other multiples of 256 and 512.
+        for k in [256, 512, 5120, 6400, 17152, 17920] {
+            assert_eq!(name(k, 5120), None, "{k}");
+        }
+        for (k, _) in STATIC_ADD_KERNELS {
+            assert!(k.is_multiple_of(512) && k.is_multiple_of(256));
+        }
     }
 
     use super::super::{

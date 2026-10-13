@@ -36,6 +36,10 @@ pub(super) struct Functions<'m, 'ctx> {
     fp8_linear_add: Option<Function<'m, 'ctx>>,
     fp8_residual_schedule: fp8_residual_schedule::Schedule,
     fp8_linear_add_selected: Cell<usize>,
+    /// `MESH_SPECIALIZE_FP8_ADD_DECODE=static` entries, in `STATIC_ADD_KERNELS` order.
+    fp8_linear_add_static: Option<Vec<Function<'m, 'ctx>>>,
+    fp8_add_decode: super::fp8_a16::AddDecode,
+    fp8_linear_add_static_selected: Cell<usize>,
     head_mma: Option<Function<'m, 'ctx>>,
     head_rows: Option<Function<'m, 'ctx>>,
     head_schedule: head_schedule::Schedule,
@@ -178,7 +182,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
 
     /// The fused FP8 linear-add kernel when the fused residual schedule is selected
     /// and the A16 decode schedule admits this projection. Only admitted launches
-    /// are counted; fallbacks run the separate projection and residual add.
+    /// are counted; fallbacks run the separate projection and residual add. Under
+    /// `MESH_SPECIALIZE_FP8_ADD_DECODE=static` a shape with a compile-time-K entry
+    /// (and `channels % 16 == 0`) gets that entry, taking precedence over the dynamic
+    /// v1/v2 symbol; every other admitted shape keeps the dynamic kernel.
     pub(super) fn fp8_linear_add(
         &self,
         rows: usize,
@@ -192,6 +199,16 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         }
         self.fp8_linear_add_selected
             .set(self.fp8_linear_add_selected.get().saturating_add(1));
+        if let Some(statics) = &self.fp8_linear_add_static
+            && let Some(index) = super::fp8_a16::static_add_index(width, channels)
+        {
+            self.fp8_linear_add_static_selected
+                .set(self.fp8_linear_add_static_selected.get().saturating_add(1));
+            return statics
+                .get(index)
+                .map(Some)
+                .context("fp8 static linear-add handle was not resolved");
+        }
         self.fp8_linear_add
             .as_ref()
             .map(Some)
@@ -342,6 +359,10 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_fused": self.fp8_linear_add_selected.get(),
             "handle_resolved": self.fp8_linear_add.is_some(),
+            "add_decode": self.fp8_add_decode.name(),
+            "add_decode_env": super::fp8_a16::ADD_DECODE_ENV,
+            "selected_static": self.fp8_linear_add_static_selected.get(),
+            "static_handles_resolved": self.fp8_linear_add_static.is_some(),
         })
     }
 
@@ -444,6 +465,16 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
                 get(decode_codegen::selected_symbol(
                     fp8_residual_schedule::KERNEL,
                 )?)
+            })
+            .transpose()?;
+        let fp8_add_decode = super::fp8_a16::add_decode()?;
+        let fp8_linear_add_static = (fp8_residual_schedule.is_fused()
+            && fp8_add_decode == super::fp8_a16::AddDecode::Static)
+            .then(|| {
+                super::fp8_a16::STATIC_ADD_KERNELS
+                    .iter()
+                    .map(|&(_, name)| get(name))
+                    .collect::<Result<Vec<_>>>()
             })
             .transpose()?;
         let (head_schedule, head_mma, head_rows) = head_schedule::resolve(get)?;
@@ -562,6 +593,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_linear_add,
             fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
+            fp8_linear_add_static,
+            fp8_add_decode,
+            fp8_linear_add_static_selected: Cell::new(0),
             head_mma,
             head_rows,
             head_schedule,
