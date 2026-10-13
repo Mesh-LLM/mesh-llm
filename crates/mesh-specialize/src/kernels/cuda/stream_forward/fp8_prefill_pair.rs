@@ -3,9 +3,12 @@
 //!
 //! NInfer d44ab584 writes these through segmented outputs of one A8 MMA launch; here the
 //! weights stay separate byte ranges, so `fp8_a8_prefill_tma_mxf8_pair` walks both in one
-//! grid with the single-matrix tile, K order and epilogue (bit-identical outputs).
+//! grid with the single-matrix tile, K order and epilogue (bit-identical outputs). With
+//! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`, large chunks whose widths fill 256-row tiles
+//! take `fp8_a8_prefill_tma_mxf8_t128r256_pair` instead; the triple keeps the default tile.
 
 use super::{
+    fp8_prefill_tma::Tile,
     ops::{Args, Enqueue, to_u32},
     program::ProjectionSlots,
     weights::{Arithmetic, ProjectionWeights},
@@ -25,10 +28,11 @@ impl Enqueue<'_, '_, '_, '_> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<bool> {
-        let Some(pair) = self.fp8_tma.and_then(|tma| tma.pair.as_ref()) else {
+        let channels = [matrices[0].0.channels, matrices[1].0.channels];
+        let Some(tile) = self.fp8_tma.and_then(|tma| tma.pair_tile(rows, channels)) else {
             return Ok(false);
         };
-        self.fp8_prefill_group(pair, &matrices, input, rows, quantized)
+        self.fp8_prefill_group(tile, &matrices, input, rows, quantized)
     }
 
     /// Three-matrix variant for attention Q|gate, K and V
@@ -40,15 +44,15 @@ impl Enqueue<'_, '_, '_, '_> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<bool> {
-        let Some(triple) = self.fp8_tma.and_then(|tma| tma.triple.as_ref()) else {
+        let Some(tile) = self.fp8_tma.and_then(|tma| tma.triple_tile()) else {
             return Ok(false);
         };
-        self.fp8_prefill_group(triple, &matrices, input, rows, quantized)
+        self.fp8_prefill_group(tile, &matrices, input, rows, quantized)
     }
 
     fn fp8_prefill_group(
         &self,
-        function: &crate::kernels::cuda::driver::Function<'_, '_>,
+        tile: Tile<'_, '_, '_>,
         matrices: &[(&ProjectionWeights, &ProjectionSlots)],
         input: u64,
         rows: usize,
@@ -62,7 +66,7 @@ impl Enqueue<'_, '_, '_, '_> {
             || matrices.iter().any(|(w, _)| {
                 !matches!(w.arithmetic, Arithmetic::Fp8)
                     || w.width != w0.width
-                    || !w.channels.is_multiple_of(tma.rows)
+                    || !w.channels.is_multiple_of(tile.rows)
             })
         {
             return Ok(false);
@@ -94,17 +98,16 @@ impl Enqueue<'_, '_, '_, '_> {
             .ptr(scales)
             .u32(to_u32(rows)?)
             .u32(to_u32(w0.width)?)
-            .ptr(tma.map(codes, rows, w0.width, to_u32(tma.tokens)?)?);
+            .ptr(tma.map(codes, rows, w0.width, to_u32(tile.tokens)?)?);
         for (w, s) in matrices {
             args = args
                 .ptrs(&[w.scale, s.values, raw(s)])
                 .u32(to_u32(w.channels)?)
-                .ptr(tma.map(w.weight, w.channels, w.width, to_u32(tma.rows)?)?);
+                .ptr(tma.map(w.weight, w.channels, w.width, to_u32(tile.rows)?)?);
         }
         let channels: usize = matrices.iter().map(|(w, _)| w.channels).sum();
-        let tiles = channels / tma.rows * rows.div_ceil(tma.tokens);
-        let grid = [to_u32(tiles)?, 1, 1];
-        self.launch_shared(function, [grid, [tma.threads, 1, 1]], tma.shared, args)?;
+        let grid = [to_u32(tile.tiles(rows, channels))?, 1, 1];
+        self.launch_shared(tile.function, [grid, [tile.threads, 1, 1]], tile.shared, args)?;
         Ok(true)
     }
 }

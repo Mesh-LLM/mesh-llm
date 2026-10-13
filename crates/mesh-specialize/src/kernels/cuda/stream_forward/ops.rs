@@ -468,15 +468,16 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             let grid = [to_u32((rows * w.channels).div_ceil(1024))?, 1, 1];
             return self.launch(&splitk.reduce, grid, [256, 1, 1], args);
         }
+        // The 128x256 tile (opt-in) takes large chunks; otherwise the configured tile.
         if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
-            && w.channels.is_multiple_of(tma.rows)
+            && let Some(tile) = tma.tile(rows, w.channels)
         {
             let maps = [
-                tma.map(codes, rows, w.width, to_u32(tma.tokens)?)?,
-                tma.map(w.weight, w.channels, w.width, to_u32(tma.rows)?)?,
+                tma.map(codes, rows, w.width, to_u32(tile.tokens)?)?,
+                tma.map(w.weight, w.channels, w.width, to_u32(tile.rows)?)?,
             ];
-            let tiles = (w.channels / tma.rows) * rows.div_ceil(tma.tokens);
-            let block = [tma.threads, 1, 1];
+            let tiles = tile.tiles(rows, w.channels);
+            let block = [tile.threads, 1, 1];
             let raw = if tma.raw { s.raw } else { 0 };
             let args = Args::new()
                 .ptrs(&[codes, w.weight, scales, w.scale, s.values, raw])
@@ -485,7 +486,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
                 .u32(to_u32(w.width)?)
                 .ptrs(&maps);
             let grid = [to_u32(tiles)?, 1, 1];
-            return self.launch_shared(&tma.function, [grid, block], tma.shared, args);
+            return self.launch_shared(tile.function, [grid, block], tile.shared, args);
         }
         let grid = match ninfer {
             Some(_) => [to_u32((w.channels / 128) * rows.div_ceil(64))?, 1, 1],

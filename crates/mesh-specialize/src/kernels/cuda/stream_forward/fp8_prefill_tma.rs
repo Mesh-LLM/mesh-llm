@@ -5,8 +5,8 @@
 //! `fp8_a8_prefill_tma` wherever `fp8_a8_prefill_ninfer` is admitted; the kernel
 //! keeps that tile, K order and epilogue, so outputs are bit-identical (tokens
 //! checked 2026-10-09). `cp-async` keeps the cooperative-copy kernel. Activation buffers differ between
-//! projections, so maps are encoded on first use per (address, rows, width)
-//! and cached; prefill forwards run eagerly, never under graph capture.
+//! projections, so maps are encoded on first use per (address, rows, width,
+//! box rows) and cached; prefill forwards run eagerly, never under graph capture.
 //!
 //! `MESH_SPECIALIZE_FP8_PREFILL_TMA_TILE` picks one of NInfer's other TMA tile
 //! shapes for every admitted projection (`t64r128` default; `t32r64`,
@@ -22,6 +22,13 @@
 //! projections as NInfer-style split-K: `fp8_a8_prefill_splitk_partial` writes
 //! FP32 slices, `fp8_a8_prefill_splitk_reduce` sums them in split order. The sum
 //! order changes, so it stays opt-in until a quality score passes.
+//!
+//! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256` (default `off`) launches NInfer's "Bulk"
+//! 128x256 tile (`fp8_a8_prefill_tma_mxf8_t128r256`, 64x64 warp tiles, two stages, and its
+//! `_pair` entry) for chunks of at least `MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS` rows
+//! (default 1024) whose output widths are multiples of 256; other chunks keep the default
+//! tile. Same MMA, fragments, K order and epilogue, so outputs stay bit-identical. It needs
+//! the mxf8f6f4 MMA and the `t64r128` base tile.
 
 use super::super::driver::{
     Buffer, Context, Function, Module,
@@ -47,6 +54,66 @@ const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
 const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
 const TRIPLE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE";
 const TRIPLE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_triple";
+const LARGE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE";
+const LARGE_ROWS_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS";
+const LARGE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_t128r256";
+const LARGE_PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_t128r256_pair";
+/// Tokens and weight rows of the large tile (the TMA boxes `[128, 128]` and `[128, 256]`).
+const LARGE_TOKENS: usize = 128;
+const LARGE_TILE_ROWS: usize = 256;
+const LARGE_THREADS: u32 = 256;
+/// 1,024 of alignment slack, two stages of 128x128 + 256x128 bytes, 64 of mbarriers.
+const LARGE_SHARED: u32 = 1024 + 2 * (128 * 128 + 256 * 128) + 64;
+const _: () = assert!(LARGE_SHARED == 99_392 && LARGE_SHARED <= 101_376);
+/// Smallest chunk the large tile takes by default; chunks are capped at 2,048 rows.
+const LARGE_DEFAULT_ROWS: usize = 1024;
+
+/// `t128r256` enables the large tile for chunks of at least `rows` rows (default 1,024,
+/// bounded by the 9..=2048 A8 admission range); `off` (default) returns `None`.
+fn parse_large(value: Option<&str>, rows: Option<&str>) -> Result<Option<usize>> {
+    match value {
+        None | Some("off") => Ok(None),
+        Some("t128r256") => match rows {
+            None => Ok(Some(LARGE_DEFAULT_ROWS)),
+            Some(text) => match text.parse::<usize>() {
+                Ok(threshold @ 9..=2048) => Ok(Some(threshold)),
+                _ => bail!("{LARGE_ROWS_ENV} must be 9..=2048, got {text:?}"),
+            },
+        },
+        Some(other) => bail!("{LARGE_ENV} must be off or t128r256, got {other:?}"),
+    }
+}
+
+fn current_large() -> Result<Option<usize>> {
+    static VALUE: OnceLock<std::result::Result<Option<usize>, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            let value = std::env::var(LARGE_ENV).ok();
+            let rows = std::env::var(LARGE_ROWS_ENV).ok();
+            parse_large(value.as_deref(), rows.as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
+/// Whether a `rows`-token chunk with these output widths takes the large tile: the switch
+/// is on, the chunk reaches the threshold and every width fills whole 256-row tiles.
+fn takes_large(threshold: Option<usize>, rows: usize, channels: &[usize]) -> bool {
+    threshold.is_some_and(|threshold| rows >= threshold)
+        && !channels.is_empty()
+        && channels.iter().all(|&width| width > 0 && width.is_multiple_of(LARGE_TILE_ROWS))
+}
+
+/// CTAs of a TokenFast grid over `channels` output rows (one 1-D block per tile).
+const fn tiles(rows: usize, channels: usize, tokens: usize, tile_rows: usize) -> usize {
+    channels / tile_rows * rows.div_ceil(tokens)
+}
+
+/// Cache key of a tensor map; the box rows separate the 64/128 and 128/256 boxes that one
+/// buffer can need within a process.
+fn map_key(address: u64, rows: usize, width: usize, box_rows: u32) -> [u64; 4] {
+    [address, rows as u64, width as u64, u64::from(box_rows)]
+}
 
 /// `on` launches attention Q|gate, K and V as one grid; `off` (default) keeps
 /// Q separate and pairs K with V.
@@ -172,6 +239,55 @@ fn current() -> Result<Schedule> {
         .map_err(anyhow::Error::msg)
 }
 
+/// Large-tile entries (`MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`) and their threshold.
+pub(super) struct Large<'m, 'ctx> {
+    function: Function<'m, 'ctx>,
+    /// Loaded only when the default pair entry is on.
+    pair: Option<Function<'m, 'ctx>>,
+    threshold: usize,
+}
+
+impl<'m, 'ctx> Large<'m, 'ctx> {
+    /// `None` unless `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`. `supported` is the
+    /// mxf8f6f4 MMA on the `t64r128` base tile (the large tile's bit-identity control);
+    /// `pair` loads the two-matrix entry alongside the default pair.
+    fn load(module: &'m Module<'ctx>, supported: bool, pair: bool) -> Result<Option<Self>> {
+        let Some(threshold) = current_large()? else {
+            return Ok(None);
+        };
+        if !supported {
+            bail!("{LARGE_ENV}=t128r256 needs the mxf8f6f4 MMA and the t64r128 tile");
+        }
+        let function = module.function(LARGE_KERNEL)?;
+        function.set_max_dynamic_shared(LARGE_SHARED)?;
+        let pair = if pair {
+            let pair = module.function(LARGE_PAIR_KERNEL)?;
+            pair.set_max_dynamic_shared(LARGE_SHARED)?;
+            Some(pair)
+        } else {
+            None
+        };
+        Ok(Some(Self { function, pair, threshold }))
+    }
+}
+
+/// One launchable tile: kernel, dynamic shared bytes, tokens, weight rows, threads.
+#[derive(Clone, Copy)]
+pub(super) struct Tile<'f, 'm, 'ctx> {
+    pub(super) function: &'f Function<'m, 'ctx>,
+    pub(super) shared: u32,
+    pub(super) tokens: usize,
+    pub(super) rows: usize,
+    pub(super) threads: u32,
+}
+
+impl Tile<'_, '_, '_> {
+    /// CTAs covering `rows` tokens over `channels` output rows.
+    pub(super) const fn tiles(&self, rows: usize, channels: usize) -> usize {
+        tiles(rows, channels, self.tokens, self.rows)
+    }
+}
+
 /// TMA kernel handle plus the lazily encoded maps.
 pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) function: Function<'m, 'ctx>,
@@ -185,8 +301,10 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) pair: Option<Function<'m, 'ctx>>,
     /// Three-matrix entry (`MESH_SPECIALIZE_FP8_PREFILL_TRIPLE=on`, same constraints as `pair`).
     pub(super) triple: Option<Function<'m, 'ctx>>,
+    /// 128x256 tile for large chunks (`MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`).
+    large: Option<Large<'m, 'ctx>>,
     context: &'ctx Context,
-    maps: RefCell<HashMap<[u64; 3], Buffer<'ctx>>>,
+    maps: RefCell<HashMap<[u64; 4], Buffer<'ctx>>>,
 }
 
 impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
@@ -245,6 +363,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         } else {
             None
         };
+        let large = Large::load(module, mma != Mma::Legacy && tile == 0, pair.is_some())?;
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {
                 let partial = module.function("fp8_a8_prefill_splitk_partial")?;
@@ -268,6 +387,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             raw: parse_raw(std::env::var(RAW_ENV).ok().as_deref())?,
             pair,
             triple,
+            large,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -282,7 +402,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         width: usize,
         box_rows: u32,
     ) -> Result<u64> {
-        let key = [address, rows as u64, width as u64];
+        let key = map_key(address, rows, width, box_rows);
         if let Some(buffer) = self.maps.borrow().get(&key) {
             return Ok(buffer.pointer());
         }
@@ -302,6 +422,66 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         let pointer = buffer.pointer();
         self.maps.borrow_mut().insert(key, buffer);
         Ok(pointer)
+    }
+}
+
+impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
+    const fn default_tile<'f>(&self, function: &'f Function<'m, 'ctx>) -> Tile<'f, 'm, 'ctx> {
+        Tile {
+            function,
+            shared: self.shared,
+            tokens: self.tokens,
+            rows: self.rows,
+            threads: self.threads,
+        }
+    }
+
+    fn large_tile<'f>(
+        &self,
+        function: &'f Function<'m, 'ctx>,
+        rows: usize,
+        channels: &[usize],
+    ) -> Option<Tile<'f, 'm, 'ctx>> {
+        let large = self.large.as_ref()?;
+        takes_large(Some(large.threshold), rows, channels).then_some(Tile {
+            function,
+            shared: LARGE_SHARED,
+            tokens: LARGE_TOKENS,
+            rows: LARGE_TILE_ROWS,
+            threads: LARGE_THREADS,
+        })
+    }
+
+    /// Single-matrix tile for a `rows`-token chunk with `channels` outputs: the large tile
+    /// when it applies, else the configured tile when `channels` fills its rows.
+    pub(super) fn tile(&self, rows: usize, channels: usize) -> Option<Tile<'_, 'm, 'ctx>> {
+        if let Some(large) = &self.large
+            && let Some(tile) = self.large_tile(&large.function, rows, &[channels])
+        {
+            return Some(tile);
+        }
+        channels.is_multiple_of(self.rows).then(|| self.default_tile(&self.function))
+    }
+
+    /// Two-matrix tile, `None` when the pair entry is off. The caller still checks that
+    /// every width fills the returned tile's rows.
+    pub(super) fn pair_tile(
+        &self,
+        rows: usize,
+        channels: [usize; 2],
+    ) -> Option<Tile<'_, 'm, 'ctx>> {
+        let pair = self.pair.as_ref()?;
+        if let Some(large) = self.large.as_ref().and_then(|large| large.pair.as_ref())
+            && let Some(tile) = self.large_tile(large, rows, &channels)
+        {
+            return Some(tile);
+        }
+        Some(self.default_tile(pair))
+    }
+
+    /// Three-matrix tile (default geometry only), `None` when the triple entry is off.
+    pub(super) fn triple_tile(&self) -> Option<Tile<'_, 'm, 'ctx>> {
+        self.triple.as_ref().map(|triple| self.default_tile(triple))
     }
 }
 
@@ -359,6 +539,65 @@ mod tests {
     }
 
     use super::{Schedule, parse, parse_splits, parse_stages, parse_tile};
+    use super::{LARGE_SHARED, map_key, parse_large, takes_large, tiles};
+
+    #[test]
+    fn large_is_opt_in_with_bounded_threshold() {
+        assert_eq!(parse_large(None, None).unwrap(), None);
+        assert_eq!(parse_large(Some("off"), Some("4096")).unwrap(), None);
+        assert_eq!(parse_large(Some("t128r256"), None).unwrap(), Some(1024));
+        assert_eq!(parse_large(Some("t128r256"), Some("9")).unwrap(), Some(9));
+        assert_eq!(parse_large(Some("t128r256"), Some("2048")).unwrap(), Some(2048));
+        for junk in ["", "on", "T128R256", "t128r128", "t64r256"] {
+            assert!(parse_large(Some(junk), None).is_err(), "{junk:?}");
+        }
+        for rows in ["0", "8", "2049", "-1", "", "1k"] {
+            assert!(parse_large(Some("t128r256"), Some(rows)).is_err(), "{rows:?}");
+        }
+    }
+
+    #[test]
+    fn large_tile_needs_threshold_rows_and_whole_256_row_tiles() {
+        assert!(!takes_large(None, 2048, &[17_408]));
+        assert!(!takes_large(Some(1024), 1023, &[17_408]));
+        assert!(takes_large(Some(1024), 1024, &[17_408]));
+        assert!(takes_large(Some(1024), 2048, &[10_240, 6144]));
+        // Every admitted A8 width is a multiple of 256; anything else keeps the default.
+        for width in [14_336, 12_288, 1024, 16_384, 10_240, 6144, 34_816, 17_408, 5120] {
+            assert!(takes_large(Some(9), 9, &[width]), "{width}");
+        }
+        assert!(!takes_large(Some(1024), 2048, &[128 * 3]));
+        assert!(!takes_large(Some(1024), 2048, &[1024, 640]));
+        assert!(!takes_large(Some(1024), 2048, &[0]));
+        assert!(!takes_large(Some(1024), 2048, &[]));
+    }
+
+    #[test]
+    fn grid_covers_token_tails_with_token_fast_tiles() {
+        assert_eq!(tiles(2048, 17_408, 128, 256), 16 * 68);
+        assert_eq!(tiles(1025, 5120, 128, 256), 9 * 20);
+        assert_eq!(tiles(1500, 1024, 128, 256), 12 * 4);
+        assert_eq!(tiles(2048, 17_408, 64, 128), 32 * 136);
+        assert_eq!(tiles(9, 5120, 64, 128), 40);
+    }
+
+    #[test]
+    fn large_shared_bytes_fit_the_sm120_opt_in_limit() {
+        let stage: u32 = 128 * 128 + 256 * 128;
+        assert_eq!(stage, 49_152);
+        assert_eq!(LARGE_SHARED, 1024 + 2 * stage + 64);
+        assert!((1..=101_376).contains(&LARGE_SHARED));
+        // The 128 x (256 + 8) BF16 epilogue tile aliases the two stages.
+        assert!((1..=2 * stage).contains(&(128 * (256 + 8) * 2)));
+    }
+
+    #[test]
+    fn map_keys_differ_by_box_rows() {
+        let address = 0x7f00_0000_0000;
+        assert_ne!(map_key(address, 2048, 5120, 64), map_key(address, 2048, 5120, 128));
+        assert_ne!(map_key(address, 17_408, 5120, 128), map_key(address, 17_408, 5120, 256));
+        assert_eq!(map_key(address, 2048, 5120, 128), map_key(address, 2048, 5120, 128));
+    }
 
     #[test]
     fn splitk_is_opt_in_and_bounded() {
