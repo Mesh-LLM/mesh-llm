@@ -293,7 +293,7 @@ mod tests {
         ] {
             assert!(extents(rows, heads, width, rotary, false).is_err());
         }
-        assert!(validate_buffers([1, 1, 8, 4], true, [32, 8, 6], 0).is_err());
+        assert!(validate_buffers([1, 1, 8, 4], true, [32, 8, 2], 0).is_err());
         assert!(validate_buffers([1, 1, 8, 4], false, [16, 2, 2], 0).is_err());
         assert!(validate_buffers([1, 1, 8, 4], false, [16, 4, 4], 0).is_ok());
         assert!(validate_buffers([1, 1, 8, 4], false, [16, 8, 8], 4).is_ok());

@@ -358,7 +358,7 @@ mod tests {
         assert!(super::parse_raw(Some("x")).is_err());
     }
 
-    use super::{Schedule, parse, parse_splits, parse_tile};
+    use super::{Schedule, parse, parse_splits, parse_stages, parse_tile};
 
     #[test]
     fn splitk_is_opt_in_and_bounded() {
