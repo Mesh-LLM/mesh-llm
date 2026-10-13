@@ -160,3 +160,95 @@ excluding draft prefill. On NInfer's side it holds the client
 - Ours `fastest`: the default is `mtp4` for ≤512 tokens and `off` (chunked
   2048-row prefill) above that. Set `OURS_FASTEST_ENV`/`OURS_FASTEST_LONG_ENV` to
   the currently qualified schedule env before running.
+
+## w77 revision identity usage, 2026-10-13
+
+This separate runner compares two pinned mesh-specialize revisions, not ours
+against NInfer. The historical matched-runner content above remains unchanged.
+The completed run and its limits are recorded in
+[the w77 finding](../../findings/w77-fp8kv-identity-20261013.md); the parent-owned
+archive is [w77-identity-20261013/run.tar.gz](../w77-identity-20261013/run.tar.gz).
+
+Files are `w77.sh`, `w77_check.py`, `test_w77_check.py`,
+`test_w77_role_contract.py`, and `test_w77_runner.sh`. The manifest has schema
+`w77-revision-identity-v1`:
+
+| Field | Required contents |
+| --- | --- |
+| `model` | `path`, `sha256` |
+| `roles.baseline`, `roles.candidate` | `revision`, `xtask`, `xtask_sha256`, `ptx`, `ptx_sha256` |
+| `cases[]` | Unique `id`, `tokens`, `tokens_sha256`, positive integer `prompt_tokens` and `output_tokens`, `kv`, `mode` |
+
+For the runner, every artifact path must be absolute and nonempty, with no `@`
+prefix. SHA-256 values are 64 lowercase hex digits. Case IDs start with an
+alphanumeric character and contain only alphanumerics, `_`, or `-`. KV is
+`bf16|fp8`; mode is `off|mtp1|mtp4`, not `mtp0`. Input files contain comma-separated
+unsigned u32 IDs, and `tokens_sha256` hashes the file bytes. The standalone
+checker also accepts relative artifact paths beside the manifest and `@PATH`
+for tokens, but those forms aren't valid runner inputs.
+Case requirements remain authoritative even if a role has extra fields named
+`kv`, `mode`, or `output_tokens`; such fields cannot weaken report checking.
+
+Run on the prepared Linux GPU0 host with hash-matching model, binaries, PTX,
+and frozen inputs. `OUT` must not exist, and its parent directory must exist.
+The runner takes `/tmp/mesh-specialize-gpu0.lock`, temporarily stops initially
+active USER `ninfer-qwen38.service` and `battlecity-comfy.service`, then restores
+them. It checks NInfer health if that service was initially active. This command
+changes service state; use it only in an approved run window.
+
+```bash
+tools=crates/mesh-specialize/KNOWLEDGE/evidence/matched-runner-20261011
+bash "$tools/w77.sh" /absolute/manifest.json /absolute/new-output
+
+python3 "$tools/w77_check.py" pair \
+  --manifest /absolute/new-output/manifest.json \
+  --out /absolute/new-output --case 512-fp8-mtp4
+python3 "$tools/w77_check.py" final \
+  --manifest /absolute/new-output/manifest.json --out /absolute/new-output
+```
+
+For each role, the runner clears inherited `MESH_SPECIALIZE_*` variables and runs:
+
+```bash
+MESH_SPECIALIZE_SPECULATION="$mode" MESH_SPECIALIZE_KV_DTYPE="$kv" \
+CUDA_VISIBLE_DEVICES=0 \
+  timeout --foreground --kill-after=30s 1500 "$xtask" specialize qwen-model-bench \
+  --artifact "$model" --tokens "@$tokens" --output-tokens "$output_tokens" \
+  --repetitions 1 --ptx "$ptx" --device 0 --output "$out/$id.$role.json"
+```
+
+The actual runner wraps this command with `setsid` and a process-group receipt.
+It alternates role order by case, checks each pair, and runs the final checker
+after cleanup. Outputs include the read-only manifest copy, `$id.$role.json`
+reports and logs, `$id.$role.run.json` identity/exit receipts, `.pgid` files,
+`$id.pair.json` verdicts, check logs, service records, `cleanup.json`,
+`runner-status.json`, `runner-result.json`, and `result.json`.
+Pair/final checking writes verdict files and rehashes referenced artifacts, so
+don't run it on the only preserved copy or expect relocated original absolute
+paths to work without a separately documented replay manifest.
+
+`result.json` embeds reports. Inspect only the needed fields:
+
+```bash
+jq '{schema,status,valid,reasons,
+  pairs:[.evidence|to_entries[]|select(.key != "cleanup")|
+    {case:.key,status:.value.status,valid:.value.valid,
+     first_mismatch:.value.first_mismatch}],cleanup:.evidence.cleanup}' OUT/result.json
+jq '{rc,checker_rc,restored,success}' OUT/runner-result.json
+```
+
+The original QA passed 17 Python tests. A later role-metadata correction added
+six pair/final CLI regressions; all 23 tests and the shell real-checker, negative,
+and TERM fixtures pass. Its separate delta evidence and original-report replay
+are in [checker-B1.tar.gz](../w77-identity-20261013/checker-B1.tar.gz).
+Reproduction commands for those fixtures are:
+
+```bash
+python3 -m unittest discover -s "$tools" -p 'test_w77*.py'
+bash "$tools/test_w77_runner.sh"
+```
+
+This runner checks full generated-ID revision equality, report contracts,
+artifact hashes, paired derived capacity, and cleanup. It doesn't certify
+quality, NInfer parity, 40960 capacity, longer FP8 contexts, final memory,
+seven-pair confidence intervals, speedup, or a sanitizer root cause.
