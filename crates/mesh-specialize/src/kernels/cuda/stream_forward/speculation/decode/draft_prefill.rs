@@ -191,14 +191,8 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             last = Some((output.token, output.hidden, count));
         }
         let (token, hidden, count) = last.context("batched draft prefill has no rows")?;
-        let last_hidden = resident_speculation::copy_hidden_rows(
-            self.context,
-            &hidden,
-            count,
-            count - 1,
-            1,
-            width,
-        )?;
+        // A one-row final chunk's hidden already is the last row and moves without a copy.
+        let last_hidden = self.last_row(hidden, count)?;
         Ok(Prefilled { token, last_hidden })
     }
 

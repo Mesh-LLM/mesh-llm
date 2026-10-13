@@ -179,6 +179,31 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
     /// Copy final-residual rows `first_row..first_row + rows` of the last
     /// completed forward (eager or graph) into a new `[rows, hidden]` BF16 buffer.
     pub(super) fn export_hidden(&self, first_row: usize, rows: usize) -> Result<Buffer<'ctx>> {
+        let (_, bytes) = self.hidden_export_range(first_row, rows)?;
+        let exported = Buffer::new(self.context, bytes)?;
+        self.export_hidden_into(first_row, rows, &exported, 0)?;
+        Ok(exported)
+    }
+
+    /// `export_hidden` into `destination` at byte `destination_offset` instead of a
+    /// new buffer, so a chunked prefill copies each chunk's rows once, in place.
+    pub(super) fn export_hidden_into(
+        &self,
+        first_row: usize,
+        rows: usize,
+        destination: &Buffer<'_>,
+        destination_offset: usize,
+    ) -> Result<()> {
+        let (source_offset, bytes) = self.hidden_export_range(first_row, rows)?;
+        destination.copy_from_at(destination_offset, &self.arena, source_offset, bytes)?;
+        // The legacy-stream copy must finish before a later forward rewrites `hidden`:
+        // forwards run on a non-blocking stream that does not wait for the legacy stream.
+        self.context.synchronize()
+    }
+
+    /// Arena byte offset and length of final-residual rows `first_row..first_row + rows`
+    /// of the last completed forward.
+    fn hidden_export_range(&self, first_row: usize, rows: usize) -> Result<(usize, usize)> {
         let completed = self.completed_rows.get();
         let end = first_row
             .checked_add(rows)
@@ -188,17 +213,14 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
             "hidden export rows {first_row}..{end} exceed the last completed forward's {completed} rows"
         );
         let row_bytes = self.shapes.hidden * 2;
-        let bytes = rows * row_bytes;
-        let exported = Buffer::new(self.context, bytes)?;
-        exported.copy_from_at(
-            0,
-            &self.arena,
-            self.slots.hidden_offset + first_row * row_bytes,
-            bytes,
-        )?;
-        // The legacy-stream copy must finish before a later forward rewrites `hidden`.
-        self.context.synchronize()?;
-        Ok(exported)
+        let source_offset = first_row
+            .checked_mul(row_bytes)
+            .and_then(|offset| offset.checked_add(self.slots.hidden_offset))
+            .context("hidden export source offset overflows usize")?;
+        let bytes = rows
+            .checked_mul(row_bytes)
+            .context("hidden export extent overflows usize")?;
+        Ok((source_offset, bytes))
     }
 
     /// Download final-residual rows of the last completed forward straight from the arena.

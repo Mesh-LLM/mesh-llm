@@ -93,6 +93,20 @@ fn seconds_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64()
 }
 
+/// `(first_row, rows)` of every forward of a chunked prefill, in prompt order.
+fn prefill_chunks(rows: usize, max_rows: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..rows)
+        .step_by(max_rows)
+        .map(move |first| (first, max_rows.min(rows - first)))
+}
+
+/// Byte offset of prompt row `first_row` in the whole-prompt hidden export.
+fn export_offset(first_row: usize, row_bytes: usize) -> Result<usize> {
+    first_row
+        .checked_mul(row_bytes)
+        .context("prefill hidden export offset overflows usize")
+}
+
 impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
     /// Engines on the context and module the target stream was built with.
     pub(super) fn for_stream(
@@ -135,8 +149,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     }
 
     /// Prefill a prompt longer than one forward, keeping every row's hidden
-    /// state for the draft. Each chunk runs a full forward so its hidden rows
-    /// can be exported before the next chunk overwrites the arena.
+    /// state for the draft. Each chunk runs a full forward, then its hidden rows
+    /// are copied once from the arena straight into the whole-prompt buffer at the
+    /// chunk's rows (no per-chunk buffer) before the next chunk overwrites the arena.
     fn chunked_prefill(
         &self,
         prompt: &[u32],
@@ -144,13 +159,13 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     ) -> Result<(super::super::StreamOutput, Buffer<'ctx>)> {
         let row_bytes = self.stream.hidden_width() * 2;
         let hidden = Buffer::new(self.context, prompt.len() * row_bytes)?;
-        let mut first = 0;
         let mut output = None;
-        for chunk in prompt.chunks(self.stream.max_rows()) {
-            let step = self.stream.forward(chunk, target, false)?;
-            let rows = self.stream.export_hidden(0, chunk.len())?;
-            hidden.copy_from_at(first * row_bytes, &rows, 0, chunk.len() * row_bytes)?;
-            first += chunk.len();
+        for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
+            let step = self
+                .stream
+                .forward(&prompt[first..first + rows], target, false)?;
+            let offset = export_offset(first, row_bytes)?;
+            self.stream.export_hidden_into(0, rows, &hidden, offset)?;
             output = Some(step);
         }
         let output = output.context("chunked prefill requires a prompt")?;
@@ -237,6 +252,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             "draft prefill cursor differs from the prompt"
         );
         let draft_prefill_seconds = seconds_since(start);
+        // `base.hidden` stays owned by `base` until this function returns, so a whole-prompt
+        // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
+        // timed intervals. Do not drop it before the decode timer stops.
         let mut state = State {
             target: base.target,
             draft,
@@ -504,5 +522,57 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             rows,
             self.stream.hidden_width(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{export_offset, prefill_chunks};
+
+    const MAX_ROWS: usize = 2_048;
+    const ROW_BYTES: usize = 5_120 * 2;
+
+    /// Each chunk's in-place export starts where the previous one ended and the
+    /// last ends at the whole-prompt extent.
+    fn assert_exports_tile(rows: usize, expected: &[(usize, usize)]) {
+        let chunks: Vec<_> = prefill_chunks(rows, MAX_ROWS).collect();
+        assert_eq!(chunks.first(), expected.first(), "{rows}");
+        assert_eq!(chunks.last(), expected.last(), "{rows}");
+        let mut next = 0;
+        for &(first, count) in &chunks {
+            assert!((1..=MAX_ROWS).contains(&count), "{rows}");
+            assert_eq!(export_offset(first, ROW_BYTES).unwrap(), next, "{rows}");
+            next += count * ROW_BYTES;
+        }
+        assert_eq!(next, rows * ROW_BYTES, "{rows}");
+    }
+
+    #[test]
+    fn chunk_exports_tile_the_prompt_at_boundaries() {
+        assert_exports_tile(2_047, &[(0, 2_047)]);
+        assert_exports_tile(2_048, &[(0, 2_048)]);
+        assert_exports_tile(2_049, &[(0, 2_048), (2_048, 1)]);
+        assert_exports_tile(32_767, &[(0, 2_048), (30_720, 2_047)]);
+        assert_eq!(prefill_chunks(2_049, MAX_ROWS).count(), 2);
+        assert_eq!(prefill_chunks(32_767, MAX_ROWS).count(), 16);
+        assert_eq!(prefill_chunks(32_768, MAX_ROWS).count(), 16);
+    }
+
+    #[test]
+    fn chunks_match_slice_chunks() {
+        for rows in [1, 5, 2_047, 2_048, 2_049, 4_096, 32_767] {
+            let prompt: Vec<u32> = (0_u32..).take(rows).collect();
+            let sliced: Vec<_> = prompt.chunks(MAX_ROWS).collect();
+            let ranged: Vec<_> = prefill_chunks(rows, MAX_ROWS)
+                .map(|(first, count)| &prompt[first..first + count])
+                .collect();
+            assert_eq!(sliced, ranged, "{rows}");
+        }
+    }
+
+    #[test]
+    fn export_offset_rejects_overflow() {
+        assert_eq!(export_offset(2_048, ROW_BYTES).unwrap(), 2_048 * ROW_BYTES);
+        assert!(export_offset(usize::MAX, ROW_BYTES).is_err());
     }
 }
