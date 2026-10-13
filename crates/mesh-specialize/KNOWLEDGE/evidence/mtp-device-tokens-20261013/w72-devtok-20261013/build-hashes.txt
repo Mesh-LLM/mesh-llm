@@ -1,0 +1,2 @@
+58b3a876e9929a21b63b35ef2b132049def24ba3a62dc8e04ae4ee3cd2afd914  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/w72-devtok-build-20261013/bin/xtask
+d3e58508a4139a25beacd2ee73fb367c6cc2d8ddd7647ae0ecd3820ee0bb9e1d  /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003/target/specialize/probes.ptx

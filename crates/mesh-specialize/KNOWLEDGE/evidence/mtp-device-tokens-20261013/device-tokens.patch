@@ -1,0 +1,1150 @@
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs b/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
+index 1f4991673..2105e5619 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
+@@ -12,7 +12,7 @@ use super::{
+     resident_weights::ResidentWeights,
+ };
+ use anyhow::{Context as _, Result, ensure};
+-use std::ffi::c_void;
++use std::{cell::Cell, ffi::c_void};
+ 
+ pub(super) use binding::bind_table;
+ 
+@@ -26,6 +26,21 @@ pub(super) struct Embedding<'w, 'ctx> {
+     epsilon: f32,
+     /// Persistent identity row map (native MTP only); replaces per-call gather ids.
+     identity: Option<u64>,
++    /// One-row token id already on the device (native MTP device token chain);
++    /// while set, `run` embeds it instead of uploading its host token.
++    device_ids: Cell<Option<u64>>,
++}
++
++/// One `u32` entry of a device id table, chosen by a device index, copied into
++/// `output` (see `Embedding::enqueue_lookup`). `normalized` (two BF16 values) and
++/// `unrounded` (two `f32` values) are scratch lanes the kernel also writes.
++pub(super) struct IdLookup {
++    pub(super) table: u64,
++    pub(super) rows: usize,
++    pub(super) index: u64,
++    pub(super) output: u64,
++    pub(super) normalized: u64,
++    pub(super) unrounded: u64,
+ }
+ 
+ pub(super) struct NativeMtpEmbeddingConfig<'view> {
+@@ -55,6 +70,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+             width,
+             epsilon,
+             identity: None,
++            device_ids: Cell::new(None),
+         })
+     }
+ 
+@@ -84,6 +100,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+             width,
+             epsilon: config.epsilon,
+             identity,
++            device_ids: Cell::new(None),
+         })
+     }
+ 
+@@ -102,16 +119,26 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+             module.belongs_to(context),
+             "resident embedding module belongs to another context"
+         );
+-        validate_tokens(self.vocabulary, tokens)?;
+         let (_count, bf16_bytes, fp32_bytes, id_bytes) = output_extents(tokens.len(), self.width)?;
+-        let ids_host = token_bytes(tokens, id_bytes)?;
+-        let ids = Buffer::new(context, id_bytes)?;
+-        ids.upload(&ids_host)?;
++        let ids = match self.device_ids.get() {
++            // The chain's id comes from the validated proposal map; the host checks
++            // it against the vocabulary after the round's batched readback.
++            Some(pointer) => {
++                ensure!(tokens.len() == 1, "device token ids embed one row");
++                DeviceIds::Borrowed(pointer)
++            }
++            None => {
++                validate_tokens(self.vocabulary, tokens)?;
++                let ids = Buffer::new(context, id_bytes)?;
++                ids.upload(&token_bytes(tokens, id_bytes)?)?;
++                DeviceIds::Owned(ids)
++            }
++        };
+         let residual = Buffer::new(context, bf16_bytes)?;
+         let normalized = Buffer::new(context, bf16_bytes)?;
+         let unrounded = Buffer::new(context, fp32_bytes)?;
+ 
+-        let gathered = self.gather(context, module, &ids, tokens.len(), bf16_bytes)?;
++        let gathered = self.gather(context, module, ids.pointer(), tokens.len(), bf16_bytes)?;
+         let (table, row_ids) = gathered
+             .as_ref()
+             .map_or((self.table, ids.pointer()), |(table, ids)| {
+@@ -133,9 +160,11 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+             .collect();
+         args.push((&mut width as *mut u32).cast());
+         args.push((&mut epsilon as *mut f32).cast());
+-        // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI. Tokens
+-        // are in range, all allocations have exact extents, and resident weights,
+-        // module, and temporaries belong to this context and live through sync.
++        // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI. Host
++        // tokens are checked here; a device id is a validated proposal-map entry
++        // (see `IdLookup`). All allocations have exact extents, and resident
++        // weights, module, and temporaries belong to this context and live through
++        // sync (or stay parked in the pool, reused in legacy-stream order).
+         unsafe {
+             module.function("embedding_norm_bf16")?.launch(
+                 [u32::try_from(tokens.len())?, 1, 1],
+@@ -157,29 +186,90 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+         self.owner.belongs_to(context) && self.norm.belongs_to(context)
+     }
+ 
++    /// Route the next `run` calls to a one-row device token id (`None` restores
++    /// host tokens). The caller clears it when its forward returns.
++    pub(super) fn set_device_ids(&self, pointer: Option<u64>) {
++        self.device_ids.set(pointer);
++    }
++
++    /// Copy `table[index[0]]` (a `u32`) into `output` on the stream, with no host
++    /// round trip. `embedding_norm_bf16` over two-BF16 rows does this exactly: its
++    /// contract copies the gathered source bits to `residual` unchanged, so the
++    /// `u32` entry arrives bit-identical; the normalized lanes are scratch.
++    pub(super) fn enqueue_lookup(
++        &self,
++        context: &Context,
++        module: &Module<'_>,
++        lookup: &IdLookup,
++    ) -> Result<()> {
++        ensure!(
++            self.belongs_to(context) && module.belongs_to(context),
++            "id lookup belongs to another context"
++        );
++        ensure!(
++            lookup.rows > 0 && self.width >= 2,
++            "id lookup table extent is invalid"
++        );
++        let mut pointers = [
++            lookup.table,
++            lookup.index,
++            self.norm.weight_pointer(),
++            lookup.output,
++            lookup.normalized,
++            lookup.unrounded,
++        ];
++        let mut width = 2_u32;
++        let mut epsilon = self.epsilon;
++        let mut args: Vec<*mut c_void> = pointers
++            .iter_mut()
++            .map(|pointer| (pointer as *mut u64).cast())
++            .collect();
++        args.push((&mut width as *mut u32).cast());
++        args.push((&mut epsilon as *mut f32).cast());
++        // SAFETY: Arguments follow embedding_norm_bf16's six-pointer ABI with one
++        // row of width 2: `table` holds `rows` u32 entries (two BF16 each), the
++        // norm weight has at least `width` values, and the caller's output lanes
++        // are disjoint, aligned and live until a later stream-ordered readback.
++        // `index[0]` is a greedy record row, below `rows` whenever any logit was
++        // finite; with every logit nonfinite it is u32::MAX, the read goes out of
++        // bounds, and the readback rejects the record (status 1) either way.
++        let launch = unsafe {
++            module
++                .function("embedding_norm_bf16")?
++                .launch([1, 1, 1], [256, 1, 1], 0, &mut args)
++        };
++        // Every operand is persistent or caller-owned, so success needs no drain.
++        launch.map_err(|error| {
++            let drain = context.synchronize();
++            error.context(format!(
++                "id lookup launch failed; synchronized drain: {drain:?}"
++            ))
++        })
++    }
++
+     /// Dequantize only requested rows, retaining temporaries through the norm launch.
+     fn gather<'a>(
+         &self,
+         context: &'a Context,
+         module: &Module<'_>,
+-        tokens: &Buffer<'_>,
++        tokens: u64,
+         rows: usize,
+         bytes: usize,
+-    ) -> Result<Option<(Buffer<'a>, GatherIds<'a>)>> {
++    ) -> Result<Option<(Buffer<'a>, DeviceIds<'a>)>> {
+         let Some(scale) = self.scale else {
+             return Ok(None);
+         };
+         let output = Buffer::new(context, bytes)?;
+         let ids = match self.identity {
+-            Some(pointer) => GatherIds::Identity(pointer),
++            Some(pointer) => DeviceIds::Borrowed(pointer),
+             None => {
+                 let ids = Buffer::new(context, rows * 4)?;
+                 let sequential: Vec<u32> = (0..u32::try_from(rows)?).collect();
+                 ids.upload(&token_bytes(&sequential, rows * 4)?)?;
+-                GatherIds::Owned(ids)
++                DeviceIds::Owned(ids)
+             }
+         };
+-        let mut pointers = [self.table, scale, tokens.pointer(), output.pointer()];
++        let mut pointers = [self.table, scale, tokens, output.pointer()];
+         let mut width = u32::try_from(self.width)?;
+         let mut args: Vec<*mut c_void> = pointers
+             .iter_mut()
+@@ -187,7 +277,8 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+             .collect();
+         args.push((&mut width as *mut u32).cast());
+         // SAFETY: Constructor verified the encoded table/scale extents; run checked
+-        // token IDs and contexts. Output is rows*width BF16, not a vocabulary table.
++        // host token IDs and contexts, and device ids are validated proposal-map
++        // entries. Output is rows*width BF16, not a vocabulary table.
+         unsafe {
+             module.function("fp8_embedding_gather")?.launch(
+                 [u32::try_from(rows)?, 1, 1],
+@@ -201,16 +292,17 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+     }
+ }
+ 
+-/// Sequential row ids for the gathered table: persistent identity or a per-call upload.
+-enum GatherIds<'a> {
+-    Identity(u64),
++/// Device row ids: borrowed (persistent identity, or a device token chain slot)
++/// or a per-call upload kept live through the launch.
++enum DeviceIds<'a> {
++    Borrowed(u64),
+     Owned(Buffer<'a>),
+ }
+ 
+-impl GatherIds<'_> {
++impl DeviceIds<'_> {
+     fn pointer(&self) -> u64 {
+         match self {
+-            Self::Identity(pointer) => *pointer,
++            Self::Borrowed(pointer) => *pointer,
+             Self::Owned(ids) => ids.pointer(),
+         }
+     }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_greedy.rs b/crates/mesh-specialize/src/kernels/cuda/resident_greedy.rs
+index 746e7a06e..0c60fee6c 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_greedy.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_greedy.rs
+@@ -46,6 +46,39 @@ impl<'ctx> Selector<'ctx> {
+     }
+     /// Diagnostic status readback; invalid values never become selected tokens.
+     pub(super) fn inspect(&mut self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<[u32; 4]> {
++        self.validate(module, logits)?;
++        let vocabulary = u32::try_from(self.vocabulary)?;
++        let step = self.workspace.begin_step()?;
++        let partials = step.region("partials")?.pointer();
++        let result = step.region("result")?.pointer();
++        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
++        step.complete()?;
++        let bytes = self.workspace.read_region("result")?;
++        let words = std::array::from_fn(|i| {
++            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))
++        });
++        check_record(words, vocabulary)
++    }
++
++    /// Enqueue the selection into `result`, four caller-owned device `u32` words that
++    /// must stay live until the caller's later stream-ordered readback, which checks
++    /// the record with `selected_row`. No readback happens here, and with the context
++    /// pool on the lease closes without a drain (later launches share the stream).
++    pub(super) fn enqueue(
++        &mut self,
++        module: &Module<'_>,
++        logits: &Buffer<'_>,
++        result: u64,
++    ) -> Result<()> {
++        self.validate(module, logits)?;
++        let vocabulary = u32::try_from(self.vocabulary)?;
++        let step = self.workspace.begin_step()?;
++        let partials = step.region("partials")?.pointer();
++        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
++        step.complete_unless_pooled()
++    }
++
++    fn validate(&self, module: &Module<'_>, logits: &Buffer<'_>) -> Result<()> {
+         ensure!(
+             module.belongs_to(self.context) && logits.belongs_to(self.context),
+             "greedy context mismatch"
+@@ -54,59 +87,76 @@ impl<'ctx> Selector<'ctx> {
+             logits.len() == self.vocabulary * 2,
+             "greedy logit extent mismatch"
+         );
+-        let step = self.workspace.begin_step()?;
+-        let mut source = logits.pointer();
+-        let mut partials = step.region("partials")?.pointer();
+-        let mut result = step.region("result")?.pointer();
+-        let mut vocabulary = self.vocabulary as u32;
+-        let mut tiles = vocabulary.div_ceil(1024);
+-        let mut tile_args = [
+-            (&mut source as *mut u64).cast::<c_void>(),
+-            (&mut partials as *mut u64).cast(),
+-            (&mut vocabulary as *mut u32).cast(),
+-        ];
+-        // SAFETY: Validated contiguous BF16 input and planned tile records remain
+-        // live until lease completion. Both kernels use the same ordered stream.
+-        unsafe {
+-            module.function("greedy_bf16_tiles")?.launch(
+-                [tiles, 1, 1],
+-                [128, 1, 1],
+-                0,
+-                &mut tile_args,
+-            )?;
+-        }
+-        let mut finish_args = [
+-            (&mut partials as *mut u64).cast::<c_void>(),
+-            (&mut result as *mut u64).cast(),
+-            (&mut tiles as *mut u32).cast(),
+-        ];
+-        // SAFETY: Every tile record is initialized by the preceding launch, and
+-        // the result region has four writable u32 words. Error drop drains work.
+-        unsafe {
+-            module.function("greedy_bf16_finish")?.launch(
+-                [1, 1, 1],
+-                [128, 1, 1],
+-                0,
+-                &mut finish_args,
+-            )?;
+-        }
+-        step.complete()?;
+-        let bytes = self.workspace.read_region("result")?;
+-        let words = std::array::from_fn(|i| {
+-            u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four-byte word"))
+-        });
+-        ensure!(words[1] <= 1, "invalid GPU greedy status");
+-        if words[1] == 0 {
+-            ensure!(
+-                words[0] < vocabulary
+-                    && words[2] == u32::MAX
+-                    && words[3] <= u16::MAX as u32
+-                    && words[3] & 0x7f80 != 0x7f80,
+-                "invalid finite GPU selection"
+-            );
+-        } else {
+-            ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
+-        }
+-        Ok(words)
++        Ok(())
++    }
++}
++
++/// Launch the tile and finish kernels on the legacy stream. The caller holds the
++/// workspace lease that owns `partials` until both kernels have run.
++fn launch_selection(
++    module: &Module<'_>,
++    mut source: u64,
++    mut partials: u64,
++    mut result: u64,
++    mut vocabulary: u32,
++) -> Result<()> {
++    let mut tiles = vocabulary.div_ceil(1024);
++    let mut tile_args = [
++        (&mut source as *mut u64).cast::<c_void>(),
++        (&mut partials as *mut u64).cast(),
++        (&mut vocabulary as *mut u32).cast(),
++    ];
++    // SAFETY: Validated contiguous BF16 input and planned tile records remain
++    // live until lease completion. Both kernels use the same ordered stream; a
++    // lease closed without a drain (pool on) leaves freed inputs parked in the
++    // pool, whose reuse is ordered after these kernels on that stream.
++    unsafe {
++        module.function("greedy_bf16_tiles")?.launch(
++            [tiles, 1, 1],
++            [128, 1, 1],
++            0,
++            &mut tile_args,
++        )?;
++    }
++    let mut finish_args = [
++        (&mut partials as *mut u64).cast::<c_void>(),
++        (&mut result as *mut u64).cast(),
++        (&mut tiles as *mut u32).cast(),
++    ];
++    // SAFETY: Every tile record is initialized by the preceding launch, and
++    // `result` (the workspace region, or a caller slot kept live through its
++    // readback) has four writable u32 words. Error drop drains work.
++    unsafe {
++        module.function("greedy_bf16_finish")?.launch(
++            [1, 1, 1],
++            [128, 1, 1],
++            0,
++            &mut finish_args,
++        )?;
+     }
++    Ok(())
++}
++
++/// The status checks every readback applies before a record is used.
++fn check_record(words: [u32; 4], vocabulary: u32) -> Result<[u32; 4]> {
++    ensure!(words[1] <= 1, "invalid GPU greedy status");
++    if words[1] == 0 {
++        ensure!(
++            words[0] < vocabulary
++                && words[2] == u32::MAX
++                && words[3] <= u16::MAX as u32
++                && words[3] & 0x7f80 != 0x7f80,
++            "invalid finite GPU selection"
++        );
++    } else {
++        ensure!(words[2] < vocabulary, "invalid nonfinite GPU position");
++    }
++    Ok(words)
++}
++
++/// The selected row of a record read back after `enqueue`, with `select`'s checks.
++pub(super) fn selected_row(words: [u32; 4], vocabulary: u32) -> Result<u32> {
++    let words = check_record(words, vocabulary)?;
++    ensure!(words[1] == 0, "nonfinite logit at {}", words[2]);
++    Ok(words[0])
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+index 28babeec1..7acb134ee 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+@@ -2,11 +2,13 @@ mod activation;
+ mod attention;
+ mod attention_ops;
+ mod checks;
++mod device_tokens;
+ mod execution;
+ mod selection;
+ #[path = "../../../reference/native_mtp_stem.rs"]
+ pub(super) mod stem_reference;
+ mod teacher_rows;
++pub(super) use device_tokens::{ChainStep, TokenChain};
+ pub(super) use execution::StemCase;
+ #[cfg(test)]
+ mod tests;
+@@ -23,7 +25,10 @@ use super::{
+ };
+ use crate::{engine::layout::Layout, engine::rope::TextRope, kernels::DecoderConfig};
+ use anyhow::{Result, bail, ensure};
+-use std::{cell::RefCell, sync::OnceLock};
++use std::{
++    cell::{Cell, RefCell},
++    sync::OnceLock,
++};
+ 
+ pub(super) type Session<'ctx> = resident_mtp::Session<'ctx>;
+ 
+@@ -82,6 +87,38 @@ pub(super) struct Model<'w, 'ctx> {
+     layout: Layout,
+     capacity: usize,
+     selector: Option<RefCell<Selector<'ctx>>>,
++    /// Proposal-row to target-id map on the device (device token chain only).
++    device_map: Option<Buffer<'ctx>>,
++    /// Slot the current `forward_chained` step writes; `None` outside one.
++    chain: Cell<Option<device_tokens::ChainSlot>>,
++}
++
++/// Valid host token that `forward_chained` passes for row-count and range checks
++/// while the embedding reads the real id from the previous slot.
++const CHAINED_PLACEHOLDER: u32 = 0;
++
++/// Routes one forward to a chain slot and clears the routes however it returns.
++struct ChainRoutes<'m, 'w, 'ctx> {
++    model: &'m Model<'w, 'ctx>,
++}
++
++impl<'m, 'w, 'ctx> ChainRoutes<'m, 'w, 'ctx> {
++    fn set(
++        model: &'m Model<'w, 'ctx>,
++        slot: device_tokens::ChainSlot,
++        device_ids: Option<u64>,
++    ) -> Self {
++        model.chain.set(Some(slot));
++        model.embedding.set_device_ids(device_ids);
++        Self { model }
++    }
++}
++
++impl Drop for ChainRoutes<'_, '_, '_> {
++    fn drop(&mut self) {
++        self.model.chain.set(None);
++        self.model.embedding.set_device_ids(None);
++    }
+ }
+ 
+ /// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
+@@ -178,6 +215,13 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+         let selector = device_selection()?
+             .then(|| Selector::new(native.context(), PROPOSAL_ROWS).map(RefCell::new))
+             .transpose()?;
++        let device_map = device_tokens::enabled()?
++            .then(|| {
++                device_tokens::upload_map(native.context(), |row| {
++                    views.proposal_tokens.target_id(row).map(|id| id.value())
++                })
++            })
++            .transpose()?;
+         Ok(Self {
+             target_owner,
+             native,
+@@ -194,6 +238,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+             layout: resident_mtp::mtp_state_layout(config)?,
+             capacity: config.capacity,
+             selector,
++            device_map,
++            chain: Cell::new(None),
+         })
+     }
+ 
+@@ -245,6 +291,64 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+         execution::forward_rows(self, ctx, module, tokens, normalized_target_hidden, session)
+     }
+ 
++    /// A per-round device token chain for `steps` M=1 draft steps, or `None` with
++    /// `MESH_SPECIALIZE_MTP_DEVICE_TOKENS` off.
++    pub(super) fn token_chain<'a>(
++        &self,
++        ctx: &'a Context,
++        steps: usize,
++    ) -> Result<Option<TokenChain<'a>>> {
++        if !device_tokens::enabled()? {
++            return Ok(None);
++        }
++        ensure!(
++            self.selector.is_some() && self.device_map.is_some(),
++            "MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on requires device proposal selection"
++        );
++        TokenChain::new(ctx, steps).map(Some)
++    }
++
++    /// One M=1 draft step of a device token chain: the same forward as `forward`,
++    /// but step 0 embeds `first_token` (the round's cached proposal) and step `k`
++    /// embeds the id step `k - 1` left in its slot. The step's proposal stays in
++    /// slot `step` until `read_chain`; returns the hidden row and the new `past`.
++    pub(super) fn forward_chained<'a>(
++        &self,
++        ctx: &'a Context,
++        module: &Module<'_>,
++        normalized_target_hidden: &Buffer<'_>,
++        session: &mut resident_mtp::Session<'_>,
++        step: ChainStep<'_, '_>,
++    ) -> Result<(Buffer<'a>, usize)> {
++        let ChainStep {
++            chain,
++            step,
++            first_token,
++        } = step;
++        ensure!(
++            chain.belongs_to(ctx) && self.selector.is_some() && self.device_map.is_some(),
++            "device token chain belongs to another context or lacks device selection"
++        );
++        let slot = chain.slot(step)?;
++        let (token, device_ids) = match device_tokens::input_slot(step) {
++            None => (first_token, None),
++            Some(previous) => (CHAINED_PLACEHOLDER, Some(chain.slot(previous)?.id)),
++        };
++        let _routes = ChainRoutes::set(self, slot, device_ids);
++        let output = self.forward(ctx, module, &[token], normalized_target_hidden, session)?;
++        Ok((output.hidden, output.past))
++    }
++
++    /// The proposals of the first `steps` chain slots from one batched download,
++    /// checked against the host proposal map and the vocabulary.
++    pub(super) fn read_chain(&self, chain: &TokenChain<'_>, steps: usize) -> Result<Vec<u32>> {
++        let bytes = chain.read(steps)?;
++        let map = &self.native.views().proposal_tokens;
++        device_tokens::decode_proposals(&bytes, steps, |row| {
++            map.target_id(row).map(|id| id.value())
++        })
++    }
++
+     /// Prefill rows whose proposal is discarded: same draft state as `forward`
+     /// (1 or 5 rows use the same row kernels), without the proposal head.
+     pub(super) fn forward_hidden<'a>(
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/proposal.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/proposal.rs
+index d3d86daee..2e3486b37 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/proposal.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/proposal.rs
+@@ -1,7 +1,8 @@
+-use super::super::{BF16_BYTES, HIDDEN, Model, PROPOSAL_ROWS};
++use super::super::{BF16_BYTES, HIDDEN, Model, PROPOSAL_ROWS, device_tokens::ChainSlot};
+ use crate::kernels::cuda::{
+     driver::{Buffer, Context, Module},
+     native_mtp_q4_operator::resident::launch::{self as q4_launch, DeviceInput as Q4DeviceInput},
++    resident_embedding::IdLookup,
+ };
+ use anyhow::{Context as _, Result, ensure};
+ 
+@@ -21,6 +22,12 @@ pub(super) fn run<'a>(
+         view: &model.native.views().proposal_head,
+         input: &proposal_input,
+     })?;
++    if let Some(slot) = model.chain.get() {
++        enqueue_chained(model, context, module, &logits, slot)?;
++        // The proposal stays on the device; `Model::read_chain` decodes it. The
++        // placeholder row and token never leave `Model::forward_chained`.
++        return Ok((hidden, Vec::new(), 0, 0));
++    }
+     let (logits_words, proposal_row) = match &model.selector {
+         Some(selector) => {
+             let selection = selector.borrow_mut().select(module, &logits)?;
+@@ -41,6 +48,38 @@ pub(super) fn run<'a>(
+     Ok((hidden, logits_words, proposal_row, target.value()))
+ }
+ 
++/// Device token chain step: the greedy record goes to `slot.record` and its
++/// target id to `slot.id`, with no drain or readback (the context pool on).
++fn enqueue_chained(
++    model: &Model<'_, '_>,
++    context: &Context,
++    module: &Module<'_>,
++    logits: &Buffer<'_>,
++    slot: ChainSlot,
++) -> Result<()> {
++    let selector = model
++        .selector
++        .as_ref()
++        .context("device token chain requires device proposal selection")?;
++    let map = model
++        .device_map
++        .as_ref()
++        .context("device token chain requires the device proposal map")?;
++    selector.borrow_mut().enqueue(module, logits, slot.record)?;
++    model.embedding.enqueue_lookup(
++        context,
++        module,
++        &IdLookup {
++            table: map.pointer(),
++            rows: PROPOSAL_ROWS,
++            index: slot.record,
++            output: slot.id,
++            normalized: slot.normalized,
++            unrounded: slot.unrounded,
++        },
++    )
++}
++
+ fn last_row<'a>(
+     context: &'a Context,
+     input: &Buffer<'_>,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_speculation/draft_adapter.rs b/crates/mesh-specialize/src/kernels/cuda/resident_speculation/draft_adapter.rs
+index 6791f5134..4df875693 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_speculation/draft_adapter.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_speculation/draft_adapter.rs
+@@ -1,9 +1,10 @@
+ use super::{MAX_PROMPT_ROWS, copy_hidden_rows, hidden_bytes, validate_hidden_extent};
+ use crate::kernels::cuda::{
+     driver::{Buffer, Context, Module},
+-    resident_mtp, resident_native_mtp_forward,
++    resident_mtp,
++    resident_native_mtp_forward::{self, ChainStep, TokenChain},
+ };
+-use anyhow::{Context as _, Result, ensure};
++use anyhow::{Context as _, Result, bail, ensure};
+ 
+ pub(in crate::kernels::cuda) enum Draft<'m, 'w, 'ctx> {
+     Legacy(&'m resident_mtp::Model<'w, 'ctx>),
+@@ -58,6 +59,47 @@ impl Draft<'_, '_, '_> {
+         model.forward_hidden_wide(context, module, tokens, &normalized, session)
+     }
+ 
++    /// A per-round device token chain for `steps` M=1 draft steps, or `None` when
++    /// there are no steps, the draft is legacy, or the switch is off.
++    pub(in crate::kernels::cuda) fn token_chain<'ctx>(
++        &self,
++        context: &'ctx Context,
++        steps: usize,
++    ) -> Result<Option<TokenChain<'ctx>>> {
++        match self {
++            Self::Native(model) if steps > 0 => model.token_chain(context, steps),
++            _ => Ok(None),
++        }
++    }
++
++    /// One M=1 step of a device token chain (native drafts only); the proposal
++    /// stays on the device until `read_chain`. Returns the hidden row and `past`.
++    pub(in crate::kernels::cuda) fn forward_chained<'ctx>(
++        &self,
++        context: &'ctx Context,
++        module: &Module<'_>,
++        hidden: &Buffer<'_>,
++        session: &mut resident_mtp::Session<'ctx>,
++        step: ChainStep<'_, '_>,
++    ) -> Result<(Buffer<'ctx>, usize)> {
++        let Self::Native(model) = self else {
++            bail!("device token chains require the native MTP draft");
++        };
++        model.forward_chained(context, module, hidden, session, step)
++    }
++
++    /// The chain's proposals from one batched download of `steps` slots.
++    pub(in crate::kernels::cuda) fn read_chain(
++        &self,
++        chain: &TokenChain<'_>,
++        steps: usize,
++    ) -> Result<Vec<u32>> {
++        let Self::Native(model) = self else {
++            bail!("device token chains require the native MTP draft");
++        };
++        model.read_chain(chain, steps)
++    }
++
+     pub(in crate::kernels::cuda) fn target_hidden<'ctx>(
+         &self,
+         context: &'ctx Context,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_workspace.rs b/crates/mesh-specialize/src/kernels/cuda/resident_workspace.rs
+index 40e67d017..da5c5a15d 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_workspace.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_workspace.rs
+@@ -192,6 +192,27 @@ impl<'workspace, 'ctx> WorkspaceStep<'workspace, 'ctx> {
+             }
+         }
+     }
++
++    /// Close a legacy-stream lease without a drain when the context pool is on.
++    /// Every later lease of this arena launches on the same legacy stream, so its
++    /// work runs after this step's; results left in caller memory are read later
++    /// by a stream-ordered download. Without the pool, and for explicit-stream
++    /// leases, this drains like `complete`.
++    pub(super) fn complete_unless_pooled(mut self) -> Result<()> {
++        if self.stream.is_some() {
++            return self.complete();
++        }
++        match self.owner.context.synchronize_unless_pooled() {
++            Ok(()) => {
++                self.closed = true;
++                Ok(())
++            }
++            Err(error) => {
++                self.owner.poisoned = true;
++                Err(error.context("completing CUDA workspace step"))
++            }
++        }
++    }
+ }
+ 
+ impl Drop for WorkspaceStep<'_, '_> {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+index bb4811833..eaaaacd5c 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+@@ -13,6 +13,11 @@
+ //! the teacher reads the accepted prefix from the persistent verify export
+ //! instead of allocating and synchronously copying it. Target selections come
+ //! from the device greedy records; no target logits are downloaded.
++//!
++//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` (native draft) chains the M=1 draft
++//! steps through device slots: each step embeds the previous step's selected id
++//! with no per-step drain, readback or token upload, and the round reads every
++//! proposal in one download before verify. Proposals are identical to `off`.
+ 
+ mod draft_prefill;
+ 
+@@ -23,6 +28,7 @@ use crate::kernels::{
+         driver::{Buffer, Context, Module},
+         resident_model::Session,
+         resident_mtp,
++        resident_native_mtp_forward::{ChainStep, TokenChain},
+         resident_speculation::{self, Draft},
+         stream_forward::StreamForward,
+     },
+@@ -362,6 +368,15 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+     /// `count` proposals: the cached one, then recursive draft steps fed by the
+     /// draft's own output hidden. The draft cursor returns to the round base.
+     fn propose(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
++        let steps = count.saturating_sub(1);
++        match self.draft.token_chain(self.context, steps)? {
++            Some(chain) => self.propose_chained(state, &chain, steps),
++            None => self.propose_host(state, count),
++        }
++    }
++
++    /// Host chain: each step reads its proposal back before the next is embedded.
++    fn propose_host(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
+         let base = state.draft.cursor.past();
+         let mut proposals = Vec::with_capacity(count);
+         proposals.push(state.cache.token);
+@@ -383,6 +398,52 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+         Ok(proposals)
+     }
+ 
++    /// Device chain: step `k` embeds slot `k - 1` (step 0 the cached proposal), and
++    /// the `steps` drafted proposals come back in one download after the last step.
++    /// On error the context is drained before the chain's slots can be released.
++    fn propose_chained(
++        &self,
++        state: &mut State<'ctx>,
++        chain: &TokenChain<'ctx>,
++        steps: usize,
++    ) -> Result<Vec<u32>> {
++        let base = state.draft.cursor.past();
++        let first_token = state.cache.token;
++        let drafted = (|| -> Result<Vec<u32>> {
++            let mut previous: Option<Buffer<'ctx>> = None;
++            for step in 0..steps {
++                let hidden = previous.as_ref().unwrap_or(&state.cache.last_hidden);
++                let (output, _past) = self.draft.forward_chained(
++                    self.context,
++                    self.module,
++                    hidden,
++                    &mut state.draft,
++                    ChainStep {
++                        chain,
++                        step,
++                        first_token,
++                    },
++                )?;
++                previous = Some(output);
++            }
++            self.draft.read_chain(chain, steps)
++        })();
++        let drafted = match drafted {
++            Ok(drafted) => drafted,
++            Err(error) => {
++                let drain = self.context.synchronize();
++                return Err(error.context(format!(
++                    "device token chain failed; synchronized drain: {drain:?}"
++                )));
++            }
++        };
++        state.draft.cursor.rewind(base)?;
++        let mut proposals = Vec::with_capacity(steps + 1);
++        proposals.push(first_token);
++        proposals.extend(drafted);
++        Ok(proposals)
++    }
++
+     /// Advance the draft over the accepted rows using the target's raw final
+     /// residual of those rows from the last recorded verify forward (rows are
+     /// causal, and the fold writes neither `hidden` nor the export).
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs
+new file mode 100644
+index 000000000..b91b10035
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs
+@@ -0,0 +1,329 @@
++//! Device-resident draft token chain for the native MTP speculative round.
++//!
++//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` keeps the M=1 draft steps of one round
++//! on the device: step `k` writes its greedy record into slot `k` of a small
++//! per-round buffer, an id lookup turns the selected shortlist row into its target
++//! token id in the same slot, and step `k + 1` embeds that id straight from the
++//! slot. The round reads every slot in one download before verify. `off`
++//! (default) keeps the per-step selector drain, 16-byte readback and host token
++//! upload. The same kernels run on the same inputs either way, so proposals are
++//! identical; the host checks each record and its id after the batched download.
++
++use super::{PROPOSAL_ROWS, VOCABULARY};
++use crate::kernels::cuda::{
++    driver::{Buffer, Context},
++    resident_greedy,
++};
++use anyhow::{Context as _, Result, anyhow, bail, ensure};
++use std::sync::OnceLock;
++
++const ENV: &str = "MESH_SPECIALIZE_MTP_DEVICE_TOKENS";
++
++/// Draft steps one chain can hold (four slots cover MTP4's three steps and MTP5).
++pub(super) const MAX_STEPS: usize = 4;
++/// Bytes per slot: the 16-byte greedy record, the 4-byte target id written as two
++/// BF16 lanes of the lookup's `residual`, and the lookup's normalized (4 bytes) and
++/// unrounded (8 bytes) scratch lanes.
++const SLOT_BYTES: usize = 32;
++const RECORD_OFFSET: usize = 0;
++const RECORD_BYTES: usize = 16;
++const ID_OFFSET: usize = 16;
++const NORMALIZED_OFFSET: usize = 20;
++const UNROUNDED_OFFSET: usize = 24;
++
++fn parse(value: Option<&str>) -> Result<bool> {
++    match value {
++        Some("on") => Ok(true),
++        None | Some("off") => Ok(false),
++        Some(other) => bail!("{ENV} must be on or off (found {other:?})"),
++    }
++}
++
++/// Process-fixed device token chain switch.
++pub(super) fn enabled() -> Result<bool> {
++    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
++    let parsed = VALUE.get_or_init(|| match std::env::var(ENV) {
++        Ok(value) => parse(Some(&value)).map_err(|error| error.to_string()),
++        Err(std::env::VarError::NotPresent) => parse(None).map_err(|error| error.to_string()),
++        Err(error) => Err(format!("{ENV}: {error}")),
++    });
++    parsed.clone().map_err(|error| anyhow!(error))
++}
++
++/// The slot whose id step `step` embeds: `None` for the first step, which takes
++/// the round's cached proposal from the host.
++pub(super) fn input_slot(step: usize) -> Option<usize> {
++    step.checked_sub(1)
++}
++
++fn slot_offset(slot: usize) -> Result<usize> {
++    ensure!(slot < MAX_STEPS, "device token slot {slot} exceeds {MAX_STEPS}");
++    Ok(slot * SLOT_BYTES)
++}
++
++/// Bytes of the batched readback for `steps` draft steps.
++fn readback_bytes(steps: usize) -> Result<usize> {
++    ensure!(
++        (1..=MAX_STEPS).contains(&steps),
++        "device token chain takes 1..={MAX_STEPS} draft steps (found {steps})"
++    );
++    Ok(steps * SLOT_BYTES)
++}
++
++/// Device addresses of one slot's lanes.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) struct ChainSlot {
++    pub(super) record: u64,
++    pub(super) id: u64,
++    pub(super) normalized: u64,
++    pub(super) unrounded: u64,
++}
++
++fn slot_lanes(base: u64, slot: usize) -> Result<ChainSlot> {
++    let start = base
++        .checked_add(u64::try_from(slot_offset(slot)?)?)
++        .context("device token slot address overflows")?;
++    let lane = |offset: usize| -> Result<u64> {
++        start
++            .checked_add(u64::try_from(offset)?)
++            .context("device token lane address overflows")
++    };
++    Ok(ChainSlot {
++        record: lane(RECORD_OFFSET)?,
++        id: lane(ID_OFFSET)?,
++        normalized: lane(NORMALIZED_OFFSET)?,
++        unrounded: lane(UNROUNDED_OFFSET)?,
++    })
++}
++
++/// One round's slots. Every lane of a used slot is written by its step before it
++/// is read, so the buffer needs no initialization.
++pub(in crate::kernels::cuda) struct TokenChain<'ctx> {
++    buffer: Buffer<'ctx>,
++    steps: usize,
++}
++
++impl<'ctx> TokenChain<'ctx> {
++    pub(super) fn new(context: &'ctx Context, steps: usize) -> Result<Self> {
++        let buffer = Buffer::new(context, readback_bytes(steps)?)?;
++        Ok(Self { buffer, steps })
++    }
++
++    pub(super) fn belongs_to(&self, context: &Context) -> bool {
++        self.buffer.belongs_to(context)
++    }
++
++    pub(super) fn slot(&self, step: usize) -> Result<ChainSlot> {
++        ensure!(
++            step < self.steps,
++            "device token step {step} is outside a {}-step chain",
++            self.steps
++        );
++        slot_lanes(self.buffer.pointer(), step)
++    }
++
++    /// One synchronous download of the first `steps` slots. It is ordered after
++    /// every draft launch on the legacy stream, so it also completes the chain.
++    pub(super) fn read(&self, steps: usize) -> Result<Vec<u8>> {
++        ensure!(
++            steps <= self.steps,
++            "device token readback exceeds the chain"
++        );
++        let mut bytes = vec![0; readback_bytes(steps)?];
++        self.buffer.download(&mut bytes)?;
++        Ok(bytes)
++    }
++}
++
++/// One step of a round's chain.
++#[derive(Clone, Copy)]
++pub(in crate::kernels::cuda) struct ChainStep<'c, 'ctx> {
++    pub(in crate::kernels::cuda) chain: &'c TokenChain<'ctx>,
++    /// Zero-based draft step; it writes slot `step`.
++    pub(in crate::kernels::cuda) step: usize,
++    /// The round's cached proposal, which step 0 embeds from the host.
++    pub(in crate::kernels::cuda) first_token: u32,
++}
++
++/// Encode the proposal-row to target-id map as little-endian u32 words.
++pub(super) fn encode_map(target_id: impl Fn(usize) -> Option<u32>) -> Result<Vec<u8>> {
++    let vocabulary = u32::try_from(VOCABULARY)?;
++    let mut bytes = Vec::with_capacity(PROPOSAL_ROWS * 4);
++    for row in 0..PROPOSAL_ROWS {
++        let id = target_id(row).context("native proposal map row is missing")?;
++        ensure!(id < vocabulary, "native proposal target ID exceeds vocabulary");
++        bytes.extend_from_slice(&id.to_le_bytes());
++    }
++    Ok(bytes)
++}
++
++/// Upload the checked map once; the per-step lookup reads it on the device.
++pub(super) fn upload_map<'a>(
++    context: &'a Context,
++    target_id: impl Fn(usize) -> Option<u32>,
++) -> Result<Buffer<'a>> {
++    let bytes = encode_map(target_id)?;
++    let map = Buffer::new(context, bytes.len())?;
++    map.upload(&bytes)?;
++    Ok(map)
++}
++
++fn word(bytes: &[u8], offset: usize) -> Result<u32> {
++    let end = offset.checked_add(4).context("device token word offset overflows")?;
++    let chunk = bytes
++        .get(offset..end)
++        .context("device token readback is truncated")?;
++    Ok(u32::from_le_bytes(chunk.try_into()?))
++}
++
++/// Proposal ids from a batched readback of `steps` slots. Each record gets the
++/// checks the per-step readback applied (finite, in-range selection), and its id
++/// must equal the host map entry for the selected row and lie in the vocabulary.
++pub(super) fn decode_proposals(
++    bytes: &[u8],
++    steps: usize,
++    target_id: impl Fn(usize) -> Option<u32>,
++) -> Result<Vec<u32>> {
++    ensure!(
++        bytes.len() == readback_bytes(steps)?,
++        "device token readback extent mismatch"
++    );
++    let rows = u32::try_from(PROPOSAL_ROWS)?;
++    let vocabulary = u32::try_from(VOCABULARY)?;
++    (0..steps)
++        .map(|slot| {
++            let base = slot_offset(slot)?;
++            let mut record = [0_u32; RECORD_BYTES / 4];
++            for (index, value) in record.iter_mut().enumerate() {
++                *value = word(bytes, base + RECORD_OFFSET + index * 4)?;
++            }
++            let row = resident_greedy::selected_row(record, rows)
++                .with_context(|| format!("device token slot {slot}"))?;
++            let id = word(bytes, base + ID_OFFSET)?;
++            let expected = target_id(usize::try_from(row)?)
++                .context("native proposal row is missing from target token map")?;
++            ensure!(
++                id == expected,
++                "device token slot {slot} id {id} differs from map entry {expected}"
++            );
++            ensure!(
++                id < vocabulary,
++                "device token slot {slot} id {id} exceeds the vocabulary"
++            );
++            Ok(id)
++        })
++        .collect()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{
++        MAX_STEPS, SLOT_BYTES, decode_proposals, encode_map, input_slot, parse, readback_bytes,
++        slot_lanes,
++    };
++
++    fn map(row: usize) -> Option<u32> {
++        u32::try_from(row).ok().map(|row| row + 7)
++    }
++
++    fn slot(row: u32, bits: u32, id: u32) -> Vec<u8> {
++        let mut bytes = Vec::new();
++        for word in [row, 0, u32::MAX, bits, id, 0xdead_beef, 1, 2] {
++            bytes.extend_from_slice(&word.to_le_bytes());
++        }
++        assert_eq!(bytes.len(), SLOT_BYTES);
++        bytes
++    }
++
++    #[test]
++    fn device_tokens_default_to_off() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some("off")).unwrap());
++        assert!(parse(Some("on")).unwrap());
++    }
++
++    #[test]
++    fn device_tokens_reject_other_values() {
++        for junk in ["", "On", "true", "1", "on "] {
++            assert!(parse(Some(junk)).is_err(), "{junk:?} must be rejected");
++        }
++    }
++
++    #[test]
++    fn steps_chain_through_the_previous_slot() {
++        let inputs: Vec<Option<usize>> = (0..MAX_STEPS).map(input_slot).collect();
++        assert_eq!(inputs, [None, Some(0), Some(1), Some(2)]);
++    }
++
++    #[test]
++    fn slot_lanes_are_disjoint_and_aligned() {
++        let lanes = slot_lanes(0x1000, 2).unwrap();
++        assert_eq!(lanes.record, 0x1040);
++        assert_eq!(lanes.id, 0x1050);
++        assert_eq!(lanes.normalized, 0x1054);
++        assert_eq!(lanes.unrounded, 0x1058);
++        assert!(slot_lanes(0x1000, MAX_STEPS).is_err());
++        assert!(slot_lanes(u64::MAX - 8, 0).is_err());
++    }
++
++    #[test]
++    fn readback_covers_only_the_steps_run() {
++        assert_eq!(readback_bytes(1).unwrap(), 32);
++        assert_eq!(readback_bytes(3).unwrap(), 96);
++        assert!(readback_bytes(0).is_err());
++        assert!(readback_bytes(MAX_STEPS + 1).is_err());
++    }
++
++    #[test]
++    fn decodes_each_proposal_count() {
++        let rows = [5_u32, 131_071, 0, 42];
++        for steps in 1..=MAX_STEPS {
++            let bytes: Vec<u8> = rows[..steps]
++                .iter()
++                .flat_map(|&row| slot(row, 0x3f80, row + 7))
++                .collect();
++            let ids = decode_proposals(&bytes, steps, map).unwrap();
++            let expected: Vec<u32> = rows[..steps].iter().map(|row| row + 7).collect();
++            assert_eq!(ids, expected);
++        }
++    }
++
++    #[test]
++    fn rejects_ids_that_differ_from_the_map() {
++        let bytes = slot(5, 0x3f80, 99);
++        assert!(decode_proposals(&bytes, 1, map).is_err());
++    }
++
++    #[test]
++    fn rejects_ids_outside_the_vocabulary() {
++        let wide = |_row: usize| Some(248_320);
++        let bytes = slot(5, 0x3f80, 248_320);
++        assert!(decode_proposals(&bytes, 1, wide).is_err());
++        assert!(encode_map(wide).is_err());
++    }
++
++    #[test]
++    fn rejects_nonfinite_and_out_of_range_records() {
++        let mut nonfinite = slot(5, 0x3f80, 12);
++        nonfinite[4..8].copy_from_slice(&1_u32.to_le_bytes());
++        assert!(decode_proposals(&nonfinite, 1, map).is_err());
++        let outside = slot(131_072, 0x3f80, 7);
++        assert!(decode_proposals(&outside, 1, map).is_err());
++        let infinite = slot(5, 0x7f80, 12);
++        assert!(decode_proposals(&infinite, 1, map).is_err());
++    }
++
++    #[test]
++    fn rejects_truncated_or_oversized_readback() {
++        let bytes = slot(5, 0x3f80, 12);
++        assert!(decode_proposals(&bytes[..SLOT_BYTES - 1], 1, map).is_err());
++        assert!(decode_proposals(&bytes, 2, map).is_err());
++    }
++
++    #[test]
++    fn encodes_the_map_little_endian() {
++        let bytes = encode_map(map).unwrap();
++        assert_eq!(bytes.len(), 131_072 * 4);
++        assert_eq!(&bytes[4..8], &8_u32.to_le_bytes());
++    }
++}

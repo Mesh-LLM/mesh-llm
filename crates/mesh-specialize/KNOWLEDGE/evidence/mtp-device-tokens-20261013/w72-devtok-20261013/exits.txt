@@ -1,0 +1,12 @@
+def pg19-512 exit=0
+def wiki-2k exit=0
+def pg19-8k exit=0
+dt pg19-512 exit=0
+dt wiki-2k exit=0
+dt pg19-8k exit=0
+dt2 pg19-512 exit=0
+dt2 wiki-2k exit=0
+dt2 pg19-8k exit=0
+def2 pg19-512 exit=0
+def2 wiki-2k exit=0
+def2 pg19-8k exit=0
