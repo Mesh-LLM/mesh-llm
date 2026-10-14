@@ -1,0 +1,2 @@
+acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf  /home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/xtask
+f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330  /home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/probes.ptx

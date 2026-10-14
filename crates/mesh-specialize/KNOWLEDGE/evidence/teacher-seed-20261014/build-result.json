@@ -1,0 +1,115 @@
+{
+  "tree_id": "18d16bf43274918db01e1ae2004e3609c4b68bfe",
+  "archive_sha256": "e8fe350688296252d9dea3cdd9933352df09e1603a82e1d87eb75fbc5befe8a9",
+  "remote_build_root": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ",
+  "cargo_target_dir": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/target",
+  "xtask_path": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/target/release/xtask",
+  "xtask_sha256": "acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/target/specialize/probes.ptx",
+  "ptx_sha256": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+  "build_rc": 0,
+  "build_steps": {
+    "native-check": 0,
+    "tools-build": 0,
+    "ptx-build": 0
+  },
+  "tests": [
+    {
+      "command": [
+        "just",
+        "--working-directory",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+        "--justfile",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+        "with-lld",
+        "cargo",
+        "test",
+        "-p",
+        "mesh-specialize",
+        "--lib",
+        "resident_native_mtp_forward::device_tokens::mode::tests"
+      ],
+      "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/mode.log",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 1238
+    },
+    {
+      "command": [
+        "just",
+        "--working-directory",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+        "--justfile",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+        "with-lld",
+        "cargo",
+        "test",
+        "-p",
+        "mesh-specialize",
+        "--lib",
+        "resident_native_mtp_forward::device_tokens::completion::guard"
+      ],
+      "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/guard.log",
+      "exit_code": 0,
+      "passed": 11,
+      "failed": 0,
+      "ignored": 1,
+      "measured": 0,
+      "filtered_out": 1230
+    },
+    {
+      "command": [
+        "just",
+        "--working-directory",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+        "--justfile",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+        "with-lld",
+        "cargo",
+        "test",
+        "-p",
+        "mesh-specialize",
+        "--lib",
+        "resident_native_mtp_forward::device_tokens::progress::suffix_tests"
+      ],
+      "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/suffix.log",
+      "exit_code": 0,
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 1234
+    },
+    {
+      "command": [
+        "just",
+        "--working-directory",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+        "--justfile",
+        "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+        "with-lld",
+        "cargo",
+        "test",
+        "-p",
+        "mesh-specialize",
+        "--lib",
+        "only_device_seed_mode_reads_an_unused_terminal_teacher"
+      ],
+      "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/terminal-teacher.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 1241
+    }
+  ],
+  "health_http_status": 200,
+  "gpu_work_run": false,
+  "services_changed": false,
+  "ninfer_qwen38_system_unit_state": "inactive",
+  "ninfer_qwen38_user_unit_state": "active"
+}

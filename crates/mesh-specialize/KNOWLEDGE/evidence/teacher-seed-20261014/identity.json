@@ -1,0 +1,101 @@
+{
+  "cases": [
+    {
+      "case": "mtp1-bf16-in512",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp1-bf16-in2048",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp1-fp8-in512",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp1-fp8-in2048",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp4-bf16-in512",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp4-bf16-in2048",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp4-fp8-in512",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp4-fp8-in2048",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS"
+}

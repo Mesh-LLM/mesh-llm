@@ -1,0 +1,7 @@
+Running as unit: teacher-a-racecheck_graph-3499329.scope; invocation ID: 3369d579c5e34f36b5b3d795f47b7e17
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/qualification-a/raw/racecheck_graph.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

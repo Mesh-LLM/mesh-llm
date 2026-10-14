@@ -1,0 +1,94 @@
+[
+  {
+    "command": [
+      "just",
+      "--working-directory",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+      "--justfile",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+      "with-lld",
+      "cargo",
+      "test",
+      "-p",
+      "mesh-specialize",
+      "--lib",
+      "resident_native_mtp_forward::device_tokens::mode::tests"
+    ],
+    "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/mode.log",
+    "exit_code": 0,
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 1238
+  },
+  {
+    "command": [
+      "just",
+      "--working-directory",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+      "--justfile",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+      "with-lld",
+      "cargo",
+      "test",
+      "-p",
+      "mesh-specialize",
+      "--lib",
+      "resident_native_mtp_forward::device_tokens::completion::guard"
+    ],
+    "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/guard.log",
+    "exit_code": 0,
+    "passed": 11,
+    "failed": 0,
+    "ignored": 1,
+    "measured": 0,
+    "filtered_out": 1230
+  },
+  {
+    "command": [
+      "just",
+      "--working-directory",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+      "--justfile",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+      "with-lld",
+      "cargo",
+      "test",
+      "-p",
+      "mesh-specialize",
+      "--lib",
+      "resident_native_mtp_forward::device_tokens::progress::suffix_tests"
+    ],
+    "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/suffix.log",
+    "exit_code": 0,
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 1234
+  },
+  {
+    "command": [
+      "just",
+      "--working-directory",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src",
+      "--justfile",
+      "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/src/Justfile",
+      "with-lld",
+      "cargo",
+      "test",
+      "-p",
+      "mesh-specialize",
+      "--lib",
+      "only_device_seed_mode_reads_an_unused_terminal_teacher"
+    ],
+    "log": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/tests/terminal-teacher.log",
+    "exit_code": 0,
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 1241
+  }
+]

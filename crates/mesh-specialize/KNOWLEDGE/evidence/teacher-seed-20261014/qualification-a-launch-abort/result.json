@@ -1,0 +1,9 @@
+{
+  "identity": "UNQUALIFIED",
+  "synccheck_graph": "UNQUALIFIED",
+  "synccheck_eager": "UNQUALIFIED",
+  "racecheck_graph": "UNQUALIFIED",
+  "racecheck_eager": "UNQUALIFIED",
+  "timing_gate": "UNQUALIFIED",
+  "promotion": false
+}

@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+  "filter": "regex=native_mtp|proposal|accept|verify",
+  "oom": false,
+  "bench_valid": true,
+  "scope": "teacher-a-racecheck_graph-3499329.scope",
+  "memory": {
+    "memory.peak": "21384953856",
+    "memory.swap.peak": "0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": []
+}

@@ -130,11 +130,13 @@ Paths starting with `tools/` are workspace-relative.
     Use `reference/attention_v2.rs`, long-past causal/tail/neutral-slot checks and fixed40960.
     Gate graph/eager safety and long quality; MTP target single rows are regression consumers.
 
-14. Teacher proposal device slot0. DIRTY implementation, qualification OPEN, files reserved.
-    `resident_native_mtp_forward/device_tokens.rs`, `resident_speculation/draft_adapter.rs`,
-    and `stream_forward/speculation/decode.rs` tie new seed behavior to default-on recursive chain.
-    Parent first adds independent default-off seed gate; nine short ID pairs, six variants,
-    two unfiltered memchecks and native1043+42+129 tests passed; four sync/race cases remain.
+14. Teacher proposal device slot0. Qualified on Carrack 2026-10-14; not promoted,
+    `MESH_SPECIALIZE_MTP_TEACHER_SEED` stays default-off. Eight identity cells passed
+    (256 IDs each); graph/eager synccheck and filtered racecheck passed (0 errors/hazards).
+    Seven AB/BA pairs had parity in all four timing cells; no material gain claimed.
+    Default-path fail-stop completion repair accepted; five fatal child-process tests passed.
+    All four sanitizer modes are done. See `findings/teacher-seed-selector-first-batch.md`
+    and `evidence/teacher-seed-20261014/README.md` for scope and receipts.
 
 15. Persistent draft-side graph including teacher/accept/autoregressive chain. OPEN new graph.
     Existing `stream_forward/{decode_graph,verify_graph}.rs` capture target decode/verify only.

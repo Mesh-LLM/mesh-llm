@@ -1,0 +1,7 @@
+Running as unit: teacher-a-synccheck_eager-3499329.scope; invocation ID: 5250b58a0aa24163b3da7cf421d9c64c
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/qualification-a/raw/synccheck_eager.json"
+}
+========= ERROR SUMMARY: 0 errors
