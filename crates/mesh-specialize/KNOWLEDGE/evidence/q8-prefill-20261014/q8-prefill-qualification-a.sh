@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 - "$@" <<'PY'
+import hashlib, importlib.util, json, os, re, shutil, signal, subprocess, sys, time, traceback
+from pathlib import Path
+from types import SimpleNamespace
+os.environ['PATH']='/usr/local/cuda/bin:/opt/cuda/bin:'+os.environ.get('PATH','/usr/bin:/bin')
+T=Path('/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ')
+R=Path('/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL')
+A=Path('/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO')
+O=T/'q8-prefill-a'
+EXPECTED=['acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf','f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330']
+MODEL=Path('/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer')
+FILTER='regex=native_mtp'
+UNITS=['ninfer-qwen38.service','battlecity-comfy.service']
+def load(p): return json.loads(Path(p).read_text())
+def write(p,q): Path(p).write_text(json.dumps(q,indent=2,allow_nan=False)+'\n')
+def sha(p):
+ h=hashlib.sha256()
+ with Path(p).open('rb') as f:
+  for b in iter(lambda:f.read(1048576),b''): h.update(b)
+ return h.hexdigest()
+def call(args): return subprocess.run(args,capture_output=True,text=True)
+def module(name,p):
+ spec=importlib.util.spec_from_file_location(name,p); m=importlib.util.module_from_spec(spec);sys.modules[name]=m;spec.loader.exec_module(m);return m
+def extract(stats,dest,raw,receipt,side,cfg,n,rep,order,pos,ptx_hash,capacity):
+ args=SimpleNamespace(cell=f'{cfg},in={n}',input_tokens=n,rep=rep,kv='bf16',mode=cfg.split('-')[0],order=order,position=pos,env=json.dumps(receipt['environment']),report=str(raw),rc=receipt['rc'],kind='model',unsupported=None,expect_kv='bf16',expect_capacity=capacity,mem_log=None,out=str(dest))
+ try:
+  stats.cmd_sample_ours(args); sample=load(dest)
+  if sample['status']=='ok':
+   q=load(raw)
+   if q.get('ptx_sha256')!=ptx_hash: sample['reasons'].append('PTX hash mismatch')
+   if q.get('speculation_mode')!=args.mode: sample['reasons'].append('speculation mode mismatch')
+   sample['valid']=not sample['reasons']
+ except Exception as e:
+  sample=stats.base_sample(args,side,args.cell,n);sample['reasons']=[f'extractor failed: {e}']
+ sample['side']=side;sample['role']='OFF baseline' if side=='ninfer' else 'ON candidate'
+ sample['source']={'report':str(raw),'rc':receipt['rc']}
+ dest.write_text(json.dumps(sample)+'\n');return sample
+if O.exists() or O.is_symlink():
+ print('ABORT: output already exists',flush=True);sys.exit(2)
+O.mkdir()
+initial={};child=None;scopes=[];locked=False;lock=None;rc=0;started=time.strftime('%Y-%m-%d %H:%M:%S');manifest={}
+def stop_child():
+ global child
+ if child is None: return True
+ try: os.killpg(child.pid,signal.SIGTERM)
+ except ProcessLookupError: pass
+ try: child.wait(timeout=30)
+ except subprocess.TimeoutExpired:
+  os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=30)
+ child=None;return True
+def interrupted(sig,frame): raise SystemExit(128+sig)
+for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,interrupted)
+def run(tag,role,mode,kv,n,outputs=256,capacity=40960,graph='auto',tool=None):
+ global child
+ env={k:v for k,v in os.environ.items() if not k.startswith('MESH_SPECIALIZE_')}
+ additions={'CUDA_VISIBLE_DEVICES':'0','MESH_SPECIALIZE_SPECULATION':mode,'MESH_SPECIALIZE_KV_DTYPE':kv,'MESH_SPECIALIZE_EXECUTION':'stream','MESH_SPECIALIZE_DECODE_GRAPH':graph,'MESH_SPECIALIZE_VERIFY_GRAPH':graph}
+ if role in ('on','fc-only'): additions['MESH_SPECIALIZE_MTP_Q8_FC_PREFILL']='r64t128'
+ if role in ('on','kv-only'): additions['MESH_SPECIALIZE_MTP_Q8_KV_PREFILL']='c128-pair'
+ env.update(additions)
+ tokens=O/'inputs'/f'{n}.txt';raw=O/'raw'/f'{tag}.json';log=O/'raw'/f'{tag}.log'
+ cmd=[str(T/'bundle/xtask'),'specialize','qwen-model-bench','--artifact',str(MODEL),'--tokens','@'+str(tokens),'--output-tokens',str(outputs),'--repetitions','1','--ptx',str(T/'bundle/probes.ptx'),'--device','0','--output',str(raw),'--capacity',str(capacity)]
+ scope=None;memory={};preflight=None
+ if tool:
+  mem={k:int(v.split()[0])*1024 for k,v in (l.split(':',1) for l in Path('/proc/meminfo').read_text().splitlines())}
+  used=mem['SwapTotal']-mem['SwapFree'];preflight={'mem_available_bytes':mem['MemAvailable'],'swap_used_bytes':used,'swap_total_bytes':mem['SwapTotal'],'pass':mem['MemAvailable']>=50*1024**3 and (used<mem['SwapTotal']/2 if mem['SwapTotal'] else used==0)}
+  write(O/f'{tag}.memory-preflight.json',preflight)
+  if not preflight['pass']:
+   write(O/f'{tag}.qualification.json',{'status':'UNQUALIFIED','rc':None,'summary':None,'filter':FILTER if tool=='racecheck' else None,'oom':False,'reason':'memory preflight failed'});return None
+  scope=f'q8-prefill-a-{tag}-{os.getpid()}.scope';scopes.append(scope)
+  san=['compute-sanitizer','--tool',tool,'--error-exitcode','97']
+  if tool=='racecheck': san+=['--kernel-name',FILTER]
+  cmd=['systemd-run','--user','--scope','--unit='+scope,'-p','MemoryMax=48G','-p','MemorySwapMax=16G','-p','ManagedOOMPreference=omit','timeout','--kill-after=30s','5400',*san,*cmd]
+ else: cmd=['timeout','--foreground','--kill-after=30s','1800',*cmd]
+ print('RUN',tag,time.strftime('%FT%T'),flush=True)
+ with log.open('w') as f:
+  child=subprocess.Popen(cmd,stdout=f,stderr=subprocess.STDOUT,env=env,start_new_session=True)
+  while child.poll() is None:
+   if scope:
+    cg=call(['systemctl','--user','show',scope,'-p','ControlGroup','--value']).stdout.strip()
+    if cg:
+     for key in ('memory.peak','memory.swap.peak','memory.events'):
+      try: memory[key]=(Path('/sys/fs/cgroup'+cg)/key).read_text().strip()
+      except OSError: pass
+     write(O/f'{tag}.memory.json',memory)
+   time.sleep(1)
+  code=child.returncode
+  if code<0: code=128-code
+  stop_child()
+ receipt={'rc':code,'revision':'same-binary-q8-prefill','xtask_sha256':EXPECTED[0],'ptx_sha256':EXPECTED[1],'tokens_sha256':sha(tokens),'kv':kv,'mode':mode,'environment':[f'{k}={v}' for k,v in additions.items()],'argv':cmd}
+ write(O/f'{tag}.run.json',receipt)
+ if tool:
+  journal=call(['journalctl','--user','-u',scope,'--since',started,'--no-pager']).stdout;(O/f'{tag}.scope-journal.log').write_text(journal)
+  properties=call(['systemctl','--user','show',scope,'-p','Result','-p','MemoryPeak','-p','MemorySwapPeak']).stdout;(O/f'{tag}.scope.txt').write_text(properties)
+  text=log.read_text();lines=[l for l in text.splitlines() if ('ERROR SUMMARY:' if tool=='synccheck' else 'RACECHECK SUMMARY:') in l]
+  summary=lines[-1] if lines else None
+  events=dict(l.split() for l in memory.get('memory.events','').splitlines())
+  oom=code in (137,143) or bool(re.search(r'oom-kill|\bOOM\b',journal+'\n'+properties,re.I)) or int(events.get('oom_kill',0))>0
+  good=bool(summary and ('ERROR SUMMARY: 0 errors' if tool=='synccheck' else 'RACECHECK SUMMARY: 0 hazards displayed') in summary)
+  valid=False
+  try:
+   q=load(raw);valid=bool(q) and q.get('completed') is True and q.get('configured_capacity')==capacity and q.get('speculation_mode')=='mtp4' and len(q['repetitions'][0]['generated_token_ids'])==outputs
+  except Exception: pass
+  names=sorted(set(re.findall(r'(?:in|kernel)\s+(?:kernel\s+)?["\']?([\w]+)',text)) & set(manifest['racecheck_filter_matching_ptx_entries']))
+  qual={'status':'UNQUALIFIED' if oom else 'PASS' if code==0 and good and valid else 'FAIL','rc':code,'summary':summary,'filter':FILTER if tool=='racecheck' else None,'oom':oom,'bench_valid':valid,'scope':scope,'memory':memory,'instrumented_kernel_names_observed':names}
+  write(O/f'{tag}.qualification.json',qual)
+  manifest.setdefault('sanitizer_runs',{})[tag]=qual;write(O/'manifest.json',manifest)
+  call(['systemctl','--user','stop',scope])
+ print('DONE',tag,'rc='+str(code),flush=True);return receipt
+try:
+ (O/'raw').mkdir();(O/'inputs').mkdir()
+ actual=[sha(T/'bundle/xtask'),sha(T/'bundle/probes.ptx')];write(O/'hash-preflight.json',{'expected':EXPECTED,'actual':actual})
+ if actual!=EXPECTED: raise RuntimeError('ABORT: xtask/PTX hash mismatch')
+ import fcntl
+ lock=open('/tmp/mesh-specialize-gpu0.lock','w')
+ try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ except BlockingIOError: raise SystemExit(2)
+ locked=True
+ for unit in UNITS:
+  state=call(['systemctl','--user','is-active',unit]);initial[unit]=state.stdout.strip()
+  if initial[unit] not in ('active','inactive','failed'): raise RuntimeError('unrecognized service state')
+ write(O/'services-before.json',initial)
+ for unit,state in initial.items():
+  if state=='active': subprocess.run(['systemctl','--user','stop',unit],check=True)
+ for attempt in range(30):
+  apps=call(['nvidia-smi','-i','0','--query-compute-apps=pid,process_name,used_gpu_memory','--format=csv,noheader'])
+  (O/'gpu0-exclusive.csv').write_text(apps.stdout)
+  if apps.returncode==0 and not apps.stdout.strip(): break
+  time.sleep(1)
+ else: raise RuntimeError('GPU0 not exclusive')
+ (O/'device.csv').write_text(call(['nvidia-smi','-i','0','--query-gpu=index,name,uuid,driver_version,memory.used','--format=csv']).stdout)
+ shutil.copytree(R/'k17408-tools-b',O/'tools')
+ shutil.copy2(R/'src/crates/mesh-specialize/KNOWLEDGE/evidence/matched-runner-20261011/w77_check.py',O/'tools/w77_check.py')
+ for n in (512,2048): shutil.copy2(T/'qualification-a/inputs'/f'{n}.txt',O/'inputs'/f'{n}.txt')
+ shutil.copy2(A/'qkv-qualification-e/inputs/8192.txt',O/'inputs/8192.txt')
+ for n in (512,2048,8192):
+  ids=[int(x) for x in (O/'inputs'/f'{n}.txt').read_text().strip().split(',')]
+  if len(ids)!=n: raise RuntimeError('wrong input token count')
+ helptext=call(['compute-sanitizer','--help']).stdout;(O/'sanitizer-help.txt').write_text(helptext)
+ if '--kernel-name arg' not in helptext or 'regex' not in helptext: raise RuntimeError('unsupported sanitizer filter')
+ ptx=(T/'bundle/probes.ptx').read_text();names=sorted(n for n in re.findall(r'\.entry\s+(\w+)',ptx) if re.search(FILTER[6:],n))
+ manifest={'flags':['MESH_SPECIALIZE_MTP_Q8_FC_PREFILL','MESH_SPECIALIZE_MTP_Q8_KV_PREFILL'],'arms':{'off':{},'fc-only':{'MESH_SPECIALIZE_MTP_Q8_FC_PREFILL':'r64t128'},'kv-only':{'MESH_SPECIALIZE_MTP_Q8_KV_PREFILL':'c128-pair'},'on':{'MESH_SPECIALIZE_MTP_Q8_FC_PREFILL':'r64t128','MESH_SPECIALIZE_MTP_Q8_KV_PREFILL':'c128-pair'}},'sample_side_mapping':{'ninfer':'OFF, both flags unset','ours':'ON, FC=r64t128 and KV=c128-pair'},'input_sources':{'512':str(T/'qualification-a/inputs/512.txt'),'2048':str(T/'qualification-a/inputs/2048.txt'),'8192':str(A/'qkv-qualification-e/inputs/8192.txt')},'model_sha256':sha(MODEL),'hashes':actual,'inputs_sha256':{str(n):sha(O/'inputs'/f'{n}.txt') for n in (512,2048,8192)},'racecheck_scope':'filtered','racecheck_filter':['--kernel-name',FILTER],'racecheck_filter_matching_ptx_entries':names,'instrumented_kernel_names_note':'Filter-matching PTX entries are eligible, not proof of launch. Observed sanitizer kernel names are recorded per run; zero-hazard summaries may not enumerate names.','promotion':False}
+ write(O/'manifest.json',manifest)
+ sys.path.insert(0,str(O/'tools'));import stats
+ checker=module('w77_check',O/'tools/w77_check.py');cases=[]
+ for arm in ('fc-only','kv-only','on'):
+  for mode in ('mtp1','mtp4'):
+   for kv in ('bf16','fp8'):
+    for n in (512,2048):
+     ident=f'{arm}-{mode}-{kv}-in{n}';order=['off',arm] if len(cases)%2==0 else [arm,'off'];arrays={};errors=[]
+     for role in order:
+      tag=f'identity-{ident}-{role}';receipt=run(tag,role,mode,kv,n)
+      try:
+       q=checker.read_json(O/'raw'/f'{tag}.json')
+       expected={'rc':0,'revision':'same-binary-q8-prefill','xtask_sha256':EXPECTED[0],'ptx_sha256':EXPECTED[1],'tokens_sha256':sha(O/'inputs'/f'{n}.txt'),'kv':kv,'mode':mode,'input':[int(x) for x in (O/'inputs'/f'{n}.txt').read_text().strip().split(',')],'prompt_tokens':n,'output_tokens':256,'model_sha256':manifest['model_sha256']}
+       arrays[role]=checker.check_role(q,receipt,expected)
+       if q['configured_capacity']!=40960: errors.append(role+': wrong capacity')
+      except Exception as e: errors.append(role+': '+str(e))
+     equal=len(arrays)==2 and arrays['off']==arrays[arm];first=next((i for i,(a,b) in enumerate(zip(arrays.get('off',[]),arrays.get(arm,[]))) if a!=b),None)
+     cases.append({'arm':arm,'case':ident,'order':order,'identical':equal,'count_compared':min((len(a) for a in arrays.values()),default=0),'first_divergence_index':first,'first_divergence':None if first is None else {'index':first,'off':arrays['off'][first],'candidate':arrays[arm][first]},'failures':errors,'status':'PASS' if equal and not errors else 'FAIL'})
+     write(O/'identity.json',{'cases':cases,'status':'PASS' if len(cases)==24 and all(c['status']=='PASS' for c in cases) else 'FAIL'})
+ for tool in ('synccheck','racecheck'):
+  for label,graph in (('graph','auto'),('eager','off')): run(f'{tool}_{label}','on','mtp4','bf16',512,16,4096 if tool=='synccheck' else 1024,graph,tool)
+ cells=[f'{mode}-bf16,in={n}' for mode in ('mtp1','mtp4') for n in (512,2048,8192)];(O/'cells.txt').write_text('\n'.join(cells)+'\n');(O/'samples.jsonl').write_text('')
+ for rep in range(1,8):
+  order='AB' if rep%2 else 'BA';roles=['off','on'] if rep%2 else ['on','off']
+  for cell in cells if rep%2 else list(reversed(cells)):
+   cfg,n=cell.split(',in=');n=int(n);mode=cfg.split('-')[0]
+   for pos,role in enumerate(roles):
+    tag=f'{cfg}-in{n}-rep{rep}-{role}';receipt=run(tag,role,mode,'bf16',n)
+    sample=extract(stats,O/f'{tag}.sample.jsonl',O/'raw'/f'{tag}.json',receipt,'ninfer' if role=='off' else 'ours',cfg,n,rep,order,pos,EXPECTED[1],40960)
+    stats.append_jsonl(str(O/'samples.jsonl'),[sample])
+  print(f'REP {rep}/7 complete',flush=True)
+ for kind,args in [('report',[sys.executable,str(O/'tools/stats.py'),'report','--jsonl',str(O/'samples.jsonl'),'--expect-cells',str(O/'cells.txt'),'--out-md',str(O/'report.md'),'--out-json',str(O/'report.json')]),('gate',[sys.executable,str(O/'tools/report_gate.py'),'--report',str(O/'report.json'),'--samples',str(O/'samples.jsonl'),'--expect-cells',str(O/'cells.txt'),'--required-pairs','7','--out',str(O/'gate.json')])]:
+  proc=call(args);(O/f'{kind}.log').write_text(proc.stdout+proc.stderr);write(O/f'{kind}-exit.json',proc.returncode)
+ print('REPORT_EXIT='+str(load(O/'report-exit.json'))+' GATE_EXIT='+str(load(O/'gate-exit.json')),flush=True)
+except SystemExit as e: rc=int(e.code or 0)
+except BaseException as e:
+ rc=2;write(O/'runner-error.json',{'error':repr(e),'traceback':traceback.format_exc()});print('RUNNER_ERROR',traceback.format_exc(),flush=True)
+finally:
+ for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,signal.SIG_IGN)
+ stopped=True
+ try:
+  for scope in scopes: call(['systemctl','--user','stop',scope])
+  stopped=stop_child()
+ except Exception: stopped=False
+ restored=stopped;health=0
+ if locked and stopped:
+  for unit,state in initial.items():
+   if state=='active' and call(['systemctl','--user','start',unit]).returncode!=0: restored=False
+  for attempt in range(120 if initial.get(UNITS[0])=='active' else 1):
+   response=call(['curl','-s','-o','/dev/null','-w','%{http_code}','--max-time','2','http://127.0.0.1:1235/health'])
+   try: health=int(response.stdout)
+   except ValueError: health=0
+   if health==200: break
+   time.sleep(1)
+  if health!=200: restored=False
+ after={unit:call(['systemctl','--user','is-active',unit]).stdout.strip() for unit in UNITS}
+ if initial and initial!=after: restored=False
+ write(O/'cleanup.json',{'restored':restored,'owned_processes_stopped':stopped,'services_before':initial,'services_after':after,'health_http':health})
+ def optional(name):
+  try: return load(O/name)
+  except (OSError,ValueError): return None
+ result={'identity':(optional('identity.json') or {}).get('status','UNQUALIFIED')}
+ for tag in ('synccheck_graph','synccheck_eager','racecheck_graph','racecheck_eager'): result[tag]=(optional(tag+'.qualification.json') or {}).get('status','UNQUALIFIED')
+ gate=optional('gate.json')
+ result['timing_gate']='INCOMPLETE'
+ if gate and gate.get('complete') is True:
+  if optional('report-exit.json')==0 and optional('gate-exit.json')==0:
+   result['timing_gate']='PASS' if gate.get('verdict')=='PASS' else 'parity' if str(gate.get('verdict')).lower()=='parity' else 'FAIL'
+  else: result['timing_gate']='FAIL'
+ result['promotion']=False;write(O/'result.json',result)
+ if not restored: rc=99
+ if rc==0 and any(v not in ('PASS','parity') for k,v in result.items() if k!='promotion'): rc=1
+ write(O/'task-exit.json',{'exit_code':rc,'rc':rc,'restored':restored,'started':started,'finished':time.strftime('%FT%T')})
+ print('EXIT='+str(rc),flush=True)
+sys.exit(rc)
+PY

@@ -1,0 +1,131 @@
+{
+  "flags": [
+    "MESH_SPECIALIZE_MTP_Q8_FC_PREFILL",
+    "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL"
+  ],
+  "arms": {
+    "off": {},
+    "fc-only": {
+      "MESH_SPECIALIZE_MTP_Q8_FC_PREFILL": "r64t128"
+    },
+    "kv-only": {
+      "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL": "c128-pair"
+    },
+    "on": {
+      "MESH_SPECIALIZE_MTP_Q8_FC_PREFILL": "r64t128",
+      "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL": "c128-pair"
+    }
+  },
+  "sample_side_mapping": {
+    "ninfer": "OFF, both flags unset",
+    "ours": "ON, FC=r64t128 and KV=c128-pair"
+  },
+  "input_sources": {
+    "512": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/qualification-a/inputs/512.txt",
+    "2048": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/qualification-a/inputs/2048.txt",
+    "8192": "/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/qkv-qualification-e/inputs/8192.txt"
+  },
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "hashes": [
+    "acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf",
+    "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330"
+  ],
+  "inputs_sha256": {
+    "512": "ffdc10c7a230485d34f23f56971812a9f52f51933d40fa1214bd60cbf05cff9f",
+    "2048": "e5c7eda323151dd4483b6001b43037487e62cce28195eee3e799bf79a4948ad3",
+    "8192": "80f8859f383e4b8c369841006dd23ad8353135431a9a87f1263593fb68b85671"
+  },
+  "racecheck_scope": "filtered",
+  "racecheck_filter": [
+    "--kernel-name",
+    "regex=native_mtp"
+  ],
+  "racecheck_filter_matching_ptx_entries": [
+    "native_mtp_attention_gate",
+    "native_mtp_concat_rows",
+    "native_mtp_gather_columns",
+    "native_mtp_proposal_token",
+    "native_mtp_q4_head_gemv",
+    "native_mtp_q8_fc_r64t128",
+    "native_mtp_q8_gemv",
+    "native_mtp_q8_kv_c128_pair",
+    "native_mtp_q8_projection_attention_output_c4",
+    "native_mtp_q8_projection_attention_output_c8",
+    "native_mtp_q8_projection_kv_c4",
+    "native_mtp_q8_projection_kv_c8",
+    "native_mtp_q8_projection_mlp_c4",
+    "native_mtp_q8_projection_mlp_c8",
+    "native_mtp_q8_projection_mlp_down_c4",
+    "native_mtp_q8_projection_mlp_down_c8",
+    "native_mtp_q8_projection_qkv_c4",
+    "native_mtp_q8_projection_qkv_c8",
+    "native_mtp_q8_sliced_k_fc_c4",
+    "native_mtp_q8_sliced_k_fc_c8",
+    "native_mtp_silu_mul",
+    "native_mtp_silu_mul_paired"
+  ],
+  "instrumented_kernel_names_note": "Filter-matching PTX entries are eligible, not proof of launch. Observed sanitizer kernel names are recorded per run; zero-hazard summaries may not enumerate names.",
+  "promotion": false,
+  "sanitizer_runs": {
+    "synccheck_graph": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= ERROR SUMMARY: 0 errors",
+      "filter": null,
+      "oom": false,
+      "bench_valid": true,
+      "scope": "q8-prefill-a-synccheck_graph-3793319.scope",
+      "memory": {
+        "memory.peak": "389029888",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": []
+    },
+    "synccheck_eager": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= ERROR SUMMARY: 0 errors",
+      "filter": null,
+      "oom": false,
+      "bench_valid": true,
+      "scope": "q8-prefill-a-synccheck_eager-3793319.scope",
+      "memory": {
+        "memory.peak": "357801984",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": []
+    },
+    "racecheck_graph": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+      "filter": "regex=native_mtp",
+      "oom": false,
+      "bench_valid": true,
+      "scope": "q8-prefill-a-racecheck_graph-3793319.scope",
+      "memory": {
+        "memory.peak": "16612200448",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": []
+    },
+    "racecheck_eager": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+      "filter": "regex=native_mtp",
+      "oom": false,
+      "bench_valid": true,
+      "scope": "q8-prefill-a-racecheck_eager-3793319.scope",
+      "memory": {
+        "memory.peak": "16540979200",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": []
+    }
+  }
+}

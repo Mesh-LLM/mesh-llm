@@ -1,0 +1,7 @@
+Running as unit: q8-prefill-a-synccheck_eager-3793319.scope; invocation ID: 4f4005848ff24e4a8ea3e663bd8d8b00
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/q8-prefill-a/raw/synccheck_eager.json"
+}
+========= ERROR SUMMARY: 0 errors

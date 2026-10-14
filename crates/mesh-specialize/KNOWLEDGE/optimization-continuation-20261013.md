@@ -88,7 +88,8 @@ Paths starting with `tools/` are workspace-relative.
    and arithmetic alternatives separately selectable and qualified. Parent integrates Functions.
    Exit: measured residual gap and isolated norm/acceptance evidence, not repeated target port.
 
-7. Wide Q8 draft FC R64T128 plus K/V C128-pair. OPEN, two disjoint deep owners.
+7. Wide Q8 draft FC R64T128 plus K/V C128-pair. REJECTED as default; both flags
+   remain opt-in with default `window`, no gain claimed. [Qualification receipts](evidence/q8-prefill-20261014/).
    Current window kernels are MMA T1/T5, not wide weight reuse; K/V launch separately.
    FC reference point: `resident_native_mtp_forward/execution/wide.rs`; KV: `wide_kv.rs`.
    Deliver private device/reference files with frozen parent-layout and output contracts.

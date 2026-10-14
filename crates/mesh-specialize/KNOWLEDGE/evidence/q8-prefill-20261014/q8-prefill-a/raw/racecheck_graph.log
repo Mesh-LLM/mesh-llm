@@ -1,0 +1,7 @@
+Running as unit: q8-prefill-a-racecheck_graph-3793319.scope; invocation ID: 6cf06cdca3b547c993031d389de5e98d
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/q8-prefill-a/raw/racecheck_graph.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)
