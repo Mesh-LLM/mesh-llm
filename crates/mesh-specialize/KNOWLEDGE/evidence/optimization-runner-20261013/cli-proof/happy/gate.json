@@ -1,0 +1,15 @@
+{
+  "schema": "matched-semantic-gate-v1",
+  "verdict": "FAIL",
+  "complete": false,
+  "required_pairs": 7,
+  "expected_cells": [
+    "mtp0-bf16,in=106"
+  ],
+  "reasons": [
+    "[Errno 2] No such file or directory: 'crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof/happy/report.json'"
+  ],
+  "cells": [],
+  "capacity_verification": "NOT VERIFIED",
+  "provenance_verification": "NOT VERIFIED"
+}
