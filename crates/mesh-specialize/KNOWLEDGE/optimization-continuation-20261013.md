@@ -55,14 +55,13 @@ Paths starting with `tools/` are workspace-relative.
     A4 per-call costs are already below NInfer d44ab584 T2048 standalone for SwiGLU
     and linear-add. See `evidence/prefill-attribution-20261014/README.md`.
 
-2. Measure the 32K prompt-attention gap, then isolate V representation. MEASURED: ours is
-   1.38511x NInfer (6058.093 vs 4373.720 us/launch); NCU conversion share NOT MEASURED
-   (ERR_NVGPUCTRPERM). Next: operator experiment with BF16 V vs FP16 V prompt kernel.
-   Evidence: `evidence/fp16v-gap-20261014/README.md`.
-   Deep V owner starts with `kernels/nvptx/causal_attention.rs`, `attention_prompt.rs`,
-   `attention_prompt_pipelined.rs`, and `attention_prompt_ops.rs`; current PV is FP16.
-   Specify session-wide V dtype and every reader before parent integrates append.
-   Preserve BF16 K; qualify conversion placement separately from BF16 PV arithmetic.
+2. Measure the 32K prompt-attention gap, then isolate V representation. CLOSED:
+   operator-only BF16 vs staged FP16-V runs are bit-exact and effectively tied
+   (FP16 -0.074% at 8K keys, -0.035% at 32K); session-wide FP16 V across ~18 readers
+   is not pursued. This does not attribute the 38.5% 32K gap vs NInfer (`f9114f8cd`)
+   to V storage; that gap remains open and likely schedule-related. See
+   `evidence/promptv-operator-20261014/README.md` and
+   `findings/prompt-v-operator-20261014.md`.
 
 3. FP8 A8 underfilled final-wave split-K. OPEN tail-only candidate.
    `kernels/nvptx/fp8_a8_prefill_splitk.rs` and `stream_forward/ops.rs` implement broad

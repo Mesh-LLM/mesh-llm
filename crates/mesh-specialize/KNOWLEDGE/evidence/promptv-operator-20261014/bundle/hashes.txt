@@ -1,0 +1,2 @@
+6434d823959927c975579e15db8fd63a58db982ecfd8b30ecde92504f12840f3  /home/ndizazzo/dev/mesh/worktrees/promptv-op-20261014.ZE3ikm/bundle/xtask
+f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330  /home/ndizazzo/dev/mesh/worktrees/promptv-op-20261014.ZE3ikm/bundle/probes.ptx

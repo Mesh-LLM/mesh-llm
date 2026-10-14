@@ -1,0 +1,111 @@
+{
+  "schedules_identical": false,
+  "rows": 2048,
+  "runs": 3,
+  "scope": "operator-only; format and schedule differ; not model attribution",
+  "results": [
+    {
+      "keys": 8192,
+      "bf16_medians_us": [
+        2682.111978530884,
+        2682.047963142395,
+        2682.047963142395
+      ],
+      "fp16_medians_us": [
+        2680.0639629364014,
+        2679.935932159424,
+        2680.896043777466
+      ],
+      "bf16_median_us": 2682.047963142395,
+      "fp16_median_us": 2680.0639629364014,
+      "errors": [
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        },
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        },
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        }
+      ],
+      "fp16_over_bf16": 0.9992602666942357
+    },
+    {
+      "keys": 32767,
+      "bf16_medians_us": [
+        11527.135848999023,
+        11525.0883102417,
+        11527.23217010498
+      ],
+      "fp16_medians_us": [
+        11523.920059204102,
+        11523.040294647217,
+        11523.056030273438
+      ],
+      "bf16_median_us": 11527.135848999023,
+      "fp16_median_us": 11523.056030273438,
+      "errors": [
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        },
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        },
+        {
+          "all_passed": true,
+          "atol": 0.0002500000118743628,
+          "elements": 12582912,
+          "failures": 0,
+          "max_abs": 0.0,
+          "max_rel": 0.0,
+          "nonfinite": 0,
+          "relative_denominator_floor": 1E-8,
+          "rtol": 0.009999999776482582
+        }
+      ],
+      "fp16_over_bf16": 0.9996460683053423
+    }
+  ],
+  "all_passed": true
+}
