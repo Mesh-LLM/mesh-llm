@@ -1,0 +1,8 @@
+{
+  "racecheck_graph": "FAIL",
+  "racecheck_eager": "NOTRUN",
+  "identity": "NOTRUN",
+  "timing_gate": "NOTRUN",
+  "promotion": false,
+  "reason": "tmux window and task owner disappeared during first racecheck; no rc/summary; five-hour wait exhausted"
+}

@@ -1,0 +1,135 @@
+{
+  "racecheck_graph": "FAIL",
+  "racecheck_eager": "FAIL",
+  "identity": "PASS",
+  "timing_gate": "FAIL",
+  "promotion": false,
+  "identity_pairs": [
+    {
+      "rep": 1,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 1,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 1,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 2,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 2,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 2,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 3,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 3,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 3,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 4,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 4,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 4,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 5,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 5,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 5,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 6,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 6,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 6,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 7,
+      "input_tokens": 512,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 7,
+      "input_tokens": 8192,
+      "equal": true,
+      "rc": 0
+    },
+    {
+      "rep": 7,
+      "input_tokens": 32767,
+      "equal": true,
+      "rc": 0
+    }
+  ]
+}

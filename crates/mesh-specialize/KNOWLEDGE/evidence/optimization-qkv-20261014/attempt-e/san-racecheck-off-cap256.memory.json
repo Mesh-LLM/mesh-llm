@@ -1,0 +1,5 @@
+{
+  "memory.peak": "42949672960",
+  "memory.swap.peak": "7605432320",
+  "memory.events": "low 0\nhigh 0\nmax 119508\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+}

@@ -1,0 +1,50 @@
+{
+  "rc": 0,
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16",
+    "MESH_SPECIALIZE_EXECUTION=stream",
+    "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE=off",
+    "MESH_SPECIALIZE_DECODE_GRAPH=auto",
+    "MESH_SPECIALIZE_VERIFY_GRAPH=auto",
+    "MESH_SPECIALIZE_STREAM_PROFILE=off"
+  ],
+  "env": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16",
+    "MESH_SPECIALIZE_EXECUTION=stream",
+    "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE=off",
+    "MESH_SPECIALIZE_DECODE_GRAPH=auto",
+    "MESH_SPECIALIZE_VERIFY_GRAPH=auto",
+    "MESH_SPECIALIZE_STREAM_PROFILE=off"
+  ],
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "1800",
+    "/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/qkv-qualification-e/inputs/8192.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/qkv-qualification-e/pair-8192-1.off.json",
+    "--capacity",
+    "40960"
+  ],
+  "tool": "none",
+  "input_sha256": "80f8859f383e4b8c369841006dd23ad8353135431a9a87f1263593fb68b85671"
+}

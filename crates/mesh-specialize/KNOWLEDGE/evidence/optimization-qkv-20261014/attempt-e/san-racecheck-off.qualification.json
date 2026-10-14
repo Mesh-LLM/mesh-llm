@@ -1,0 +1,7 @@
+{
+  "check_rc": 143,
+  "pass": false,
+  "capacity": 256,
+  "fallback_used": true,
+  "receipt_stem": "san-racecheck-off-cap256"
+}

@@ -1,0 +1,29 @@
+{
+  "source_revision": "20315d79ba8bc74f1f7d35049638247335ff9e03",
+  "overlay_sha256": "6b6b6fe7389faa13a96c587e1626e75a9eda7c174050e9f138e1f660df259ce4",
+  "capacity": 40960,
+  "output_tokens": 256,
+  "change": "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE off/on",
+  "teacher_overlay": false,
+  "private_kernels": false,
+  "prior_attempt": "qkv-qualification-b remains INCOMPLETE; separate evidence only",
+  "side_mapping": {
+    "ninfer": {
+      "role": "OFF baseline",
+      "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE": "off"
+    },
+    "ours": {
+      "role": "ON candidate",
+      "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE": "on"
+    }
+  },
+  "hash_reference": "C artifact-hashes.txt; A/bundle-hashes.txt absent",
+  "order": "odd reps AB off/on; even reps BA on/off with reversed cell order",
+  "planned_racechecks": 2,
+  "planned_timing_pairs": 21,
+  "timing_scope": "session-allocation-excluded sequence wall; not complete request latency",
+  "inputs": "three prefixes of one pinned stream; not the full five-input NInfer matrix",
+  "transient_peak_measured": false,
+  "quality": "NOTRUN",
+  "independent_operator_gpu_checks": "NOTRUN"
+}

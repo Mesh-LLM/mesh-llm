@@ -1,0 +1,4 @@
+93e49c1e1ca2ed14efad016f30688edbbdf0667d6f9977ae0c9d16fee01eac05  /home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/bundle/xtask
+3417115d569ca6d2636e1061a95689d14b85c28de52fb6b22291920ab4c6fbfd  /home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/bundle/probes.ptx
+74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82  /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
+6b6b6fe7389faa13a96c587e1626e75a9eda7c174050e9f138e1f660df259ce4  /home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/optimization-qkv-parent-20261013.tar.gz

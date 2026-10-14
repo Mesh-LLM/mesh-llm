@@ -1,0 +1,3 @@
+mtp0-bf16,in=512
+mtp0-bf16,in=8192
+mtp0-bf16,in=32767

@@ -1,0 +1,50 @@
+{
+  "source_revision": "20315d79ba8bc74f1f7d35049638247335ff9e03",
+  "overlay_sha256": "6b6b6fe7389faa13a96c587e1626e75a9eda7c174050e9f138e1f660df259ce4",
+  "capacity": 40960,
+  "output_tokens": 256,
+  "change": "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE off/on",
+  "teacher_overlay": false,
+  "private_kernels": false,
+  "prior_attempt": "C/D preserved failed receipts; attempt D oom at 40960",
+  "racecheck_capacity": 1024,
+  "racecheck_fallback_capacity": 256,
+  "racecheck_capacity_reason": "attempt D oom at 40960",
+  "scope_properties": {
+    "MemoryMax": "40G",
+    "MemorySwapMax": "8G",
+    "ManagedOOMSwap": "auto",
+    "ManagedOOMMemoryPressure": "auto",
+    "ManagedOOMPreference": "omit"
+  },
+  "scope_property_deviation": "ManagedOOMSwap=omit and ManagedOOMMemoryPressure=omit rejected Invalid argument; use ManagedOOMPreference=omit",
+  "ptx_sha256": "3417115d569ca6d2636e1061a95689d14b85c28de52fb6b22291920ab4c6fbfd",
+  "side_mapping": {
+    "ninfer": {
+      "role": "OFF baseline",
+      "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE": "off"
+    },
+    "ours": {
+      "role": "ON candidate",
+      "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE": "on"
+    }
+  },
+  "hash_reference": "D input-hashes.txt and verified A bundle/model SHA256",
+  "order": "odd reps AB off/on; even reps BA on/off with reversed cell order",
+  "planned_racechecks": 2,
+  "planned_timing_pairs": 21,
+  "timing_scope": "session-allocation-excluded sequence wall; not complete request latency",
+  "inputs": "three prefixes of one pinned stream; not the full five-input NInfer matrix",
+  "transient_peak_measured": false,
+  "quality": "NOTRUN",
+  "independent_operator_gpu_checks": "NOTRUN",
+  "racecheck_actual_capacities": {
+    "auto": 256,
+    "off": 256
+  },
+  "racecheck_fallback_used": {
+    "auto": true,
+    "off": true
+  },
+  "fallback_order_deviation": "capacity1024 OOM detector missed kernel OOM killer wording; capacity256 retries ran after timing without rerunning timing"
+}

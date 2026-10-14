@@ -1,0 +1,7 @@
+{"mem_available_bytes": 56898998272, "swap_total_bytes": 67233640448, "swap_used_bytes": 11833421824, "swap_used_fraction": 0.1760044784894882, "minimum_mem_available_bytes": 48318382080, "maximum_swap_used_fraction": 0.5, "pass": true}
+RUN san-racecheck-auto-cap256 2026-10-14T07:56:01-04:00
+DONE san-racecheck-auto-cap256 rc=143
+RUN san-racecheck-off-cap256 2026-10-14T07:59:14-04:00
+DONE san-racecheck-off-cap256 rc=143
+TASK_EXIT=1 restored=true health=200
+EXIT=1

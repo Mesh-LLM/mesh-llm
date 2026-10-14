@@ -30,3 +30,13 @@ qkv+z / k+v launch to three matrices.
 The upper bound from the broken run is about +1.6% at 106 tokens. Unblocking
 it needs a program liveness extension that keeps Q's codes live through the
 K/V outputs; not worth it before the larger long-prefill and MTP items.
+
+## Qualification 2026-10-14
+
+See [the retained qualification evidence](../evidence/optimization-qkv-20261014/README.md).
+The 21/21 identity pairs passed, but timing supported improvement only at input
+512; inputs 8192 and 32767 failed the timing gate. Racecheck remains
+unqualified after OOM kills (not race evidence). The candidate is rejected as a
+default and remains opt-in (`MESH_SPECIALIZE_FP8_PREFILL_TRIPLE`, default off).
+No gain is claimed; a 512-only win does not justify a length-dependent default
+without a length-gated design.

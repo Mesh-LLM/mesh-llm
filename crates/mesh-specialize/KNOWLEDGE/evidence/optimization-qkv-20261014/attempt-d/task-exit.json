@@ -1,0 +1,7 @@
+{
+  "exit_code": 99,
+  "restored": true,
+  "recovery": true,
+  "original_exit_code": null,
+  "reason": "tmux window and task owner disappeared during first racecheck; no rc/summary; five-hour wait exhausted"
+}

@@ -1,0 +1,4 @@
+Result=oom-kill
+OOMPolicy=stop
+MemoryPeak=42949672960
+MemorySwapPeak=8589934592

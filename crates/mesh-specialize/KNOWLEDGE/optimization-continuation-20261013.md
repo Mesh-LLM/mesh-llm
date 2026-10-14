@@ -1,0 +1,356 @@
+# Optimization continuation, 2026-10-13
+
+## Scope and checkpoint
+
+This turn only prepares documentation. It runs no builds, GPUs, or services and
+makes no kernel changes or commits. The accompanying handoff carries the user's
+earlier authorization for autonomous Carrack continuation and verified atomic local
+commits. No pushes are authorized. Recheck host, process, and file ownership before
+execution; ask only for a genuinely new permission or unresolved blocking decision.
+
+Verified checkpoint HEAD: `20315d79ba8bc74f1f7d35049638247335ff9e03`.
+Branch: `codex/issue-1393-feasibility`. Refresh both when resuming; this dated
+inspection isn't a guarantee of future checkout state. w77's six commits are complete. Capacity source/runner
+commits are `9a0831fcd` and `20315d79b`; approved archive/docs remain dirty pending commits.
+Teacher slot-zero code is dirty and uncommitted. Preserve it as a separately hashed
+overlay, not as part of the committed baseline. Preserve preexisting formatting in
+`tools/xtask/src/specialize/stream_speculation.rs` byte-for-byte.
+
+The task's corrections override stale audit statements and historical PLAN entries.
+In particular, there is no two-worker ceiling, no global teacher prerequisite for
+disjoint speed work, and no claim that long MTP cells are inherently unsupported.
+Preflight actual support. Unsupported cells stay explicit FAIL/NOT RUN until resolved.
+
+## Evidence boundary and speed budget
+
+| Starting-user measurement | Ours | NInfer | Interpretation |
+| --- | --- | --- | --- |
+| Target prefill 2K / 8K / 32K, ms | 142.3 / 651 / 3706 | 135.1 / 569 / 3038 | Refresh current-default attribution |
+| Plain decode 512 / 32K, tok/s | ~74.05 / 61.4 | 76.8 / 69.7 | Remaining decode work |
+| BF16 MTP4 512 / 2K / 8K, tok/s | ~195.4 / 204.3 / 144.5 | 195.3 / 221.7 / 169.1 | Long-context gap persists |
+| Draft prefill 2K / 8K / 32K, ms | ~7.9 / 29 / 113 | Not a new matched measurement | KV-only already retained |
+
+w77's latest revision samples are essentially flat. Ten 256-ID pairs prove bounded
+revision identity, not speed, quality, or memory. FP8 reaches 8K there, not 32K.
+Its single 8K MTP4 sample is 111.467 tok/s versus BF16 144.611; don't promote FP8.
+Teacher 16-output smoke is 207.263 -> 207.704 tok/s, +0.21%, not a qualified gain.
+Combined draft+teacher 10.0635 -> 9.478 ms is preliminary; work moves into next draft.
+Long quality, paired performance, transfer tracing, and the final matrix are unrun.
+Arena payload/checkpoints aren't transient peak memory. Equal IDs aren't quality proof.
+
+## Original numbered status ledger
+
+Each original item appears once below. OPEN means the requested optimization or
+qualification remains; existing components don't close its remaining work.
+Owners and gates reference the contracts later in this document. Explicit
+`src/`, `kernels/`, `reference/`, and `KNOWLEDGE/` paths are crate-relative.
+Host-owner shorthand `stream_forward/` and `resident_*/` is relative to
+`src/kernels/cuda/`; the dtype selector is `src/kernels/kv_dtype.rs`.
+Bare device-kernel filenames are under `kernels/nvptx/`.
+Paths starting with `tools/` are workspace-relative.
+
+1. Re-attribute target 8K/32K current-default budget. OPEN measurement.
+   Quick budget owner uses `src/kernels/cuda/resident_model_bench/stream_profile.rs`
+   and `src/kernels/cuda/launch_profile.rs`; refresh target-only phases at actual capacity 40960.
+   Retain graph-on wall requests separately from eager synchronized event ranking.
+   w76 already recorded about 1555 ms prompt attention and 732 ms combined major
+   NVFP4 operators at 32K. Reuse that attribution as a lead, not a matched wall-time
+   result or proof for the new dirty teacher stack.
+   Exit: pinned current dispatch/cost table, not historical w64 attribution.
+
+2. Move BF16-to-FP16 V conversion to append OR separately test BF16 PV arithmetic. OPEN.
+   Deep V owner starts with `kernels/nvptx/causal_attention.rs`, `attention_prompt.rs`,
+   `attention_prompt_pipelined.rs`, and `attention_prompt_ops.rs`; current PV is FP16.
+   Specify session-wide V dtype and every reader before parent integrates append.
+   Preserve BF16 K; qualify conversion placement separately from BF16 PV arithmetic.
+
+3. FP8 A8 underfilled final-wave split-K. OPEN tail-only candidate.
+   `kernels/nvptx/fp8_a8_prefill_splitk.rs` and `stream_forward/ops.rs` implement broad
+   split-K, not a measured final-wave policy. Old all-CTA split2/4 changed tokens and
+   lost 5.6%/12%; retain that negative evidence. Private candidate defines wave geometry,
+   complete K coverage, scratch/reduction, and quality gates against current large mxf8.
+
+4. One-launch Q|K|V with explicit input lifetime. BLOCKED integration, kernel exists.
+   `kernels/nvptx/fp8_a8_prefill_tma.rs` has triple; parent owns `stream_forward/program.rs`,
+   `layers.rs`, `functions.rs`, and prefill-only lifetime repair independent of global reuse.
+   Five of six failed alias runs and broken-run +1.6% aren't a gain. Poison outputs,
+   prove Q codes/scales remain live and disjoint, then qualify existing triple opt-in.
+
+5. NVFP4 A4 SwiGLU and linear+add tuning after current TMA/LDM versus pinned NInfer. OPEN tuning.
+   Both are already implemented/default, including midrange linear-add T128 routing.
+   One deep A4 owner uses private candidates beside `nvfp4_a4_swiglu_tma.rs` and
+   `nvfp4_a4_linear_add_tma*.rs`. Reuse existing alternatives before proposing controls.
+   Preserve FP32 SiLU, scales, residual rounding; retain WS spills/-19% and stage regressions.
+
+6. RMSNorm remaining small gap. OPEN, combine draft ownership with row-view work.
+   Target `stream_forward/norm_kernel.rs` defaults v2; `resident_norm/norm.rs` remains legacy.
+   Existing v2 isn't a new source-faithful rsqrt experiment. Keep draft routing, copy removal,
+   and arithmetic alternatives separately selectable and qualified. Parent integrates Functions.
+   Exit: measured residual gap and isolated norm/acceptance evidence, not repeated target port.
+
+7. Wide Q8 draft FC R64T128 plus K/V C128-pair. OPEN, two disjoint deep owners.
+   Current window kernels are MMA T1/T5, not wide weight reuse; K/V launch separately.
+   FC reference point: `resident_native_mtp_forward/execution/wide.rs`; KV: `wide_kv.rs`.
+   Deliver private device/reference files with frozen parent-layout and output contracts.
+   Keep final T1/T5 paths unchanged; qualify dequantization, tails, cache, acceptance, full request.
+
+8. Fuse KV-only draft prefill into TARGET chunk loop. OPEN target-loop scheduling.
+   Existing `stream_forward/speculation/decode/draft_prefill.rs` is KV-only after target prefill.
+   Parent integrates `stream_forward/speculation/decode.rs` after row-view/API freeze.
+   Consume hidden before arena overwrite; align row i to prompt[i+1], global final seed once.
+   Check cursors, chunk crossings, EOS/errors/drains; moving phase time isn't a speedup.
+
+9. Borrowed norm row input removes wide-chunk copy. OPEN API and lifetime work.
+   Deep norm owner designs `resident_norm/{norm,extents}.rs` input view contract;
+   `resident_speculation.rs::copy_hidden_rows` currently allocates and copies.
+   Checked offsets/alignment/context/lifetime, owned disjoint outputs, unchanged arithmetic.
+   Freeze API before target-loop integration; require bit identity and real DtoD/memory counters.
+
+10. Refresh plain-decode current budget. OPEN measurement, quick budget owner.
+    Use current static6144/static17408, GDN conv, FP8 pair, SwiGLU, attention and status costs.
+    `resident_model_bench/stream_profile.rs` profiles eight eager forwards with per-launch sync.
+    Pin 106/512/2048/8192/32767 inputs; graph-on paired wall requests decide performance.
+    Don't subtract event sums from wall time or reuse w64 as today's budget.
+
+11. Further tune ALREADY IMPLEMENTED static K17408 linear-add. OPEN tuning.
+    `kernels/nvptx/fp8_a16_linear_add.rs` has static6144 and17408; both default in `fp8_a16.rs`.
+    Quick SASS owner refreshes exact static entries; retained ours dump may name dynamic entry.
+    Deep candidate preserves6144 and uses private K17408 entry/helper, parent-owned main-loop merge.
+    Gate signed/cancellation/residual fixtures, real final-eight layers, sanitizers, paired requests.
+
+12. Three isolated loads-first SASS experiments: GDN input conv, FP8 pair, NVFP4 SwiGLU. OPEN.
+    Device references are `fp8_a16_gdn_conv.rs`, `fp8_a16_decode.rs`, `nvfp4_swiglu_a16.rs`.
+    Old aggregate codegen v2 also changes SiLU and doesn't isolate pair; retain its -4.6% result.
+    Separate private entries/helpers preserve current SiLU/FMA/reduction and history semantics.
+    Each arm needs retained entry/SASS/register/spill evidence and its own seven-pair claim.
+
+13. M=1 long32K split-decode attention. OPEN decode-specific candidate.
+    BF16 v2 in `stream_forward/split_attention.rs` currently replaces rows>1 only; M1 remains v1.
+    Deep owner delivers separate eager/device-position entries and decode-owned plan, not global cap edits.
+    Use `reference/attention_v2.rs`, long-past causal/tail/neutral-slot checks and fixed40960.
+    Gate graph/eager safety and long quality; MTP target single rows are regression consumers.
+
+14. Teacher proposal device slot0. DIRTY implementation, qualification OPEN, files reserved.
+    `resident_native_mtp_forward/device_tokens.rs`, `resident_speculation/draft_adapter.rs`,
+    and `stream_forward/speculation/decode.rs` tie new seed behavior to default-on recursive chain.
+    Parent first adds independent default-off seed gate; nine short ID pairs, six variants,
+    two unfiltered memchecks and native1043+42+129 tests passed; four sync/race cases remain.
+
+15. Persistent draft-side graph including teacher/accept/autoregressive chain. OPEN new graph.
+    Existing `stream_forward/{decode_graph,verify_graph}.rs` capture target decode/verify only.
+    Graph owner first specifies fixed buffers, accepted count, teacher masks, cursors, rollback/drain.
+    Depends on stable teacher seed and target-chunk addresses, not unrelated candidate validation.
+    Qualify repeated sessions, graph/eager state and safety before full-request timing.
+
+16. Small-row verify FP8 MLP gate/up versus fused SwiGLU. OPEN specific alternative.
+    Existing paired gate/up and A8 prefill SwiGLU don't implement this verify experiment.
+    Deep verify owner pins exact row range and baseline from `stream_forward/layers.rs`/`ops.rs`.
+    Private device/reference proposal defines arithmetic and ABI before any new per-op selector.
+    Gate verify logits/state, acceptance/rejection, quality and combined MTP throughput.
+
+17. Long-context verify attention. OPEN tuning of existing BF16 v2/fine cap85 default.
+    Own private device/plan alternative beside `attention_split_v2.rs`; parent integrates dispatch.
+    Keep separate from BF16 M1 and compressed FP8; don't blindly increase negative-tested cap85.
+    Pin long-context regime, rows, partial/reduce bounds, graph/eager safety and quality.
+    Existing v2 gains don't close a new tuning claim; require paired full-request MTP4.
+
+18. af444843b bind-once/batched-status w77 validation. BOUNDED identity DONE only.
+    `stream_forward/kv_fp8.rs` caches validated extent and batches status readback; no new toggle.
+    Ten256-ID revision pairs pass, FP8 through8K not32K; no speed/quality/memory proof.
+    Parent owns rebinding/address lifetime, capacity, poisoned status/error attribution review.
+    Compare immutable292fdcc76/af444843b artifacts; qualify host/status timing separately.
+
+19. Compressed FP8 rows2..8 lane-parallel v2. OPEN kernel and integration.
+    `attention_split_fp8.rs` remains serial-key v1 despite BF16 verify v2 default.
+    Deep owner uses private compressed device/reference files; parent owns `src/kernels/kv_dtype.rs` and direct table.
+    Preserve current code*FP16scale -> BF16 staging, causal/tail/barrier contracts, common partial ABI.
+    Independent codec+attention oracle, verify quality, rollback, position entries and safety required.
+
+20. Long-window FP8 quality/full request+memory, matched FP8 off/1/4; fastest only if it wins. OPEN.
+    Use existing dtype/direct/speculation controls, fresh processes, same-KV NInfer references.
+    Score decode and verify independently; direct-v1 versus stage1 and qualified-v2 are distinct arms.
+    Current8K single sample loses to BF16. Don't infer speed from compression or identity.
+    Parent chooses fastest quality-passing workload profile only after matched paired evidence.
+
+21. Actual8K/32K MTP peak-memory attribution. OPEN measurement.
+    `resident_model_bench.rs` checkpoints/payload and `stream_forward.rs` planned arena aren't peaks.
+    Account weights/state, arena/RoPE, draft/session/pool, graph/JIT, attention workspace separately.
+    FP8 still allocates full BF16 scratch/status planes; growable status staging matters too.
+    Parent owns driver/report counters; isolate transient sampling from performance and implementation.
+
+22. Post-w71/current-kernel sanitizers. OPEN current-stack and teacher completion.
+    w76 originally20/21 clean; graph synccheck exit11 was nonreproduced, NOT root-caused.
+    Earlier filtered cuGraphLaunch memcheck tool crash is a different event; keep both records.
+    Teacher wrapper rc5 was jq trailing-newline report failure, NOT native sanitizer failure.
+    Corrected runners prepared only; four graph/eager synccheck/racecheck cases still pending.
+
+23. Long quality4096/2048 plus8192/4096. OPEN exact combined-stack qualification.
+    `KNOWLEDGE/findings/quality-gates.md` owns thresholds; historical short feature passes don't transfer.
+    Four pinned12288-token streams, repeated full-logit hashes, same-KV NInfer, no degeneration.
+    Native MTP must equal its own plain greedy; report decode and verify separately.
+    Parent schedules authorized serial scoring; disjoint private candidate development proceeds meanwhile.
+
+24. Rejection every position/EOS/output limit/repeated rejection/replay. OPEN full scenarios.
+    Quick fixtures owner enumerates rows1/2/4/5/8/9/15/16 and chunks2047/2048/2049, long continuation.
+    Existing target-batch20 cells and narrow historical EOS aren't current native-MTP coverage.
+    Compare committed target/draft KV/recurrent state, cursors, accepted/rejected seeds and greedy replay.
+    Include repeated rejection and graph replay across rows, positions, and sessions.
+    Parent runs graph/eager MTP1/4 with pending/proposed/accepted/rejected EOS and output tails.
+
+25. Matched runner capacity40960/token IDs/template/warmup/cache/TTFT/counters/report gate. PARTIAL.
+    Explicit-capacity API and six GPU allocation/ID pairs DONE; default omission still derives capacity.
+    `tools/xtask/src/specialize/model_bench.rs` and matched runner support explicit capacity.
+    Template/warmup/cache parity, client TTFT, real allocation-transfer-sync counters remain OPEN.
+    report_rc propagates execution failure only: stats report returns0 on semantic FAIL; enforce JSON.
+
+26. FULL matrix seven profiles x five inputs x seven pairs. NOT RUN.
+    BF16+FP8 each off/mtp1/mtp4, plus fastest; input106/512/2048/8192/32767.
+    Exactly35 cells,245 pairs,490 engine samples, excluding warmups/pilots; paired95% CIs.
+    Harness1..3 reps/invocation needs multiple invocations; unsupported/missing cells can't disappear.
+    Freeze exact stack and actual40960 on both engines; alternating AB/BA independent full requests.
+    Use 256 output tokens, concurrency1, and chunk2048 where supported; record any
+    differing engine-specific chunk policy rather than silently changing timing boundaries.
+
+27. PLAN/README/asm inventory/per-commit gains/finalPASSFAIL. OPEN close-out, parent only.
+    Continue updating `PLAN.md`, `KNOWLEDGE/README.md`, and `KNOWLEDGE/asm-inventory.md`
+    as results arrive. This audited checkpoint is not final close-out.
+    Gain/regression table binds revision/overlay/binary/PTX/workload/pairs/CIs and quality/safety.
+    Final PASS/FAIL/NOT RUN links raw reports and cleanup; retain negative and reverted experiments.
+    Skippy, HTTP, scheduling integration, and MoE explicitly NOT DONE; prototype isn't production parity.
+
+## Parallel ownership and merge waves
+
+One parent integrator owns shared dispatch, Functions, Layers, program/ops, registries,
+PTX main-loop/shared helpers, build manifests, PLAN/index/inventory, SSH, serial Cargo,
+and serial Carrack GPU slots. Workers never run Cargo/SSH/GPU unless explicitly
+assigned the serial slot. No further delegation. No push under this continuation.
+Use as many disjoint quick/deep workers as useful, not an arbitrary two-worker limit.
+Every assignment names exact private paths, frozen inputs/ABI, reference, and stop condition.
+
+| Wave | Disjoint owners and deliverables | Dependency / parent merge |
+| --- | --- | --- |
+| Early deep | V representation/readers contract+private candidate; Q8 FC; Q8 KV pair; norm row-view API; one A4 tuning lane | Start now as planning/private development once authorized; V is a high absolute-gap priority |
+| Early quick | Current budget plans; exact-static SASS inventory; semantic JSON gate fixtures; rejection fixtures; pinned source comparisons | No kernel ownership; runnable validation still requires assigned slots |
+| Early tail/lifetime | Private tail-wave candidate and triple lifetime plan | After layout contract; parent alone changes ops/planner/common TMA |
+| Decode candidates | Static K17408 tuning plus separate GDN conv, FP8 pair and SwiGLU loads-first entries | Freeze shared helpers; independent private entries may develop alongside prefill and draft work |
+| API merge | Parent integrates norm view, then target-chunk KV-only | Freeze norm API and wide-KV interface first; prove consumption before overwrite |
+| Attention/verify | BF16 M1, FP8 verify-v2, long BF16 verify, small-row MLP in separate device/reference files | Separate plans; parent serializes ABI/workspace/dispatch integration |
+| Teacher reserved | Parent isolates dirty seed path, completes remaining safety/trace | No competing edits in dirty teacher files; not a blocker for other speed lanes |
+| Graph dependent | Draft/teacher/accept graph contract and implementation | Stable teacher14 and target-loop8 addresses; existing target graphs aren't completion |
+| Qualification | Parent merges one candidate, assigns serial gates, then selected combined stack | Candidate-specific safety/quality before timing; final aggregate gates before promotion |
+
+Two A4 lanes are allowed only with private files and shared PTX/fragment/host code frozen.
+Norm owner can handle draft kernel routing too, but must keep arithmetic and view A/B separate.
+V owner audits `attention_split.rs`, `causal_attention.rs`, `attention_staged_fp64.rs`,
+`attention_warp_fp64.rs`, `attention_unrolled_fp64.rs`, `graph_position.rs`, `kv_fp8.rs`,
+and `src/kernels/cuda/resident_attention_core.rs`, including resident/draft and baseline readers.
+An unchanged u16 pointer can't identify BF16 versus FP16; reject incompatible profiles at construction.
+
+## Existing controls versus proposed controls
+
+All environment controls below have the literal `MESH_SPECIALIZE_` prefix.
+Existing alternatives should be reused; don't invent switches for completed mechanisms.
+Existing OnceLock selectors require a fresh process per arm, including qualification.
+Every PROPOSED control below is NOT IMPLEMENTED, opt-in, and default-preserving.
+New unknown enum values must fail at the request/process boundary, never silently fall back.
+
+| Existing control | Current value / use |
+| --- | --- |
+| `MESH_SPECIALIZE_KV_DTYPE` / `MESH_SPECIALIZE_KV_FP8_DIRECT` | bf16 default / on default; direct under supported split profile |
+| `MESH_SPECIALIZE_FP8_PREFILL_SPLITK` | off default; old broad2..8 negative control |
+| `MESH_SPECIALIZE_FP8_PREFILL_TRIPLE` / `MESH_SPECIALIZE_FP8_PREFILL_PAIR` | off / on; triple qualified 2026-10-14 and rejected as default; remains opt-in (see `evidence/optimization-qkv-20261014/README.md`) |
+| `MESH_SPECIALIZE_FP8_QUANTIZE_SCHEDULE` | baseline; global reuse-input rejected with default verify/A16 |
+| `MESH_SPECIALIZE_NORM_KERNEL` / `MESH_SPECIALIZE_FP8_ADD_DECODE` | v2 target / static6144+17408 |
+| `MESH_SPECIALIZE_MTP_DEVICE_TOKENS` / `MESH_SPECIALIZE_MTP_TEACHER_ROWS` | on recursive chain / batched teacher; neither isolates new seed |
+| `MESH_SPECIALIZE_MTP_DRAFT_PREFILL` / `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV` | batched / on; not target-loop scheduling |
+| `MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL` / `MESH_SPECIALIZE_VERIFY_ATTENTION_MAX_SPLITS` | BF16v2 /85; not FP8v2 or M1 tuning |
+| `MESH_SPECIALIZE_DECODE_GRAPH` / `MESH_SPECIALIZE_VERIFY_GRAPH` | auto; target-only, use off for eager attribution |
+| `MESH_SPECIALIZE_STREAM_PROFILE` / `MESH_SPECIALIZE_SPECULATION` | off/prefill/decode/verify / off/mtp1/mtp4; mtp0 invalid |
+| `MESH_SPECIALIZE_SCORE_MODE` / `MESH_SPECIALIZE_SCORE_LOGITS_HASH` | prefill/decode/verify / off default; select on for determinism |
+| `MESH_SPECIALIZE_NVFP4_TMA_LDM` / TMA schedule controls | on; reuse on/off/split and existing tma/cp-async alternatives |
+
+| PROPOSED / not implemented control | Values, preserving default | Isolated experiment |
+| --- | --- | --- |
+| `MESH_SPECIALIZE_PROMPT_V_STORAGE` | bf16\|fp16, bf16 | Append conversion with compatible readers |
+| `MESH_SPECIALIZE_PROMPT_PV` | fp16\|bf16, fp16 | Separate PV arithmetic |
+| `MESH_SPECIALIZE_FP8_PREFILL_TAIL_SPLITK` | off\|tail-wave, off | Not old all-CTA split-K |
+| `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL` | window\|r64t128, window | Wide FC |
+| `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL` | window\|c128-pair, window | Wide paired K/V |
+| `MESH_SPECIALIZE_MTP_NORM_INPUT` | copy\|row-view, copy | Borrowed checked input |
+| `MESH_SPECIALIZE_MTP_NORM_KERNEL` | legacy\|v2, legacy | Draft norm routing |
+| `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_SCHEDULE` | post-target\|target-chunks, post-target | Target-loop interleave |
+| `MESH_SPECIALIZE_MTP_TEACHER_SEED` | off\|on, off | Keep recursive DEVICE_TOKENS=on fixed |
+| `MESH_SPECIALIZE_MTP_DRAFT_GRAPH` | off\|on, off | Whole draft/teacher/accept chain |
+| `MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL` | v1\|v2, v1 | BF16 M1 only initially |
+| `MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL` | v1\|v2, v1 | Compressed rows2..8 initially |
+| `MESH_SPECIALIZE_FP8_ADD_K17408_CODEGEN` | baseline\|loads-first, baseline | Preserve6144 |
+| `MESH_SPECIALIZE_GDN_CONV_CODEGEN` | baseline\|loads-first, baseline | GDN input conv only |
+| `MESH_SPECIALIZE_FP8_PAIR_CODEGEN` | baseline\|loads-first, baseline | Pair only |
+| `MESH_SPECIALIZE_NVFP4_SWIGLU_CODEGEN` | baseline\|loads-first, baseline | Current SiLU unchanged |
+
+Add new per-op verify/A4 controls only after the exact alternative contract exists.
+BF16 PV, matrix reassociation, and Q8 dequant arithmetic require quality/acceptance,
+not a bit-identity assertion. Copy/view and unchanged-arithmetic codegen retain exact-control checks.
+
+## Qualification and promotion gates
+
+- G0 provenance: immutable revision+owned overlay, binary/PTX/model/token/environment hashes,
+  device/toolchain/clocks/process records, exact actual40960 capacity, full generated IDs.
+- G1 operator: independent oracle and actual dispatch counters; signed/scale/rounding/alias tests.
+  Cover rows1..8,9/11/12/25,31/32/33,63/64/65,127/128/129,255/256/257,
+  511/512/513,1023/1024/1025,2047/2048/2049, nonzero past and exact-capacity rejection.
+- G2 safety: unfiltered graph/eager memcheck/synccheck/racecheck, error drain and owner-drop order.
+  Missing summaries, timeouts, tool crashes, or wrapper failures stay explicit, never PASS.
+- G3 target arithmetic: same-KV NInfer NLL<=+0.1%; existing gate overall<=+0.5%, each domain<=+1%,
+  >2-nat losses<0.1%; windows4096/stride2048 and8192/stride4096, full-logit determinism,
+  no degeneration. Draft changes additionally require acceptance and full-request correctness.
+- G4 MTP: native chain equals its own plain greedy; complete rejection/EOS/replay fixtures,
+  cursor/state equivalence and continuation. Changed row arithmetic needs quality, not old IDs alone.
+- G5 performance: ONEFLAG alternating seven independent pairs per claim, full-request and steady
+   decode plus combined draft+teacher timings. Capture/setup/prefill are explicit; synthetic/event
+   attribution never becomes a wall-speed claim. Trace overhead stays out of speed runs.
+   A positive speedup claim needs a paired CI supporting improvement; the existing
+   report's tolerance-aware PASS alone is not proof of a gain.
+- G6 memory/matrix: actual transient peak separately; all35 cells accounted for and paired95% CIs.
+  Current stats uses10000 seeded bootstrap samples plus log-ratio Student-t and union intervals;
+  PASS median goodness>=1 and lower>=0.97, FAIL upper<1, otherwise parity, not a speed win.
+- G7 promotion: selected combined stack repeats applicable safety/quality/state/performance gates.
+  Parent records negatives, semantic JSON verdicts, service cleanup receipts, and default decision.
+
+Gates apply to the candidate being measured. They don't stop unrelated private development.
+The report process exit code alone isn't admission: require every expected cell, valid pair count,
+finite metrics, correct capacity and hashes, and semantic verdict. Prepared fixtures aren't run evidence.
+
+## Pinned source catalog and retained evidence
+
+Verified upstream pin: `d44ab58408aa389728cd8b1ee50179527e1f3e0d`.
+The audit used read-only upstream inspection, including the exact files below.
+Links are immutable source comparisons for independent Rust re-expression only.
+Don't copy upstream C++ into the repo or introduce dependencies.
+
+| Immutable NInfer source | Verified scope / limit |
+| --- | --- |
+| [KV append kernel](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/kv_cache/append/kernel.cuh), [launch](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/kv_cache/append/launch.cu) | Full/paged BF16K and FP16V conversion |
+| [FP8 grouped input](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/attn_input_proj/fp8/fp8_attn_input_a8.cu), [FP8 input plan](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/attn_input_proj/fp8/fp8_attn_input_plan.cpp), [small BF16](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/attn_input_proj/bf16/bf16_attn_input_small_t.cu) | Grouped Q/gate/K/V; A8 selected from 17 tokens unless A16-only policy. Not proof of tail-wave-only or QKV-only policy |
+| [A4 SwiGLU](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/linear_swiglu/nvfp4/nvfp4_linear_swiglu_a4.cu), [A4 linear-add](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/linear_add/nvfp4/nvfp4_linear_add_a4.cu) | Tuning comparison, not missing local first ports |
+| [Q8 pair plan](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/linear_pair/q8/q8_pair_plan.cpp) | DualMmaR32C128 selected; not exact draft FC R64T128 |
+| [Generic Q8 FC shape](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/linear/q8/shapes/n5120_k17408.cu) | R64T128 exists; doesn't prove exact draft FC shape |
+| [FP8 attention plan](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/plan.cpp), [operands](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/operands.h), [tile IO](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh), [launch](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/tiled_launch.cu) | Codes+halfscale to half operands; upstream append rotates keys, unlike current codec |
+
+Whole teacher graph and exact tail-only split-K upstream locations remain UNVERIFIED.
+Next source worker must locate them before assuming a source contract. Historical
+`findings/ninfer-performance-comparison.md` uses9e163; deep-dive/op-dispatch e31/ee31
+aren't current d44 evidence and don't prove executable/source correspondence.
+
+Durable local receipts: `evidence/w77-identity-20261013/{run.tar.gz,checker-B1.tar.gz,QA.md}`;
+`evidence/matched-capacity-20261013/{run.tar.gz,QA.md,README.md}`;
+`evidence/matched-runner-20261011/{run-matched.sh,stats.py,README.md}`;
+`evidence/fp8-add-static-k-20261013/sass-add-20261013/` and `findings/quality-gates.md`.
+Teacher prep is external at
+`/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/teacher-slot-20261013.ZGGVWT/`.
+Its `teacher-qualification-prep.md`/`teacher-qualification.sh` are prepared, not completed receipts.
+Audit inputs are external at
+`/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/optimization-handoff-20261013.uFVzyG/`:
+`prefill-audit.md`, `decode-fp8-audit.md`, `mtp-audit.md`, `validation-audit.md`.
+They were read; task corrections replace stale numbering, sanitizer counts, global sequencing,
+split-K proposal, matrix arithmetic, and teacher A/B claims. Preserve original failed evidence.

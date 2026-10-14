@@ -1,0 +1,54 @@
+{
+  "sample_counts": {
+    "valid": 42
+  },
+  "per_cell": {
+    "mtp0-bf16,in=32767": {
+      "valid": 14
+    },
+    "mtp0-bf16,in=512": {
+      "valid": 14
+    },
+    "mtp0-bf16,in=8192": {
+      "valid": 14
+    }
+  },
+  "identity_equal": 21,
+  "run_rcs": {
+    "0": 42
+  },
+  "sanitizers": [
+    {
+      "graph": "auto",
+      "capacity": 1024,
+      "rc": 143,
+      "summary_lines": [],
+      "json_nonempty": false,
+      "scope_stats": "Result=oom-kill\nOOMPolicy=stop\nMemoryPeak=42949672960\nMemorySwapPeak=8589934592\n"
+    },
+    {
+      "graph": "auto",
+      "capacity": 256,
+      "rc": 143,
+      "summary_lines": [],
+      "json_nonempty": false,
+      "scope_stats": "Result=oom-kill\nOOMPolicy=stop\nMemoryPeak=42949672960\nMemorySwapPeak=8589934592\n"
+    },
+    {
+      "graph": "off",
+      "capacity": 1024,
+      "rc": 143,
+      "summary_lines": [],
+      "json_nonempty": false,
+      "scope_stats": "Result=oom-kill\nOOMPolicy=stop\nMemoryPeak=42949672960\nMemorySwapPeak=8589934592\n"
+    },
+    {
+      "graph": "off",
+      "capacity": 256,
+      "rc": 143,
+      "summary_lines": [],
+      "json_nonempty": false,
+      "scope_stats": "Result=oom-kill\nOOMPolicy=stop\nMemoryPeak=42949672960\nMemorySwapPeak=8589934592\n"
+    }
+  ]
+}

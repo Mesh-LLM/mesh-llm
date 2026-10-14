@@ -1,0 +1,9 @@
+{
+  "mem_available_bytes": 58317324288,
+  "swap_total_bytes": 67233640448,
+  "swap_used_bytes": 11916091392,
+  "swap_used_fraction": 0.17723406486097049,
+  "minimum_mem_available_bytes": 48318382080,
+  "maximum_swap_used_fraction": 0.5,
+  "pass": true
+}
