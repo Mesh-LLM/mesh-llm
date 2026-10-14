@@ -1,0 +1,42 @@
+{
+  "schema": "matched-semantic-gate-v1",
+  "verdict": "PASS",
+  "complete": true,
+  "required_pairs": 7,
+  "expected_cells": [
+    "mtp0-bf16,in=106"
+  ],
+  "reasons": [],
+  "cells": [
+    {
+      "cell": "mtp0-bf16,in=106",
+      "verdict": "PASS",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        }
+      ]
+    }
+  ],
+  "capacity_verification": "NOT VERIFIED",
+  "provenance_verification": "NOT VERIFIED"
+}
