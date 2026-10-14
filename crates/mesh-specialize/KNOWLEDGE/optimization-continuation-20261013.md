@@ -49,14 +49,11 @@ Host-owner shorthand `stream_forward/` and `resident_*/` is relative to
 Bare device-kernel filenames are under `kernels/nvptx/`.
 Paths starting with `tools/` are workspace-relative.
 
-1. Re-attribute target 8K/32K current-default budget. OPEN measurement.
-   Quick budget owner uses `src/kernels/cuda/resident_model_bench/stream_profile.rs`
-   and `src/kernels/cuda/launch_profile.rs`; refresh target-only phases at actual capacity 40960.
-   Retain graph-on wall requests separately from eager synchronized event ranking.
-   w76 already recorded about 1555 ms prompt attention and 732 ms combined major
-   NVFP4 operators at 32K. Reuse that attribution as a lead, not a matched wall-time
-   result or proof for the new dirty teacher stack.
-   Exit: pinned current dispatch/cost table, not historical w64 attribution.
+1. Re-attribute target 8K/32K current-default budget. DONE for eager event attribution.
+    Carrack fresh-process prefill profile at capacity 40960 records target-only phase costs;
+    at 32K attention dominates (1557 ms, 42%). Graph-on wall requests remain separate.
+    A4 per-call costs are already below NInfer d44ab584 T2048 standalone for SwiGLU
+    and linear-add. See `evidence/prefill-attribution-20261014/README.md`.
 
 2. Move BF16-to-FP16 V conversion to append OR separately test BF16 PV arithmetic. OPEN.
    Deep V owner starts with `kernels/nvptx/causal_attention.rs`, `attention_prompt.rs`,
@@ -187,11 +184,12 @@ Paths starting with `tools/` are workspace-relative.
     Teacher wrapper rc5 was jq trailing-newline report failure, NOT native sanitizer failure.
     Corrected runners prepared only; four graph/eager synccheck/racecheck cases still pending.
 
-23. Long quality4096/2048 plus8192/4096. OPEN exact combined-stack qualification.
-    `KNOWLEDGE/findings/quality-gates.md` owns thresholds; historical short feature passes don't transfer.
-    Four pinned12288-token streams, repeated full-logit hashes, same-KV NInfer, no degeneration.
-    Native MTP must equal its own plain greedy; report decode and verify separately.
-    Parent schedules authorized serial scoring; disjoint private candidate development proceeds meanwhile.
+23. Long quality4096/2048 plus8192/4096. Scorer cap lifted and verified; quality gates remain OPEN.
+     `MAX_CONTEXT` is 40960 and scorer forwards are chunked to at most 2048 rows;
+     Carrack verified 49,148 tokens and bit-identical chunk sizes 512/2048.
+     `KNOWLEDGE/findings/quality-gates.md` owns thresholds; historical short feature passes don't transfer.
+     Four pinned12288-token streams, repeated full-logit hashes, same-KV NInfer, no degeneration.
+     Native MTP must equal its own plain greedy; quality gates still need per-candidate runs.
 
 24. Rejection every position/EOS/output limit/repeated rejection/replay. OPEN full scenarios.
     Quick fixtures owner enumerates rows1/2/4/5/8/9/15/16 and chunks2047/2048/2049, long continuation.

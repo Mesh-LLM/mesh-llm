@@ -1,0 +1,646 @@
+{
+  "build": {
+    "rc": 0
+  },
+  "linux_tests": {
+    "rc": 0,
+    "teacher_scoring_passed": 9,
+    "chunk_coverage_passed": 1,
+    "chunk_coverage": "PASS"
+  },
+  "bit_identity_512": {
+    "bit_identical": true,
+    "scores_bit_identical": true,
+    "logits_hash_cmp_rc": 0,
+    "mean_nll_equal": true,
+    "scores_file_sets_equal": true,
+    "score_pairs": [
+      {
+        "file": "ninfer-00.scores.bin",
+        "cmp_rc": 0,
+        "a_sha256": "1d13f703566d9aebf718fa08a82f745310723a4adda4942321f601019cabac1d",
+        "b_sha256": "1d13f703566d9aebf718fa08a82f745310723a4adda4942321f601019cabac1d"
+      },
+      {
+        "file": "pg19-00.scores.bin",
+        "cmp_rc": 0,
+        "a_sha256": "cbcf9cb061f7d6e3830b42837dd9938728c85d4bbab2ef97f49a087013d05d80",
+        "b_sha256": "cbcf9cb061f7d6e3830b42837dd9938728c85d4bbab2ef97f49a087013d05d80"
+      },
+      {
+        "file": "wikitext-00.scores.bin",
+        "cmp_rc": 0,
+        "a_sha256": "81a092152eec15b27165a252801601b287b796651adef800ef885b72782ffe63",
+        "b_sha256": "81a092152eec15b27165a252801601b287b796651adef800ef885b72782ffe63"
+      },
+      {
+        "file": "zhwiki-00.scores.bin",
+        "cmp_rc": 0,
+        "a_sha256": "d43a232017c15a4bf664a1a5bf15235c017fa47ecfc8502ba5c4ef5b448092b4",
+        "b_sha256": "d43a232017c15a4bf664a1a5bf15235c017fa47ecfc8502ba5c4ef5b448092b4"
+      }
+    ],
+    "max_abs_delta_mean_nll": 0.0,
+    "overall_abs_delta_mean_nll": 0.0,
+    "stream_abs_delta_mean_nll": {
+      "wikitext-00": 0.0,
+      "pg19-00": 0.0,
+      "ninfer-00": 0.0,
+      "zhwiki-00": 0.0
+    },
+    "verdict": "PASS"
+  },
+  "long_4096": {
+    "2048": {
+      "rc": 0,
+      "seconds": 507.86679488793015,
+      "overall": {
+        "mean_nll": 1.4637408117615067,
+        "scored_tokens": 49148,
+        "total_nll": 71939.93341645453,
+        "ppl": 4.322097478090424
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "fa220ed003b9c7b1b2a25a08019de77462560f6a8ec7ca49e8a239a4dfd6bb63",
+          "id": "wikitext-00",
+          "mean_nll": 1.7196189990698987,
+          "scored_tokens": 12287,
+          "seconds": 114.142674478,
+          "total_nll": 21128.958641571844,
+          "ppl": 5.582401159015363
+        },
+        {
+          "full_logits_sha256": "0e6a6c1f8a1f3d0336515226599d3bfa610da3f43a6a6e6e2b37480ebf78ff40",
+          "id": "pg19-00",
+          "mean_nll": 1.8169927765868785,
+          "scored_tokens": 12287,
+          "seconds": 114.321560997,
+          "total_nll": 22325.390245922976,
+          "ppl": 6.153326171966836
+        },
+        {
+          "full_logits_sha256": "23ed9b005885009198dfe5ed9a658711140441c882dd259b6a11c2b127c29dab",
+          "id": "ninfer-00",
+          "mean_nll": 0.4778487171232462,
+          "scored_tokens": 12287,
+          "seconds": 114.489709839,
+          "total_nll": 5871.3271872933265,
+          "ppl": 1.6126015059344079
+        },
+        {
+          "full_logits_sha256": "53b13c7ae370ace4c83e504f69e64b09080c74c7ff7ffdb6a4f70a3294edc6e9",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8405027542660037,
+          "scored_tokens": 12287,
+          "seconds": 114.416303398,
+          "total_nll": 22614.257341666387,
+          "ppl": 6.299704668394154
+        }
+      ],
+      "forward_rows": 2048
+    },
+    "512": {
+      "rc": 0,
+      "seconds": 491.90184092207346,
+      "overall": {
+        "mean_nll": 1.4637408117615067,
+        "scored_tokens": 49148,
+        "total_nll": 71939.93341645453,
+        "ppl": 4.322097478090424
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "fa220ed003b9c7b1b2a25a08019de77462560f6a8ec7ca49e8a239a4dfd6bb63",
+          "id": "wikitext-00",
+          "mean_nll": 1.7196189990698987,
+          "scored_tokens": 12287,
+          "seconds": 110.143663114,
+          "total_nll": 21128.958641571844,
+          "ppl": 5.582401159015363
+        },
+        {
+          "full_logits_sha256": "0e6a6c1f8a1f3d0336515226599d3bfa610da3f43a6a6e6e2b37480ebf78ff40",
+          "id": "pg19-00",
+          "mean_nll": 1.8169927765868785,
+          "scored_tokens": 12287,
+          "seconds": 110.420838791,
+          "total_nll": 22325.390245922976,
+          "ppl": 6.153326171966836
+        },
+        {
+          "full_logits_sha256": "23ed9b005885009198dfe5ed9a658711140441c882dd259b6a11c2b127c29dab",
+          "id": "ninfer-00",
+          "mean_nll": 0.4778487171232462,
+          "scored_tokens": 12287,
+          "seconds": 110.516777361,
+          "total_nll": 5871.3271872933265,
+          "ppl": 1.6126015059344079
+        },
+        {
+          "full_logits_sha256": "53b13c7ae370ace4c83e504f69e64b09080c74c7ff7ffdb6a4f70a3294edc6e9",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8405027542660037,
+          "scored_tokens": 12287,
+          "seconds": 110.455119612,
+          "total_nll": 22614.257341666387,
+          "ppl": 6.299704668394154
+        }
+      ],
+      "forward_rows": 512
+    }
+  },
+  "long_8192": {
+    "2048": {
+      "rc": 0,
+      "seconds": 664.0564148559934,
+      "overall": {
+        "mean_nll": 1.4467356148364243,
+        "scored_tokens": 49148,
+        "total_nll": 71104.16199798058,
+        "ppl": 4.249220757021756
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "f756272cc09bacb4610280fa12f7f7ac52b6c4cf32c80afac40d0de2f74a8266",
+          "id": "wikitext-00",
+          "mean_nll": 1.7061888192592631,
+          "scored_tokens": 12287,
+          "seconds": 153.346028038,
+          "total_nll": 20963.942022238567,
+          "ppl": 5.507929709516355
+        },
+        {
+          "full_logits_sha256": "f532a3b56ecced7f1e95856be498b19ac22c1673d0069ecd954bdbf6122c610a",
+          "id": "pg19-00",
+          "mean_nll": 1.7922565277076299,
+          "scored_tokens": 12287,
+          "seconds": 153.426056579,
+          "total_nll": 22021.45595594365,
+          "ppl": 6.002983092201668
+        },
+        {
+          "full_logits_sha256": "20becb87b9e6d17d6392807f5c0c50468d5b1d6ca6984587913014027fd0de36",
+          "id": "ninfer-00",
+          "mean_nll": 0.4543768445885481,
+          "scored_tokens": 12287,
+          "seconds": 153.445020879,
+          "total_nll": 5582.928289459491,
+          "ppl": 1.5751914880293343
+        },
+        {
+          "full_logits_sha256": "089c30585aa7750ca386654e13b95867d75ce7fd8ff7ef62a22030b9c8c046be",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8341202677902555,
+          "scored_tokens": 12287,
+          "seconds": 153.449094997,
+          "total_nll": 22535.83573033887,
+          "ppl": 6.259624928802578
+        }
+      ],
+      "forward_rows": 2048
+    },
+    "512": {
+      "rc": 0,
+      "seconds": 657.2399956260342,
+      "overall": {
+        "mean_nll": 1.4467356148364243,
+        "scored_tokens": 49148,
+        "total_nll": 71104.16199798058,
+        "ppl": 4.249220757021756
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "f756272cc09bacb4610280fa12f7f7ac52b6c4cf32c80afac40d0de2f74a8266",
+          "id": "wikitext-00",
+          "mean_nll": 1.7061888192592631,
+          "scored_tokens": 12287,
+          "seconds": 151.260402015,
+          "total_nll": 20963.942022238567,
+          "ppl": 5.507929709516355
+        },
+        {
+          "full_logits_sha256": "f532a3b56ecced7f1e95856be498b19ac22c1673d0069ecd954bdbf6122c610a",
+          "id": "pg19-00",
+          "mean_nll": 1.7922565277076299,
+          "scored_tokens": 12287,
+          "seconds": 151.749673169,
+          "total_nll": 22021.45595594365,
+          "ppl": 6.002983092201668
+        },
+        {
+          "full_logits_sha256": "20becb87b9e6d17d6392807f5c0c50468d5b1d6ca6984587913014027fd0de36",
+          "id": "ninfer-00",
+          "mean_nll": 0.4543768445885481,
+          "scored_tokens": 12287,
+          "seconds": 151.968021815,
+          "total_nll": 5582.928289459491,
+          "ppl": 1.5751914880293343
+        },
+        {
+          "full_logits_sha256": "089c30585aa7750ca386654e13b95867d75ce7fd8ff7ef62a22030b9c8c046be",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8341202677902555,
+          "scored_tokens": 12287,
+          "seconds": 151.896224568,
+          "total_nll": 22535.83573033887,
+          "ppl": 6.259624928802578
+        }
+      ],
+      "forward_rows": 512
+    }
+  },
+  "chunk_invariance": {
+    "kind": "observation",
+    "4096": {
+      "bit_identical": true,
+      "scores_bit_identical": true,
+      "logits_hash_cmp_rc": 0,
+      "mean_nll_equal": true,
+      "scores_file_sets_equal": true,
+      "score_pairs": [
+        {
+          "file": "ninfer-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "3aa1af1d29ba87a6e4c01d9df91db589e35da5d96bbdb878f0fa24fd8ac2128e",
+          "b_sha256": "3aa1af1d29ba87a6e4c01d9df91db589e35da5d96bbdb878f0fa24fd8ac2128e"
+        },
+        {
+          "file": "pg19-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "6a6b0cbcef0126c4061e5399887edb0d9adac1274755d4f2ecb79c045011d783",
+          "b_sha256": "6a6b0cbcef0126c4061e5399887edb0d9adac1274755d4f2ecb79c045011d783"
+        },
+        {
+          "file": "wikitext-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "8cc96a303f1cd8407ec3c41a5877b5727b1f80b8dfadc9792da95b43889c8983",
+          "b_sha256": "8cc96a303f1cd8407ec3c41a5877b5727b1f80b8dfadc9792da95b43889c8983"
+        },
+        {
+          "file": "zhwiki-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "d6fb4be84bf1ec5ee07bf24b7140cc292a29bf11c6404da6f46cf3412ae8b248",
+          "b_sha256": "d6fb4be84bf1ec5ee07bf24b7140cc292a29bf11c6404da6f46cf3412ae8b248"
+        }
+      ],
+      "max_abs_delta_mean_nll": 0.0,
+      "overall_abs_delta_mean_nll": 0.0,
+      "stream_abs_delta_mean_nll": {
+        "wikitext-00": 0.0,
+        "pg19-00": 0.0,
+        "ninfer-00": 0.0,
+        "zhwiki-00": 0.0
+      },
+      "kind": "observation"
+    },
+    "8192": {
+      "bit_identical": true,
+      "scores_bit_identical": true,
+      "logits_hash_cmp_rc": 0,
+      "mean_nll_equal": true,
+      "scores_file_sets_equal": true,
+      "score_pairs": [
+        {
+          "file": "ninfer-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "498a94a801e02f206396db9cd802e9d72f75c7546a5dad6894a8c41267adebd9",
+          "b_sha256": "498a94a801e02f206396db9cd802e9d72f75c7546a5dad6894a8c41267adebd9"
+        },
+        {
+          "file": "pg19-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "4ae946069e9f73c2225efbd999a89ecf953d11dddc2db736daecca4690a43de1",
+          "b_sha256": "4ae946069e9f73c2225efbd999a89ecf953d11dddc2db736daecca4690a43de1"
+        },
+        {
+          "file": "wikitext-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "78826e59cfa158fdea5e277059283b1424bc2e22ef34b148b24d30f3476ed8a7",
+          "b_sha256": "78826e59cfa158fdea5e277059283b1424bc2e22ef34b148b24d30f3476ed8a7"
+        },
+        {
+          "file": "zhwiki-00.scores.bin",
+          "cmp_rc": 0,
+          "a_sha256": "faea65e4d38247694aa8bbc604af9835c2ff9c43b11b5b75384faf48c81c5981",
+          "b_sha256": "faea65e4d38247694aa8bbc604af9835c2ff9c43b11b5b75384faf48c81c5981"
+        }
+      ],
+      "max_abs_delta_mean_nll": 0.0,
+      "overall_abs_delta_mean_nll": 0.0,
+      "stream_abs_delta_mean_nll": {
+        "wikitext-00": 0.0,
+        "pg19-00": 0.0,
+        "ninfer-00": 0.0,
+        "zhwiki-00": 0.0
+      },
+      "kind": "observation"
+    }
+  },
+  "runs": {
+    "old-512": {
+      "rc": 0,
+      "seconds": 247.40396915900055,
+      "overall": {
+        "mean_nll": 1.6211713195034279,
+        "scored_tokens": 49148,
+        "total_nll": 79677.32801095447,
+        "ppl": 5.059012567551179
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690",
+          "id": "wikitext-00",
+          "mean_nll": 1.8948205888773118,
+          "scored_tokens": 12287,
+          "seconds": 48.93774393,
+          "total_nll": 23281.66057553553,
+          "ppl": 6.6513549705157375
+        },
+        {
+          "full_logits_sha256": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466",
+          "id": "pg19-00",
+          "mean_nll": 1.9367228633087974,
+          "scored_tokens": 12287,
+          "seconds": 48.875601306,
+          "total_nll": 23796.513821475193,
+          "ppl": 6.935983518908322
+        },
+        {
+          "full_logits_sha256": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b",
+          "id": "ninfer-00",
+          "mean_nll": 0.707684423411574,
+          "scored_tokens": 12287,
+          "seconds": 48.853231569,
+          "total_nll": 8695.31851045801,
+          "ppl": 2.0292868449243513
+        },
+        {
+          "full_logits_sha256": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785",
+          "id": "zhwiki-00",
+          "mean_nll": 1.9454574024160287,
+          "scored_tokens": 12287,
+          "seconds": 48.896967859,
+          "total_nll": 23903.835103485744,
+          "ppl": 6.996831490845067
+        }
+      ],
+      "forward_rows": 512
+    },
+    "new-512": {
+      "rc": 0,
+      "seconds": 246.11562911595684,
+      "overall": {
+        "mean_nll": 1.6211713195034279,
+        "scored_tokens": 49148,
+        "total_nll": 79677.32801095447,
+        "ppl": 5.059012567551179
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690",
+          "id": "wikitext-00",
+          "mean_nll": 1.8948205888773118,
+          "scored_tokens": 12287,
+          "seconds": 48.966904531,
+          "total_nll": 23281.66057553553,
+          "ppl": 6.6513549705157375
+        },
+        {
+          "full_logits_sha256": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466",
+          "id": "pg19-00",
+          "mean_nll": 1.9367228633087974,
+          "scored_tokens": 12287,
+          "seconds": 48.890162463,
+          "total_nll": 23796.513821475193,
+          "ppl": 6.935983518908322
+        },
+        {
+          "full_logits_sha256": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b",
+          "id": "ninfer-00",
+          "mean_nll": 0.707684423411574,
+          "scored_tokens": 12287,
+          "seconds": 48.877359743,
+          "total_nll": 8695.31851045801,
+          "ppl": 2.0292868449243513
+        },
+        {
+          "full_logits_sha256": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785",
+          "id": "zhwiki-00",
+          "mean_nll": 1.9454574024160287,
+          "scored_tokens": 12287,
+          "seconds": 48.873801708,
+          "total_nll": 23903.835103485744,
+          "ppl": 6.996831490845067
+        }
+      ],
+      "forward_rows": 512
+    },
+    "new-4096-2048": {
+      "rc": 0,
+      "seconds": 507.86679488793015,
+      "overall": {
+        "mean_nll": 1.4637408117615067,
+        "scored_tokens": 49148,
+        "total_nll": 71939.93341645453,
+        "ppl": 4.322097478090424
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "fa220ed003b9c7b1b2a25a08019de77462560f6a8ec7ca49e8a239a4dfd6bb63",
+          "id": "wikitext-00",
+          "mean_nll": 1.7196189990698987,
+          "scored_tokens": 12287,
+          "seconds": 114.142674478,
+          "total_nll": 21128.958641571844,
+          "ppl": 5.582401159015363
+        },
+        {
+          "full_logits_sha256": "0e6a6c1f8a1f3d0336515226599d3bfa610da3f43a6a6e6e2b37480ebf78ff40",
+          "id": "pg19-00",
+          "mean_nll": 1.8169927765868785,
+          "scored_tokens": 12287,
+          "seconds": 114.321560997,
+          "total_nll": 22325.390245922976,
+          "ppl": 6.153326171966836
+        },
+        {
+          "full_logits_sha256": "23ed9b005885009198dfe5ed9a658711140441c882dd259b6a11c2b127c29dab",
+          "id": "ninfer-00",
+          "mean_nll": 0.4778487171232462,
+          "scored_tokens": 12287,
+          "seconds": 114.489709839,
+          "total_nll": 5871.3271872933265,
+          "ppl": 1.6126015059344079
+        },
+        {
+          "full_logits_sha256": "53b13c7ae370ace4c83e504f69e64b09080c74c7ff7ffdb6a4f70a3294edc6e9",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8405027542660037,
+          "scored_tokens": 12287,
+          "seconds": 114.416303398,
+          "total_nll": 22614.257341666387,
+          "ppl": 6.299704668394154
+        }
+      ],
+      "forward_rows": 2048
+    },
+    "new-8192-2048": {
+      "rc": 0,
+      "seconds": 664.0564148559934,
+      "overall": {
+        "mean_nll": 1.4467356148364243,
+        "scored_tokens": 49148,
+        "total_nll": 71104.16199798058,
+        "ppl": 4.249220757021756
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "f756272cc09bacb4610280fa12f7f7ac52b6c4cf32c80afac40d0de2f74a8266",
+          "id": "wikitext-00",
+          "mean_nll": 1.7061888192592631,
+          "scored_tokens": 12287,
+          "seconds": 153.346028038,
+          "total_nll": 20963.942022238567,
+          "ppl": 5.507929709516355
+        },
+        {
+          "full_logits_sha256": "f532a3b56ecced7f1e95856be498b19ac22c1673d0069ecd954bdbf6122c610a",
+          "id": "pg19-00",
+          "mean_nll": 1.7922565277076299,
+          "scored_tokens": 12287,
+          "seconds": 153.426056579,
+          "total_nll": 22021.45595594365,
+          "ppl": 6.002983092201668
+        },
+        {
+          "full_logits_sha256": "20becb87b9e6d17d6392807f5c0c50468d5b1d6ca6984587913014027fd0de36",
+          "id": "ninfer-00",
+          "mean_nll": 0.4543768445885481,
+          "scored_tokens": 12287,
+          "seconds": 153.445020879,
+          "total_nll": 5582.928289459491,
+          "ppl": 1.5751914880293343
+        },
+        {
+          "full_logits_sha256": "089c30585aa7750ca386654e13b95867d75ce7fd8ff7ef62a22030b9c8c046be",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8341202677902555,
+          "scored_tokens": 12287,
+          "seconds": 153.449094997,
+          "total_nll": 22535.83573033887,
+          "ppl": 6.259624928802578
+        }
+      ],
+      "forward_rows": 2048
+    },
+    "new-4096-512": {
+      "rc": 0,
+      "seconds": 491.90184092207346,
+      "overall": {
+        "mean_nll": 1.4637408117615067,
+        "scored_tokens": 49148,
+        "total_nll": 71939.93341645453,
+        "ppl": 4.322097478090424
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "fa220ed003b9c7b1b2a25a08019de77462560f6a8ec7ca49e8a239a4dfd6bb63",
+          "id": "wikitext-00",
+          "mean_nll": 1.7196189990698987,
+          "scored_tokens": 12287,
+          "seconds": 110.143663114,
+          "total_nll": 21128.958641571844,
+          "ppl": 5.582401159015363
+        },
+        {
+          "full_logits_sha256": "0e6a6c1f8a1f3d0336515226599d3bfa610da3f43a6a6e6e2b37480ebf78ff40",
+          "id": "pg19-00",
+          "mean_nll": 1.8169927765868785,
+          "scored_tokens": 12287,
+          "seconds": 110.420838791,
+          "total_nll": 22325.390245922976,
+          "ppl": 6.153326171966836
+        },
+        {
+          "full_logits_sha256": "23ed9b005885009198dfe5ed9a658711140441c882dd259b6a11c2b127c29dab",
+          "id": "ninfer-00",
+          "mean_nll": 0.4778487171232462,
+          "scored_tokens": 12287,
+          "seconds": 110.516777361,
+          "total_nll": 5871.3271872933265,
+          "ppl": 1.6126015059344079
+        },
+        {
+          "full_logits_sha256": "53b13c7ae370ace4c83e504f69e64b09080c74c7ff7ffdb6a4f70a3294edc6e9",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8405027542660037,
+          "scored_tokens": 12287,
+          "seconds": 110.455119612,
+          "total_nll": 22614.257341666387,
+          "ppl": 6.299704668394154
+        }
+      ],
+      "forward_rows": 512
+    },
+    "new-8192-512": {
+      "rc": 0,
+      "seconds": 657.2399956260342,
+      "overall": {
+        "mean_nll": 1.4467356148364243,
+        "scored_tokens": 49148,
+        "total_nll": 71104.16199798058,
+        "ppl": 4.249220757021756
+      },
+      "streams": [
+        {
+          "full_logits_sha256": "f756272cc09bacb4610280fa12f7f7ac52b6c4cf32c80afac40d0de2f74a8266",
+          "id": "wikitext-00",
+          "mean_nll": 1.7061888192592631,
+          "scored_tokens": 12287,
+          "seconds": 151.260402015,
+          "total_nll": 20963.942022238567,
+          "ppl": 5.507929709516355
+        },
+        {
+          "full_logits_sha256": "f532a3b56ecced7f1e95856be498b19ac22c1673d0069ecd954bdbf6122c610a",
+          "id": "pg19-00",
+          "mean_nll": 1.7922565277076299,
+          "scored_tokens": 12287,
+          "seconds": 151.749673169,
+          "total_nll": 22021.45595594365,
+          "ppl": 6.002983092201668
+        },
+        {
+          "full_logits_sha256": "20becb87b9e6d17d6392807f5c0c50468d5b1d6ca6984587913014027fd0de36",
+          "id": "ninfer-00",
+          "mean_nll": 0.4543768445885481,
+          "scored_tokens": 12287,
+          "seconds": 151.968021815,
+          "total_nll": 5582.928289459491,
+          "ppl": 1.5751914880293343
+        },
+        {
+          "full_logits_sha256": "089c30585aa7750ca386654e13b95867d75ce7fd8ff7ef62a22030b9c8c046be",
+          "id": "zhwiki-00",
+          "mean_nll": 1.8341202677902555,
+          "scored_tokens": 12287,
+          "seconds": 151.896224568,
+          "total_nll": 22535.83573033887,
+          "ppl": 6.259624928802578
+        }
+      ],
+      "forward_rows": 512
+    }
+  },
+  "forward_rows_env": "MESH_SPECIALIZE_SCORE_FORWARD_ROWS",
+  "flag_policy": "all MESH_SPECIALIZE_* cleared before each run; only listed additions set",
+  "hashes": {
+    "old_xtask": "acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf",
+    "old_probes.ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+    "new_xtask": "16dc5aad3df36bb8e37965ea1e24f9cc4e975622010e91690f85a0f0a489c918",
+    "new_probes.ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330"
+  },
+  "ptx_hashes_equal": true,
+  "streams_sha256": "c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70"
+}

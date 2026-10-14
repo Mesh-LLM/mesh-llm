@@ -55,13 +55,7 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     }
     let context: usize = context.parse()?;
     let stride: usize = stride.parse()?;
-    if !(2..=model_score::MAX_CONTEXT).contains(&context) {
-        return Err(format!(
-            "--context {context} is unsupported: scoring is limited to 2..={} until chunked prefill exists",
-            model_score::MAX_CONTEXT
-        )
-        .into());
-    }
+    validate_ranges(context, stride)?;
     let (corpus_id, streams) = read_streams(Path::new(streams_path))?;
     let device = device.parse()?;
     let ptx = fs::read_to_string(ptx_path)?;
@@ -108,6 +102,23 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
 
 fn record_file(id: &str) -> String {
     format!("{id}.scores.bin")
+}
+
+fn validate_ranges(context: usize, stride: usize) -> DynResult<()> {
+    if !(2..=model_score::MAX_CONTEXT).contains(&context) {
+        return Err(format!(
+            "--context {context} is unsupported: scoring requires 2..={}",
+            model_score::MAX_CONTEXT
+        )
+        .into());
+    }
+    if !(1..context).contains(&stride) {
+        return Err(format!(
+            "--stride {stride} must be at least 1 and less than --context {context}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn read_streams(path: &Path) -> DynResult<(String, Vec<ScoreStream>)> {
@@ -186,4 +197,45 @@ fn file_sha256(path: &Path) -> DynResult<String> {
         hasher.update(&buffer[..read]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_ranges;
+
+    #[test]
+    fn ranges_accept_long_windows_when_within_session_capacity() {
+        // Given supported context/stride pairs, including the capacity boundary.
+        for (context, stride) in [
+            (2, 1),
+            (512, 256),
+            (4096, 2048),
+            (8192, 4096),
+            (40_960, 40_959),
+        ] {
+            // When validating before reading inputs or creating output.
+            let result = validate_ranges(context, stride);
+            // Then the scoring request is admitted.
+            assert!(result.is_ok());
+        }
+    }
+
+    #[test]
+    fn ranges_reject_invalid_context_or_stride() {
+        // Given invalid contexts and strides, including a stride equal to context.
+        for (context, stride) in [
+            (0, 1),
+            (1, 1),
+            (40_961, 1),
+            (usize::MAX, 1),
+            (8192, 0),
+            (8192, 8192),
+            (8192, 8193),
+        ] {
+            // When validating the request.
+            let result = validate_ranges(context, stride);
+            // Then it fails before any scoring side effects.
+            assert!(result.is_err());
+        }
+    }
 }

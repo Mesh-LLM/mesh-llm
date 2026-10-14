@@ -1,0 +1,39 @@
+{
+  "rc": 0,
+  "seconds": 507.85493071901146,
+  "environment": {
+    "CUDA_VISIBLE_DEVICES": "0",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on",
+    "MESH_SPECIALIZE_SCORE_FORWARD_ROWS": "2048"
+  },
+  "argv": [
+    "systemd-run",
+    "--user",
+    "--scope",
+    "--unit=item23-new-4096-2048-861340.scope",
+    "-p",
+    "MemoryMax=48G",
+    "timeout",
+    "--kill-after=30s",
+    "7200",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/xtask",
+    "specialize",
+    "qwen-model-score",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--streams",
+    "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+    "--context",
+    "4096",
+    "--stride",
+    "2048",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/item23-score-b/new-4096-2048"
+  ],
+  "xtask_sha256": "16dc5aad3df36bb8e37965ea1e24f9cc4e975622010e91690f85a0f0a489c918",
+  "ptx_sha256": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330"
+}

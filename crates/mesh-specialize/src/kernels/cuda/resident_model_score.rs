@@ -12,20 +12,23 @@ use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
     engine::{
         layout::Layout,
+        prefill_chunks::OPT_IN_MAX_CHUNK_ROWS,
         teacher_scoring::{self, RECORD_BYTES, TOP_K, Window},
     },
     kernels::{DecoderConfig, ModelScoreRequest, ScoreSink},
 };
 use anyhow::{Context as _, Result, ensure};
 
+mod batches;
 mod stream;
 mod verify;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env::VarError, ops::Range, time::Instant};
 
-/// Qualified scoring context ceiling, independent of the forward chunk size.
-pub(in crate::kernels) const MAX_CONTEXT: usize = 512;
+/// Scoring session capacity, independent of the forward chunk size.
+pub(in crate::kernels) const MAX_CONTEXT: usize =
+    crate::packages::qwen3_8_27b::model_score::MAX_CONTEXT;
 const FORWARD_ROWS_ENV: &str = "MESH_SPECIALIZE_SCORE_FORWARD_ROWS";
 const SCORE_MODE_ENV: &str = "MESH_SPECIALIZE_SCORE_MODE";
 const DEFAULT_FORWARD_ROWS: usize = 512;
@@ -66,8 +69,8 @@ impl ForwardPlan {
             "scoring window rows must be 1..={MAX_CONTEXT}"
         );
         ensure!(
-            (1..=DEFAULT_FORWARD_ROWS).contains(&forward_rows),
-            "{FORWARD_ROWS_ENV} must be an integer in 1..={DEFAULT_FORWARD_ROWS}"
+            (1..=OPT_IN_MAX_CHUNK_ROWS).contains(&forward_rows),
+            "{FORWARD_ROWS_ENV} must be an integer in 1..={OPT_IN_MAX_CHUNK_ROWS}"
         );
         ensure!(width > 0, "scoring hidden width must be positive");
         let row_bytes = width
@@ -96,15 +99,15 @@ fn parse_forward_rows(value: Result<String, VarError>) -> Result<usize> {
         Err(VarError::NotPresent) => Ok(DEFAULT_FORWARD_ROWS),
         Ok(value) if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
             let rows = value.parse::<usize>().with_context(|| {
-                format!("{FORWARD_ROWS_ENV} must be an integer in 1..={DEFAULT_FORWARD_ROWS}")
+                format!("{FORWARD_ROWS_ENV} must be an integer in 1..={OPT_IN_MAX_CHUNK_ROWS}")
             })?;
             ensure!(
-                (1..=DEFAULT_FORWARD_ROWS).contains(&rows),
-                "{FORWARD_ROWS_ENV} must be an integer in 1..={DEFAULT_FORWARD_ROWS}"
+                (1..=OPT_IN_MAX_CHUNK_ROWS).contains(&rows),
+                "{FORWARD_ROWS_ENV} must be an integer in 1..={OPT_IN_MAX_CHUNK_ROWS}"
             );
             Ok(rows)
         }
-        _ => anyhow::bail!("{FORWARD_ROWS_ENV} must be an integer in 1..={DEFAULT_FORWARD_ROWS}"),
+        _ => anyhow::bail!("{FORWARD_ROWS_ENV} must be an integer in 1..={OPT_IN_MAX_CHUNK_ROWS}"),
     }
 }
 const MEMORY_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -305,7 +308,7 @@ pub(in crate::kernels) fn run(
 fn plan<'a>(request: &'a ModelScoreRequest<'a>, config: &DecoderConfig) -> Result<Vec<Plan<'a>>> {
     ensure!(
         (2..=MAX_CONTEXT).contains(&request.context),
-        "context must be 2..={MAX_CONTEXT} (qualified scoring context ceiling)"
+        "context must be 2..={MAX_CONTEXT}"
     );
     ensure!(
         config.capacity == request.context && config.layers.len() == 64,
@@ -447,46 +450,13 @@ impl<'ctx> Runner<'_, '_, '_, 'ctx> {
         }
         let inputs = &tokens[window.input_begin..window.input_end];
         let targets = &tokens[window.target_begin..window.target_end];
-        let (hidden, first_row, rows) = match self.score_mode {
-            ScoreMode::Prefill => (
-                self.forward_window(inputs)?,
-                window.first_row(),
-                inputs.len(),
-            ),
-            ScoreMode::Decode | ScoreMode::Verify => (
-                self.forward_decode_window(inputs, window)?,
-                0,
-                window.scored(),
-            ),
+        let (hidden, first_row) = match self.score_mode {
+            ScoreMode::Prefill => (self.forward_window(inputs)?, window.first_row()),
+            ScoreMode::Decode | ScoreMode::Verify => {
+                (self.forward_decode_window(inputs, window)?, 0)
+            }
         };
-        if self.check.is_none() {
-            self.check = Some(self.scorer.check(
-                self.context,
-                self.module,
-                &hidden,
-                rows,
-                first_row,
-                targets,
-            )?);
-        }
-        if self.score_mode != ScoreMode::Prefill && rows > 1 && self.decode_check.is_none() {
-            let mut check =
-                self.scorer
-                    .check(self.context, self.module, &hidden, rows, 1, &targets[1..])?;
-            check["first_hidden_row"] = json!(1);
-            check["target_begin"] = json!(window.target_begin + 1);
-            check["input_begin"] = json!(window.input_begin);
-            check["input_end"] = json!(window.input_end);
-            self.decode_check = Some(check);
-        }
-        let records = self.scorer.score(
-            self.context,
-            self.module,
-            &hidden,
-            first_row,
-            targets,
-            logit_hash,
-        )?;
+        let records = self.score_hidden((&hidden, first_row), targets, window, logit_hash)?;
         encode(&records, targets)
     }
 
@@ -740,7 +710,7 @@ mod tests {
     #[test]
     fn forward_rows_defaults_and_bounds() {
         assert_eq!(parse_forward_rows(Err(VarError::NotPresent)).unwrap(), 512);
-        for rows in 1..=512 {
+        for rows in 1..=2048 {
             assert_eq!(parse_forward_rows(Ok(rows.to_string())).unwrap(), rows);
         }
     }
@@ -750,7 +720,7 @@ mod tests {
         for value in [
             "",
             "0",
-            "513",
+            "2049",
             "-1",
             "+1",
             "1.0",
@@ -801,10 +771,10 @@ mod tests {
     fn forward_plan_rejects_invalid_extents_and_overflow() {
         for (rows, width, forward_rows) in [
             (0, 17, 1),
-            (513, 17, 1),
+            (40_961, 17, 1),
             (2, 0, 1),
             (2, 17, 0),
-            (2, 17, 513),
+            (2, 17, 2049),
             (2, usize::MAX, 1),
             (512, usize::MAX / 2, 1),
         ] {
@@ -833,6 +803,27 @@ mod tests {
             }
             assert_eq!(predictions, tokens[..tokens.len() - 1]);
         }
+    }
+
+    #[test]
+    fn long_window_chunks_cover_every_scored_position_once() {
+        // Given overlapping 8192-token windows and a partial final window.
+        let tokens = 20_003;
+        let windows = plan_windows(tokens, 8192, 4096).unwrap();
+        // When mapping 2048-row forward chunks to their scored target positions.
+        let mut positions = Vec::new();
+        for window in windows {
+            let plan = ForwardPlan::new(window.input_end - window.input_begin, 17, 2048).unwrap();
+            let scored_rows = window.first_row()..window.first_row() + window.scored();
+            for chunk in plan.chunks {
+                assert!((1..=2048).contains(&chunk.inputs.len()));
+                let begin = chunk.inputs.start.max(scored_rows.start);
+                let end = chunk.inputs.end.min(scored_rows.end);
+                positions.extend((begin..end).map(|row| window.input_begin + row + 1));
+            }
+        }
+        // Then every target after the initial token appears exactly once in order.
+        assert_eq!(positions, (1..tokens).collect::<Vec<_>>());
     }
 
     #[test]

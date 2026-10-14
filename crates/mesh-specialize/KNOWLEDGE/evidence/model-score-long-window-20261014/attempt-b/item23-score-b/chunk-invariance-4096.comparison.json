@@ -1,0 +1,42 @@
+{
+  "bit_identical": true,
+  "scores_bit_identical": true,
+  "logits_hash_cmp_rc": 0,
+  "mean_nll_equal": true,
+  "scores_file_sets_equal": true,
+  "score_pairs": [
+    {
+      "file": "ninfer-00.scores.bin",
+      "cmp_rc": 0,
+      "a_sha256": "3aa1af1d29ba87a6e4c01d9df91db589e35da5d96bbdb878f0fa24fd8ac2128e",
+      "b_sha256": "3aa1af1d29ba87a6e4c01d9df91db589e35da5d96bbdb878f0fa24fd8ac2128e"
+    },
+    {
+      "file": "pg19-00.scores.bin",
+      "cmp_rc": 0,
+      "a_sha256": "6a6b0cbcef0126c4061e5399887edb0d9adac1274755d4f2ecb79c045011d783",
+      "b_sha256": "6a6b0cbcef0126c4061e5399887edb0d9adac1274755d4f2ecb79c045011d783"
+    },
+    {
+      "file": "wikitext-00.scores.bin",
+      "cmp_rc": 0,
+      "a_sha256": "8cc96a303f1cd8407ec3c41a5877b5727b1f80b8dfadc9792da95b43889c8983",
+      "b_sha256": "8cc96a303f1cd8407ec3c41a5877b5727b1f80b8dfadc9792da95b43889c8983"
+    },
+    {
+      "file": "zhwiki-00.scores.bin",
+      "cmp_rc": 0,
+      "a_sha256": "d6fb4be84bf1ec5ee07bf24b7140cc292a29bf11c6404da6f46cf3412ae8b248",
+      "b_sha256": "d6fb4be84bf1ec5ee07bf24b7140cc292a29bf11c6404da6f46cf3412ae8b248"
+    }
+  ],
+  "max_abs_delta_mean_nll": 0.0,
+  "overall_abs_delta_mean_nll": 0.0,
+  "stream_abs_delta_mean_nll": {
+    "wikitext-00": 0.0,
+    "pg19-00": 0.0,
+    "ninfer-00": 0.0,
+    "zhwiki-00": 0.0
+  },
+  "kind": "observation"
+}

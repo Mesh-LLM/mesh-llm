@@ -1,0 +1,2 @@
+41d8cf0032868746d73ff5cb2ec266fc11f23c9f0b51b0d66d6e4b02f3181a05  /home/ndizazzo/dev/mesh/worktrees/item23-score-20261014.2Q6TWB/bundle/xtask
+f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330  /home/ndizazzo/dev/mesh/worktrees/item23-score-20261014.2Q6TWB/bundle/probes.ptx

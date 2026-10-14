@@ -1,0 +1,11 @@
+/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/item23-src-b.tar.gz: OK
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+BEGIN native-check
+END native-check exit=0
+BEGIN tools-build
+END tools-build exit=0
+BEGIN ptx-build
+END ptx-build exit=0
+BUILD_READY /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle
+EXIT=0

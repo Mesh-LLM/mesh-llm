@@ -6,8 +6,8 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::path::Path;
 
-/// Largest context one forward accepts until chunked prefill exists.
-pub const MAX_CONTEXT: usize = 512;
+/// Largest scoring session capacity; individual forwards remain chunk-bounded.
+pub const MAX_CONTEXT: usize = 40_960;
 
 pub fn run(
     path: &Path,
@@ -18,7 +18,7 @@ pub fn run(
 ) -> Result<serde_json::Value> {
     ensure!(
         (2..=MAX_CONTEXT).contains(&request.context),
-        "context {} is unsupported: teacher-forced scoring runs one forward per window and is limited to 2..={MAX_CONTEXT} until chunked prefill exists",
+        "context {} is unsupported: teacher-forced scoring requires 2..={MAX_CONTEXT}",
         request.context
     );
     ensure!(

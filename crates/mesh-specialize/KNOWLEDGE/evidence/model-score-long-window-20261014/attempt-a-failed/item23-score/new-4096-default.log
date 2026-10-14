@@ -1,0 +1,6 @@
+Running as unit: item23-new-4096-default-664816.scope; invocation ID: 33b272164aba4f158797ae6753b78a77
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-20261014.2Q6TWB/item23-score/new-4096-default"
+}
+error: model scoring failed; inspect saved manifest

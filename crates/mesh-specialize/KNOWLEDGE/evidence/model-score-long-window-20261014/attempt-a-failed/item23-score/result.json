@@ -1,0 +1,110 @@
+{
+  "test_chunk_coverage": "PASS",
+  "identity_512": "PASS",
+  "score_4096": "FAIL",
+  "score_8192": "FAIL",
+  "chunk_invariance_4096": {
+    "status": "UNQUALIFIED",
+    "bit_identical": null,
+    "max_abs_delta_total_nll": null,
+    "reason": "2048-row run failed before producing metrics"
+  },
+  "forward_rows_env": "MESH_SPECIALIZE_SCORE_FORWARD_ROWS",
+  "flag_policy": "all other MESH_SPECIALIZE_* unset, OFF/default",
+  "hashes": {
+    "old_xtask": "acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf",
+    "old_probes.ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+    "new_xtask": "41d8cf0032868746d73ff5cb2ec266fc11f23c9f0b51b0d66d6e4b02f3181a05",
+    "new_probes.ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330"
+  },
+  "ptx_hashes_equal": true,
+  "streams_sha256": "c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70",
+  "score_4096_error": "scoring rows are out of range",
+  "score_8192_error": "scoring rows are out of range",
+  "score_4096_default": "FAIL",
+  "score_4096_default_error": "scoring rows are out of range",
+  "metrics": {
+    "old-512": {
+      "overall": {
+        "mean_nll": 1.6211713195034279,
+        "scored_tokens": 49148,
+        "total_nll": 79677.32801095447,
+        "ppl": 5.059012567551179
+      },
+      "streams": [
+        {
+          "id": "wikitext-00",
+          "mean_nll": 1.8948205888773118,
+          "ppl": 6.6513549705157375,
+          "total_nll": 23281.66057553553,
+          "full_logits_sha256": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690"
+        },
+        {
+          "id": "pg19-00",
+          "mean_nll": 1.9367228633087974,
+          "ppl": 6.935983518908322,
+          "total_nll": 23796.513821475193,
+          "full_logits_sha256": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466"
+        },
+        {
+          "id": "ninfer-00",
+          "mean_nll": 0.707684423411574,
+          "ppl": 2.0292868449243513,
+          "total_nll": 8695.31851045801,
+          "full_logits_sha256": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b"
+        },
+        {
+          "id": "zhwiki-00",
+          "mean_nll": 1.9454574024160287,
+          "ppl": 6.996831490845067,
+          "total_nll": 23903.835103485744,
+          "full_logits_sha256": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785"
+        }
+      ]
+    },
+    "new-512": {
+      "overall": {
+        "mean_nll": 1.6211713195034279,
+        "scored_tokens": 49148,
+        "total_nll": 79677.32801095447,
+        "ppl": 5.059012567551179
+      },
+      "streams": [
+        {
+          "id": "wikitext-00",
+          "mean_nll": 1.8948205888773118,
+          "ppl": 6.6513549705157375,
+          "total_nll": 23281.66057553553,
+          "full_logits_sha256": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690"
+        },
+        {
+          "id": "pg19-00",
+          "mean_nll": 1.9367228633087974,
+          "ppl": 6.935983518908322,
+          "total_nll": 23796.513821475193,
+          "full_logits_sha256": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466"
+        },
+        {
+          "id": "ninfer-00",
+          "mean_nll": 0.707684423411574,
+          "ppl": 2.0292868449243513,
+          "total_nll": 8695.31851045801,
+          "full_logits_sha256": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b"
+        },
+        {
+          "id": "zhwiki-00",
+          "mean_nll": 1.9454574024160287,
+          "ppl": 6.996831490845067,
+          "total_nll": 23903.835103485744,
+          "full_logits_sha256": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785"
+        }
+      ]
+    }
+  },
+  "source_hashes": {
+    "tools/xtask/src/specialize/model_score.rs": "d8a3bd83927fc2da516d1d16cc3f4ee958ba9c91d41a5546f2c77ec4ed112cbe",
+    "crates/mesh-specialize/src/packages/qwen3_8_27b/model_score.rs": "c0b9c6dcb265f3f877df53c27b81502f95ffa8dab129bdfff448b35036fa730e",
+    "crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs": "4f1d584eba52f3d9cc5da9cd02afabed2a4f7a1c6d55f9468d843c9d80e1b708"
+  },
+  "snapshot_sha256": "70f57b1fa4910cc234f2c60081a400339afea3ffdfbec5a7b777a5d215d55c57"
+}

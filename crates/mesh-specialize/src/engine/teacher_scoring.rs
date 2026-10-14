@@ -9,6 +9,9 @@
 
 use anyhow::{Result, ensure};
 
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod score_batches;
+
 /// Retained top candidates per scored position.
 pub const TOP_K: usize = 64;
 /// Bytes per record: target id, target logprob, logsumexp, 64 ids, 64 logprobs.

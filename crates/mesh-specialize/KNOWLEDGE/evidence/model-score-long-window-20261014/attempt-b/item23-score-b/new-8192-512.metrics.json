@@ -1,0 +1,49 @@
+{
+  "rc": 0,
+  "seconds": 657.2399956260342,
+  "overall": {
+    "mean_nll": 1.4467356148364243,
+    "scored_tokens": 49148,
+    "total_nll": 71104.16199798058,
+    "ppl": 4.249220757021756
+  },
+  "streams": [
+    {
+      "full_logits_sha256": "f756272cc09bacb4610280fa12f7f7ac52b6c4cf32c80afac40d0de2f74a8266",
+      "id": "wikitext-00",
+      "mean_nll": 1.7061888192592631,
+      "scored_tokens": 12287,
+      "seconds": 151.260402015,
+      "total_nll": 20963.942022238567,
+      "ppl": 5.507929709516355
+    },
+    {
+      "full_logits_sha256": "f532a3b56ecced7f1e95856be498b19ac22c1673d0069ecd954bdbf6122c610a",
+      "id": "pg19-00",
+      "mean_nll": 1.7922565277076299,
+      "scored_tokens": 12287,
+      "seconds": 151.749673169,
+      "total_nll": 22021.45595594365,
+      "ppl": 6.002983092201668
+    },
+    {
+      "full_logits_sha256": "20becb87b9e6d17d6392807f5c0c50468d5b1d6ca6984587913014027fd0de36",
+      "id": "ninfer-00",
+      "mean_nll": 0.4543768445885481,
+      "scored_tokens": 12287,
+      "seconds": 151.968021815,
+      "total_nll": 5582.928289459491,
+      "ppl": 1.5751914880293343
+    },
+    {
+      "full_logits_sha256": "089c30585aa7750ca386654e13b95867d75ce7fd8ff7ef62a22030b9c8c046be",
+      "id": "zhwiki-00",
+      "mean_nll": 1.8341202677902555,
+      "scored_tokens": 12287,
+      "seconds": 151.896224568,
+      "total_nll": 22535.83573033887,
+      "ppl": 6.259624928802578
+    }
+  ],
+  "forward_rows": 512
+}
