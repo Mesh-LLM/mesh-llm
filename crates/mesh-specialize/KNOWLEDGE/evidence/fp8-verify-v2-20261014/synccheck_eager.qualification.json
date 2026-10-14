@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "summary": "========= ERROR SUMMARY: 0 errors",
+  "filter": null,
+  "oom": false,
+  "bench_valid": true,
+  "scope": "fp8-verify-v2-a-synccheck_eager-1717476.scope",
+  "memory": {
+    "memory.peak": "360882176",
+    "memory.swap.peak": "0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": []
+}

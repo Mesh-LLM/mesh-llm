@@ -1,0 +1,99 @@
+{
+  "cases": [
+    {
+      "case": "mtp1-pg19-512",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": false,
+      "count_compared": 256,
+      "first_divergence_index": 118,
+      "first_divergence": {
+        "index": 118,
+        "off": 2972,
+        "on": 15128
+      },
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "mtp1-wiki-2k",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp1-pg19-8k",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": false,
+      "count_compared": 256,
+      "first_divergence_index": 4,
+      "first_divergence": {
+        "index": 4,
+        "off": 11782,
+        "on": 11
+      },
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "mtp4-pg19-512",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": false,
+      "count_compared": 256,
+      "first_divergence_index": 118,
+      "first_divergence": {
+        "index": 118,
+        "off": 15128,
+        "on": 2972
+      },
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "mtp4-wiki-2k",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "mtp4-pg19-8k",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": false,
+      "count_compared": 256,
+      "first_divergence_index": 4,
+      "first_divergence": {
+        "index": 4,
+        "off": 11,
+        "on": 11782
+      },
+      "failures": [],
+      "status": "DIVERGENT"
+    }
+  ],
+  "status": "DIVERGENT"
+}

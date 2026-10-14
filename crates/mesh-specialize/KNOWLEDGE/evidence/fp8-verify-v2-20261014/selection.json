@@ -1,0 +1,48 @@
+{
+  "on": {
+    "rc": 0,
+    "nodes": [
+      {
+        "path": "$.execution.stream_forward.kv_fp8_direct.verify_kernel",
+        "admission": "fine rows 2..=8 with nonzero actual past; M1 and zero-past verify retain v1",
+        "counts_are": "host partial enqueues, including capture, excluding graph replays",
+        "env": "MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL",
+        "graph": "positive-past v2 capture uses a representative host past; every replay reads actual ingress past",
+        "kernels": [
+          "attention_split_fine_fp8_v2",
+          "attention_split_fine_fp8_v2_position"
+        ],
+        "requested": "v2",
+        "resolved": true,
+        "selected": 32,
+        "status": "v2 correctness, quality, safety and speed gates pending"
+      }
+    ],
+    "selected": 32,
+    "resolved": true
+  },
+  "status": "PASS",
+  "source": "kv_fp8/direct.rs:208-210 record_selected; host enqueues include capture, exclude graph replay",
+  "off": {
+    "rc": 0,
+    "nodes": [
+      {
+        "path": "$.execution.stream_forward.kv_fp8_direct.verify_kernel",
+        "admission": "fine rows 2..=8 with nonzero actual past; M1 and zero-past verify retain v1",
+        "counts_are": "host partial enqueues, including capture, excluding graph replays",
+        "env": "MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL",
+        "graph": "positive-past v2 capture uses a representative host past; every replay reads actual ingress past",
+        "kernels": [
+          "attention_split_fine_fp8_v2",
+          "attention_split_fine_fp8_v2_position"
+        ],
+        "requested": "v1",
+        "resolved": false,
+        "selected": 0,
+        "status": "v2 correctness, quality, safety and speed gates pending"
+      }
+    ],
+    "selected": 0,
+    "resolved": false
+  }
+}

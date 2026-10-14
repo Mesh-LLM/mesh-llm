@@ -1,0 +1,7 @@
+Running as unit: fp8-verify-v2-a-racecheck_eager-1717476.scope; invocation ID: 78f36583c87a4e1f95c4fff5471e85e6
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp8-verify-v2-a/raw/racecheck_eager.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

@@ -161,6 +161,7 @@ Paths starting with `tools/` are workspace-relative.
 
 19. Compressed FP8 rows2..8 lane-parallel v2. OPEN kernel and integration.
     `attention_split_fp8.rs` remains serial-key v1 despite BF16 verify v2 default.
+    2026-10-14 qualification of `MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL=v2`: NOT promoted; remains opt-in/default v1. Selection PASS, but output identity diverges for pg19-512 (index118) and pg19-8k (index4) at mtp1/mtp4. Timing gate FAIL; graph synccheck rc11 unresolved. See `evidence/fp8-verify-v2-20261014/`.
     Deep owner uses private compressed device/reference files; parent owns `src/kernels/kv_dtype.rs` and direct table.
     Preserve current code*FP16scale -> BF16 staging, causal/tail/barrier contracts, common partial ABI.
     Independent codec+attention oracle, verify quality, rollback, position entries and safety required.
