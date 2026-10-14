@@ -1,0 +1,36 @@
+{
+  "failure": {
+    "archived_report_rc": 0,
+    "gate_rc": 1,
+    "gate_command": [
+      "/opt/homebrew/opt/python@3.12/bin/python3.12",
+      "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/report_gate.py",
+      "--report",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/failure/report.json",
+      "--samples",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/failure/samples.jsonl",
+      "--expect-cells",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/failure/cells.txt",
+      "--out",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/failure/gate.json"
+    ],
+    "stderr": ""
+  },
+  "happy": {
+    "archived_report_rc": 0,
+    "gate_rc": 0,
+    "gate_command": [
+      "/opt/homebrew/opt/python@3.12/bin/python3.12",
+      "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/report_gate.py",
+      "--report",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/happy/report.json",
+      "--samples",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/happy/samples.jsonl",
+      "--expect-cells",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/happy/cells.txt",
+      "--out",
+      "crates/mesh-specialize/KNOWLEDGE/evidence/optimization-runner-20261013/cli-proof-B/happy/gate.json"
+    ],
+    "stderr": ""
+  }
+}
