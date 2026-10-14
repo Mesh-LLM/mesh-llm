@@ -1,0 +1,3 @@
+index, name, uuid, memory.total [MiB]
+0, NVIDIA GeForce RTX 5090, GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, 32607 MiB
+1, NVIDIA GeForce RTX 3080, GPU-6b7fe24c-5f15-4ac5-88d6-c8934135a4ea, 10240 MiB

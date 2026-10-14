@@ -1,0 +1,1016 @@
+{
+  "method": "Three fresh qwen-model-bench processes per length; each discards its full-prompt warmup, runs one uninstrumented timed repetition with 8 output tokens, then runs a separate fresh-session synchronized CUDA-event prefill capture. Arithmetic means across three repetitions; counts per capture. Percent denominator is mean target prefill wall time, not profile sum.",
+  "scope": "Raw-token target prefill including final logits and first greedy token; 2048-row default chunks. Capture excludes host allocations/copies and serializes every measured launch. Near agreement with wall time is observed, not guaranteed.",
+  "flags": {
+    "all_MESH_SPECIALIZE_unset_except": {
+      "MESH_SPECIALIZE_SPECULATION": "off",
+      "MESH_SPECIALIZE_STREAM_PROFILE": "prefill"
+    },
+    "capacity": 40960,
+    "CUDA_VISIBLE_DEVICES": "0",
+    "output_tokens": 8
+  },
+  "source_refs": [
+    "crates/mesh-specialize/src/kernels/cuda/resident_model_bench/stream_profile.rs:3-9,22,80-91",
+    "crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs:124-160,239,245-246",
+    "crates/mesh-specialize/src/kernels/cuda/launch_profile.rs:13-15,377-433"
+  ],
+  "bundle_sha256": {
+    "xtask": "acab92e55ffb01ef66c9181a39674bf7c958b56c9bb75784512b650a4e11a8cf",
+    "probes.ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330"
+  },
+  "inputs": [
+    "80f8859f383e4b8c369841006dd23ad8353135431a9a87f1263593fb68b85671  /home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/qkv-qualification-e/inputs/8192.txt",
+    "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b  /home/ndizazzo/dev/mesh/worktrees/optimization-build-20261013.gx5CMO/qkv-qualification-e/inputs/32767.txt"
+  ],
+  "lengths": {
+    "8192": {
+      "wall_ms": 650.4057223333333,
+      "wall_samples_ms": [
+        650.4864500000001,
+        649.978768,
+        650.751949
+      ],
+      "profile_sum_ms": 649.423478059005,
+      "profile_sum_samples_ms": [
+        649.9253127072006,
+        649.3923205872998,
+        648.9528008825146
+      ],
+      "profile_minus_wall_ms": -0.9822442743283091,
+      "profile_to_wall_percent": 99.84897976130891,
+      "launch_count": 4396,
+      "rows": [
+        {
+          "op": "A4 fused gate/up + SwiGLU TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + SwiGLU",
+          "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+          "total_ms": 119.58556799093883,
+          "percent_target_prefill": 18.386303177334465,
+          "count": 224,
+          "per_call_us": 533.8641428166912,
+          "samples_ms": [
+            119.57868766784668,
+            119.5718719959259,
+            119.60614430904388
+          ]
+        },
+        {
+          "op": "attention_prompt_bf16_pipelined",
+          "op_class": "attention",
+          "kernel": "attention_prompt_bf16_pipelined",
+          "total_ms": 101.76586695512135,
+          "percent_target_prefill": 15.646520850098899,
+          "count": 64,
+          "per_call_us": 1590.0916711737711,
+          "samples_ms": [
+            102.04643249511719,
+            101.79187259078026,
+            101.45929577946663
+          ]
+        },
+        {
+          "op": "FP8 A8 paired GDN QKV/Z",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 97.454837312301,
+          "percent_target_prefill": 14.983699245861697,
+          "count": 192,
+          "per_call_us": 507.57727766823433,
+          "samples_ms": [
+            97.52236795425415,
+            97.44217565655708,
+            97.39996832609177
+          ]
+        },
+        {
+          "op": "A4 down + linear-add TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + linear-add",
+          "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+          "total_ms": 65.73651185631752,
+          "percent_target_prefill": 10.107000845639472,
+          "count": 224,
+          "per_call_us": 293.4665707871318,
+          "samples_ms": [
+            65.73667186498642,
+            65.69523173570633,
+            65.77763196825981
+          ]
+        },
+        {
+          "op": "FP8 A8 O + FP8 MLP down (shared family)",
+          "op_class": "FP8 A8 GEMM O/down",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 60.25798429052035,
+          "percent_target_prefill": 9.26467621999766,
+          "count": 288,
+          "per_call_us": 209.22911211986232,
+          "samples_ms": [
+            60.286112412810326,
+            60.267136350274086,
+            60.22070410847664
+          ]
+        },
+        {
+          "op": "FP8 A8 gate/up + SwiGLU MXF8",
+          "op_class": "FP8 A8 GEMM gate-up + SwiGLU",
+          "kernel": "fp8_a8_swiglu_prefill_mxf8",
+          "total_ms": 46.64888528982798,
+          "percent_target_prefill": 7.172274733757708,
+          "count": 32,
+          "per_call_us": 1457.7776653071244,
+          "samples_ms": [
+            46.64351987838745,
+            46.65558397769928,
+            46.64755201339722
+          ]
+        },
+        {
+          "op": "gdn_chunk_ninfer_recurrence",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_chunk_ninfer_recurrence",
+          "total_ms": 33.97921108702818,
+          "percent_target_prefill": 5.224309983794057,
+          "count": 192,
+          "per_call_us": 176.97505774493845,
+          "samples_ms": [
+            34.03011244535446,
+            33.98147240281105,
+            33.926048412919044
+          ]
+        },
+        {
+          "op": "FP8 A8 attention Q/gate",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 23.677536070346832,
+          "percent_target_prefill": 3.640425546288795,
+          "count": 64,
+          "per_call_us": 369.96150109916925,
+          "samples_ms": [
+            23.688288033008575,
+            23.674144059419632,
+            23.67017611861229
+          ]
+        },
+        {
+          "op": "fp8_quantize_bf16",
+          "op_class": "other",
+          "kernel": "fp8_quantize_bf16",
+          "total_ms": 12.920725339713195,
+          "percent_target_prefill": 1.9865639086568976,
+          "count": 640,
+          "per_call_us": 20.188633343301866,
+          "samples_ms": [
+            12.93692802079022,
+            12.94393600244075,
+            12.881311995908618
+          ]
+        },
+        {
+          "op": "gdn_qk_norm",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_qk_norm",
+          "total_ms": 12.916437357664108,
+          "percent_target_prefill": 1.985904630624456,
+          "count": 192,
+          "per_call_us": 67.2731112378339,
+          "samples_ms": [
+            12.934816032648087,
+            12.906880013644695,
+            12.907616026699543
+          ]
+        },
+        {
+          "op": "nvfp4_quantize_ninfer",
+          "op_class": "other",
+          "kernel": "nvfp4_quantize_ninfer",
+          "total_ms": 11.077077232301235,
+          "percent_target_prefill": 1.7031026714467046,
+          "count": 448,
+          "per_call_us": 24.725618822100973,
+          "samples_ms": [
+            11.088383915834129,
+            11.081215902231634,
+            11.061631878837943
+          ]
+        },
+        {
+          "op": "causal_conv4_ninfer_prefill",
+          "op_class": "GDN/conv",
+          "kernel": "causal_conv4_ninfer_prefill",
+          "total_ms": 10.576106617848078,
+          "percent_target_prefill": 1.626078346898033,
+          "count": 192,
+          "per_call_us": 55.0838886346254,
+          "samples_ms": [
+            10.58310392871499,
+            10.571839977055788,
+            10.573375947773457
+          ]
+        },
+        {
+          "op": "attention_qk_prepare",
+          "op_class": "attention",
+          "kernel": "attention_qk_prepare",
+          "total_ms": 8.473919970914721,
+          "percent_target_prefill": 1.302866761459985,
+          "count": 128,
+          "per_call_us": 66.20249977277126,
+          "samples_ms": [
+            8.478304002434015,
+            8.468575924634933,
+            8.474879985675216
+          ]
+        },
+        {
+          "op": "attention_gate_bf16",
+          "op_class": "attention",
+          "kernel": "attention_gate_bf16",
+          "total_ms": 7.966858769456546,
+          "percent_target_prefill": 1.2249060080337864,
+          "count": 64,
+          "per_call_us": 124.48216827275853,
+          "samples_ms": [
+            7.965024136006832,
+            7.968768082559109,
+            7.966784089803696
+          ]
+        },
+        {
+          "op": "residual_norm_bf16_v2",
+          "op_class": "norm",
+          "kernel": "residual_norm_bf16_v2",
+          "total_ms": 7.821866624057293,
+          "percent_target_prefill": 1.2026134388849337,
+          "count": 256,
+          "per_call_us": 30.5541665002238,
+          "samples_ms": [
+            7.832991944625974,
+            7.812223976477981,
+            7.8203839510679245
+          ]
+        },
+        {
+          "op": "gdn_chunk_ninfer_prepare",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_chunk_ninfer_prepare",
+          "total_ms": 6.279263938466708,
+          "percent_target_prefill": 0.9654379909112457,
+          "count": 192,
+          "per_call_us": 32.70449967951411,
+          "samples_ms": [
+            6.274623952805996,
+            6.2786239348351955,
+            6.284543927758932
+          ]
+        },
+        {
+          "op": "gdn_gating_ninfer_partial_split4",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gating_ninfer_partial_split4",
+          "total_ms": 5.073717335859935,
+          "percent_target_prefill": 0.7800849779823511,
+          "count": 192,
+          "per_call_us": 26.425611124270493,
+          "samples_ms": [
+            5.074528003111482,
+            5.076704001054168,
+            5.069920003414154
+          ]
+        },
+        {
+          "op": "embedding_norm_bf16_v2",
+          "op_class": "norm",
+          "kernel": "embedding_norm_bf16_v2",
+          "total_ms": 4.938719993690029,
+          "percent_target_prefill": 0.7593291116769929,
+          "count": 261,
+          "per_call_us": 18.922298826398578,
+          "samples_ms": [
+            4.93494397890754,
+            4.934784000273794,
+            4.946432001888752
+          ]
+        },
+        {
+          "op": "FP8 A8 paired attention K/V",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 4.579392040769259,
+          "percent_target_prefill": 0.7040823725136782,
+          "count": 64,
+          "per_call_us": 71.55300063701968,
+          "samples_ms": [
+            4.578112035989761,
+            4.580448031425476,
+            4.57961605489254
+          ]
+        },
+        {
+          "op": "gdn_gated_rms_norm_ninfer",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gated_rms_norm_ninfer",
+          "total_ms": 4.282229315489531,
+          "percent_target_prefill": 0.6583935485879513,
+          "count": 192,
+          "per_call_us": 22.303277684841305,
+          "samples_ms": [
+            4.286335995420814,
+            4.279967952519655,
+            4.280383998528123
+          ]
+        },
+        {
+          "op": "residual_add_bf16",
+          "op_class": "linear-add",
+          "kernel": "residual_add_bf16",
+          "total_ms": 1.1020266736547153,
+          "percent_target_prefill": 0.16943680472262604,
+          "count": 32,
+          "per_call_us": 34.43833355170985,
+          "samples_ms": [
+            1.106432005763054,
+            1.1021440103650093,
+            1.0975040048360825
+          ]
+        },
+        {
+          "op": "gdn_gating_ninfer_finish",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gating_ninfer_finish",
+          "total_ms": 0.7803199996706098,
+          "percent_target_prefill": 0.11997434414802018,
+          "count": 192,
+          "per_call_us": 4.064166664951093,
+          "samples_ms": [
+            0.7843199961353093,
+            0.7808000012300909,
+            0.7758400016464293
+          ]
+        },
+        {
+          "op": "fp8_a16_head_mma",
+          "op_class": "other",
+          "kernel": "fp8_a16_head_mma",
+          "total_ms": 0.775978664557139,
+          "percent_target_prefill": 0.11930686307207018,
+          "count": 1,
+          "per_call_us": 775.978664557139,
+          "samples_ms": [
+            0.7781760096549988,
+            0.7759360074996948,
+            0.7738239765167236
+          ]
+        },
+        {
+          "op": "attention_kv_append",
+          "op_class": "attention",
+          "kernel": "attention_kv_append",
+          "total_ms": 0.6411946651836237,
+          "percent_target_prefill": 0.09858379826108159,
+          "count": 64,
+          "per_call_us": 10.01866664349412,
+          "samples_ms": [
+            0.6450879964977503,
+            0.6385920001193881,
+            0.6399039989337325
+          ]
+        },
+        {
+          "op": "fp8_embedding_gather",
+          "op_class": "other",
+          "kernel": "fp8_embedding_gather",
+          "total_ms": 0.10135466729601224,
+          "percent_target_prefill": 0.015583298826523533,
+          "count": 4,
+          "per_call_us": 25.33866682400306,
+          "samples_ms": [
+            0.10128000006079674,
+            0.10124799981713295,
+            0.10153600201010704
+          ]
+        },
+        {
+          "op": "greedy_bf16_tiles",
+          "op_class": "other",
+          "kernel": "greedy_bf16_tiles",
+          "total_ms": 0.005845333449542522,
+          "percent_target_prefill": 0.0008987210980512847,
+          "count": 1,
+          "per_call_us": 5.845333449542522,
+          "samples_ms": [
+            0.005760000087320805,
+            0.005888000130653381,
+            0.005888000130653381
+          ]
+        },
+        {
+          "op": "greedy_bf16_finish",
+          "op_class": "other",
+          "kernel": "greedy_bf16_finish",
+          "total_ms": 0.004042666560659806,
+          "percent_target_prefill": 0.000621560730763057,
+          "count": 1,
+          "per_call_us": 4.042666560659806,
+          "samples_ms": [
+            0.003967999946326017,
+            0.004255999810993671,
+            0.003903999924659729
+          ]
+        }
+      ],
+      "top5": [
+        {
+          "op": "A4 fused gate/up + SwiGLU TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + SwiGLU",
+          "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+          "total_ms": 119.58556799093883,
+          "percent_target_prefill": 18.386303177334465,
+          "count": 224,
+          "per_call_us": 533.8641428166912,
+          "samples_ms": [
+            119.57868766784668,
+            119.5718719959259,
+            119.60614430904388
+          ]
+        },
+        {
+          "op": "attention_prompt_bf16_pipelined",
+          "op_class": "attention",
+          "kernel": "attention_prompt_bf16_pipelined",
+          "total_ms": 101.76586695512135,
+          "percent_target_prefill": 15.646520850098899,
+          "count": 64,
+          "per_call_us": 1590.0916711737711,
+          "samples_ms": [
+            102.04643249511719,
+            101.79187259078026,
+            101.45929577946663
+          ]
+        },
+        {
+          "op": "FP8 A8 paired GDN QKV/Z",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 97.454837312301,
+          "percent_target_prefill": 14.983699245861697,
+          "count": 192,
+          "per_call_us": 507.57727766823433,
+          "samples_ms": [
+            97.52236795425415,
+            97.44217565655708,
+            97.39996832609177
+          ]
+        },
+        {
+          "op": "A4 down + linear-add TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + linear-add",
+          "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+          "total_ms": 65.73651185631752,
+          "percent_target_prefill": 10.107000845639472,
+          "count": 224,
+          "per_call_us": 293.4665707871318,
+          "samples_ms": [
+            65.73667186498642,
+            65.69523173570633,
+            65.77763196825981
+          ]
+        },
+        {
+          "op": "FP8 A8 O + FP8 MLP down (shared family)",
+          "op_class": "FP8 A8 GEMM O/down",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 60.25798429052035,
+          "percent_target_prefill": 9.26467621999766,
+          "count": 288,
+          "per_call_us": 209.22911211986232,
+          "samples_ms": [
+            60.286112412810326,
+            60.267136350274086,
+            60.22070410847664
+          ]
+        }
+      ],
+      "candidate_budget": {
+        "item5_affected_ms": 185.32207984725636,
+        "item5_assumed_10_to_20_percent_reduction_ms": [
+          18.532207984725638,
+          37.064415969451275
+        ],
+        "item3_hidden_width_affected_ms": 60.25798429052035,
+        "item3_idealized_hidden_width_tail_ms": 3.54458731120708,
+        "assumptions": "Item5 10-20% is a sensitivity scenario, not a measured candidate speedup. Item3 idealized 170 SMs, one CTA/SM, uniform CTA duration, two waves for grid320, no split/reduction overhead; cannot prove actual wave cost without a trace."
+      }
+    },
+    "32767": {
+      "wall_ms": 3711.7388696666667,
+      "wall_samples_ms": [
+        3715.792187,
+        3707.497903,
+        3711.926519
+      ],
+      "profile_sum_ms": 3724.779949497975,
+      "profile_sum_samples_ms": [
+        3719.178909808863,
+        3729.4949516572524,
+        3725.665987027809
+      ],
+      "profile_minus_wall_ms": 13.041079831308252,
+      "profile_to_wall_percent": 100.35134691014726,
+      "launch_count": 17572,
+      "rows": [
+        {
+          "op": "attention_prompt_bf16_pipelined",
+          "op_class": "attention",
+          "kernel": "attention_prompt_bf16_pipelined",
+          "total_ms": 1556.9555505613487,
+          "percent_target_prefill": 41.94679650783654,
+          "count": 256,
+          "per_call_us": 6081.857619380268,
+          "samples_ms": [
+            1552.9005706310272,
+            1560.295107036829,
+            1557.6709740161896
+          ]
+        },
+        {
+          "op": "A4 fused gate/up + SwiGLU TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + SwiGLU",
+          "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+          "total_ms": 473.3954565525055,
+          "percent_target_prefill": 12.75400757367985,
+          "count": 896,
+          "per_call_us": 528.3431434737785,
+          "samples_ms": [
+            472.9988489151001,
+            473.76000022888184,
+            473.42752051353455
+          ]
+        },
+        {
+          "op": "FP8 A8 paired GDN QKV/Z",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 386.6360117991765,
+          "percent_target_prefill": 10.41657361617948,
+          "count": 768,
+          "per_call_us": 503.43230703017775,
+          "samples_ms": [
+            386.1687045097351,
+            386.9926735460758,
+            386.7466573417187
+          ]
+        },
+        {
+          "op": "A4 down + linear-add TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + linear-add",
+          "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+          "total_ms": 258.94840639829636,
+          "percent_target_prefill": 6.976471553925648,
+          "count": 896,
+          "per_call_us": 289.00491785524144,
+          "samples_ms": [
+            258.8296968638897,
+            259.04848128557205,
+            258.9670410454273
+          ]
+        },
+        {
+          "op": "FP8 A8 O + FP8 MLP down (shared family)",
+          "op_class": "FP8 A8 GEMM O/down",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 239.15597892304262,
+          "percent_target_prefill": 6.4432328706496556,
+          "count": 1152,
+          "per_call_us": 207.6006761484745,
+          "samples_ms": [
+            238.91750398278236,
+            239.33123248815536,
+            239.21920029819012
+          ]
+        },
+        {
+          "op": "FP8 A8 gate/up + SwiGLU MXF8",
+          "op_class": "FP8 A8 GEMM gate-up + SwiGLU",
+          "kernel": "fp8_a8_swiglu_prefill_mxf8",
+          "total_ms": 183.27058096726736,
+          "percent_target_prefill": 4.937593602421876,
+          "count": 128,
+          "per_call_us": 1431.8014138067763,
+          "samples_ms": [
+            183.2898553609848,
+            183.23430335521698,
+            183.28758418560028
+          ]
+        },
+        {
+          "op": "gdn_chunk_ninfer_recurrence",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_chunk_ninfer_recurrence",
+          "total_ms": 136.34097228447595,
+          "percent_target_prefill": 3.6732371826771337,
+          "count": 768,
+          "per_call_us": 177.52730766207807,
+          "samples_ms": [
+            136.12268951535225,
+            136.46857790648937,
+            136.43164943158627
+          ]
+        },
+        {
+          "op": "FP8 A8 attention Q/gate",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 94.01683179537456,
+          "percent_target_prefill": 2.5329592166007564,
+          "count": 256,
+          "per_call_us": 367.25324920068186,
+          "samples_ms": [
+            93.91388800740242,
+            94.08451172709465,
+            94.05209565162659
+          ]
+        },
+        {
+          "op": "gdn_qk_norm",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_qk_norm",
+          "total_ms": 51.673525514702,
+          "percent_target_prefill": 1.3921648943839238,
+          "count": 768,
+          "per_call_us": 67.28323634726823,
+          "samples_ms": [
+            51.58883213251829,
+            51.75526420772076,
+            51.67648020386696
+          ]
+        },
+        {
+          "op": "fp8_quantize_bf16",
+          "op_class": "other",
+          "kernel": "fp8_quantize_bf16",
+          "total_ms": 51.585055898875,
+          "percent_target_prefill": 1.3897813857661707,
+          "count": 2560,
+          "per_call_us": 20.150412460498046,
+          "samples_ms": [
+            51.59727989230305,
+            51.581503961235285,
+            51.57638384308666
+          ]
+        },
+        {
+          "op": "nvfp4_quantize_ninfer",
+          "op_class": "other",
+          "kernel": "nvfp4_quantize_ninfer",
+          "total_ms": 43.82369077112526,
+          "percent_target_prefill": 1.1806781756460376,
+          "count": 1792,
+          "per_call_us": 24.455184582101147,
+          "samples_ms": [
+            43.83462400175631,
+            43.84185593482107,
+            43.79459237679839
+          ]
+        },
+        {
+          "op": "causal_conv4_ninfer_prefill",
+          "op_class": "GDN/conv",
+          "kernel": "causal_conv4_ninfer_prefill",
+          "total_ms": 42.25502962370714,
+          "percent_target_prefill": 1.1384160122099825,
+          "count": 768,
+          "per_call_us": 55.01956982253534,
+          "samples_ms": [
+            42.25296026095748,
+            42.263296239078045,
+            42.24883237108588
+          ]
+        },
+        {
+          "op": "attention_qk_prepare",
+          "op_class": "attention",
+          "kernel": "attention_qk_prepare",
+          "total_ms": 33.973823719347514,
+          "percent_target_prefill": 0.9153074855828568,
+          "count": 512,
+          "per_call_us": 66.35512445185061,
+          "samples_ms": [
+            33.958175798878074,
+            33.9741117246449,
+            33.98918363451958
+          ]
+        },
+        {
+          "op": "residual_norm_bf16_v2",
+          "op_class": "norm",
+          "kernel": "residual_norm_bf16_v2",
+          "total_ms": 31.186144043381017,
+          "percent_target_prefill": 0.8402030729651435,
+          "count": 1024,
+          "per_call_us": 30.455218792364274,
+          "samples_ms": [
+            31.18819204159081,
+            31.20656005293131,
+            31.163680035620928
+          ]
+        },
+        {
+          "op": "attention_gate_bf16",
+          "op_class": "attention",
+          "kernel": "attention_gate_bf16",
+          "total_ms": 30.086293287575245,
+          "percent_target_prefill": 0.810571388344384,
+          "count": 256,
+          "per_call_us": 117.5245831545908,
+          "samples_ms": [
+            30.130911946296692,
+            30.081312000751495,
+            30.046655915677547
+          ]
+        },
+        {
+          "op": "gdn_chunk_ninfer_prepare",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_chunk_ninfer_prepare",
+          "total_ms": 25.067103912432987,
+          "percent_target_prefill": 0.6753466445952903,
+          "count": 768,
+          "per_call_us": 32.63945821931379,
+          "samples_ms": [
+            25.083871886134148,
+            25.068351913243532,
+            25.049087937921286
+          ]
+        },
+        {
+          "op": "gdn_gating_ninfer_partial_split4",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gating_ninfer_partial_split4",
+          "total_ms": 20.24015997846921,
+          "percent_target_prefill": 0.5453012910977458,
+          "count": 768,
+          "per_call_us": 26.354374971965118,
+          "samples_ms": [
+            20.256287967786193,
+            20.24287990666926,
+            20.221312060952187
+          ]
+        },
+        {
+          "op": "embedding_norm_bf16_v2",
+          "op_class": "norm",
+          "kernel": "embedding_norm_bf16_v2",
+          "total_ms": 19.532554680869605,
+          "percent_target_prefill": 0.5262373072765145,
+          "count": 1041,
+          "per_call_us": 18.763260980662444,
+          "samples_ms": [
+            19.521280000917614,
+            19.567744012689218,
+            19.50864002900198
+          ]
+        },
+        {
+          "op": "FP8 A8 paired attention K/V",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 18.326912033061188,
+          "percent_target_prefill": 0.4937554250605738,
+          "count": 256,
+          "per_call_us": 71.58950012914526,
+          "samples_ms": [
+            18.300608031451702,
+            18.35619205981493,
+            18.323936007916927
+          ]
+        },
+        {
+          "op": "gdn_gated_rms_norm_ninfer",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gated_rms_norm_ninfer",
+          "total_ms": 17.119370706379414,
+          "percent_target_prefill": 0.4612223894919855,
+          "count": 768,
+          "per_call_us": 22.29084727393153,
+          "samples_ms": [
+            17.129056012257934,
+            17.117760019376874,
+            17.111296087503433
+          ]
+        },
+        {
+          "op": "residual_add_bf16",
+          "op_class": "linear-add",
+          "kernel": "residual_add_bf16",
+          "total_ms": 4.401077393442392,
+          "percent_target_prefill": 0.1185718486127671,
+          "count": 128,
+          "per_call_us": 34.38341713626869,
+          "samples_ms": [
+            4.39100806042552,
+            4.415040053427219,
+            4.397184066474438
+          ]
+        },
+        {
+          "op": "gdn_gating_ninfer_finish",
+          "op_class": "GDN/conv",
+          "kernel": "gdn_gating_ninfer_finish",
+          "total_ms": 3.077184010685111,
+          "percent_target_prefill": 0.08290410825590912,
+          "count": 768,
+          "per_call_us": 4.006750013912905,
+          "samples_ms": [
+            3.090784010477364,
+            3.0792320107575506,
+            3.0615360108204186
+          ]
+        },
+        {
+          "op": "attention_kv_append",
+          "op_class": "attention",
+          "kernel": "attention_kv_append",
+          "total_ms": 2.5534186490500965,
+          "percent_target_prefill": 0.06879305734348189,
+          "count": 256,
+          "per_call_us": 9.97429159785194,
+          "samples_ms": [
+            2.553279978223145,
+            2.567615986801684,
+            2.539359982125461
+          ]
+        },
+        {
+          "op": "fp8_a16_head_mma",
+          "op_class": "other",
+          "kernel": "fp8_a16_head_mma",
+          "total_ms": 0.7760533293088278,
+          "percent_target_prefill": 0.02090807992046384,
+          "count": 1,
+          "per_call_us": 776.0533293088278,
+          "samples_ms": [
+            0.776416003704071,
+            0.7759039998054504,
+            0.7758399844169617
+          ]
+        },
+        {
+          "op": "fp8_embedding_gather",
+          "op_class": "other",
+          "kernel": "fp8_embedding_gather",
+          "total_ms": 0.3729706642528375,
+          "percent_target_prefill": 0.010048407965895838,
+          "count": 16,
+          "per_call_us": 23.310666515802343,
+          "samples_ms": [
+            0.3738879971206188,
+            0.3759039994329214,
+            0.36911999620497227
+          ]
+        },
+        {
+          "op": "greedy_bf16_tiles",
+          "op_class": "other",
+          "kernel": "greedy_bf16_tiles",
+          "total_ms": 0.005951999841878812,
+          "percent_target_prefill": 0.00016035610399535818,
+          "count": 1,
+          "per_call_us": 5.951999841878812,
+          "samples_ms": [
+            0.005727999843657017,
+            0.005727999843657017,
+            0.006399999838322401
+          ]
+        },
+        {
+          "op": "greedy_bf16_finish",
+          "op_class": "other",
+          "kernel": "greedy_bf16_finish",
+          "total_ms": 0.0038399999806036553,
+          "percent_target_prefill": 0.00010345555319058605,
+          "count": 1,
+          "per_call_us": 3.8399999806036553,
+          "samples_ms": [
+            0.003967999946326017,
+            0.0038079998921602964,
+            0.0037440001033246517
+          ]
+        }
+      ],
+      "top5": [
+        {
+          "op": "attention_prompt_bf16_pipelined",
+          "op_class": "attention",
+          "kernel": "attention_prompt_bf16_pipelined",
+          "total_ms": 1556.9555505613487,
+          "percent_target_prefill": 41.94679650783654,
+          "count": 256,
+          "per_call_us": 6081.857619380268,
+          "samples_ms": [
+            1552.9005706310272,
+            1560.295107036829,
+            1557.6709740161896
+          ]
+        },
+        {
+          "op": "A4 fused gate/up + SwiGLU TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + SwiGLU",
+          "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+          "total_ms": 473.3954565525055,
+          "percent_target_prefill": 12.75400757367985,
+          "count": 896,
+          "per_call_us": 528.3431434737785,
+          "samples_ms": [
+            472.9988489151001,
+            473.76000022888184,
+            473.42752051353455
+          ]
+        },
+        {
+          "op": "FP8 A8 paired GDN QKV/Z",
+          "op_class": "FP8 A8 GEMM QKV",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+          "total_ms": 386.6360117991765,
+          "percent_target_prefill": 10.41657361617948,
+          "count": 768,
+          "per_call_us": 503.43230703017775,
+          "samples_ms": [
+            386.1687045097351,
+            386.9926735460758,
+            386.7466573417187
+          ]
+        },
+        {
+          "op": "A4 down + linear-add TMA LDM",
+          "op_class": "A4/NVFP4 GEMM + linear-add",
+          "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+          "total_ms": 258.94840639829636,
+          "percent_target_prefill": 6.976471553925648,
+          "count": 896,
+          "per_call_us": 289.00491785524144,
+          "samples_ms": [
+            258.8296968638897,
+            259.04848128557205,
+            258.9670410454273
+          ]
+        },
+        {
+          "op": "FP8 A8 O + FP8 MLP down (shared family)",
+          "op_class": "FP8 A8 GEMM O/down",
+          "kernel": "fp8_a8_prefill_tma_mxf8_t128r256",
+          "total_ms": 239.15597892304262,
+          "percent_target_prefill": 6.4432328706496556,
+          "count": 1152,
+          "per_call_us": 207.6006761484745,
+          "samples_ms": [
+            238.91750398278236,
+            239.33123248815536,
+            239.21920029819012
+          ]
+        }
+      ],
+      "candidate_budget": {
+        "item5_affected_ms": 732.3438629508018,
+        "item5_assumed_10_to_20_percent_reduction_ms": [
+          73.23438629508018,
+          146.46877259016037
+        ],
+        "item3_hidden_width_affected_ms": 239.15597892304262,
+        "item3_idealized_hidden_width_tail_ms": 14.06799876017898,
+        "assumptions": "Item5 10-20% is a sensitivity scenario, not a measured candidate speedup. Item3 idealized 170 SMs, one CTA/SM, uniform CTA duration, two waves for grid320, no split/reduction overhead; cannot prove actual wave cost without a trace."
+      }
+    }
+  },
+  "ninfer": {
+    "full_per_op_prefill_profile": "none found",
+    "historical_source": "crates/mesh-specialize/KNOWLEDGE/findings/ninfer-reference-bench-20261009.md:36-53",
+    "revision": "d44ab584",
+    "T2048_us": {
+      "NVFP4_A4_SwiGLU": 544.4,
+      "NVFP4_A4_linear_add": 304.8,
+      "FP8_A8_linear_add_K6144": 198.3,
+      "GDN_input_projection_warm_graph": 444.5,
+      "attention_input_projection_warm_graph": 395.2,
+      "RMSNorm_D5120": 16.4
+    },
+    "caveat": "Standalone op benches, not a whole-prefill profile. Linear benches flush L2; input projections use a warm CUDA graph. No matched current 8192/32767 NInfer per-op profile exists. The target uses 2048-row chunks, so compare per-call scale only, not whole-model totals."
+  },
+  "cleanup": {
+    "active_at_start": [
+      "ninfer-qwen38.service"
+    ],
+    "final_services": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restore_rc": 0,
+    "health_http_code": "200"
+  },
+  "task_exit": {
+    "exit_code": 0,
+    "workload_exit_code": 0,
+    "finished_utc": "2026-10-14T17:49:14.519313+00:00"
+  }
+}

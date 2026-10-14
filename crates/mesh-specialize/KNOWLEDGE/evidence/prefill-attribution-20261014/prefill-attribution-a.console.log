@@ -1,0 +1,33 @@
+/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/xtask: OK
+/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/probes.ptx: OK
+START length=8192 rep=1 time=2026-10-14T13:44:23-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/8192-rep1.json"
+}
+START length=8192 rep=2 time=2026-10-14T13:45:06-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/8192-rep2.json"
+}
+START length=8192 rep=3 time=2026-10-14T13:45:48-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/8192-rep3.json"
+}
+START length=32767 rep=1 time=2026-10-14T13:46:31-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/32767-rep1.json"
+}
+START length=32767 rep=2 time=2026-10-14T13:47:23-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/32767-rep2.json"
+}
+START length=32767 rep=3 time=2026-10-14T13:48:15-04:00
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/prefill-attribution-a/32767-rep3.json"
+}
+EXIT=0

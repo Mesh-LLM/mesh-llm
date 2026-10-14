@@ -1,0 +1,2 @@
+/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/xtask: OK
+/home/ndizazzo/dev/mesh/worktrees/teacher-build-20261014.l6ojAZ/bundle/probes.ptx: OK

@@ -1,0 +1,11 @@
+{
+  "active_at_start": [
+    "ninfer-qwen38.service"
+  ],
+  "final_services": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "restore_rc": 0,
+  "health_http_code": "200"
+}
