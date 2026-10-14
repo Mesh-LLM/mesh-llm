@@ -63,11 +63,9 @@ Paths starting with `tools/` are workspace-relative.
    `evidence/promptv-operator-20261014/README.md` and
    `findings/prompt-v-operator-20261014.md`.
 
-3. FP8 A8 underfilled final-wave split-K. OPEN tail-only candidate.
-   `kernels/nvptx/fp8_a8_prefill_splitk.rs` and `stream_forward/ops.rs` implement broad
-   split-K, not a measured final-wave policy. Old all-CTA split2/4 changed tokens and
-   lost 5.6%/12%; retain that negative evidence. Private candidate defines wave geometry,
-   complete K coverage, scratch/reduction, and quality gates against current large mxf8.
+3. FP8 A8 underfilled final-wave split-K. CLOSED 2026-10-14: NInfer tail-only rule never
+   splits O/down (tail 150 > 85); only the QKV/Z pair qualifies, ceiling ~1.1-1.6% before
+   reduce, deferred; see `findings/fp8-tail-splitk-20261014.md`.
 
 4. One-launch Q|K|V with explicit input lifetime. BLOCKED integration, kernel exists.
    `kernels/nvptx/fp8_a8_prefill_tma.rs` has triple; parent owns `stream_forward/program.rs`,
@@ -339,8 +337,7 @@ Don't copy upstream C++ into the repo or introduce dependencies.
 | [Generic Q8 FC shape](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/linear/q8/shapes/n5120_k17408.cu) | R64T128 exists; doesn't prove exact draft FC shape |
 | [FP8 attention plan](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/plan.cpp), [operands](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/operands.h), [tile IO](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh), [launch](https://github.com/Neroued/ninfer/blob/d44ab58408aa389728cd8b1ee50179527e1f3e0d/src/ops/softmax_attention/dense/causal_cache/fp8/tiled_launch.cu) | Codes+halfscale to half operands; upstream append rotates keys, unlike current codec |
 
-Whole teacher graph and exact tail-only split-K upstream locations remain UNVERIFIED.
-Next source worker must locate them before assuming a source contract. Historical
+Whole teacher graph remains UNVERIFIED. Historical
 `findings/ninfer-performance-comparison.md` uses9e163; deep-dive/op-dispatch e31/ee31
 aren't current d44 evidence and don't prove executable/source correspondence.
 
