@@ -55,7 +55,10 @@ Paths starting with `tools/` are workspace-relative.
     A4 per-call costs are already below NInfer d44ab584 T2048 standalone for SwiGLU
     and linear-add. See `evidence/prefill-attribution-20261014/README.md`.
 
-2. Move BF16-to-FP16 V conversion to append OR separately test BF16 PV arithmetic. OPEN.
+2. Measure the 32K prompt-attention gap, then isolate V representation. MEASURED: ours is
+   1.38511x NInfer (6058.093 vs 4373.720 us/launch); NCU conversion share NOT MEASURED
+   (ERR_NVGPUCTRPERM). Next: operator experiment with BF16 V vs FP16 V prompt kernel.
+   Evidence: `evidence/fp16v-gap-20261014/README.md`.
    Deep V owner starts with `kernels/nvptx/causal_attention.rs`, `attention_prompt.rs`,
    `attention_prompt_pipelined.rs`, and `attention_prompt_ops.rs`; current PV is FP16.
    Specify session-wide V dtype and every reader before parent integrates append.

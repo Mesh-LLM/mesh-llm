@@ -1,0 +1,1062 @@
+[
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/context_query.cuh",
+    "line": 93,
+    "text": "context_query_stage_v_tile(__half* dst, const __half* context, const __nv_bfloat16* query, int key0,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/context_query.cuh",
+    "line": 118,
+    "text": "        __half* smem = &dst[row * kContextQueryHeadDim + context_query_swz(row, d)];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/context_query.cuh",
+    "line": 128,
+    "text": "    const __nv_bfloat16* __restrict__ context_k, const __half* __restrict__ context_v,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/context_query.cuh",
+    "line": 146,
+    "text": "    constexpr int RowBytes      = D * static_cast<int>(sizeof(__half));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/context_query.cuh",
+    "line": 214,
+    "text": "    __half* v_s        = reinterpret_cast<__half*>(shared + KeyBlock * D);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/causal_epilogue.cuh",
+    "line": 4,
+    "text": "#include \"ops/kv_cache/hadamard_d256.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/causal_operands.h",
+    "line": 3,
+    "text": "#include \"core/paged_kv_cache.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 3,
+    "text": "#include \"ops/kv_cache/fp8_e4m3_row_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 4,
+    "text": "#include \"ops/kv_cache/hadamard_d256.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 19,
+    "text": "    const std::uint8_t* __restrict__ cache_v, const __half* __restrict__ cache_k_scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 41,
+    "text": "    __half* v_f16         = reinterpret_cast<__half*>(v_codes + Schedule::kVBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 42,
+    "text": "    __half* k_scale_s ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 43,
+    "text": "        reinterpret_cast<__half*>(reinterpret_cast<unsigned char*>(v_f16) + Schedule::kVStageBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 88,
+    "text": "            causal_store_query_code(q_fp8, row, d, kv_cache_fp8_quant_code(values[r], inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 119,
+    "text": "                const std::int64_t off = kv_cache_fp8_scale_index<Geometry>(physical_page, kv_head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 151,
+    "text": "                const std::int64_t off = kv_cache_fp8_code_index<Geometry>(physical_page, kv_head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 261,
+    "text": "            const float ks0 = __half2float(k_scale_s[keya]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/common/mxfp8_tiled_mma.cuh",
+    "line": 262,
+    "text": "            const float ks1 = __half2float(k_scale_s[keya + 1]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/sliding_window/kernel.cuh",
+    "line": 42,
+    "text": "        const __nv_bfloat16* __restrict__ context_k, const __half* __restrict__ context_v,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/sliding_window/launch.cu",
+    "line": 141,
+    "text": "                    static_cast<const __half*>(context.v.data),"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/causal_softmax_attention.cpp",
+    "line": 355,
+    "text": "        detail::bf16_kv_cached_attention(q, positions, scale, cache, envelope, workspace, out,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/causal_softmax_attention.cpp",
+    "line": 361,
+    "text": "        detail::fp8_kv_cached_attention(q, positions, scale, cache, envelope, workspace, out,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/causal_softmax_attention.cpp",
+    "line": 367,
+    "text": "        detail::int8_kv_cached_attention(q, positions, scale, cache, envelope, workspace, out,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/causal_softmax_attention.cpp",
+    "line": 373,
+    "text": "        detail::nvfp4_kv_cached_attention(q, positions, scale, cache, envelope, workspace, out,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/causal_softmax_attention.cpp",
+    "line": 378,
+    "text": "    detail::k8v4_kv_cached_attention(q, positions, scale, cache, envelope, workspace, out, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/context/kernel.cuh",
+    "line": 75,
+    "text": "    const __nv_bfloat16* __restrict__ context_k, const __half* __restrict__ context_v,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/context/launch.cu",
+    "line": 124,
+    "text": "                    static_cast<const __half*>(context.v_pages.data),"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/context/launch.cu",
+    "line": 152,
+    "text": "                    static_cast<const __half*>(context.v_pages.data),"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/grouped_mma.cuh",
+    "line": 11,
+    "text": "bf16_kv_load_grouped_tile(__nv_bfloat16* key_tile, __half* value_tile, const __nv_bfloat16* keys,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/grouped_mma.cuh",
+    "line": 12,
+    "text": "                          const __half* values, Input input, int page, int head, int begin, int end,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/grouped_mma.cuh",
+    "line": 15,
+    "text": "    const auto cache_base = bf16_kv_cache_index<G>(page, head, 0, begin & kPagedKVPageMask);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/grouped_mma.cuh",
+    "line": 67,
+    "text": "    auto* v_s     = reinterpret_cast<__half*>(storage->qkv + N * D);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/grouped_mma.cuh",
+    "line": 113,
+    "text": "                    const auto dst = bf16_kv_cache_index<G>(table[key >> kPagedKVPageShift], head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 4,
+    "text": "#include \"ops/kv_cache/append/launch.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 75,
+    "text": "    const auto view    = bf16_kv_cache_view<Input::writes_cache>(cache, valid, rows);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 91,
+    "text": "        kv_cache_append_batch_launch(k, v, positions, valid_columns, table_rows, cache, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 93,
+    "text": "              bf16_kv_cache_view<false>(cache, &valid_columns, &table_rows), plan, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 103,
+    "text": "void bf16_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.cu",
+    "line": 111,
+    "text": "              bf16_kv_cache_view<false>(view), plan, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/launch.h",
+    "line": 13,
+    "text": "void bf16_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/operands.h",
+    "line": 9,
+    "text": "    using Value = std::conditional_t<Writable, __half, const __half>;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/operands.h",
+    "line": 24,
+    "text": "Bf16KvCacheView<Writable> bf16_kv_cache_view(const PagedKVBatchLayerView& cache,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/tile_io.cuh",
+    "line": 14,
+    "text": "__device__ __forceinline__ std::int64_t bf16_kv_cache_index(int page, int head, int d, int offset) {"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/tiled_mma.cuh",
+    "line": 16,
+    "text": "                                  const __half* __restrict__ cache_v, Metadata metadata,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/tiled_mma.cuh",
+    "line": 35,
+    "text": "    __half* v_s        = reinterpret_cast<__half*>(k_s + Bc * D); // [Bc, D] swizzled"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 8,
+    "text": "#include \"ops/kv_cache/hadamard_d256.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 59,
+    "text": "    __half* v_f16        = reinterpret_cast<__half*>(arena + 2 * Bc * D);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 62,
+    "text": "    __shared__ __align__(16) __half p_s[Br * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 64,
+    "text": "    __shared__ __align__(16) __half k_scale_s[Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 65,
+    "text": "    __shared__ __align__(16) __half v_scale_s[Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 143,
+    "text": "                    __bfloat162float(input.k[kv_cache_fp8_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 148,
+    "text": "            const auto k_quant = kv_cache_fp8_quant_params(warp_max(local_absmax, FullMask));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 152,
+    "text": "                cache_k[kv_cache_fp8_code_index<Geometry>(physical_page, kv_head, d, page_offset)] ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 153,
+    "text": "                    kv_cache_fp8_quant_code(values[r], k_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 156,
+    "text": "                cache_k_scale[kv_cache_fp8_scale_index<Geometry>(physical_page, kv_head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 165,
+    "text": "                    __bfloat162float(input.v[kv_cache_fp8_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 168,
+    "text": "            const auto v_quant = kv_cache_fp8_quant_params(warp_max(local_absmax, FullMask));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 172,
+    "text": "                cache_v[kv_cache_fp8_code_index<Geometry>(physical_page, kv_head, d, page_offset)] ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 173,
+    "text": "                    kv_cache_fp8_quant_code(values[r], v_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 176,
+    "text": "                cache_v_scale[kv_cache_fp8_scale_index<Geometry>(physical_page, kv_head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 209,
+    "text": "            causal_store_query_code(q_s, row, d, kv_cache_fp8_quant_code(values[r], inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 252,
+    "text": "                const std::int64_t scale_offset = kv_cache_fp8_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 255,
+    "text": "                                              valid_keys * static_cast<int>(sizeof(__half)));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 257,
+    "text": "                                              valid_keys * static_cast<int>(sizeof(__half)));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 263,
+    "text": "                    const std::int64_t scale_offset = kv_cache_fp8_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 281,
+    "text": "                const std::int64_t code_offset = kv_cache_fp8_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 304,
+    "text": "                __half* p_sw       = &p_s[row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 332,
+    "text": "                    float ks0      = gid == 0 ? __half2float(k_scale_s[keya]) : 0.0F;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 333,
+    "text": "                    float ks1      = gid == 0 ? __half2float(k_scale_s[keyb]) : 0.0F;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 402,
+    "text": "                    *reinterpret_cast<__half2*>(&p_sw[gid * PStride + causal_swizzle(gid, col0)]) ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 403,
+    "text": "                        __floats2half2_rn(p00, p01);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 404,
+    "text": "                    *reinterpret_cast<__half2*>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 406,
+    "text": "                        __floats2half2_rn(p10, p11);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 427,
+    "text": "                __half* dst     = &v_f16[key_l * D + causal_swizzle(key_l, d)];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/grouped_mma.cuh",
+    "line": 450,
+    "text": "            __half* p_consumer = &p_s[consumer_row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/launch.cu",
+    "line": 6,
+    "text": "#include \"ops/kv_cache/append/launch.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/launch.cu",
+    "line": 117,
+    "text": "        kv_cache_append_batch_launch(k, v, positions, valid, rows, cache, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/launch.cu",
+    "line": 133,
+    "text": "void fp8_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/launch.h",
+    "line": 13,
+    "text": "void fp8_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/operands.h",
+    "line": 6,
+    "text": "using Fp8KvCacheView = QuantizedCausalCacheView<std::uint8_t, __half, __half, Writable>;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh",
+    "line": 8,
+    "text": "#include \"ops/kv_cache/fp8_e4m3_row_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh",
+    "line": 13,
+    "text": "__device__ __forceinline__ int4 fp8_kv_dequant_f16x8(const std::uint8_t* codes, __half scale) {"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh",
+    "line": 19,
+    "text": "        const __half2 value2 = kv_cache_fp8_dequant_code2_to_half2(c[i], scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/fp8/tile_io.cuh",
+    "line": 27,
+    "text": "    using Scale                      = __half;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 71,
+    "text": "    __half* v_f16        = reinterpret_cast<__half*>(r_s + 2 * Bc * D);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 72,
+    "text": "    __shared__ __align__(16) __half p_s[Br * Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 74,
+    "text": "    __shared__ __align__(16) __half k_scale_s[Bc * Groups];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 75,
+    "text": "    __shared__ __align__(16) __half v_scale_s[Bc * Groups];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 183,
+    "text": "            const auto k_quant = kv_cache_int8_quant_params(kamax);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 184,
+    "text": "            const auto v_quant = kv_cache_int8_quant_params(vamax);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 185,
+    "text": "            cache_k_i8[kv_cache_int8_quant_code_index<Geometry>(physical_page, kv_head, d0,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 187,
+    "text": "                kv_cache_int8_quant_code(kv0, k_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 188,
+    "text": "            cache_k_i8[kv_cache_int8_quant_code_index<Geometry>(physical_page, kv_head, d1,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 190,
+    "text": "                kv_cache_int8_quant_code(kv1, k_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 191,
+    "text": "            cache_v_i8[kv_cache_int8_quant_code_index<Geometry>(physical_page, kv_head, d0,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 193,
+    "text": "                kv_cache_int8_quant_code(vv0, v_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 194,
+    "text": "            cache_v_i8[kv_cache_int8_quant_code_index<Geometry>(physical_page, kv_head, d1,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 196,
+    "text": "                kv_cache_int8_quant_code(vv1, v_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 198,
+    "text": "                const std::int64_t so = kv_cache_int8_quant_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 235,
+    "text": "            causal_store_query_code(q_i8, row, d0, kv_cache_int8_quant_code(x0, inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 236,
+    "text": "            causal_store_query_code(q_i8, row, d1, kv_cache_int8_quant_code(x1, inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 284,
+    "text": "                const std::int64_t off = kv_cache_int8_quant_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 300,
+    "text": "                const std::int64_t off = kv_cache_int8_quant_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 326,
+    "text": "            __half* p_sw                = &p_s[producer_row_base * Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 368,
+    "text": "                        ka  = __half2float(k_scale_s[keya * Groups + g]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 369,
+    "text": "                        kb2 = __half2float(k_scale_s[keyb * Groups + g]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 468,
+    "text": "                __half* dst     = &v_f16[key_l * D + causal_swizzle(key_l, d)];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 472,
+    "text": "                    if ((lane & 7) == 0) { vs = __half2float(v_scale_s[key_l * Groups + grp]); }"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/grouped_mma.cuh",
+    "line": 505,
+    "text": "        __half* p_consumer          = &p_s[consumer_row_base * Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/launch.cu",
+    "line": 5,
+    "text": "#include \"ops/kv_cache/append/launch.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/launch.cu",
+    "line": 125,
+    "text": "        kv_cache_append_batch_launch(k, v, positions, valid, rows, cache, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/launch.cu",
+    "line": 141,
+    "text": "void int8_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/launch.h",
+    "line": 13,
+    "text": "void int8_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/operands.h",
+    "line": 6,
+    "text": "using Int8KvCacheView = QuantizedCausalCacheView<std::int8_t, __half, __half, Writable>;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 8,
+    "text": "#include \"ops/kv_cache/int8_g64_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 13,
+    "text": "__device__ __forceinline__ int4 int8_kv_dequant_f16x8(const std::int8_t* codes8, __half scale) {"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 16,
+    "text": "    const __half2 s2     = __halves2half2(scale, scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 20,
+    "text": "        const __half2 code2 ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 21,
+    "text": "            __floats2half2_rn(static_cast<float>(c[2 * i]), static_cast<float>(c[2 * i + 1]));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tile_io.cuh",
+    "line": 22,
+    "text": "        const __half2 value2 = __hmul2(code2, s2);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 13,
+    "text": "    const std::int8_t* __restrict__ cache_v, const __half* __restrict__ cache_k_scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 14,
+    "text": "    const __half* __restrict__ cache_v_scale, Metadata metadata,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 41,
+    "text": "    __half* v_f16     = reinterpret_cast<__half*>(v_i8 + Schedule::kVBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 42,
+    "text": "    __half* p_s ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 43,
+    "text": "        reinterpret_cast<__half*>(reinterpret_cast<unsigned char*>(v_f16) + Schedule::kVStageBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 44,
+    "text": "    __half* k_scale_s ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 45,
+    "text": "        reinterpret_cast<__half*>(reinterpret_cast<unsigned char*>(p_s) + Schedule::kPBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 46,
+    "text": "    __half* v_scale_s    = k_scale_s + Bc * Groups;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 95,
+    "text": "            causal_store_query_code(q_i8, row, d0, kv_cache_int8_quant_code(x0, inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 96,
+    "text": "            causal_store_query_code(q_i8, row, d1, kv_cache_int8_quant_code(x1, inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 106,
+    "text": "            __half* kd    = &k_scale_s[key_l * Groups];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 107,
+    "text": "            __half* vd    = &v_scale_s[key_l * Groups];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 109,
+    "text": "                const std::int64_t off = kv_cache_int8_quant_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 127,
+    "text": "                const std::int64_t off = kv_cache_int8_quant_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 233,
+    "text": "                        ks0 = __half2float(k_scale_s[keya * Groups + grp]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 234,
+    "text": "                        ks1 = __half2float(k_scale_s[keyb * Groups + grp]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 321,
+    "text": "                __half* dst     = &v_f16[key_l * D + causal_swizzle(key_l, d)];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/int8/tiled_mma.cuh",
+    "line": 324,
+    "text": "                    __half vs     = __float2half_rn(0.0f);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 3,
+    "text": "#include \"ops/kv_cache/fp8_e4m3_row_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 4,
+    "text": "#include \"ops/kv_cache/nvfp4_group16_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 60,
+    "text": "    __half* v_f16         = reinterpret_cast<__half*>(arena + 3 * Bc * D / 2);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 63,
+    "text": "    __shared__ __align__(16) __half p_s[Br * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 65,
+    "text": "    __shared__ __align__(16) __half k_scale_s[Bc];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 133,
+    "text": "                    __bfloat162float(input.k[kv_cache_fp8_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 138,
+    "text": "            const auto k_quant = kv_cache_fp8_quant_params(warp_max(local_absmax, FullMask));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 142,
+    "text": "                cache_k[kv_cache_fp8_code_index<Geometry>(physical_page, kv_head, d, page_offset)] ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 143,
+    "text": "                    kv_cache_fp8_quant_code(values[r], k_quant.inverse_scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 146,
+    "text": "                cache_k_scale[kv_cache_fp8_scale_index<Geometry>(physical_page, kv_head,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 154,
+    "text": "                    input.v[kv_cache_nvfp4_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 161,
+    "text": "                const auto quantized = kv_cache_nvfp4_quantize_group16(append_scratch + warp * D +"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 163,
+    "text": "                const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 167,
+    "text": "                cache_v_scale[kv_cache_nvfp4_scale_index<Geometry>(physical_page, kv_head, lane,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 200,
+    "text": "            causal_store_query_code(q_s, row, d, kv_cache_fp8_quant_code(values[r], inv));"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 243,
+    "text": "                const std::int64_t k_scale_offset = kv_cache_fp8_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 245,
+    "text": "                const std::int64_t v_scale_offset = kv_cache_nvfp4_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 262,
+    "text": "                const std::int64_t code_offset = kv_cache_fp8_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 277,
+    "text": "                const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 297,
+    "text": "                __half* p_sw       = &p_s[row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 325,
+    "text": "                    float ks0      = gid == 0 ? __half2float(k_scale_s[keya]) : 0.0F;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 326,
+    "text": "                    float ks1      = gid == 0 ? __half2float(k_scale_s[keyb]) : 0.0F;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 395,
+    "text": "                    *reinterpret_cast<__half2*>(&p_sw[gid * PStride + causal_swizzle(gid, col0)]) ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 396,
+    "text": "                        __floats2half2_rn(p00, p01);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 397,
+    "text": "                    *reinterpret_cast<__half2*>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 399,
+    "text": "                        __floats2half2_rn(p10, p11);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 420,
+    "text": "                __half* dst     = &v_f16[key_l * D + causal_swizzle(key_l, d)];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 423,
+    "text": "                              kv_cache_nvfp4_dequant_f16x8("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/grouped_mma.cuh",
+    "line": 446,
+    "text": "            __half* p_consumer          = &p_s[consumer_row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/launch.cu",
+    "line": 6,
+    "text": "#include \"ops/kv_cache/append/launch.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/launch.cu",
+    "line": 130,
+    "text": "        kv_cache_append_batch_launch(k, v, positions, valid, rows, cache, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/launch.cu",
+    "line": 146,
+    "text": "void k8v4_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/launch.h",
+    "line": 13,
+    "text": "void k8v4_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/operands.h",
+    "line": 6,
+    "text": "using K8V4KvCacheView = QuantizedCausalCacheView<std::uint8_t, __half, std::uint8_t, Writable>;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/tile_io.cuh",
+    "line": 3,
+    "text": "#include \"ops/kv_cache/nvfp4_group16_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/k8v4/tile_io.cuh",
+    "line": 13,
+    "text": "        return kv_cache_nvfp4_dequant_f16x8(codes, scale);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 53,
+    "text": "    __shared__ __align__(16) __half q_s[Br * D];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 61,
+    "text": "    __half* k_f16         = reinterpret_cast<__half*>(arena + 2 * Bc * CodeRowBytes);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 62,
+    "text": "    __half* v_f16         = CompactKVStage ? k_f16 : k_f16 + Bc * D;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 63,
+    "text": "    __shared__ __align__(16) __half p_s[Br * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 135,
+    "text": "                    input.k[kv_cache_nvfp4_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 143,
+    "text": "                    kv_cache_nvfp4_quantize_group16(row_s + lane * kKVCacheNvfp4Group);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 144,
+    "text": "                const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 148,
+    "text": "                cache_k_scale[kv_cache_nvfp4_scale_index<Geometry>(physical_page, kv_head, lane,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 157,
+    "text": "                    input.v[kv_cache_nvfp4_src_index<Geometry>(kv_head, d, token)]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 165,
+    "text": "                    kv_cache_nvfp4_quantize_group16(row_s + lane * kKVCacheNvfp4Group);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 166,
+    "text": "                const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 170,
+    "text": "                cache_v_scale[kv_cache_nvfp4_scale_index<Geometry>(physical_page, kv_head, lane,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 230,
+    "text": "                const std::int64_t scale_offset = kv_cache_nvfp4_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 249,
+    "text": "                const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 276,
+    "text": "                const auto represented = kv_cache_nvfp4_dequant_f16x16("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 291,
+    "text": "                __half* p_sw       = &p_s[row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 376,
+    "text": "                    *reinterpret_cast<__half2*>(&p_sw[gid * PStride + causal_swizzle(gid, col0)]) ="
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 377,
+    "text": "                        __floats2half2_rn(p00, p01);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 378,
+    "text": "                    *reinterpret_cast<__half2*>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 380,
+    "text": "                        __floats2half2_rn(p10, p11);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 405,
+    "text": "                    const auto represented = kv_cache_nvfp4_dequant_f16x16("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 430,
+    "text": "                    const auto represented = kv_cache_nvfp4_dequant_f16x16("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/grouped_mma.cuh",
+    "line": 457,
+    "text": "            __half* p_consumer          = &p_s[consumer_row_base * PStride];"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/launch.cu",
+    "line": 5,
+    "text": "#include \"ops/kv_cache/append/launch.h\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/launch.cu",
+    "line": 131,
+    "text": "        kv_cache_append_batch_launch(k, v, positions, valid, rows, cache, stream);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/launch.cu",
+    "line": 147,
+    "text": "void nvfp4_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/launch.h",
+    "line": 13,
+    "text": "void nvfp4_kv_cached_attention(const Tensor& q, const Tensor& positions, float scale,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tile_io.cuh",
+    "line": 8,
+    "text": "#include \"ops/kv_cache/nvfp4_group16_codec.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tile_io.cuh",
+    "line": 9,
+    "text": "#include \"ops/kv_cache/hadamard_d256.cuh\""
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 18,
+    "text": "nvfp4_kv_decode_tile(__half* destination, const std::uint8_t* cache,"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 34,
+    "text": "        __half* target_lo = destination + key_l * D + causal_swizzle(key_l, d);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 35,
+    "text": "        __half* target_hi = destination + key_l * D + causal_swizzle(key_l, d + 8);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 37,
+    "text": "            const std::int64_t code_offset = kv_cache_nvfp4_code_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 39,
+    "text": "            const std::int64_t scale_offset = kv_cache_nvfp4_scale_index<Geometry>("
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 42,
+    "text": "                kv_cache_nvfp4_dequant_f16x16(cache + code_offset, cache_scale[scale_offset]);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 70,
+    "text": "    __half* q_f16  = reinterpret_cast<__half*>(smem_raw);"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 71,
+    "text": "    __half* k_f16  = q_f16 + Br * D;"
+  },
+  {
+    "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/nvfp4/tiled_mma.cuh",
+    "line": 72,
+    "text": "    __half* v_f16  = k_f16 + Bc * D;"
+  }
+]

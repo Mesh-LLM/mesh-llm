@@ -1,0 +1,92 @@
+{
+  "status": "MEASURED",
+  "rows": [
+    {
+      "side": "ours",
+      "kernel_name": "attention_prompt_bf16_pipelined",
+      "launches": 768,
+      "median_us": 6058.093000000001,
+      "process_median_us": [
+        6058.093000000001,
+        6057.532499999999,
+        6058.5395
+      ],
+      "pooled_median_us": 6058.093000000001,
+      "ours_over_ninfer": 1.3851122156882474
+    },
+    {
+      "side": "ninfer",
+      "kernel_name": "void ninfer::ops::detail::bf16_kv_tiled_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvTiledMmaSchedule<(int)64, (int)64, (int)1>, ninfer::ops::PagedKVBatchMetadata<(bool)0>>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __half *, T3, const int *, float, __nv_bfloat16 *, int)",
+      "launches": 768,
+      "median_us": 4373.719999999999,
+      "process_median_us": [
+        4371.529500000001,
+        4373.7695,
+        4373.719999999999
+      ],
+      "pooled_median_us": 4372.5695,
+      "ours_over_ninfer": 1.3851122156882474
+    }
+  ],
+  "ours_over_ninfer": 1.3851122156882474,
+  "verdict": "gap > 5%",
+  "recommendation": "proceed with a dual-V prompt-only opt-in experiment",
+  "conversion": {
+    "status": "UNAVAILABLE",
+    "ncu_exit_code": 1,
+    "instruction_share_pct": null,
+    "stall_sample_share_pct": null,
+    "elapsed_time_share_pct": null,
+    "method": "Per-PC executed SASS instruction counters and sampled warp-stall counters on last four attention launches of timed 32767-token prompt. V-load/conversion PCs must be identified by register/data-flow provenance, not opcode alone. These counter fractions are not elapsed-time fractions.",
+    "launch_skip": 508,
+    "launch_count": 4,
+    "reason": "ERR_NVGPUCTRPERM"
+  },
+  "method": "Three fresh full-model processes per side, alternating AB/BA. Ours built-in full-prompt warmup excluded; NInfer receives identical wiki-32k twice and only second-request prompt attention retained. Median of three process per-launch medians, CUDA GPU activity durations from nsys, 2048-row chunks, capacity 40960, BF16 KV, speculation off, GPU0 only.",
+  "limitations": [
+    "Median spans growing attention contexts; launch-by-chunk data retained.",
+    "NInfer prompt-token count checked at 32767; token IDs originate from matched no-thinking tokenizer/template fixture.",
+    "NInfer HEAD pin read directly without git operations; binary SHA recorded, no rebuild performed.",
+    "SASS instruction and stall-sample fractions do not measure a causal elapsed-time percentage."
+  ],
+  "source_evidence": "ninfer-v-source.json",
+  "ninfer_v_handling": {
+    "storage": "FP16 V with BF16 K even under --kv-dtype bf16",
+    "conversion": "BF16 V converted once during KV append, not on every prompt-attention V tile load",
+    "references": [
+      {
+        "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/kv_cache/append/kernel.cuh",
+        "line": 96,
+        "text": "bf16x8_bits_to_f16x8_bits(load_vec<int4>(&v[src_off]))"
+      },
+      {
+        "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/kv_cache/append/kernel.cuh",
+        "line": 102,
+        "text": "store_vec(&cache_v[cache_off], v_value)"
+      },
+      {
+        "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/tiled_mma.cuh",
+        "line": 16,
+        "text": "const __half* __restrict__ cache_v"
+      },
+      {
+        "file": "/home/ndizazzo/dev/oss/ninfer/src/ops/softmax_attention/dense/causal_cache/bf16/tiled_mma.cuh",
+        "line": 35,
+        "text": "__half* v_s = reinterpret_cast<__half*>(k_s + Bc * D)"
+      }
+    ]
+  },
+  "recommendation_basis": "A repeatable 38.51% prompt-attention kernel gap justifies a bounded opt-in experiment, but missing NCU counters leave conversion causality unmeasured. Do not promote FP16 V from this timing alone.",
+  "prompt_attention_total_ms": {
+    "ours": [
+      1554.3149210000001,
+      1550.950904,
+      1552.249593
+    ],
+    "ninfer": [
+      1123.154513,
+      1122.852258,
+      1121.499922
+    ]
+  }
+}

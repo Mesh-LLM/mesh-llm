@@ -1,0 +1,48 @@
+RUN ours-rep1 2026-10-14T15:19:37-0400
+DONE ours-rep1 rc 0
+RUN ours-rep1-export 2026-10-14T15:20:29-0400
+DONE ours-rep1-export rc 0
+RUN ninfer-rep1 2026-10-14T15:20:30-0400
+DONE ninfer-rep1 rc 0
+RUN ninfer-rep1-export 2026-10-14T15:20:43-0400
+DONE ninfer-rep1-export rc 0
+RUN ninfer-rep2 2026-10-14T15:20:44-0400
+DONE ninfer-rep2 rc 0
+RUN ninfer-rep2-export 2026-10-14T15:20:57-0400
+DONE ninfer-rep2-export rc 0
+RUN ours-rep2 2026-10-14T15:20:57-0400
+DONE ours-rep2 rc 0
+RUN ours-rep2-export 2026-10-14T15:21:50-0400
+DONE ours-rep2-export rc 0
+RUN ours-rep3 2026-10-14T15:21:51-0400
+DONE ours-rep3 rc 0
+RUN ours-rep3-export 2026-10-14T15:22:43-0400
+DONE ours-rep3-export rc 0
+RUN ninfer-rep3 2026-10-14T15:22:44-0400
+DONE ninfer-rep3 rc 0
+RUN ninfer-rep3-export 2026-10-14T15:22:57-0400
+DONE ninfer-rep3-export rc 0
+RUN ours-late-ncu 2026-10-14T15:22:57-0400
+DONE ours-late-ncu rc 1
+# FP16 V prompt-attention gap
+
+Three fresh full-model processes per side, alternating AB/BA. Ours built-in full-prompt warmup excluded; NInfer receives identical wiki-32k twice and only second-request prompt attention retained. Median of three process per-launch medians, CUDA GPU activity durations from nsys, 2048-row chunks, capacity 40960, BF16 KV, speculation off, GPU0 only.
+
+| Side | Kernel name | Launches | Median us | ours/NInfer |
+|---|---|---:|---:|---:|
+| ours | `attention_prompt_bf16_pipelined` | 768 | 6058.093 | 1.38511 |
+| ninfer | `void ninfer::ops::detail::bf16_kv_tiled_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvTiledMmaSchedule<(int)64, (int)64, (int)1>, ninfer::ops::PagedKVBatchMetadata<(bool)0>>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __half *, T3, const int *, float, __nv_bfloat16 *, int)` | 768 | 4373.720 | 1.38511 |
+
+Verdict: gap > 5%.
+Recommendation: proceed with a dual-V prompt-only opt-in experiment.
+
+Conversion instruction share: None. Stall-sample share: None.
+NCU status: UNAVAILABLE; rc=1. ERR_NVGPUCTRPERM
+Per-PC executed SASS instruction counters and sampled warp-stall counters on last four attention launches of timed 32767-token prompt. V-load/conversion PCs must be identified by register/data-flow provenance, not opcode alone. These counter fractions are not elapsed-time fractions.
+
+## Limits
+- Median spans growing attention contexts; launch-by-chunk data retained.
+- NInfer prompt-token count checked at 32767; token IDs originate from matched no-thinking tokenizer/template fixture.
+- NInfer HEAD pin read directly without git operations; binary SHA recorded, no rebuild performed.
+- SASS instruction and stall-sample fractions do not measure a causal elapsed-time percentage.
+EXIT=0

@@ -1,0 +1,26 @@
+[
+  {
+    "side": "ours",
+    "kernel_name": "attention_prompt_bf16_pipelined",
+    "launches": 768,
+    "median_us": 6058.093000000001,
+    "process_median_us": [
+      6058.093000000001,
+      6057.532499999999,
+      6058.5395
+    ],
+    "pooled_median_us": 6058.093000000001
+  },
+  {
+    "side": "ninfer",
+    "kernel_name": "void ninfer::ops::detail::bf16_kv_tiled_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvTiledMmaSchedule<(int)64, (int)64, (int)1>, ninfer::ops::PagedKVBatchMetadata<(bool)0>>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __half *, T3, const int *, float, __nv_bfloat16 *, int)",
+    "launches": 768,
+    "median_us": 4373.719999999999,
+    "process_median_us": [
+      4371.529500000001,
+      4373.7695,
+      4373.719999999999
+    ],
+    "pooled_median_us": 4372.5695
+  }
+]

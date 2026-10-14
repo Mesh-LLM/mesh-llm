@@ -1,0 +1,62 @@
+[
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep1.nsys-rep",
+    "bytes": 11912206,
+    "sha256": "778658fc14772a7e3b1f75ce288bbc66cb67f0120ac846bf8c5e583ab52a5f13"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep1.sqlite",
+    "bytes": 33984512,
+    "sha256": "19cb3b96eb492acee969990569e1f2058e6f85678b7fc0b240f24367df5e9ef7"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep1.nsys-rep",
+    "bytes": 3254860,
+    "sha256": "c7013a95baec7fe8873a171cd1f3d3ee6302d7b777ad93b7494905850e796e8e"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep1.sqlite",
+    "bytes": 8282112,
+    "sha256": "9827d602366a141fa0df4164dfe1892ca7563277cf6f0b9efd43e3f6722fd080"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep2.nsys-rep",
+    "bytes": 3251868,
+    "sha256": "e128984d5b14337a7032f6b3b1ef894d55398d43c942909f3f2b489cf8bf0a20"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep2.sqlite",
+    "bytes": 8294400,
+    "sha256": "78fa6c894470d063cf7a65acb0b68455e50fc2740a4bbfd198b45ab6a945373e"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep2.nsys-rep",
+    "bytes": 11900427,
+    "sha256": "4a06d029b1910d2d9a3738a6f1aa8e0c08088f26059e8cf88c57f81101951127"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep2.sqlite",
+    "bytes": 33968128,
+    "sha256": "6e4917826eb8d30de8a1faf8dceb1c445928e0872063141823253772c6937db0"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep3.nsys-rep",
+    "bytes": 11899098,
+    "sha256": "839230a3bbe8491630d53ae9d233d436ad7211bb682f307cd0ed0786ec31cb98"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ours-rep3.sqlite",
+    "bytes": 33972224,
+    "sha256": "d10e1966709ae413e19bd63542692d50f2ebb0fdab748beb11c48eb40011face"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep3.nsys-rep",
+    "bytes": 3254001,
+    "sha256": "05079f9147d44964dbf09530abc7a7eae5490ce5d62747b659cdbbdf62b0ac2f"
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep3.sqlite",
+    "bytes": 8282112,
+    "sha256": "d7ced8f553c5cb5dfccf06d6ad01a3612f344e89c90b529fa84513881fb0f631"
+  }
+]

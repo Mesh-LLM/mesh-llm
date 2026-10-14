@@ -1,0 +1,7 @@
+[
+  "/opt/cuda-12.8/nsight-systems-2024.6.2/bin/nsys",
+  "export",
+  "--type=sqlite",
+  "--output=/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep2.sqlite",
+  "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep2.nsys-rep"
+]

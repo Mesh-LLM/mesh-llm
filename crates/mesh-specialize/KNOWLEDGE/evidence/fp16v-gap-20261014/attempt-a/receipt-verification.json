@@ -1,0 +1,9 @@
+{
+  "status": "VERIFIED",
+  "warm_launches_per_request": 256,
+  "processes_per_side": 3,
+  "prompt_tokens": 32767,
+  "raw_report_hashes_verified": true,
+  "console_final_line": "EXIT=0",
+  "counter_attribution": "UNAVAILABLE_ERR_NVGPUCTRPERM"
+}

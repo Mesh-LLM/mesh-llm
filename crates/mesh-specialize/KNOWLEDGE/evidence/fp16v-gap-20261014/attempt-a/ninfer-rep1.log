@@ -1,0 +1,7 @@
+REQUEST ninfer-rep1 1 {'completion_tokens': 2, 'completion_tokens_details': {'reasoning_tokens': 0}, 'prompt_tokens': 32767, 'prompt_tokens_details': {'cached_tokens': 0}, 'total_tokens': 32769}
+REQUEST ninfer-rep1 2 {'completion_tokens': 2, 'completion_tokens_details': {'reasoning_tokens': 0}, 'prompt_tokens': 32767, 'prompt_tokens_details': {'cached_tokens': 0}, 'total_tokens': 32769}
+Collecting data...
+Generating '/tmp/nsys-report-0629.qdstrm'
+[1/1] [0%                          ] ninfer-rep1.nsys-rep[1/1] [0%                          ] ninfer-rep1.nsys-rep[1/1] [12%                         ] ninfer-rep1.nsys-rep[1/1] [11%                         ] ninfer-rep1.nsys-rep[1/1] [==21%                       ] ninfer-rep1.nsys-rep[1/1] [=====30%                    ] ninfer-rep1.nsys-rep[1/1] [========40%                 ] ninfer-rep1.nsys-rep[1/1] [===========50%              ] ninfer-rep1.nsys-rep[1/1] [=============60%            ] ninfer-rep1.nsys-rep[1/1] [================70%         ] ninfer-rep1.nsys-rep[1/1] [===================79%      ] ninfer-rep1.nsys-rep[1/1] [=====================86%    ] ninfer-rep1.nsys-rep[1/1] [========================100%] ninfer-rep1.nsys-rep[1/1] [========================100%] ninfer-rep1.nsys-rep
+Generated:
+    /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/fp16v-gap-a/ninfer-rep1.nsys-rep
