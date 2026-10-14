@@ -1,0 +1,23 @@
+[
+  "/opt/cuda-12.8/bin/nsys",
+  "profile",
+  "--trace=cuda",
+  "--sample=none",
+  "--cpuctxsw=none",
+  "--force-overwrite=true",
+  "--output=/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/NInfer-linear-add-rep2",
+  "--capture-range=cudaProfilerApi",
+  "--capture-range-end=stop",
+  "/home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_nvfp4_linear_add_bench",
+  "--policy",
+  "a4",
+  "--t-sweep",
+  "2048",
+  "--warmup",
+  "5",
+  "--profile",
+  "--n",
+  "5120",
+  "--k",
+  "17408"
+]

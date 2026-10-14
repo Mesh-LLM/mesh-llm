@@ -1,0 +1,179 @@
+{
+  "status": "MEASURED",
+  "method": "Nsight Systems CUDA GPU activity durations on both sides; three fresh processes per side/op. Ours excludes the first 224 warmup launches and includes 224 timed launches. NInfer per-op bench capture range contains one warmed cold-L2 launch per process. Median is median of process per-launch medians.",
+  "method_choice": "Per-op bench isolates NInfer kernels without HTTP startup traffic; installed nsys chosen over event-only timing to exclude quantization and host launch overhead.",
+  "limitations": [
+    "NInfer synthetic operands and 256 MiB L2 flush, ours real model weights and prompt; same shapes but not identical workload/cache context.",
+    "NInfer one measured launch per process; ours 224 per process.",
+    "Ours requires at least 2 output tokens; decode kernels excluded. No MTP; ours default bf16 KV. NInfer isolated op has no KV.",
+    "This measures baseline gap, not a pair-column candidate speedup."
+  ],
+  "ninfer_pin": "d44ab58408aa389728cd8b1ee50179527e1f3e0d",
+  "rows": [
+    {
+      "op": "SwiGLU",
+      "side": "ours",
+      "kernel_names": [
+        "nvfp4_a4_swiglu_prefill_tma_ldm"
+      ],
+      "shape": {
+        "rows": 2048,
+        "K": 5120,
+        "N": 34816,
+        "output_N": 17408
+      },
+      "per_launch_median_us": 547.1995,
+      "per_launch_mean_us": 543.1384077380952,
+      "pooled_launch_median_us": 547.1195,
+      "launch_count": 672,
+      "process_samples": [
+        {
+          "rep": 1,
+          "count": 224,
+          "mean_us": 543.0748080357143,
+          "median_us": 547.1995
+        },
+        {
+          "rep": 2,
+          "count": 224,
+          "mean_us": 543.2989330357143,
+          "median_us": 547.376
+        },
+        {
+          "rep": 3,
+          "count": 224,
+          "mean_us": 543.0414821428571,
+          "median_us": 546.6285
+        }
+      ]
+    },
+    {
+      "op": "linear-add",
+      "side": "ours",
+      "kernel_names": [
+        "nvfp4_a4_linear_add_prefill_tma_ldm"
+      ],
+      "shape": {
+        "rows": 2048,
+        "K": 17408,
+        "N": 5120,
+        "output_N": 5120
+      },
+      "per_launch_median_us": 300.9595,
+      "per_launch_mean_us": 298.14248363095237,
+      "pooled_launch_median_us": 300.991,
+      "launch_count": 672,
+      "process_samples": [
+        {
+          "rep": 1,
+          "count": 224,
+          "mean_us": 298.18183035714287,
+          "median_us": 300.9595
+        },
+        {
+          "rep": 2,
+          "count": 224,
+          "mean_us": 298.1575982142857,
+          "median_us": 301.1515
+        },
+        {
+          "rep": 3,
+          "count": 224,
+          "mean_us": 298.0880223214286,
+          "median_us": 300.867
+        }
+      ]
+    },
+    {
+      "op": "SwiGLU",
+      "side": "NInfer",
+      "kernel_names": [
+        "void ninfer::ops::detail::nvfp4_a4_tma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4TmaMmaSchedule<(int)256, (int)3, (int)1, (CUtensorMapL2promotion_enum)0>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4TmaMmaSchedule<(int)256, (int)3, (int)1, (CUtensorMapL2promotion_enum)0>, (int)5120, (int)0, (bool)0>>>(ninfer::ops::detail::Nvfp4A4TmaDescriptors, float, T2, T3, int, int, int, int)"
+      ],
+      "shape": {
+        "rows": 2048,
+        "K": 5120,
+        "N": 34816,
+        "output_N": 17408
+      },
+      "per_launch_median_us": 2848.79,
+      "per_launch_mean_us": 3289.798333333333,
+      "pooled_launch_median_us": 2848.79,
+      "launch_count": 3,
+      "process_samples": [
+        {
+          "rep": 1,
+          "count": 1,
+          "mean_us": 541.445,
+          "median_us": 541.445
+        },
+        {
+          "rep": 2,
+          "count": 1,
+          "mean_us": 6479.16,
+          "median_us": 6479.16
+        },
+        {
+          "rep": 3,
+          "count": 1,
+          "mean_us": 2848.79,
+          "median_us": 2848.79
+        }
+      ]
+    },
+    {
+      "op": "linear-add",
+      "side": "NInfer",
+      "kernel_names": [
+        "void ninfer::ops::detail::nvfp4_a4_tma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4TmaMmaSchedule<(int)256, (int)3, (int)1, (CUtensorMapL2promotion_enum)0>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::Nvfp4IdentityRows>(ninfer::ops::detail::Nvfp4A4TmaDescriptors, float, T2, T3, int, int, int, int)"
+      ],
+      "shape": {
+        "rows": 2048,
+        "K": 17408,
+        "N": 5120,
+        "output_N": 5120
+      },
+      "per_launch_median_us": 3263.641,
+      "per_launch_mean_us": 3257.558,
+      "pooled_launch_median_us": 3263.641,
+      "launch_count": 3,
+      "process_samples": [
+        {
+          "rep": 1,
+          "count": 1,
+          "mean_us": 3273.045,
+          "median_us": 3273.045
+        },
+        {
+          "rep": 2,
+          "count": 1,
+          "mean_us": 3235.988,
+          "median_us": 3235.988
+        },
+        {
+          "rep": 3,
+          "count": 1,
+          "mean_us": 3263.641,
+          "median_us": 3263.641
+        }
+      ]
+    }
+  ],
+  "comparisons": [
+    {
+      "op": "SwiGLU",
+      "ours_over_ninfer": 0.19208137489951874,
+      "verdict": "ours faster"
+    },
+    {
+      "op": "linear-add",
+      "ours_over_ninfer": 0.09221587178246626,
+      "verdict": "ours faster"
+    }
+  ],
+  "interpretation": {
+    "classification_scope": "Threshold verdicts describe these captured samples only, not a qualified steady-state model comparison.",
+    "item5_decision": "Inconclusive: do not use anomalous sparse NInfer timings to claim a 5x-11x advantage or dismiss pair-column candidates.",
+    "evidence": "NInfer SwiGLU samples are 541.445, 6479.160, and 2848.790 us. The first is within 1.1% of ours, while later samples are much slower. NInfer linear-add samples are 3235.988-3273.045 us versus ours about 301 us. Cause unverified; synthetic operands/cache context and sparse capture limit comparison."
+  }
+}

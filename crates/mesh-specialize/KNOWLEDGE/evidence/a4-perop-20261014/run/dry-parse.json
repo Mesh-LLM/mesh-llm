@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/tmp/a4-perop-nonexistent-artifact",
+    "--tokens",
+    "1,2",
+    "--output-tokens",
+    "2",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/tmp/x.json",
+    "--capacity",
+    "40960"
+  ],
+  "rc": 1,
+  "stdout": "{\n  \"completed\": false,\n  \"output\": \"/tmp/x.json\"\n}\n",
+  "stderr": "error: model benchmark failed; inspect saved report\n",
+  "usage_rejected": false
+}

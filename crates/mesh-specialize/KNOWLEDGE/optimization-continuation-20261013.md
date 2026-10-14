@@ -73,11 +73,10 @@ Paths starting with `tools/` are workspace-relative.
    Five of six failed alias runs and broken-run +1.6% aren't a gain. Poison outputs,
    prove Q codes/scales remain live and disjoint, then qualify existing triple opt-in.
 
-5. NVFP4 A4 SwiGLU and linear+add tuning after current TMA/LDM versus pinned NInfer. OPEN tuning.
-   Both are already implemented/default, including midrange linear-add T128 routing.
-   One deep A4 owner uses private candidates beside `nvfp4_a4_swiglu_tma.rs` and
-   `nvfp4_a4_linear_add_tma*.rs`. Reuse existing alternatives before proposing controls.
-   Preserve FP32 SiLU, scales, residual rounding; retain WS spills/-19% and stage regressions.
+5. NVFP4 A4 SwiGLU and linear+add tuning after current TMA/LDM versus pinned NInfer.
+   CLOSED 2026-10-14: per-op parity vs NInfer; pair-column not pursued. See
+   [A4 per-op evidence](evidence/a4-perop-20261014/). No >3% gap established;
+   NInfer warm-steady per-op timing was not measured in this run.
 
 6. RMSNorm remaining small gap. OPEN, combine draft ownership with row-view work.
    Target `stream_forward/norm_kernel.rs` defaults v2; `resident_norm/norm.rs` remains legacy.

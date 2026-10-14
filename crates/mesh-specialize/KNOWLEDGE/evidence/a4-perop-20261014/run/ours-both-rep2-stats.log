@@ -1,0 +1,29 @@
+Generating SQLite file /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/ours-both-rep2.sqlite from /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/ours-both-rep2.nsys-rep
+Processing [/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/ours-both-rep2.sqlite] with [/opt/cuda-12.8/nsight-systems-2024.6.2/host-linux-x64/reports/cuda_gpu_kern_sum.py]... 
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+18.5,241989440,448,540155.0,540752.0,522752,560191,9612.2,nvfp4_a4_swiglu_prefill_tma_ldm
+15.7,205833381,512,402018.3,509360.0,68960,535103,191720.4,fp8_a8_prefill_tma_mxf8_t128r256_pair
+15.5,203296356,128,1588252.8,1620527.0,459872,2730367,837713.0,attention_prompt_bf16_pipelined
+12.9,169247904,704,240409.0,177600.0,172928,492479,105986.2,fp8_a8_prefill_tma_mxf8_t128r256
+10.2,133354756,448,297666.9,298848.0,284864,317471,6244.5,nvfp4_a4_linear_add_prefill_tma_ldm
+7.1,93628633,64,1462947.4,1467983.5,1402624,1503328,26118.5,fp8_a8_swiglu_prefill_mxf8
+5.2,67632135,384,176125.4,174976.0,174048,188960,2484.3,gdn_chunk_ninfer_recurrence
+2.0,25585397,1280,19988.6,15504.0,12032,120191,14883.0,fp8_quantize_bf16
+1.9,25394871,384,66132.5,66464.0,63296,67904,1010.0,gdn_qk_norm
+1.7,22725302,384,59180.5,54848.0,54272,82944,9898.6,causal_conv4_ninfer_prefill
+1.7,22717492,896,25354.3,25328.0,10176,61120,15910.1,nvfp4_quantize_ninfer
+1.4,18523868,256,72358.9,72320.0,16704,184480,56202.6,attention_qk_prepare
+1.4,18108059,128,141469.2,122976.0,121440,435263,46014.7,attention_gate_bf16
+1.3,16820025,512,32851.6,29152.0,27936,55744,8700.3,residual_norm_bf16_v2
+0.9,11996631,384,31241.2,31200.0,30688,32736,306.4,gdn_chunk_ninfer_prepare
+0.8,9924666,384,25845.5,24352.0,23648,34720,3440.5,gdn_gating_ninfer_partial_split4
+0.7,9408634,522,18024.2,17472.0,1888,24832,2443.2,embedding_norm_bf16_v2
+0.7,9123356,384,23758.7,20768.0,20160,41024,6888.2,gdn_gated_rms_norm_ninfer
+0.2,2360896,64,36889.0,33888.0,33216,58816,8159.1,residual_add_bf16
+0.1,1548223,2,774111.5,774111.5,773951,774272,227.0,fp8_a16_head_mma
+0.1,1248575,128,9754.5,8672.0,8224,17184,2574.8,attention_kv_append
+0.1,838078,384,2182.5,1984.0,1888,3936,492.0,gdn_gating_ninfer_finish
+0.0,195264,8,24408.0,20992.0,20096,43232,7934.9,fp8_embedding_gather
+0.0,8352,2,4176.0,4176.0,4064,4288,158.4,greedy_bf16_tiles
+0.0,3008,2,1504.0,1504.0,1472,1536,45.3,greedy_bf16_finish
+

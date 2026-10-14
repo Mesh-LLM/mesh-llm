@@ -1,0 +1,8 @@
+PROFILE linear_add weight_type=NVFP4 policy=A4 N=5120 K=17408 T=2048
+Capture range started in the application.
+Capture range ended in the application.
+Generating '/tmp/nsys-report-2118.qdstrm'
+[1/1] [0%                          ] NInfer-linear-add-rep2.nsys-repProcessing events...
+[1/1] [0%                          ] NInfer-linear-add-rep2.nsys-rep[1/1] [=======37%                  ] NInfer-linear-add-rep2.nsys-rep[1/1] [=================73%        ] NInfer-linear-add-rep2.nsys-rep[1/1] [====================85%     ] NInfer-linear-add-rep2.nsys-rep[1/1] [========================98% ] NInfer-linear-add-rep2.nsys-rep[1/1] [========================100%] NInfer-linear-add-rep2.nsys-rep[1/1] [========================100%] NInfer-linear-add-rep2.nsys-rep
+Generated:
+    /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/NInfer-linear-add-rep2.nsys-rep

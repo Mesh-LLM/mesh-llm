@@ -1,0 +1,6 @@
+Generating SQLite file /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/NInfer-linear-add-rep3.sqlite from /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/NInfer-linear-add-rep3.nsys-rep
+Processing [/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/NInfer-linear-add-rep3.sqlite] with [/opt/cuda-12.8/nsight-systems-2024.6.2/host-linux-x64/reports/cuda_gpu_kern_sum.py]... 
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+66.0,3263641,1,3263641.0,3263641.0,3263641,3263641,0.0,"void ninfer::ops::detail::nvfp4_a4_tma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4TmaMmaSchedule<(int)256, (int)3, (int)1, (CUtensorMapL2promotion_enum)0>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::Nvfp4IdentityRows>(ninfer::ops::detail::Nvfp4A4TmaDescriptors, float, T2, T3, int, int, int, int)"
+34.0,1679500,1,1679500.0,1679500.0,1679500,1679500,0.0,"void ninfer::ops::detail::nvfp4_a4_quantize_kernel<ninfer::ops::detail::Nvfp4ActivationGeometry<(int)17408>, (int)256, (ninfer::ops::detail::Nvfp4ScaleLayout)2>(const __nv_bfloat16 *, unsigned char *, unsigned char *, int, int, float)"
+

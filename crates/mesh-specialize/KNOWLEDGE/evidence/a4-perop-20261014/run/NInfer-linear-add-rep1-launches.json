@@ -1,0 +1,13 @@
+{
+  "linear-add": [
+    {
+      "kernel": "void ninfer::ops::detail::nvfp4_a4_tma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4TmaMmaSchedule<(int)256, (int)3, (int)1, (CUtensorMapL2promotion_enum)0>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::Nvfp4IdentityRows>(ninfer::ops::detail::Nvfp4A4TmaDescriptors, float, T2, T3, int, int, int, int)",
+      "duration_us": 3273.045,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8070 @@
+{
+  "SwiGLU": [
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.799,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.944,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.688,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.096,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.864,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.792,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.56,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.496,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.648,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.776,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.96,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.16,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.72,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.52,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.872,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.936,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.527,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.367,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.255,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 535.487,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 535.296,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.992,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 535.648,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.56,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.096,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.6,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 535.264,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.28,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.944,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.44,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.688,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.216,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.496,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.464,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.592,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.144,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.672,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.583,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.056,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.175,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.999,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.816,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.247,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.912,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.192,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.576,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.168,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.944,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.664,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 531.968,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.184,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 532.832,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.024,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.959,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.408,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.744,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.968,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.503,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 560.191,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 558.879,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 559.904,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 558.816,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 557.632,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 558.56,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 559.84,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 556.896,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.728,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.0,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.199,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.919,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.559,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.32,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.608,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.376,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.087,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.8,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.272,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.607,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.744,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.984,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.975,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.472,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.136,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.32,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.248,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.576,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.96,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.6,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.888,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.168,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.687,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.0,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.728,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.199,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.591,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.264,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.487,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.903,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.712,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.223,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.503,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.536,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.48,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.56,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.04,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.856,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.704,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 534.335,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 533.727,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.248,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.232,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.096,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.463,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.0,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.752,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.84,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.128,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.792,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.936,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.912,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.112,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.615,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.88,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.4,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.487,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.576,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.296,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.408,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.368,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.871,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.271,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.688,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.624,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.728,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.855,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.768,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.888,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.512,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.847,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.04,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.656,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.288,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.663,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.775,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.392,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.032,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.152,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.824,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.951,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.336,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.672,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.128,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.328,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.295,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.568,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.568,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.848,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.568,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.592,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.407,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.776,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.456,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.024,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.624,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.384,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.432,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.04,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.071,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.647,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.392,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.008,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.16,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.608,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.592,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.432,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.176,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.103,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.776,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.376,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.136,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.88,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.336,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.936,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.544,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.551,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.567,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.84,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.48,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.248,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.704,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.856,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.096,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.287,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.191,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.808,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.664,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.6,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.512,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.752,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 535.232,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.863,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.352,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.744,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.448,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.056,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.96,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.872,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.568,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.983,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.312,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.728,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 536.768,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 538.176,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 537.12,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 539.872,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 522.752,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 522.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.504,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.423,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.551,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.863,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.36,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.312,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.096,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.704,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.935,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.128,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.344,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 523.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.184,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.088,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.407,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.992,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.824,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.512,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.216,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.056,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.72,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.656,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.695,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.064,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.872,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.024,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.056,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.976,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.088,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 527.807,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.215,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.248,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.656,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.176,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.024,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.8,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 526.112,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 524.607,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 525.759,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.28,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.624,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.312,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.792,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.504,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 530.528,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 529.343,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.223,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 528.128,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.904,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.824,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.216,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.416,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.52,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.832,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.552,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.432,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.232,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.208,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.856,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.944,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.232,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.584,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.52,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.296,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.656,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.104,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.808,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.295,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 553.152,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.848,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.976,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.559,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.04,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.744,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.367,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.159,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.072,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.087,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.264,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.464,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.167,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.783,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.28,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.576,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.959,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.992,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.735,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.719,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.0,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.607,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.32,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.752,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.696,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.192,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.408,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.44,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.552,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.304,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.711,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.288,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.928,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.456,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 558.048,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.231,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.615,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 558.24,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 553.92,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.471,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.88,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.96,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.824,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.968,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.391,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.624,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.552,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.392,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.008,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.759,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.616,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.376,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.272,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.104,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 553.183,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.591,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 554.816,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.176,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.592,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 555.104,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.384,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.24,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.648,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.303,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.911,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.792,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.984,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.12,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.575,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.92,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.512,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.92,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.912,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.927,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.832,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.08,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.816,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.928,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.807,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.632,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.247,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 551.423,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.928,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.192,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 552.864,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.464,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.775,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.847,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.16,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.144,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 550.4,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.04,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.784,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.552,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 548.767,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.727,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.592,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 546.016,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.184,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.632,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.352,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.568,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 549.567,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.183,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.2,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.264,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 545.664,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.896,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.704,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.928,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 547.488,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.319,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.544,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.712,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.328,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.536,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.536,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.696,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.256,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.223,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.184,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.792,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 544.192,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.576,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.544,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.736,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 543.68,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 541.151,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.928,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 540.64,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_swiglu_prefill_tma_ldm",
+      "duration_us": 542.4,
+      "grid": [
+        272,
+        8,
+        1
+      ]
+    }
+  ],
+  "linear-add": [
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.696,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.799,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.688,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.063,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.632,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.72,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.336,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.368,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.688,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.976,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.672,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.592,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.304,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.44,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.72,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.128,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.872,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.24,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.279,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.439,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.816,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.495,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.376,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.688,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.568,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.896,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.488,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.936,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.544,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.352,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.904,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.96,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.576,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.632,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.88,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.456,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.648,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.984,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.84,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.872,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.903,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.736,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.783,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.616,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.36,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.28,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.12,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.736,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.544,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.264,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.472,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.143,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.719,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.56,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 317.408,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 315.2,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 316.384,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 315.936,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 315.136,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 314.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 317.471,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 309.248,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 309.664,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 310.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 308.672,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 310.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 310.784,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 309.791,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.008,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.736,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.255,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.24,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.407,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 284.864,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.263,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.536,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.2,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.647,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.08,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.616,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.136,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.36,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.032,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.88,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.616,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.496,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.328,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.392,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.191,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.592,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.984,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.648,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.816,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.431,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.488,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.512,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.288,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 291.648,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.456,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.295,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.84,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.336,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.864,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.808,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.216,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.04,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.256,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.127,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.448,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.192,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.863,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.632,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.448,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.8,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.008,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.832,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.112,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.728,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.432,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.032,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.112,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.496,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.856,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.544,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.056,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.247,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.016,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.368,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.76,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.151,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.256,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.84,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.816,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.544,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.743,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.0,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.072,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.184,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.328,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.0,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.352,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.576,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.776,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.031,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.768,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.688,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.952,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.976,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.68,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.04,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.752,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.016,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.039,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.031,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.096,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.88,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.192,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.256,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.272,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.463,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.879,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.08,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.168,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.752,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.224,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.448,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.039,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.112,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.28,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.024,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.376,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.376,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.792,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.127,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.712,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.088,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.72,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.032,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.232,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.679,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.839,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.232,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.816,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.944,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.872,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 293.952,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.936,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.167,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.039,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 294.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.776,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.512,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 295.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.919,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.952,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.304,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.304,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.696,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.328,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.376,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.72,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.424,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.384,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.76,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.432,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.752,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.56,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.567,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.424,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.008,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.744,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.896,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.311,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.943,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.2,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.336,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.4,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.519,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.743,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.904,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.648,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.2,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 289.44,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.736,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.528,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 288.159,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.975,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 286.944,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.168,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 285.76,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.584,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.488,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 287.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.368,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 289.088,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 291.456,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 291.104,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.112,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.08,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 290.528,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 289.664,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.984,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.439,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.48,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.136,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.959,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.384,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.08,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.272,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.272,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.464,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.552,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.136,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.696,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.512,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.712,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.528,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.336,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.168,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.288,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.352,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 305.696,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.544,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.688,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.912,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.592,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.136,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.44,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.88,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.496,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.032,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.568,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 305.152,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.264,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 306.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.591,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.752,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.496,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.567,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.488,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.504,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.951,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.432,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.151,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.152,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.248,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.463,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.048,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.664,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.024,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.863,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.72,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.816,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.808,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.624,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.327,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.0,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.672,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.488,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.424,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.687,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.128,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.68,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.832,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.464,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.616,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.016,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.232,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.144,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.168,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.175,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.904,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.208,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 304.48,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.271,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.208,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.432,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.424,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.656,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.976,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.888,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.04,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.464,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.487,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.168,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.944,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.448,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.704,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.759,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.76,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.928,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.872,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.511,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.344,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.024,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.576,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.152,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.224,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.864,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.16,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.608,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.608,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.888,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.176,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.824,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.215,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.464,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.992,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 303.04,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.568,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.792,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.088,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.8,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.92,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.44,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.696,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.248,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.728,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.84,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 302.528,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.248,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.416,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.439,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.968,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.568,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.248,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.192,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.96,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.224,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.768,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.935,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.648,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.4,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.296,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 301.28,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.592,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.848,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.448,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 299.68,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 300.192,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.336,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.344,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.344,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.576,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.496,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.92,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.152,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.984,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.184,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.992,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.512,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.536,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.344,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 298.112,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 297.984,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.928,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    },
+    {
+      "kernel": "nvfp4_a4_linear_add_prefill_tma_ldm",
+      "duration_us": 296.736,
+      "grid": [
+        40,
+        8,
+        1
+      ]
+    }
+  ]
+}

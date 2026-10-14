@@ -1,0 +1,6 @@
+error: usage: xtask specialize qwen-model-bench --artifact PATH --tokens COMMA_IDS|@FILE --output-tokens 2..512 --repetitions 1..3 --ptx PATH --device ORDINAL --output NEW_FILE [--capacity N]
+Collecting data...
+Generating '/tmp/nsys-report-6ceb.qdstrm'
+[1/1] [0%                          ] ours-both-rep1.nsys-rep[1/1] [0%                          ] ours-both-rep1.nsys-rep[1/1] [=16%                        ] ours-both-rep1.nsys-rep[1/1] [=====32%                    ] ours-both-rep1.nsys-rep[1/1] [===============66%          ] ours-both-rep1.nsys-rep[1/1] [========================99% ] ours-both-rep1.nsys-rep[1/1] [========================100%] ours-both-rep1.nsys-rep[1/1] [========================100%] ours-both-rep1.nsys-rep
+Generated:
+    /home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/a4-perop-a/ours-both-rep1.nsys-rep
