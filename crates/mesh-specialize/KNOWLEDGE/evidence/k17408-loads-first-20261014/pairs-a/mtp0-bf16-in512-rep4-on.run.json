@@ -1,0 +1,10 @@
+{
+  "rc": 0,
+  "wall_seconds": 43.22820019721985,
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_FP8_ADD_K17408_CODEGEN=loads-first",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16"
+  ]
+}

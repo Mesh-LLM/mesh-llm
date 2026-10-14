@@ -1,0 +1,77 @@
+{
+  "schema": "k17408-pairs-v1",
+  "comparison": "same mesh-specialize binary OFF vs ON, NOT an NInfer comparison",
+  "side_mapping": {
+    "ninfer": {
+      "role": "OFF baseline",
+      "MESH_SPECIALIZE_FP8_ADD_K17408_CODEGEN": null
+    },
+    "ours": {
+      "role": "ON candidate",
+      "MESH_SPECIALIZE_FP8_ADD_K17408_CODEGEN": "loads-first"
+    }
+  },
+  "xtask": "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/xtask",
+  "xtask_sha256": "3b13643ada2d9292f8cd7f31e71017d77b7e77111a6a813a891416cdc52f90b0",
+  "ptx": "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/probes.ptx",
+  "ptx_sha256": "08010b9033568d97007670079f54004d74c0f842e8970ddab6a9ce64d49378eb",
+  "model": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "streams": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+  "streams_sha256": "c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70",
+  "prompts_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+  "inputs": [
+    {
+      "name": "pg19-512",
+      "length": 512,
+      "method": "exact matched-prompts entry",
+      "derived": false,
+      "chat_text_available": true,
+      "legacy_tokens_file_equal": true,
+      "tokens_sha256_le_u32": "a5fb828071ebbe3d5b6b191e29f05922126ba165f2affd4648b575d516ddd2d3"
+    },
+    {
+      "name": "wiki-2k",
+      "length": 2048,
+      "method": "exact matched-prompts entry",
+      "derived": false,
+      "chat_text_available": true,
+      "legacy_tokens_file_equal": true,
+      "tokens_sha256_le_u32": "48c40c64641880281d5d4d80e71878fff47d43fd49f3c425d3d1129cd6e3badb"
+    }
+  ],
+  "tools_sha256": {
+    "k17408-body.sh": "c87fbd568d4643412bd875b202e7b835a53d15525e77fa4f69a3f847b425a6fa",
+    "k17408-evidence.py": "2640b44a162e30d9b86bc58b605b0b131aee7c904b34200b1bc09c1006f1c249",
+    "report_gate.py": "d4b0e16788237057b9f17591639cfdb40d41b9c3c4ae4eb81551e4eb7c8c1449",
+    "report_gate_check.py": "64010f55f652a73499d7c0761ab85f458e0276b8073014329bfa9e09dcee29fd",
+    "report_gate_models.py": "137fa1313f3cfe59f1e4831fd7f231899a2a2a162b709abb45667a4febb76578",
+    "report_gate_parse.py": "03cdaa88ebbb09610f93109eb50847a3bda3c2ef3001f1fba496f3bf885d5716",
+    "run-matched.sh": "447c2579b4d03bfb83dbcd6542dc5524101b8ce3eed5d8bfdcef2c2de3a2120f",
+    "stats.py": "a08bb3868728d16e461d8835e794d415848977114ebb12630e6050b573662d64"
+  },
+  "context": 512,
+  "stride": 256,
+  "reps": 7,
+  "output_tokens": 256,
+  "device": 0,
+  "order": "odd reps OFF then ON; even reps ON then OFF and reverse all cells",
+  "environment_policy": "clear every MESH_SPECIALIZE_* before each child; only requested score/bench vars set",
+  "capacity": "bench default, paired same input/output/mode",
+  "cells": [
+    "mtp0-bf16,in=512",
+    "mtp0-bf16,in=2048",
+    "mtp4-bf16,in=512"
+  ],
+  "design": {
+    "part_a_skipped": true,
+    "pilot_skipped": true,
+    "reason": "requested pairs-b cells; passed bit-identical score reused read-only",
+    "cells": [
+      "mtp0-bf16,in=512",
+      "mtp0-bf16,in=2048",
+      "mtp4-bf16,in=512"
+    ],
+    "runs": 42
+  }
+}

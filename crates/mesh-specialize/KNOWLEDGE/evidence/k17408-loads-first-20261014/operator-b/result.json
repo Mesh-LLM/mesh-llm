@@ -1,0 +1,13 @@
+{
+  "kind": "residual-operator-gpu-milestone",
+  "ptx_sha256": "08010b9033568d97007670079f54004d74c0f842e8970ddab6a9ce64d49378eb",
+  "arithmetic_safety": "PASS",
+  "synthetic_safety": "PASS",
+  "model_quality": "NOTRUN",
+  "state_replay": "NOTRUN",
+  "graph_replay": "NOTRUN",
+  "model_speed": "NOTRUN",
+  "full_request_latency": "NOTRUN",
+  "transient_peak_measured": false,
+  "promotion": false
+}

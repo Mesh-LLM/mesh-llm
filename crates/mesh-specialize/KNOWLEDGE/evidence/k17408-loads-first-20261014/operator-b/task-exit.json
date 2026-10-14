@@ -1,0 +1,8 @@
+{
+  "started": "2026-10-13T23:02:24-04:00",
+  "finished": "2026-10-13T23:02:33-04:00",
+  "exit_code": 0,
+  "owned_processes_stopped": true,
+  "restored": true,
+  "health_http": 200
+}

@@ -1,0 +1,11 @@
+{
+  "part_a_skipped": true,
+  "pilot_skipped": true,
+  "reason": "requested pairs-b cells; passed bit-identical score reused read-only",
+  "cells": [
+    "mtp0-bf16,in=512",
+    "mtp0-bf16,in=2048",
+    "mtp4-bf16,in=512"
+  ],
+  "runs": 42
+}

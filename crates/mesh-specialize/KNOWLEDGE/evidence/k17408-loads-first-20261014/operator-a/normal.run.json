@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "900",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/xtask",
+    "specialize",
+    "candidate-fp8-add-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/operator-a/normal.json"
+  ],
+  "rc": 0,
+  "env": {
+    "CUDA_VISIBLE_DEVICES": "0",
+    "inherited_MESH_SPECIALIZE_variables": "removed"
+  },
+  "tool": "none",
+  "started": "2026-10-13T22:51:48-04:00",
+  "finished": "2026-10-13T22:51:48-04:00",
+  "pgid_file": "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/operator-a/normal.pgid",
+  "log": "normal.log"
+}

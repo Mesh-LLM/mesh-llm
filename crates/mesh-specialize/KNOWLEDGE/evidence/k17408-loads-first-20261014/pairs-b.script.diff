@@ -1,0 +1,129 @@
+--- /home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/k17408-pairs.sh	2026-10-13 23:39:58.129725564 -0400
++++ /home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/k17408-pairs-b.sh	2026-10-14 01:13:57.770894668 -0400
+@@ -2,7 +2,7 @@
+ set -euo pipefail
+ umask 077
+ R=/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL
+-out=$R/pairs-a
++out=$R/pairs-b
+ [[ -d $R && ! -e $out && ! -L $out ]] || exit 2
+ mkdir "$out"
+ units=(ninfer-qwen38.service battlecity-comfy.service)
+@@ -13,7 +13,7 @@
+ scopes=()
+ export PYTHONDONTWRITEBYTECODE=1
+ 
+-evidence() { python3 "$R/k17408-tools/k17408-evidence.py" "$1"; }
++evidence() { python3 "$R/k17408-tools-b/k17408-evidence.py" "$1"; }
+ stop_owned_group() {
+   local group attempt
+   if [[ -z $child_pid ]]; then return 0; fi
+@@ -129,10 +129,6 @@
+ streams=/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json
+ mkdir "$out/raw"
+ : > "$out/samples.jsonl"
+-run_child score-off off score
+-run_child score-on on score
+-evidence score
+-run_child pilot off bench off "$out/inputs/wiki-2k.txt"
+ evidence design
+ mapfile -t cells < "$out/cells.txt"
+ for ((rep=1; rep<=7; rep++)); do
+@@ -151,16 +147,16 @@
+       if [[ $side == ninfer ]]; then role=off; else role=on; fi
+       tag=$cfg-in$n-rep$rep-$role
+       run_child "$tag" "$role" bench "$mode" "$tokens"
+-      python3 "$R/k17408-tools/k17408-evidence.py" sample "$side" "$cfg" "$n" "$rep" "$order" "$pos" "$tag"
++      python3 "$R/k17408-tools-b/k17408-evidence.py" sample "$side" "$cfg" "$n" "$rep" "$order" "$pos" "$tag"
+     done
+   done
+   printf 'REP %s/7 complete\n' "$rep"
+ done
+ report_rc=0
+-python3 "$R/k17408-tools/stats.py" report --jsonl "$out/samples.jsonl" --expect-cells "$out/cells.txt" --out-md "$out/report.md" --out-json "$out/report.json" > "$out/report.log" 2>&1 || report_rc=$?
++python3 "$R/k17408-tools-b/stats.py" report --jsonl "$out/samples.jsonl" --expect-cells "$out/cells.txt" --out-md "$out/report.md" --out-json "$out/report.json" > "$out/report.log" 2>&1 || report_rc=$?
+ jq -n --argjson rc "$report_rc" '$rc' > "$out/report-exit.json"
+ gate_rc=0
+-python3 "$R/k17408-tools/report_gate.py" --report "$out/report.json" --samples "$out/samples.jsonl" --expect-cells "$out/cells.txt" --required-pairs 7 --out "$out/gate.json" > "$out/gate.log" 2>&1 || gate_rc=$?
++python3 "$R/k17408-tools-b/report_gate.py" --report "$out/report.json" --samples "$out/samples.jsonl" --expect-cells "$out/cells.txt" --required-pairs 7 --out "$out/gate.json" > "$out/gate.log" 2>&1 || gate_rc=$?
+ jq -n --argjson rc "$gate_rc" '$rc' > "$out/gate-exit.json"
+ printf 'REPORT_EXIT=%s GATE_EXIT=%s\n' "$report_rc" "$gate_rc"
+ exit "$gate_rc"
+--- /home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/k17408-tools/k17408-evidence.py	2026-10-13 23:39:34.184633310 -0400
++++ /home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/k17408-tools-b/k17408-evidence.py	2026-10-14 01:13:57.771894717 -0400
+@@ -7,9 +7,9 @@
+ from types import SimpleNamespace
+ 
+ R = Path('/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL')
+-OUT = R / 'pairs-a'
++OUT = R / 'pairs-b'
+ WORK = Path('/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927')
+-sys.path.insert(0, str(R / 'k17408-tools'))
++sys.path.insert(0, str(R / 'k17408-tools-b'))
+ import stats
+ 
+ def load(p):
+@@ -49,7 +49,7 @@
+         'ptx': str(files[1]), 'ptx_sha256': actual[1], 'model': str(model), 'model_sha256': model_sha,
+         'streams': str(WORK / 'ppl-slice-streams.json'), 'streams_sha256': sha(WORK / 'ppl-slice-streams.json'),
+         'prompts_sha256': sha(WORK / 'matched-prompts.json'), 'inputs': load(OUT / 'inputs/inputs.json'),
+-        'tools_sha256': {p.name: sha(p) for p in sorted((R / 'k17408-tools').glob('*')) if p.is_file()},
++        'tools_sha256': {p.name: sha(p) for p in sorted((R / 'k17408-tools-b').glob('*')) if p.is_file()},
+         'context': 512, 'stride': 256, 'reps': 7, 'output_tokens': 256, 'device': 0,
+         'order': 'odd reps OFF then ON; even reps ON then OFF and reverse all cells',
+         'environment_policy': 'clear every MESH_SPECIALIZE_* before each child; only requested score/bench vars set',
+@@ -80,16 +80,22 @@
+     write('score-compare.json', result)
+     print(json.dumps(result), flush=True)
+ elif action == 'design':
+-    pilot = load(OUT / 'pilot.run.json')
+-    seconds = pilot['wall_seconds']
+-    projected = seconds * 84
+-    reduced = projected > 9000
+-    modes = ('mtp0', 'mtp4') if reduced else ('mtp0', 'mtp1', 'mtp4')
+-    cells = [f'{mode}-bf16,in={n}' for mode in modes for n in (512, 2048)]
++    previous = R / 'pairs-a'
++    score = load(previous / 'score-compare.json')
++    assert score['bit_identical'] is True and not score['failures'], 'prior score did not pass'
++    prior_manifest = load(previous / 'manifest.json')
++    current = load(OUT / 'manifest.json')
++    for key in ('xtask_sha256', 'ptx_sha256', 'model_sha256', 'streams_sha256', 'prompts_sha256'):
++        assert current[key] == prior_manifest[key], f'prior score provenance mismatch: {key}'
++    for name in ('pg19-512.txt', 'wiki-2k.txt'):
++        assert sha(OUT / 'inputs' / name) == sha(previous / 'inputs' / name), f'input mismatch: {name}'
++    write('score-compare.json', score)
++    write('score-reuse.json', {'source': str(previous / 'score-compare.json'),
++                             'sha256': sha(previous / 'score-compare.json'), 'part_a_skipped': True})
++    cells = ['mtp0-bf16,in=512', 'mtp0-bf16,in=2048', 'mtp4-bf16,in=512']
+     (OUT / 'cells.txt').write_text('\n'.join(cells) + '\n')
+-    design = {'pilot': 'OFF mtp0-bf16,in=2048, 256 outputs, excluded from paired samples',
+-              'pilot_rc': pilot['rc'], 'pilot_wall_seconds': seconds, 'projected_84_seconds': projected,
+-              'reduced': reduced, 'reason': '84-run projection exceeds 2.5 h' if reduced else '84-run projection fits 2.5 h',
++    design = {'part_a_skipped': True, 'pilot_skipped': True,
++              'reason': 'requested pairs-b cells; passed bit-identical score reused read-only',
+               'cells': cells, 'runs': len(cells) * 14}
+     write('design.json', design)
+     m = load(OUT / 'manifest.json'); m.update(cells=cells, design=design); write('manifest.json', m)
+@@ -108,7 +114,8 @@
+             q = load(args.report)
+             if q.get('ptx_sha256') != load(OUT / 'manifest.json')['ptx_sha256']:
+                 sample['reasons'].append('PTX hash mismatch')
+-            if sample['info'].get('speculation_mode') != ('off' if args.mode == 'mtp0' else args.mode):
++            sample['info']['speculation_mode'] = q.get('speculation_mode')
++            if sample['info']['speculation_mode'] != ('off' if args.mode == 'mtp0' else args.mode):
+                 sample['reasons'].append('speculation mode mismatch')
+             sample['valid'] = not sample['reasons']
+     except Exception as e:
+--- original console suffix
++++ pairs-b console wrapper
+@@ -1 +1,9 @@
+-echo EXIT=\$rc
++#!/usr/bin/env bash
++set -uo pipefail
++R=/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL
++test ! -e "$R/pairs-b.console.log" || exit 2
++exec > >(tee "$R/pairs-b.console.log") 2>&1
++bash "$R/k17408-pairs-b.sh"
++rc=$?
++printf 'EXIT=%s\n' "$rc"
++exit "$rc"

@@ -1,0 +1,112 @@
+{
+  "cases": [
+    {
+      "case": "512-bf16-off",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "512-bf16-mtp1",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "512-bf16-mtp4",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "512-fp8-off",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "512-fp8-mtp1",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "512-fp8-mtp4",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-bf16-off",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-bf16-mtp1",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-bf16-mtp4",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-fp8-off",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-fp8-mtp1",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    },
+    {
+      "case": "2048-fp8-mtp4",
+      "identical": true,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "first_divergence": null,
+      "valid": true,
+      "failures": []
+    }
+  ]
+}

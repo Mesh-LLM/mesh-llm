@@ -1,0 +1,60 @@
+| Cell | Pairs | Verdict | Note |
+|---|---:|---|---|
+| mtp0-bf16,in=2048 | 0 | FAIL | missing cell: no valid (ours, ninfer) pair |
+| mtp0-bf16,in=512 | 0 | FAIL | missing cell: no valid (ours, ninfer) pair |
+| mtp1-bf16,in=2048 | 7 | PASS |  |
+| mtp1-bf16,in=512 | 7 | PASS |  |
+| mtp4-bf16,in=2048 | 7 | PASS |  |
+| mtp4-bf16,in=512 | 7 | FAIL |  |
+
+| Cell | Metric | n | Ours median | NInfer median | Ratio ours/ninfer | Bootstrap 95% CI | t 95% CI (log) | Verdict |
+|---|---|---:|---:|---:|---:|---|---|---|
+| mtp1-bf16,in=2048 | target_prefill_ms | 7 | 142.507 | 142.511 | 0.9998 | [0.9991, 1.0007] | [0.9991, 1.0008] | PASS |
+| mtp1-bf16,in=2048 | ttft_ms | 7 | 142.507 | 142.511 | 0.9998 | [0.9991, 1.0007] | [0.9991, 1.0008] | PASS |
+| mtp1-bf16,in=2048 | decode_tok_s | 7 | 119.420 | 119.404 | 1.0001 | [1.0000, 1.0002] | [1.0000, 1.0002] | PASS |
+| mtp1-bf16,in=2048 | full_request_ms | 7 | 2291.736 | 2291.978 | 0.9999 | [0.9997, 1.0000] | [0.9996, 1.0000] | PASS |
+| mtp1-bf16,in=2048 | draft_prefill_ms (info) | 7 | 7.774 | 7.772 | 1.0004 | [0.9988, 1.0024] | [0.9957, 1.0039] | parity |
+| mtp1-bf16,in=2048 | mtp_round_ms (info) | 7 | 15.418 | 15.419 | 0.9999 | [0.9998, 1.0000] | [0.9998, 1.0000] | PASS |
+| mtp1-bf16,in=2048 | peak_mem_mib (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=2048 | graph_captures (info) | 7 | 1.000 | 1.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp1-bf16,in=2048 | graph_replays (info) | 7 | 138.000 | 138.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp1-bf16,in=2048 | alloc_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=2048 | transfer_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=2048 | sync_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=512 | target_prefill_ms | 7 | 43.683 | 43.679 | 1.0000 | [0.9994, 1.0004] | [0.9994, 1.0006] | PASS |
+| mtp1-bf16,in=512 | ttft_ms | 7 | 43.683 | 43.679 | 1.0000 | [0.9994, 1.0004] | [0.9994, 1.0006] | PASS |
+| mtp1-bf16,in=512 | decode_tok_s | 7 | 122.967 | 122.922 | 1.0004 | [1.0002, 1.0005] | [1.0002, 1.0005] | PASS |
+| mtp1-bf16,in=512 | full_request_ms | 7 | 2126.680 | 2127.508 | 0.9996 | [0.9994, 0.9998] | [0.9994, 0.9998] | PASS |
+| mtp1-bf16,in=512 | draft_prefill_ms (info) | 7 | 2.391 | 2.394 | 0.9986 | [0.9975, 1.0025] | [0.9959, 1.0021] | PASS |
+| mtp1-bf16,in=512 | mtp_round_ms (info) | 7 | 15.119 | 15.125 | 0.9996 | [0.9995, 0.9998] | [0.9995, 0.9998] | PASS |
+| mtp1-bf16,in=512 | peak_mem_mib (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=512 | graph_captures (info) | 7 | 1.000 | 1.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp1-bf16,in=512 | graph_replays (info) | 7 | 137.000 | 137.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp1-bf16,in=512 | alloc_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=512 | transfer_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp1-bf16,in=512 | sync_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=2048 | target_prefill_ms | 7 | 142.380 | 142.350 | 1.0000 | [0.9995, 1.0006] | [0.9991, 1.0014] | PASS |
+| mtp4-bf16,in=2048 | ttft_ms | 7 | 142.380 | 142.350 | 1.0000 | [0.9995, 1.0006] | [0.9991, 1.0014] | PASS |
+| mtp4-bf16,in=2048 | decode_tok_s | 7 | 203.069 | 203.047 | 1.0001 | [1.0000, 1.0003] | [1.0000, 1.0003] | PASS |
+| mtp4-bf16,in=2048 | full_request_ms | 7 | 1411.943 | 1412.019 | 1.0000 | [0.9998, 1.0000] | [0.9998, 1.0000] | PASS |
+| mtp4-bf16,in=2048 | draft_prefill_ms (info) | 7 | 7.763 | 7.756 | 0.9994 | [0.9987, 1.0027] | [0.9977, 1.0032] | PASS |
+| mtp4-bf16,in=2048 | mtp_round_ms (info) | 7 | 17.828 | 17.831 | 0.9999 | [0.9997, 1.0000] | [0.9997, 1.0000] | PASS |
+| mtp4-bf16,in=2048 | peak_mem_mib (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=2048 | graph_captures (info) | 7 | 3.000 | 3.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp4-bf16,in=2048 | graph_replays (info) | 7 | 69.000 | 69.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp4-bf16,in=2048 | alloc_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=2048 | transfer_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=2048 | sync_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=512 | target_prefill_ms | 7 | 43.674 | 43.669 | 1.0003 | [1.0000, 1.0003] | [1.0001, 1.0003] | FAIL |
+| mtp4-bf16,in=512 | ttft_ms | 7 | 43.674 | 43.669 | 1.0003 | [1.0000, 1.0003] | [1.0001, 1.0003] | FAIL |
+| mtp4-bf16,in=512 | decode_tok_s | 7 | 195.041 | 195.071 | 0.9999 | [0.9997, 1.0000] | [0.9996, 1.0000] | FAIL |
+| mtp4-bf16,in=512 | full_request_ms | 7 | 1360.370 | 1360.124 | 1.0002 | [1.0000, 1.0002] | [1.0001, 1.0003] | FAIL |
+| mtp4-bf16,in=512 | draft_prefill_ms (info) | 7 | 2.396 | 2.396 | 1.0010 | [0.9989, 1.0018] | [0.9980, 1.0041] | parity |
+| mtp4-bf16,in=512 | mtp_round_ms (info) | 7 | 17.400 | 17.398 | 1.0001 | [1.0000, 1.0003] | [1.0000, 1.0004] | FAIL |
+| mtp4-bf16,in=512 | peak_mem_mib (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=512 | graph_captures (info) | 7 | 3.000 | 3.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp4-bf16,in=512 | graph_replays (info) | 7 | 74.000 | 74.000 | 1.0000 | [1.0000, 1.0000] | [1.0000, 1.0000] | info |
+| mtp4-bf16,in=512 | alloc_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=512 | transfer_count (info) | 0 | null | null | null | null | null | n/a |
+| mtp4-bf16,in=512 | sync_count (info) | 0 | null | null | null | null | null | n/a |
+

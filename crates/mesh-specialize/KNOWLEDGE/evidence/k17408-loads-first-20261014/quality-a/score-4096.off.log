@@ -1,0 +1,1 @@
+--context 4096 is unsupported: scoring is limited to 2..=512 until chunked prefill exists

@@ -1,0 +1,74 @@
+{
+  "bit_identical": true,
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "off_hash": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690",
+      "on_hash": "0f759277463d442ecef144ea5d24e5993479b9dd56ea768cb1241f67f0874690",
+      "hash_equal": true,
+      "off_nll": 1.8948205888773118,
+      "on_nll": 1.8948205888773118,
+      "delta_nll": 0.0,
+      "off_ppl": 6.6513549705157375,
+      "on_ppl": 6.6513549705157375,
+      "delta_ppl": 0.0,
+      "off_scored_tokens": 12287,
+      "on_scored_tokens": 12287
+    },
+    {
+      "id": "pg19-00",
+      "off_hash": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466",
+      "on_hash": "4f4d55d7255f4a50a36f33f2332e46f7c1e4518b1e2fc446e4ee4fbf4f857466",
+      "hash_equal": true,
+      "off_nll": 1.9367228633087974,
+      "on_nll": 1.9367228633087974,
+      "delta_nll": 0.0,
+      "off_ppl": 6.935983518908322,
+      "on_ppl": 6.935983518908322,
+      "delta_ppl": 0.0,
+      "off_scored_tokens": 12287,
+      "on_scored_tokens": 12287
+    },
+    {
+      "id": "ninfer-00",
+      "off_hash": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b",
+      "on_hash": "6c03b52e4e69614837b0bf9027298e180731aa6f07f887bff5ca2fa9991d274b",
+      "hash_equal": true,
+      "off_nll": 0.707684423411574,
+      "on_nll": 0.707684423411574,
+      "delta_nll": 0.0,
+      "off_ppl": 2.0292868449243513,
+      "on_ppl": 2.0292868449243513,
+      "delta_ppl": 0.0,
+      "off_scored_tokens": 12287,
+      "on_scored_tokens": 12287
+    },
+    {
+      "id": "zhwiki-00",
+      "off_hash": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785",
+      "on_hash": "465cb3c750898d9a87dce99aa6a450cb02e95538f1fd5b9b8d9a49ce90774785",
+      "hash_equal": true,
+      "off_nll": 1.9454574024160287,
+      "on_nll": 1.9454574024160287,
+      "delta_nll": 0.0,
+      "off_ppl": 6.996831490845067,
+      "on_ppl": 6.996831490845067,
+      "delta_ppl": 0.0,
+      "off_scored_tokens": 12287,
+      "on_scored_tokens": 12287
+    }
+  ],
+  "failures": [],
+  "overall": {
+    "off": {
+      "mean_nll": 1.6211713195034279,
+      "scored_tokens": 49148,
+      "total_nll": 79677.32801095447
+    },
+    "on": {
+      "mean_nll": 1.6211713195034279,
+      "scored_tokens": 49148,
+      "total_nll": 79677.32801095447
+    }
+  }
+}

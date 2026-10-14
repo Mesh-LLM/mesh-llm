@@ -880,3 +880,101 @@ Workspace `splits * rows * 96 * 4` B, `[split][token][96]` f32 (A rows 0..48, B 
 | `kernels/nvptx/nvfp4_a4_swiglu_tma/fragment.rs::Lanes::{new,activation,weight}` (used by `nvfp4_a4_swiglu_prefill_tma_ldm[_split]` and `nvfp4_a4_linear_add_prefill_tma_ldm`) | No new asm: reuses `ptx::ldmatrix_x4/x2` and `ptx::word` (`ld.shared.b32`) with per-thread offsets computed once per CTA; the 64B-swizzle chunk XOR is hoisted because every fragment origin is a multiple of 8 rows | SM120a | `activation_ldmatrix` / `weight_ldmatrix` (identical addresses by construction, see [finding](findings/prefill-gemm-regs-20261011.md)) | NOT BUILT, ptxas/GPU/sanitizer NOT RUN. `MESH_SPECIALIZE_NVFP4_TMA_LDM=on\|split`, default `off` |
 | `kernels/nvptx/fp8_a8_prefill/instructions.rs::mma_mxf8` (used by `fp8_a8_prefill_tma_mxf8`) | `mov.b32 unit, 0x7f7f7f7f` and `mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32.e4m3.e4m3.f32.ue8m0` with both scales = UE8M0 0x7F (2^0) and byte/thread selectors `{0, 0}`; same A/B fragment registers as the `kind::f8f6f4` MMA | SM120a, PTX 8.7+ | NInfer d44ab584 newer FP8 MMA; existing `fp8_a8_prefill_tma` as bit-identity control | NOT BUILT, ptxas/GPU/sanitizer NOT RUN. `MESH_SPECIALIZE_FP8_MMA=mxf8f6f4`, default `legacy` |
 | `mtp_round_control.rs::mtp_round_control` | No inline assembly and no floating point: one thread, u32 global loads/stores, integer compares, a 16-byte control-block store. No barrier, atomic or shared memory | SM120a (any) | Host oracle `resident_speculation/device_round.rs::decide` (same prefix/correction/rollback/stop semantics; `check` mode compares device and oracle every round); `longest_accepted_prefix` for the prefix | Source only, written 2026-10-11; PTX build, device run, sanitizers NOT RUN; see [device round](findings/stream-mtp-device-round-20261011.md) |
+
+## Independent optimization candidates, 2026-10-13
+
+These entries are opt-in experiments. Source registration, CPU arithmetic tests,
+native compilation, device execution, safety, quality and performance are separate
+gates. No default promotion or speed gain is recorded here.
+
+The frozen four-codegen overlay is
+`449ce4093384dbbca0b04e9685c5442041c24d81faa84db00cfae899ad915001`
+over `20315d79ba8bc74f1f7d35049638247335ff9e03`. Its native build passed
+1073 library tests and 42 validation tests. PTX SHA256 is
+`08010b9033568d97007670079f54004d74c0f842e8970ddab6a9ce64d49378eb`;
+xtask SHA256 is
+`9a104bc40e32a0694f5a9b90e5d1b562bb208082395521f9775b72f42e62165c`.
+The build retained 11 untouched native Clippy findings and two existing NVPTX
+unnecessary-unsafe warnings. Exact-entry SASS/register/spill evidence and strong
+independent GPU operator checks have not been collected. The durable GPU job's
+terminal verdict is pending, not PASS.
+
+| Source owner and entry | New or reused instruction sites | Target and independent reference | Evidence boundary |
+| --- | --- | --- | --- |
+| `fp8_add_k17408_loads_first.rs::fp8_a16_linear_add_decode_k17408_loads_first` and children | `loads::{codes,activations,iterations}` use ordered default-cache `ld.global.nc.v2.u32`, coherent `ld.global.v4.u32`, and opaque `mov.u32` of 17. `accumulation::weights` uses `cvt.u16.u32`, `cvt.rn.f16x2.e4m3x2`, `mov.b32`, `cvt.f32.f16`. Existing coordinates, FP32 FMA/add, chain sum, DOWN shuffle, scale/residual loads and BF16 RNE are reused unchanged. No barrier, shared memory, MMA or new reduction. | SM89+ conversion, built for SM120a; `reference/fp8_add_k17408_loads_first.rs` and [contract](findings/fp8-add-k17408-loads-first-first-batch.md). Exact scheduled FP32 result plus independent FP64 diagnostics, cancellation, signed scales, ties and final K phase. | Registered and included in the frozen PTX above. Independent selector defaults `baseline`; K6144 stays unchanged. Source orders four phases per iteration, but emitted ordering/resources, in-place residual GPU checks, full-request quality and seven-pair gain remain unqualified. |
+| `fp8_pair_loads_first.rs::fp8_a16_decode_pair_loads_first` and `mainloop.rs` | CTA register read and `mul.rn.f32`; ordered `ld.global.nc.L1::no_allocate.v2.u32` codes and `ld.global.nc.v4.u32` activations; E4M3x2-to-FP16x2-to-FP32 conversion. Existing four chains, reduction, scaling, raw-output and BF16 RNE sites are unchanged. | SM89+ conversion, SM120a build; `reference/fp8_pair_loads_first.rs` and [contract](findings/fp8-pair-loads-first-first-batch.md). Independent logical codec, scheduled FP32 sums and FP64 dots. | Registered and built in the frozen PTX. This changes load/cache policy as well as batching; it is not cache-neutral. Both matrix tails, optional raw outputs, poison/guards and exact control-device comparison are still required. |
+| `gdn_conv_loads_first.rs::fp8_a16_gdn_conv_decode_ninfer_silu_loads_first`, `mainloop.rs`, `epilogue.rs` | Ordered default-cache `ld.global.nc.v2.u32` codes, coherent `ld.global.v4.u32` activations, u16 extraction/E4M3x2 conversions, `mul.rn.f32`. Reuses FP32 FMA/add, full-mask serial shuffle, predicated history/tap loads, BF16 RNE and current FP32 NInfer SiLU. | SM89+ conversion, SM120a build; `reference/gdn_conv_loads_first.rs` and [contract](findings/gdn-conv-loads-first-first-batch.md). Independent projections, oldest-first history/convolution and next-history checks. | Registered and built in the frozen PTX. CPU `exp2` does not emulate device `ex2.approx`; GPU bit identity must compare the active control. Independent flag rejects incompatible aggregate-v2 or repository-SiLU choices. |
+| `nvfp4_swiglu_loads_first.rs::nvfp4_swiglu_a16_act_ninfer_silu_loads_first` and children | Coordinates `mov.u32`; phase loads `ld.global.nc.u8`, `ld.global.nc.v2.u32`, coherent `ld.global.v4.u32`; E4M3 and E2M1 pair conversions; explicit `mul.rn.f32`, `fma.rn.f32`, `add.rn.f32`, full-mask `shfl.sync.down.b32`; FP32 `ex2.approx`/RN division SiLU and BF16 RNE. | SM100a/SM120a E2M1 conversion; `reference/nvfp4_swiglu_loads_first.rs` and [contract](findings/nvfp4-swiglu-loads-first-first-batch.md). Independent native scale swizzle, inverse scales, logical weights and four-chain arithmetic. | Registered and built in the frozen PTX. Two-phase loads preserve the active reduction and SiLU, with guarded partial phases. Hardware approximation identity, guards, SASS/resources, quality and matched timing remain separate. |
+
+The four codegen references passed 28 parent-run CPU tests. The registered Q8 and
+compressed-attention references also passed their host tests in the 588-test
+suite. Those runs do not execute MMA, barriers, asynchronous copies or CUDA
+graphs. The independently frozen Q8/attention native build is pending its actual
+terminal receipt and is not covered by the four-codegen PTX hash above.
+
+| Source owner and entry | New or reused instruction sites | Target and independent reference | Evidence boundary |
+| --- | --- | --- | --- |
+| `native_mtp_q8_fc_r64t128.rs::native_mtp_q8_fc_r64t128` and private `instructions.rs` | `cvt.u64.u32`; thread/CTA register reads; aligned static shared base of 10496 bytes; `bar.sync 0`; shared byte/BF16/FP32 stores and word/FP32 loads; signed-byte shifts and conversions; BF16 packing; `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`; FP16 scale conversion, FP32 FMA and BF16 RNE. | SM120a qualification target; `reference/native_mtp_q8_fc_r64t128.rs` and [contract](findings/q8-fc-r64t128-first-batch.md). Independent signed-G32 scheduled scalar and FP64 diagnostics; bounded exact GPU fixtures are a separate trial. | Registered. Host opt-in admits only T6..2048, grid `[80,ceil(T/128),1]`, block256, dynamic shared0; T1/T5 retain their window entries. Source shared size is not a measured register/spill/occupancy result. MMA reassociation needs real activation, cache and acceptance qualification. |
+| `native_mtp_q8_kv_c128_pair.rs::native_mtp_q8_kv_c128_pair` and `staging.rs` | Aligned static shared base of 18432 bytes; `cvta.to.global.u64`; zero-filled `cp.async.ca.shared.global`. Reuses unchanged projection coordinates, commit/wait/barrier, code loads, FP16 scale-pair loads, indexed full-mask shuffle, signed-code conversion/BF16 packing, `ldmatrix.m8n8.x2`, BF16 MMA, FP32 FMA and BF16 RNE. Existing split-reduction helpers are not called. | SM120a target; `reference/native_mtp_q8_kv_c128_pair.rs` and [contract](findings/q8-kv-c128-pair-first-batch.md). Full-parent K6144/V13312 decoy offsets, signed/subnormal scales, exact bounded dyadic activations, poison and tails. | Registered. Six-argument full-parent ABI, disjoint K/V outputs, T6..2048 grid `[64,ceil(T/128),1]`, block256. Host lifetime guard passed six tests, including fatal drain error/panic before output release. This is not GPU completion, arbitrary-activation or model proof. |
+| `attention_split_fp8_v2.rs::{attention_split_fine_fp8_v2,attention_split_fine_fp8_v2_position}` and children | `staging::shared_base` declares aligned 49152-byte K0/K1/V storage; `ld.shared.v4.b32`; indexed and butterfly full-mask shuffles. Reuses coordinates, `bar.sync 0`, shared stores, butterfly sum, FP32 max/FMA/approximate exponential, FP16 scale conversion and RN multiply/BF16 conversion. No new MMA, async-copy or codec arithmetic. | SM120a target; `reference/attention_split_fp8_v2.rs` and [contract](findings/fp8-attention-v2-first-batch.md). Independent codec staging, complete FP64 attention and unchanged BF16-v2 error/RNE budgets. | Registered and opt-in only for fine rows2..8 with positive actual past. Keeps common 258-float partial records, reducer and conservative 16-key slot bound despite 32-key candidate tiles. Eager/device-position, poisoned inactive slots, positive-past graph replay and safety/long quality are unqualified. M1 and zero-past retain v1. |
+
+BF16 M1 adds no device assembly site. Its independent host selector reuses
+`attention_split_fine_bf16_v2` and its position entry with a decode-owned fixed
+workspace plan. V1 remains default; verify selection is unchanged. Existing
+verify-v2 evidence does not qualify the new M1 consumer. See
+[M1 contract](findings/decode-attention-m1-first-batch.md).
+
+### Prompt-only FP16 V experiment
+
+The following entries are registered for independent prompt-only trials. They
+are not admitted by generation, native/BF16 draft, compressed KV or graph
+sessions. The immutable V-format contract rejects those combinations before
+state or forward scratch allocation. BF16 remains the default. Registered
+format/reference tests and the new device module have not yet been compiled or
+executed in this integration; no existing PTX hash covers them.
+
+| Source owner and entry | New or reused instruction sites | Independent reference | Evidence boundary |
+| --- | --- | --- | --- |
+| `attention_v_fp16.rs::attention_kv_append_v_fp16` | No private inline assembly. Reuses `attention_prompt_ops::coordinates` register reads and `pack_f16x2` RNE conversion; scalar BF16 input loads, unchanged K-word stores and FP16 V-word stores use ordinary device Rust. No clamping, reduction, MMA, barrier or shared memory. | `reference/attention_v_fp16.rs` and its literal conversion/cache fixtures; [contract and complete reader audit](findings/append-fp16-v-first-batch.md). | Exact nine-argument append ABI; block256, dynamic shared0, odd-width tails and nonzero past. Full cache images, guards, IEEE conversion fixtures and device safety remain NOTRUN. |
+| `attention_v_fp16/prompt.rs::attention_prompt_v_fp16` and private math/tiles | No private inline assembly. Reuses shared-base/register reads, swizzled `cp.async` copies and commit/wait, converged barriers, `ldmatrix`, BF16 QK MMA, FP16 PV MMA, FP32 softmax/approximate exponential, RNE probability packing and BF16 output rounding from `attention_prompt_ops`. Omits only staged BF16-to-FP16 V conversion. | Independent logical FP64 prompt and FP16 decode/conversion fixtures in `reference/attention_v_fp16/`; non-pipelined BF16 control is a separate required device comparison. | Exact nine-argument prompt ABI, grid `[ceil(M/64),24,1]`, block128, dynamic shared98304. Explicit prompt-only format and pipeline-off control are required. Arithmetic, poisoned-cache tails, unfiltered safety, quality and timing are unqualified; this is not a BF16 PV experiment. |
+
+## Offline exact-entry SASS collection, 2026-10-14 UTC
+
+The completed offline `ptxas`/`nvdisasm` collection ran from 2026-10-14T01:03:54Z
+through 2026-10-14T01:04:00Z. Archive: [exact-entry SASS evidence](evidence/optimization-codegen-sass-20261013/),
+SHA-256 `186bd0d09360b9484373d7a27160c69ca95f7b479596ac81f9bc49a4e8054eae`.
+The source PTX SHA-256 is
+`08010b9033568d97007670079f54004d74c0f842e8970ddab6a9ce64d49378eb`.
+The nine exact entries in `summary.json` each report `ptxas_rc=0`,
+`symbol_present=true`, and `status=PASS`; the nine corresponding `.ptxas.log`
+files name the same entry compiled for `sm_120a`. Toolchain: CUDA 13.4,
+`ptxas` V13.4.92. This is unrestricted offline SM120a compilation, not
+driver-JIT resource evidence.
+
+| Exact entry | Registers / thread | Stack frame | Spill stores / loads | Barriers |
+| --- | ---: | ---: | ---: | ---: |
+| `fp8_a16_linear_add_decode_k17408` | 38 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_linear_add_decode_k17408_loads_first` | 40 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_linear_add_decode_k6144` | 38 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_decode_pair` | 42 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_decode_pair_loads_first` | 44 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_gdn_conv_decode_ninfer_silu` | 50 | 0 B | 0 / 0 | 0 |
+| `fp8_a16_gdn_conv_decode_ninfer_silu_loads_first` | 71 | 0 B | 0 / 0 | 0 |
+| `nvfp4_swiglu_a16_act_ninfer_silu` | 56 | 0 B | 0 / 0 | 0 |
+| `nvfp4_swiglu_a16_act_ninfer_silu_loads_first` | 56 | 0 B | 0 / 0 | 0 |
+
+The K17408 loads-first candidate was rejected as default on 2026-10-14; see
+[its qualification finding](findings/fp8-add-k17408-loads-first-first-batch.md#qualification-2026-10-14).
+
+The GDN loads-first entry uses 21 more registers per thread than its baseline
+(71 versus 50). This is a measured compiler resource result only; it does not
+establish speed or occupancy. These SASS receipts cover four codegen candidates
+only: static K17408 linear-add loads-first, FP8 decode-pair loads-first, GDN
+convolution loads-first, and NVFP4 SwiGLU loads-first. They do not cover newer
+Q8, attention, V, A4, MLP, or Q-cache entries. Disassembly presence alone does
+not prove that the emitted load schedule is equivalent to the source-level
+schedule.
+
+Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
+paired model timing, and default promotion remain NOTRUN. The classification is
+`offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.

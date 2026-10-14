@@ -1,0 +1,8 @@
+{
+  "rc": 0,
+  "wall_seconds": 245.0855929851532,
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH=on"
+  ]
+}

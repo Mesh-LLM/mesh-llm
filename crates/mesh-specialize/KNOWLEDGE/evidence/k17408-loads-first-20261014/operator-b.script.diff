@@ -1,0 +1,30 @@
+--- residual-operator-gpu-20261014.sh	2026-10-13 22:51:45.744681620 -0400
++++ residual-operator-gpu-20261014-b.sh	2026-10-13 23:02:05.045716310 -0400
+@@ -3,7 +3,7 @@
+ umask 077
+ 
+ root=/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL
+-out=$root/operator-a
++out=$root/operator-b
+ xtask=$root/bundle/xtask
+ ptx=$root/bundle/probes.ptx
+ units=(ninfer-qwen38.service battlecity-comfy.service)
+@@ -149,16 +149,14 @@
+     if [[ $tool == racecheck ]]; then
+       summary='^========= RACECHECK SUMMARY: 0 hazards displayed \(0 errors, 0 warnings\)$'
+       rg -q "$summary" "$out/$stem.log" || return 4
+-      rg -q '^========= RACECHECK SUMMARY: [1-9][0-9]* hazards displayed' "$out/$stem.log" && return 4
++      if rg -q '^========= RACECHECK SUMMARY: [1-9][0-9]* hazards displayed' "$out/$stem.log"; then return 4; fi
+     else
+       rg -q '^========= ERROR SUMMARY: 0 errors$' "$out/$stem.log" || return 4
+-      rg -q '^========= ERROR SUMMARY: [1-9][0-9]* errors$' "$out/$stem.log" && return 4
++      if rg -q '^========= ERROR SUMMARY: [1-9][0-9]* errors$' "$out/$stem.log"; then return 4; fi
+     fi
+   fi
+ }
+ 
+-run_operator normal none
+-run_operator memcheck memcheck
+ run_operator synccheck synccheck
+ run_operator racecheck racecheck
+ jq -n --arg hash "$expected_ptx" '{kind:"residual-operator-gpu-milestone",ptx_sha256:$hash,arithmetic_safety:"PASS",synthetic_safety:"PASS",model_quality:"NOTRUN",state_replay:"NOTRUN",graph_replay:"NOTRUN",model_speed:"NOTRUN",full_request_latency:"NOTRUN",transient_peak_measured:false,promotion:false}' > "$out/result.json"

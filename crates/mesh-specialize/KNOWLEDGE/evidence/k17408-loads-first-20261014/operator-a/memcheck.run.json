@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "1800",
+    "compute-sanitizer",
+    "--tool",
+    "memcheck",
+    "--error-exitcode",
+    "97",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/xtask",
+    "specialize",
+    "candidate-fp8-add-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/operator-a/memcheck.json"
+  ],
+  "rc": 0,
+  "env": {
+    "CUDA_VISIBLE_DEVICES": "0",
+    "inherited_MESH_SPECIALIZE_variables": "removed"
+  },
+  "tool": "memcheck",
+  "started": "2026-10-13T22:51:48-04:00",
+  "finished": "2026-10-13T22:51:49-04:00",
+  "pgid_file": "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/operator-a/memcheck.pgid",
+  "log": "memcheck.log"
+}

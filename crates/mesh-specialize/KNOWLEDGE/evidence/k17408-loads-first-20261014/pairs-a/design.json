@@ -1,0 +1,17 @@
+{
+  "pilot": "OFF mtp0-bf16,in=2048, 256 outputs, excluded from paired samples",
+  "pilot_rc": 0,
+  "pilot_wall_seconds": 44.12944793701172,
+  "projected_84_seconds": 3706.8736267089844,
+  "reduced": false,
+  "reason": "84-run projection fits 2.5 h",
+  "cells": [
+    "mtp0-bf16,in=512",
+    "mtp0-bf16,in=2048",
+    "mtp1-bf16,in=512",
+    "mtp1-bf16,in=2048",
+    "mtp4-bf16,in=512",
+    "mtp4-bf16,in=2048"
+  ],
+  "runs": 84
+}

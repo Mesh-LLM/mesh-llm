@@ -1,0 +1,27 @@
+{
+  "max_context": 512,
+  "windows": [
+    {
+      "context": 4096,
+      "stride": 2048,
+      "status": "FAIL",
+      "failure": "--context 4096 is unsupported: scoring is limited to 2..=512 until chunked prefill exists",
+      "off": null,
+      "on": null,
+      "delta_nll": null,
+      "delta_ppl": null,
+      "logits_hash_equal": null
+    },
+    {
+      "context": 8192,
+      "stride": 4096,
+      "status": "FAIL",
+      "failure": "--context 8192 is unsupported: scoring is limited to 2..=512 until chunked prefill exists",
+      "off": null,
+      "on": null,
+      "delta_nll": null,
+      "delta_ppl": null,
+      "logits_hash_equal": null
+    }
+  ]
+}

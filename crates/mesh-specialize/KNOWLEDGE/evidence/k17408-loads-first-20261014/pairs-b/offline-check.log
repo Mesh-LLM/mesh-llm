@@ -1,0 +1,30 @@
+PASS mtp0-bf16-in2048-rep1-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep1-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep2-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep2-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep3-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep3-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep4-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep4-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep5-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep5-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep6-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep6-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep7-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in2048-rep7-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=2048 valid=true
+PASS mtp0-bf16-in512-rep1-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep1-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep2-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep2-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep3-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep3-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep4-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep4-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep5-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep5-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep6-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep6-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep7-off: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS mtp0-bf16-in512-rep7-on: bench=off cfg=mtp0 mode=mtp0 cell=mtp0-bf16,in=512 valid=true
+PASS fabricated cfg=mtp1 bench=off: rejected; reasons=["speculation mode mismatch"]
+SUMMARY: 28/28 mtp0 samples valid; fabricated mtp1/off mismatch rejected; Python compile passed

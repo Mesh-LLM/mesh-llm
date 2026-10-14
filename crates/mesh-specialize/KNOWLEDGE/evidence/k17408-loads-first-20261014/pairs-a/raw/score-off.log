@@ -1,0 +1,5 @@
+Running as unit: k17408-pairs-score-off-2565409.scope; invocation ID: dc4097433ae84bac832a9e74fec75e93
+{
+  "all_passed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/residual-operator-build-20261014.okOkiL/pairs-a/score-off"
+}

@@ -1,0 +1,9 @@
+{
+  "rc": 0,
+  "wall_seconds": 43.31803035736084,
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16"
+  ]
+}

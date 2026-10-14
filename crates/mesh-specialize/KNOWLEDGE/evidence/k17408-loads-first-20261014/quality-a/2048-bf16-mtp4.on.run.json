@@ -1,0 +1,9 @@
+{
+  "rc": 0,
+  "revision": "same-binary-k17408",
+  "xtask_sha256": "3b13643ada2d9292f8cd7f31e71017d77b7e77111a6a813a891416cdc52f90b0",
+  "ptx_sha256": "08010b9033568d97007670079f54004d74c0f842e8970ddab6a9ce64d49378eb",
+  "tokens_sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb",
+  "kv": "bf16",
+  "mode": "mtp4"
+}
