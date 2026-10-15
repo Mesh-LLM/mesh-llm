@@ -1,8 +1,28 @@
 # BF16 M=1 decode attention host plan
 
-Status, 2026-10-13: private host-plan implementation only, not registered or
-integrated. Continuation item 13 remains GPU-unqualified. No default promotion
-or performance claim. Only new files under the assigned paths were written.
+Status, 2026-10-14: candidate integrated and qualified, but not promoted; the v1
+default remains in place. See the qualification below. Earlier host-plan notes
+retain their original scope.
+
+## Qualification 2026-10-14
+
+`MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL=v2` was qualified against v1 on Carrack
+(RTX 5090), BF16 KV, MTP off, capacity 40960. Selection passed (OFF=v1, ON=v2).
+Output diverged in all five cases despite identical prompt IDs: first divergence
+at 512@28, 2048@21, 8192@64, 32767@28, and eager 8192@64. Therefore v2 changes
+arithmetic and is not promoted; the flag remains opt-in with v1 default. Decode-path
+quality measurement is required before considering a default.
+
+Graph and eager synccheck reported zero errors. Graph racecheck with the
+`attention_split` regex reported zero hazards. Eager racecheck was not run because
+the 50 GiB MemAvailable preflight failed (UNQUALIFIED). Timing used seven AB/BA
+pairs with 42 valid samples: decode ON/OFF ratios were 1.0237 (512), 1.0287
+(8192), and 1.1023 (32767); full-request ratios were 0.977, 0.976, and 0.952,
+with prefill parity. The complete gate was parity (exit 0): 512 PASS, 8192 parity,
+32767 parity. The sample label was corrected from `mtp0` to `off`; raw data was
+unchanged. Timing is not a claimable default gain. This remains the most promising
+remaining decode lead. Receipts are in
+[`evidence/decode-attn-v2-20261014/`](../evidence/decode-attn-v2-20261014/).
 
 ## Implementation and evidence boundary
 
