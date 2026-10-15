@@ -1,0 +1,589 @@
+{
+  "arms": {
+    "SWIGLU": {
+      "cases": [
+        {
+          "case": "mtp1-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-SWIGLU.json"
+        },
+        {
+          "case": "mtp1-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-SWIGLU.json"
+        },
+        {
+          "case": "mtp4-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-SWIGLU.json"
+        },
+        {
+          "case": "mtp4-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-SWIGLU.json"
+        },
+        {
+          "case": "mtp0-bf16@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-SWIGLU.json"
+        },
+        {
+          "case": "mtp0-fp8@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-SWIGLU.json"
+        }
+      ],
+      "status": "PASS"
+    },
+    "PAIR": {
+      "cases": [
+        {
+          "case": "mtp1-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-PAIR.json"
+        },
+        {
+          "case": "mtp1-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-PAIR.json"
+        },
+        {
+          "case": "mtp4-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-PAIR.json"
+        },
+        {
+          "case": "mtp4-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-PAIR.json"
+        },
+        {
+          "case": "mtp0-bf16@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-PAIR.json"
+        },
+        {
+          "case": "mtp0-fp8@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-PAIR.json"
+        }
+      ],
+      "status": "PASS"
+    },
+    "BOTH": {
+      "cases": [
+        {
+          "case": "mtp1-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-BOTH.json"
+        },
+        {
+          "case": "mtp1-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-BOTH.json"
+        },
+        {
+          "case": "mtp4-bf16@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-BOTH.json"
+        },
+        {
+          "case": "mtp4-fp8@512",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-BOTH.json"
+        },
+        {
+          "case": "mtp0-bf16@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-BOTH.json"
+        },
+        {
+          "case": "mtp0-fp8@32767",
+          "identical": true,
+          "prompt_first_divergence_index": null,
+          "first_divergence_index": null,
+          "failures": [],
+          "status": "PASS",
+          "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-OFF.json",
+          "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-BOTH.json"
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "promotion": false,
+  "drops": [],
+  "timing": [
+    {
+      "cell": "mtp1-bf16,in=512",
+      "verdict": "parity",
+      "gate": {
+        "cell": "mtp1-bf16,in=512",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      },
+      "pairs": 7,
+      "valid": 14,
+      "invalid": 0,
+      "metrics": {
+        "decode_tok_s": {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 122.36499671934166,
+          "ninfer_median": 122.3672082704727,
+          "ratio": 0.9999208379839177,
+          "boot_ci": [
+            0.9998181365365999,
+            1.0000288952708813
+          ],
+          "t_ci": [
+            0.9998207347246237,
+            1.0000142890552082
+          ],
+          "verdict": "parity"
+        },
+        "full_request_ms": {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 2260.182735,
+          "ninfer_median": 2260.109165,
+          "ratio": 1.0007708361407783,
+          "boot_ci": [
+            0.9993669504897565,
+            1.0017142867269826
+          ],
+          "t_ci": [
+            0.9995634960933221,
+            1.001985580210519
+          ],
+          "verdict": "parity"
+        }
+      }
+    },
+    {
+      "cell": "mtp4-bf16,in=512",
+      "verdict": "parity",
+      "gate": {
+        "cell": "mtp4-bf16,in=512",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      },
+      "pairs": 7,
+      "valid": 14,
+      "invalid": 0,
+      "metrics": {
+        "decode_tok_s": {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 193.69176913792356,
+          "ninfer_median": 193.684960794294,
+          "ratio": 1.0000351516380086,
+          "boot_ci": [
+            0.9995249654272209,
+            1.000250401703687
+          ],
+          "t_ci": [
+            0.99936702303428,
+            1.0010163018116551
+          ],
+          "verdict": "PASS"
+        },
+        "full_request_ms": {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1492.49345,
+          "ninfer_median": 1490.946084,
+          "ratio": 1.001248156046396,
+          "boot_ci": [
+            0.9990719630575087,
+            1.001620768199422
+          ],
+          "t_ci": [
+            0.9988568469115198,
+            1.0035339370057983
+          ],
+          "verdict": "parity"
+        }
+      }
+    },
+    {
+      "cell": "mtp4-bf16,in=8192",
+      "verdict": "parity",
+      "gate": {
+        "cell": "mtp4-bf16,in=8192",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "PASS",
+            "improvement_supported": true
+          }
+        ]
+      },
+      "pairs": 7,
+      "valid": 14,
+      "invalid": 0,
+      "metrics": {
+        "decode_tok_s": {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 142.1556583598394,
+          "ninfer_median": 142.14648362256975,
+          "ratio": 1.0002248918802823,
+          "boot_ci": [
+            0.9999263343518805,
+            1.0004752662651195
+          ],
+          "t_ci": [
+            0.9999742978564975,
+            1.0004620204033057
+          ],
+          "verdict": "PASS"
+        },
+        "full_request_ms": {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 2577.880928,
+          "ninfer_median": 2579.292297,
+          "ratio": 0.9996014534507948,
+          "boot_ci": [
+            0.9994320004536931,
+            0.9997542162512151
+          ],
+          "t_ci": [
+            0.999426206753241,
+            0.9998369597248918
+          ],
+          "verdict": "PASS"
+        }
+      }
+    },
+    {
+      "cell": "mtp0-bf16,in=32767",
+      "verdict": "parity",
+      "gate": {
+        "cell": "mtp0-bf16,in=32767",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "PASS",
+            "improvement_supported": true
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "PASS",
+            "improvement_supported": true
+          }
+        ]
+      },
+      "pairs": 7,
+      "valid": 14,
+      "invalid": 0,
+      "metrics": {
+        "decode_tok_s": {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 61.57716689113959,
+          "ninfer_median": 61.42278354144076,
+          "ratio": 1.0025047688219089,
+          "boot_ci": [
+            1.0024147592247163,
+            1.0027052314319116
+          ],
+          "t_ci": [
+            1.0024019456828543,
+            1.0026672827375185
+          ],
+          "verdict": "PASS"
+        },
+        "full_request_ms": {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 7860.786044,
+          "ninfer_median": 7869.608513,
+          "ratio": 0.9989846642306254,
+          "boot_ci": [
+            0.9982595209381556,
+            0.999278307020635
+          ],
+          "t_ci": [
+            0.9983110984004201,
+            0.9996670699258419
+          ],
+          "verdict": "PASS"
+        }
+      }
+    },
+    {
+      "cell": "mtp0-fp8,in=512",
+      "verdict": "PASS",
+      "gate": {
+        "cell": "mtp0-fp8,in=512",
+        "verdict": "PASS",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "PASS",
+            "improvement_supported": true
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "PASS",
+            "improvement_supported": true
+          }
+        ]
+      },
+      "pairs": 7,
+      "valid": 14,
+      "invalid": 0,
+      "metrics": {
+        "decode_tok_s": {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 73.03880147918765,
+          "ninfer_median": 72.82676340167394,
+          "ratio": 1.003024453001005,
+          "boot_ci": [
+            1.0028253850220037,
+            1.0030870125442926
+          ],
+          "t_ci": [
+            1.0028630331791109,
+            1.0030943523688298
+          ],
+          "verdict": "PASS"
+        },
+        "full_request_ms": {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3541.672834,
+          "ninfer_median": 3552.6622820000002,
+          "ratio": 0.9967854177005531,
+          "boot_ci": [
+            0.9961576874887359,
+            0.9972915715597307
+          ],
+          "t_ci": [
+            0.9960605574082425,
+            0.9974370062367874
+          ],
+          "verdict": "PASS"
+        }
+      }
+    }
+  ],
+  "cleanup": {
+    "restored": true,
+    "owned_processes_stopped": true,
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "health_http": 200
+  },
+  "sanitizers": "SKIPPED: passed in run a",
+  "sample_counts": {
+    "total": 70,
+    "valid": 70,
+    "invalid": 0
+  },
+  "gate_verdict": "parity",
+  "gate_complete": true
+}

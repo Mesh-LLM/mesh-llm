@@ -25,3 +25,13 @@ GDN is rejected and remains opt-in. PAIR and SWIGLU remain opt-in pending broade
 `loads-first-a/` contains the qualification script output, per-arm reports, samples,
 selection/identity/sanitizer/gate summaries, and sanitizer `.log` files. Raw bench
 JSONs are intentionally excluded; `raw-manifest.txt` records their SHA-256 and size.
+
+## Run b (broad confirmation)
+
+- SWIGLU, PAIR, and BOTH identity PASS for mtp1/mtp4 x bf16/fp8 @512 and mtp0 bf16/fp8 @32767.
+- BOTH/OFF: seven AB/BA pairs, 70 valid samples; gate complete, overall parity PASS.
+- mtp0-bf16@32767 decode: 1.00251 [1.00240,1.00271] PASS.
+- mtp0-fp8@512 decode: 1.00302 [1.00283,1.00309] PASS.
+- MTP cells pass parity (confidence intervals cross 1); no regressions.
+- Eager sanitizers were not run. Decision on default remains PENDING user.
+- Receipts and qualification script are in `run-b/`.

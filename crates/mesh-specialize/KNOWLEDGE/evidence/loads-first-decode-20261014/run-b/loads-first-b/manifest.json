@@ -1,0 +1,66 @@
+{
+  "arms": {
+    "OFF": {},
+    "SWIGLU": {
+      "MESH_SPECIALIZE_NVFP4_SWIGLU_CODEGEN": "loads-first"
+    },
+    "PAIR": {
+      "MESH_SPECIALIZE_FP8_PAIR_CODEGEN": "loads-first"
+    },
+    "BOTH": {
+      "MESH_SPECIALIZE_NVFP4_SWIGLU_CODEGEN": "loads-first",
+      "MESH_SPECIALIZE_FP8_PAIR_CODEGEN": "loads-first"
+    }
+  },
+  "sample_side_mapping": {
+    "ninfer": "OFF",
+    "ours": "BOTH"
+  },
+  "hashes": {
+    "xtask": "16dc5aad3df36bb8e37965ea1e24f9cc4e975622010e91690f85a0f0a489c918",
+    "ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+    "model": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "input_sources": {
+    "512": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/512.txt",
+      "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8"
+    },
+    "2048": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/2048.txt",
+      "sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb"
+    },
+    "8192": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/8192.txt",
+      "sha256": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de"
+    },
+    "32767": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/32767.txt",
+      "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+    }
+  },
+  "promotion": false,
+  "sanitizers": "SKIPPED: passed in loads-first-a",
+  "output_tokens": 256,
+  "capacity": 40960,
+  "gpu": 0,
+  "drops": [],
+  "decisions": [
+    "Copy run-a runner and exact run-a tools, not a separate harness",
+    "No rebuild, git, local repo edits or earlier receipt mutations",
+    "All arms share sanitized environment and argv except candidate flags",
+    "Runtime selector mtp0=off, mtp1=mtp1, mtp4=mtp4; sample mode retains mtpN for gate",
+    "Defaults remain unset",
+    "AB/BA alternating seven matched pairs",
+    "Drop mtp4-bf16@8192 first only if total runtime projection exceeds 10800 seconds"
+  ],
+  "projected_seconds_before_drop": 5798.592471478041,
+  "projected_seconds_after_drop": 5798.592487012036,
+  "timing_cells": [
+    "mtp1-bf16,in=512",
+    "mtp4-bf16,in=512",
+    "mtp4-bf16,in=8192",
+    "mtp0-bf16,in=32767",
+    "mtp0-fp8,in=512"
+  ]
+}

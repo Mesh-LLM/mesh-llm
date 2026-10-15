@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "case": "mtp1-bf16@512",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-bf16@512-BOTH.json"
+    },
+    {
+      "case": "mtp1-fp8@512",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp1-fp8@512-BOTH.json"
+    },
+    {
+      "case": "mtp4-bf16@512",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-bf16@512-BOTH.json"
+    },
+    {
+      "case": "mtp4-fp8@512",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp4-fp8@512-BOTH.json"
+    },
+    {
+      "case": "mtp0-bf16@32767",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-bf16@32767-BOTH.json"
+    },
+    {
+      "case": "mtp0-fp8@32767",
+      "identical": true,
+      "prompt_first_divergence_index": null,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS",
+      "off_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-OFF.json",
+      "on_source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/raw/identity-mtp0-fp8@32767-BOTH.json"
+    }
+  ],
+  "status": "PASS"
+}
