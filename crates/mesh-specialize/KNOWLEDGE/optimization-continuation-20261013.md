@@ -98,11 +98,15 @@ Paths starting with `tools/` are workspace-relative.
     with target prefill, and no overlap mechanism exists; moving phase time is not a speedup.
     Reopen only with a second-stream overlap design or TTFT share >2% at 8K.
 
-9. Borrowed norm row input removes wide-chunk copy. OPEN API and lifetime work.
-   Deep norm owner designs `resident_norm/{norm,extents}.rs` input view contract;
-   `resident_speculation.rs::copy_hidden_rows` currently allocates and copies.
-   Checked offsets/alignment/context/lifetime, owned disjoint outputs, unchanged arithmetic.
-   Freeze API before target-loop integration; require bit identity and real DtoD/memory counters.
+9. Item 9 row-view norm input: DEFERRED 2026-10-15. Source is staged only:
+    `resident_norm/{queued_rows.rs, row_input.rs, row_selection.rs, queued_rows/completion*}`.
+    `queued_rows` and `row_input` are not declared in `resident_norm.rs:1-8`. It has no
+    production caller and no env flag; `MESH_SPECIALIZE_MTP_NORM_INPUT` is still only a
+    proposal. Target: the `copy_hidden_rows` copy at `resident_speculation.rs:638-660`
+    in draft prefill. Estimated saving is about 0.2-0.5 ms of the ~29 ms draft prefill
+    at 8K, under 0.1% of a request, and has not been measured. Integration would be
+    about 150-300 lines with an unsafe enqueue boundary. Reopen only if the draft
+    prefill copy is measured above ~1% of request time.
 
 10. Refresh plain-decode current budget. DONE 2026-10-14 on Carrack, RTX 5090.
      BF16 KV, MTP off, capacity40960, 256 outputs, three processes per arm/length;
