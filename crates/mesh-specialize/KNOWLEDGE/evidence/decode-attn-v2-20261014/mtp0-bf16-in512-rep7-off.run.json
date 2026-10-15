@@ -1,0 +1,39 @@
+{
+  "rc": 0,
+  "revision": "same-binary-decode-attn-v2",
+  "xtask_sha256": "16dc5aad3df36bb8e37965ea1e24f9cc4e975622010e91690f85a0f0a489c918",
+  "ptx_sha256": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+  "tokens_sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8",
+  "kv": "bf16",
+  "mode": "off",
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16"
+  ],
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "1800",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/inputs/512.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/raw/mtp0-bf16-in512-rep7-off.json",
+    "--capacity",
+    "40960"
+  ]
+}

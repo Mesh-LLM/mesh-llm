@@ -126,11 +126,19 @@ Paths starting with `tools/` are workspace-relative.
     Separate private entries/helpers preserve current SiLU/FMA/reduction and history semantics.
     Each arm needs retained entry/SASS/register/spill evidence and its own seven-pair claim.
 
-13. M=1 long32K split-decode attention. OPEN decode-specific candidate.
-    BF16 v2 in `stream_forward/split_attention.rs` currently replaces rows>1 only; M1 remains v1.
-    Deep owner delivers separate eager/device-position entries and decode-owned plan, not global cap edits.
-    Use `reference/attention_v2.rs`, long-past causal/tail/neutral-slot checks and fixed40960.
-    Gate graph/eager safety and long quality; MTP target single rows are regression consumers.
+13. M=1 long32K split-decode attention. Qualification 2026-10-14: NOT promoted;
+     `MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL` remains opt-in with v1 default.
+     Selection PASS (OFF=v1, ON=v2); BF16/MTP off/capacity40960. Output diverged in
+     5/5 cases despite identical prompt IDs; first divergence at 512@28, 2048@21,
+     8192@64, 32767@28, and eager 8192@64. Graph/eager synccheck had 0 errors;
+     graph racecheck (`attention_split`) had 0 hazards. Eager racecheck NOT RUN:
+     50 GiB MemAvailable preflight failed (UNQUALIFIED). Seven AB/BA timing pairs,
+     42 valid samples: decode ON/OFF 1.0237/1.0287/1.1023 at 512/8192/32767;
+     full-request 0.977/0.976/0.952; prefill parity. Gate parity/complete, exit 0;
+     cells 512 PASS, 8192 parity, 32767 parity. Sample label corrected `mtp0` to
+     `off` without changing raw data. Arithmetic changes require decode-path quality
+     measurement before default consideration; timing is not a default gain claim.
+     Most promising remaining decode lead. Receipts: `evidence/decode-attn-v2-20261014/`.
 
 14. Teacher proposal device slot0. Qualified on Carrack 2026-10-14; not promoted,
     `MESH_SPECIALIZE_MTP_TEACHER_SEED` stays default-off. Eight identity cells passed

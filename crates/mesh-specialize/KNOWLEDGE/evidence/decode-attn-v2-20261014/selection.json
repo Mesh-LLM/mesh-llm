@@ -1,0 +1,15 @@
+{
+  "off": {
+    "rc": 0,
+    "kernel": "v1",
+    "expected": "v1",
+    "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/raw/selection-off.json"
+  },
+  "on": {
+    "rc": 0,
+    "kernel": "v2",
+    "expected": "v2",
+    "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/raw/selection-on.json"
+  },
+  "status": "PASS"
+}

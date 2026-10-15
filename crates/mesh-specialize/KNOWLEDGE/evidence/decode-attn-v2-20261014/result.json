@@ -1,0 +1,10 @@
+{
+  "selection": "PASS",
+  "identity": "DIVERGENT",
+  "synccheck_graph": "PASS",
+  "synccheck_eager": "PASS",
+  "racecheck_graph": "PASS",
+  "racecheck_eager": "UNQUALIFIED",
+  "timing_gate": "parity",
+  "promotion": false
+}

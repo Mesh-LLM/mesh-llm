@@ -1,0 +1,7 @@
+Running as unit: decode-attn-v2-a-synccheck_graph-4117890.scope; invocation ID: 050c84c5abe9448cb7a088118c8f6e71
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/raw/synccheck_graph.json"
+}
+========= ERROR SUMMARY: 0 errors

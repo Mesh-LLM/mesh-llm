@@ -1,0 +1,130 @@
+{
+  "item": 13,
+  "flags": [
+    "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL"
+  ],
+  "arms": {
+    "off": {},
+    "on": {
+      "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL": "v2"
+    }
+  },
+  "sample_side_mapping": {
+    "ninfer": "OFF v1 unset",
+    "ours": "ON v2"
+  },
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "hashes": {
+    "xtask": "16dc5aad3df36bb8e37965ea1e24f9cc4e975622010e91690f85a0f0a489c918",
+    "ptx": "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+    "model": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "input_sources": {
+    "512": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/512.txt",
+      "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8"
+    },
+    "2048": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/2048.txt",
+      "sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb"
+    },
+    "8192": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/8192.txt",
+      "sha256": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de"
+    },
+    "32767": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/32767.txt",
+      "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+    }
+  },
+  "inputs_sha256": {
+    "128": "a8e585dc83be5cbed9221f8e71de202998ec78ba0271b716c5ff8c8f22a51687",
+    "512": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8",
+    "2048": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb",
+    "8192": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de",
+    "32767": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+  },
+  "racecheck_scope": "filtered",
+  "racecheck_filter": [
+    "--kernel-name",
+    "regex=attention_split"
+  ],
+  "racecheck_filter_matching_ptx_entries": [
+    "attention_split_bf16",
+    "attention_split_bf16_position",
+    "attention_split_decode_bf16",
+    "attention_split_decode_bf16_position",
+    "attention_split_decode_fp8",
+    "attention_split_decode_fp8_position",
+    "attention_split_fine_bf16",
+    "attention_split_fine_bf16_position",
+    "attention_split_fine_bf16_v2",
+    "attention_split_fine_bf16_v2_position",
+    "attention_split_fine_fp8",
+    "attention_split_fine_fp8_position",
+    "attention_split_fine_fp8_v2",
+    "attention_split_fine_fp8_v2_position",
+    "attention_split_fp8",
+    "attention_split_fp8_position",
+    "attention_split_reduce_bf16"
+  ],
+  "promotion": false,
+  "decisions": [
+    "Measurement only; no source edits, rebuilds, or git operations",
+    "Reused V tools instead of reading T/R/A/U/W",
+    "mtp0 cell label maps to runtime and extractor mode off",
+    "Graph default unset; eager DECODE_GRAPH=off",
+    "wiki-32k reuses 32767-token input",
+    "Missing selection field is NOT-PROVEN and does not abort"
+  ],
+  "sanitizer_runs": {
+    "synccheck_graph": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= ERROR SUMMARY: 0 errors",
+      "filter": null,
+      "oom": false,
+      "bench_valid": true,
+      "scope": "decode-attn-v2-a-synccheck_graph-4117890.scope",
+      "memory": {
+        "memory.peak": "386150400",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": [],
+      "log_tail": []
+    },
+    "synccheck_eager": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= ERROR SUMMARY: 0 errors",
+      "filter": null,
+      "oom": false,
+      "bench_valid": true,
+      "scope": "decode-attn-v2-a-synccheck_eager-4117890.scope",
+      "memory": {
+        "memory.peak": "359055360",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": [],
+      "log_tail": []
+    },
+    "racecheck_graph": {
+      "status": "PASS",
+      "rc": 0,
+      "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+      "filter": "regex=attention_split",
+      "oom": false,
+      "bench_valid": true,
+      "scope": "decode-attn-v2-a-racecheck_graph-4117890.scope",
+      "memory": {
+        "memory.peak": "12539285504",
+        "memory.swap.peak": "0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+      },
+      "instrumented_kernel_names_observed": [],
+      "log_tail": []
+    }
+  }
+}

@@ -1,0 +1,7 @@
+Running as unit: decode-attn-v2-a-racecheck_graph-4117890.scope; invocation ID: a584c8b87a094040af0f2a8327d23c82
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-attn-v2-a/raw/racecheck_graph.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

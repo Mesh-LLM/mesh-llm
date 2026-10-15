@@ -1,0 +1,8 @@
+{
+  "runtime_selector": "off",
+  "sample_mode": "mtp0",
+  "samples": 42,
+  "raw_reports_unchanged": true,
+  "measurements_rerun": false,
+  "reason": "gate compares sample label to cell label"
+}

@@ -1,0 +1,8 @@
+{
+  "status": "UNQUALIFIED",
+  "rc": null,
+  "summary": null,
+  "filter": "regex=attention_split",
+  "oom": false,
+  "reason": "memory preflight failed"
+}
