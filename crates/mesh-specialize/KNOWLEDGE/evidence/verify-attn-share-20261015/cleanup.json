@@ -1,0 +1,12 @@
+{
+  "services_before": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "services_after": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "health_http": "200",
+  "restored": true
+}
