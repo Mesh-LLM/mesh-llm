@@ -1,20 +1,28 @@
 //! Device-resident draft token chain for the native MTP speculative round.
 //!
-//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` keeps the M=1 draft steps of one round
-//! on the device: step `k` writes its greedy record into slot `k` of a small
-//! per-round buffer, `native_mtp_proposal_token` turns the selected shortlist row
-//! into its target token id in the same slot, and step `k + 1` embeds that id
-//! straight from the slot. The round reads every slot in one download before
-//! verify. This is the default (w74: draft 2.05 -> 1.98 ms/round, identical tokens);
-//! `off` keeps the per-step selector drain, 16-byte readback and host token upload. The same selection and draft kernels run on the same inputs
-//! either way, so proposals are identical; the host checks each record, flag and id
-//! after the batched download.
+//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` remains the recursive-chain default.
+//! With `MESH_SPECIALIZE_MTP_TEACHER_SEED=off` (default), prefill/teacher heads
+//! return a host seed. The first recursive forward embeds that seed and produces
+//! suffix slot 0; later forwards embed the preceding slot. One read validates
+//! exactly count-1 suffix slots. Count 1 needs no recursive launch or read.
+//! Teacher seed `on` instead routes the genuine prefill/teacher head to slot 0,
+//! validates count slots per round, and checks any unused terminal seed once.
+//! Both native modes retain request owners through whole-context completion.
+//! Device tokens `off` keeps ordinary host selection and uploads.
 //!
 //! A record that is not a finite in-range selection (every proposal logit
 //! nonfinite leaves its row at `u32::MAX`) never indexes the map: the kernel writes
 //! the in-vocabulary placeholder id 0 and a rejected flag, so the next step's
 //! embedding stays in range, and `decode_proposals` fails the round with the same
 //! error as host selection.
+
+mod completion;
+pub(super) mod mode;
+mod progress;
+mod routing;
+pub(in crate::kernels::cuda) use completion::{ChainCompletion, drain_chain_context};
+pub(in crate::kernels::cuda) use mode::TokenMode;
+pub(in crate::kernels::cuda) use routing::ChainRoutes;
 
 use super::{PROPOSAL_ROWS, VOCABULARY};
 use crate::kernels::cuda::{
@@ -27,8 +35,8 @@ use std::{ffi::c_void, sync::OnceLock};
 const ENV: &str = "MESH_SPECIALIZE_MTP_DEVICE_TOKENS";
 const TOKEN_KERNEL: &str = "native_mtp_proposal_token";
 
-/// Draft steps one chain can hold (four slots cover MTP4's three steps and MTP5).
-pub(super) const MAX_STEPS: usize = 4;
+/// Proposals including the seed, independent of the teacher's 1..5 input rows.
+pub(super) const MAX_PROPOSALS: usize = 4;
 /// Bytes per slot: the 16-byte greedy record, the 4-byte target id and the 4-byte
 /// flag `native_mtp_proposal_token` writes, and 8 reserved bytes that keep every
 /// record 16-byte aligned (never written or decoded).
@@ -59,27 +67,21 @@ pub(super) fn enabled() -> Result<bool> {
     parsed.clone().map_err(|error| anyhow!(error))
 }
 
-/// The slot whose id step `step` embeds: `None` for the first step, which takes
-/// the round's cached proposal from the host.
-pub(super) fn input_slot(step: usize) -> Option<usize> {
-    step.checked_sub(1)
-}
-
 fn slot_offset(slot: usize) -> Result<usize> {
     ensure!(
-        slot < MAX_STEPS,
-        "device token slot {slot} exceeds {MAX_STEPS}"
+        slot < MAX_PROPOSALS,
+        "device token slot {slot} exceeds {MAX_PROPOSALS}"
     );
     Ok(slot * SLOT_BYTES)
 }
 
-/// Bytes of the batched readback for `steps` draft steps.
-fn readback_bytes(steps: usize) -> Result<usize> {
+/// Bytes of the prefix readback for `count` proposals, including the seed.
+fn readback_bytes(count: usize) -> Result<usize> {
     ensure!(
-        (1..=MAX_STEPS).contains(&steps),
-        "device token chain takes 1..={MAX_STEPS} draft steps (found {steps})"
+        (1..=MAX_PROPOSALS).contains(&count),
+        "device token chain takes 1..={MAX_PROPOSALS} proposals (found {count})"
     );
-    Ok(steps * SLOT_BYTES)
+    Ok(count * SLOT_BYTES)
 }
 
 /// Device addresses of one slot's lanes.
@@ -106,53 +108,50 @@ fn slot_lanes(base: u64, slot: usize) -> Result<ChainSlot> {
     })
 }
 
-/// One round's slots. The record, id and flag lanes of a used slot are written by
-/// its step before they are read, so the buffer needs no initialization.
+/// Persistent request slots. Every used record, id and flag is written by a real
+/// proposal head before reading. Reserved bytes and stale suffix slots are ignored.
 pub(in crate::kernels::cuda) struct TokenChain<'ctx> {
     buffer: Buffer<'ctx>,
-    steps: usize,
+    progress: progress::ProducedPrefix,
 }
 
 impl<'ctx> TokenChain<'ctx> {
-    pub(super) fn new(context: &'ctx Context, steps: usize) -> Result<Self> {
-        let buffer = Buffer::new(context, readback_bytes(steps)?)?;
-        Ok(Self { buffer, steps })
+    pub(super) fn new(context: &'ctx Context, capacity: usize) -> Result<Self> {
+        let progress = progress::ProducedPrefix::new(capacity)?;
+        let buffer = Buffer::new(context, readback_bytes(capacity)?)?;
+        Ok(Self { buffer, progress })
     }
 
     pub(super) fn belongs_to(&self, context: &Context) -> bool {
         self.buffer.belongs_to(context)
     }
 
-    pub(super) fn slot(&self, step: usize) -> Result<ChainSlot> {
-        ensure!(
-            step < self.steps,
-            "device token step {step} is outside a {}-step chain",
-            self.steps
-        );
-        slot_lanes(self.buffer.pointer(), step)
+    pub(super) fn slot(&self, slot: usize) -> Result<ChainSlot> {
+        ensure!(slot < MAX_PROPOSALS, "device token slot exceeds the chain");
+        self.progress.validate_count(slot + 1)?;
+        slot_lanes(self.buffer.pointer(), slot)
     }
 
-    /// One synchronous download of the first `steps` slots. It is ordered after
+    pub(in crate::kernels::cuda) fn has_unread_seed(&self) -> bool {
+        self.progress.has_unread_seed()
+    }
+
+    pub(in crate::kernels::cuda) fn validate_round(&self, count: usize) -> Result<()> {
+        self.progress.validate_round(count)
+    }
+
+    pub(in crate::kernels::cuda) fn validate_suffix_round(&self, count: usize) -> Result<()> {
+        self.progress.validate_suffix_round(count)
+    }
+
+    /// One synchronous download of the first `count` slots. It is ordered after
     /// every draft launch on the legacy stream, so it also completes the chain.
-    pub(super) fn read(&self, steps: usize) -> Result<Vec<u8>> {
-        ensure!(
-            steps <= self.steps,
-            "device token readback exceeds the chain"
-        );
-        let mut bytes = vec![0; readback_bytes(steps)?];
+    pub(super) fn read(&self, count: usize) -> Result<Vec<u8>> {
+        self.progress.validate_count(count)?;
+        let mut bytes = vec![0; readback_bytes(count)?];
         self.buffer.download(&mut bytes)?;
         Ok(bytes)
     }
-}
-
-/// One step of a round's chain.
-#[derive(Clone, Copy)]
-pub(in crate::kernels::cuda) struct ChainStep<'c, 'ctx> {
-    pub(in crate::kernels::cuda) chain: &'c TokenChain<'ctx>,
-    /// Zero-based draft step; it writes slot `step`.
-    pub(in crate::kernels::cuda) step: usize,
-    /// The round's cached proposal, which step 0 embeds from the host.
-    pub(in crate::kernels::cuda) first_token: u32,
 }
 
 /// Encode the proposal-row to target-id map as little-endian u32 words.
@@ -234,23 +233,23 @@ fn word(bytes: &[u8], offset: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(chunk.try_into()?))
 }
 
-/// Proposal ids from a batched readback of `steps` slots. Each record gets the
+/// Proposal ids from a batched readback of `count` slots. Each record gets the
 /// checks the per-step readback applied (finite, in-range selection), so a
 /// nonfinite record fails with host selection's error whatever the device flag
 /// says. A record the host accepts must carry the accepted flag, and its id must
 /// equal the host map entry for the selected row and lie in the vocabulary.
 pub(super) fn decode_proposals(
     bytes: &[u8],
-    steps: usize,
+    count: usize,
     target_id: impl Fn(usize) -> Option<u32>,
 ) -> Result<Vec<u32>> {
     ensure!(
-        bytes.len() == readback_bytes(steps)?,
+        bytes.len() == readback_bytes(count)?,
         "device token readback extent mismatch"
     );
     let rows = u32::try_from(PROPOSAL_ROWS)?;
     let vocabulary = u32::try_from(VOCABULARY)?;
-    (0..steps)
+    (0..count)
         .map(|slot| {
             let base = slot_offset(slot)?;
             let mut record = [0_u32; RECORD_BYTES / 4];
@@ -283,8 +282,7 @@ pub(super) fn decode_proposals(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_STEPS, SLOT_BYTES, decode_proposals, encode_map, input_slot, parse, readback_bytes,
-        slot_lanes,
+        MAX_PROPOSALS, SLOT_BYTES, decode_proposals, encode_map, parse, readback_bytes, slot_lanes,
     };
 
     fn map(row: usize) -> Option<u32> {
@@ -323,40 +321,96 @@ mod tests {
     }
 
     #[test]
-    fn steps_chain_through_the_previous_slot() {
-        let inputs: Vec<Option<usize>> = (0..MAX_STEPS).map(input_slot).collect();
-        assert_eq!(inputs, [None, Some(0), Some(1), Some(2)]);
-    }
-
-    #[test]
     fn slot_lanes_are_disjoint_and_aligned() {
         let lanes = slot_lanes(0x1000, 2).unwrap();
         assert_eq!(lanes.record, 0x1040);
         assert_eq!(lanes.id, 0x1050);
         assert_eq!(lanes.flag, 0x1054);
-        assert!(slot_lanes(0x1000, MAX_STEPS).is_err());
+        assert!(slot_lanes(0x1000, MAX_PROPOSALS).is_err());
         assert!(slot_lanes(u64::MAX - 8, 0).is_err());
     }
 
     #[test]
-    fn readback_covers_only_the_steps_run() {
-        assert_eq!(readback_bytes(1).unwrap(), 32);
-        assert_eq!(readback_bytes(3).unwrap(), 96);
+    fn readback_covers_only_the_produced_proposals() {
+        let bytes = [1, 2, 3, 4].map(|count| readback_bytes(count).unwrap());
+        assert_eq!(bytes, [32, 64, 96, 128]);
         assert!(readback_bytes(0).is_err());
-        assert!(readback_bytes(MAX_STEPS + 1).is_err());
+        assert!(readback_bytes(MAX_PROPOSALS + 1).is_err());
     }
 
     #[test]
     fn decodes_each_proposal_count() {
         let rows = [5_u32, 131_071, 0, 42];
-        for steps in 1..=MAX_STEPS {
-            let bytes: Vec<u8> = rows[..steps]
+        for count in 1..=MAX_PROPOSALS {
+            let bytes: Vec<u8> = rows[..count]
                 .iter()
                 .flat_map(|&row| slot(row, 0x3f80, row + 7))
                 .collect();
-            let ids = decode_proposals(&bytes, steps, map).unwrap();
-            let expected: Vec<u32> = rows[..steps].iter().map(|row| row + 7).collect();
+            let ids = decode_proposals(&bytes, count, map).unwrap();
+            let expected: Vec<u32> = rows[..count].iter().map(|row| row + 7).collect();
             assert_eq!(ids, expected);
+        }
+    }
+
+    #[test]
+    fn rejects_each_malformed_record_in_every_used_slot_including_seed() {
+        let malformed = [
+            ([5, 1, 9, 0x3f80], 0, 1),
+            ([5, 2, u32::MAX, 0x3f80], 12, 0),
+            ([131_072, 0, u32::MAX, 0x3f80], 12, 0),
+            ([5, 0, 0, 0x3f80], 12, 0),
+            ([5, 0, u32::MAX, 0x1_3f80], 12, 0),
+            ([5, 0, u32::MAX, 0x7f80], 12, 0),
+            ([5, 0, u32::MAX, 0x7fc0], 12, 0),
+            ([5, 1, 131_072, 0x3f80], 0, 1),
+            ([5, 0, u32::MAX, 0x3f80], 12, 1),
+            ([5, 0, u32::MAX, 0x3f80], 12, 0xdead_beef),
+            ([5, 0, u32::MAX, 0x3f80], 99, 0),
+        ];
+        for count in 1..=MAX_PROPOSALS {
+            for poisoned in 0..count {
+                for (record, id, flag) in malformed {
+                    let mut bytes = slot(5, 0x3f80, 12).repeat(count);
+                    bytes[poisoned * SLOT_BYTES..(poisoned + 1) * SLOT_BYTES]
+                        .copy_from_slice(&raw_slot(record, id, flag));
+
+                    let error = decode_proposals(&bytes, count, map).unwrap_err();
+
+                    if record[1] == 1 && record[2] == 9 {
+                        assert_eq!(error.root_cause().to_string(), "nonfinite logit at 9");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_out_of_vocabulary_ids_in_every_used_slot_including_seed() {
+        for count in 1..=MAX_PROPOSALS {
+            for poisoned in 0..count {
+                let mut bytes = slot(5, 0x3f80, 12).repeat(count);
+                bytes[poisoned * SLOT_BYTES..(poisoned + 1) * SLOT_BYTES]
+                    .copy_from_slice(&slot(6, 0x3f80, 248_320));
+
+                let result = decode_proposals(&bytes, count, |row| {
+                    if row == 6 { Some(248_320) } else { map(row) }
+                });
+
+                assert!(result.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn ignores_reserved_bytes_and_unused_poisoned_slots_in_a_short_prefix() {
+        for count in 1..MAX_PROPOSALS {
+            let mut allocation = slot(5, 0x3f80, 12).repeat(count);
+            allocation.resize(MAX_PROPOSALS * SLOT_BYTES, 0xff);
+
+            let proposals = decode_proposals(&allocation[..count * SLOT_BYTES], count, map);
+
+            assert_eq!(proposals.unwrap(), vec![12; count]);
+            assert!(decode_proposals(&allocation, count, map).is_err());
         }
     }
 

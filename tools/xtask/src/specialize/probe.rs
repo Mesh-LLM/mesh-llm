@@ -22,6 +22,10 @@ pub(super) fn workload_check(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::workload_check)
 }
 
+pub(super) fn candidate_fp8_add(args: &[String]) -> DynResult<()> {
+    run_probe(args, mesh_specialize::kernels::candidate_checks::fp8_add)
+}
+
 pub(super) fn run_probe<E: std::fmt::Display>(
     args: &[String],
     probe: impl FnOnce(&str, i32) -> Result<serde_json::Value, E>,

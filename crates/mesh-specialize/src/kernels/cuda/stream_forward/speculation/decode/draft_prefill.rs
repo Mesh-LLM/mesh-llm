@@ -20,7 +20,7 @@
 
 mod kv;
 
-use super::Engines;
+use super::{ChainCompletion, DraftCache, Engines, drain_chain_context};
 use crate::kernels::cuda::{driver::Buffer, resident_mtp, resident_speculation};
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use std::sync::OnceLock;
@@ -106,12 +106,6 @@ fn chunks(rows: usize) -> impl Iterator<Item = (usize, usize)> {
         .map(move |first| (first, DRAFT_FORWARD_ROWS.min(rows - first)))
 }
 
-/// The draft's first proposal and the hidden row it came from.
-pub(super) struct Prefilled<'ctx> {
-    pub(super) token: u32,
-    pub(super) last_hidden: Buffer<'ctx>,
-}
-
 impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     /// Prefill `session` with `shifted` (the target prompt shifted by one token) and
     /// the target's raw final residual rows `raw`, one direct forward per chunk.
@@ -120,11 +114,12 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         raw: &Buffer<'_>,
         shifted: &[u32],
         session: &mut resident_mtp::Session<'ctx>,
-    ) -> Result<Prefilled<'ctx>> {
+        cache: &mut DraftCache<'ctx>,
+    ) -> Result<()> {
         let rows = shifted.len();
+        ensure!(rows > 0, "batched draft prefill has no rows");
         let width = self.stream.hidden_width();
         let base = session.cursor.past();
-        let mut last = None;
         let wide = wide_rows()?;
         let kv_only = kv::enabled()?;
         let head = wide.map_or(0, |_| wide_head(rows));
@@ -165,6 +160,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             let normalized =
                 self.draft
                     .target_hidden(self.context, self.module, &raw_rows, count)?;
+            let completion = ChainCompletion::new(|| drain_chain_context(self.context));
             let chunk = &shifted[first..first + count];
             if first + count < rows {
                 // Non-final chunks only advance the draft cache.
@@ -179,21 +175,25 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                     Some(past) == base.checked_add(first + count),
                     "batched draft prefill cursor differs from the chunk end"
                 );
+                completion.complete();
                 continue;
             }
-            let output =
-                self.draft
-                    .forward(self.context, self.module, chunk, &normalized, session)?;
-            ensure!(
-                Some(output.past) == base.checked_add(first + count),
-                "batched draft prefill cursor differs from the chunk end"
-            );
-            last = Some((output.token, output.hidden, count));
+            let past = base
+                .checked_add(first + count)
+                .context("draft prefill cursor overflows")?;
+            self.write_cache(
+                chunk,
+                &normalized,
+                session,
+                cache,
+                (
+                    past,
+                    "batched draft prefill cursor differs from the chunk end",
+                ),
+            )?;
+            completion.complete();
         }
-        let (token, hidden, count) = last.context("batched draft prefill has no rows")?;
-        // A one-row final chunk's hidden already is the last row and moves without a copy.
-        let last_hidden = self.last_row(hidden, count)?;
-        Ok(Prefilled { token, last_hidden })
+        Ok(())
     }
 
     /// KV-only `Draft::forward_hidden_wide`: the same wide target norm, then

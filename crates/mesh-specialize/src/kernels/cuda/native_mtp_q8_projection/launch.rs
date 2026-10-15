@@ -13,6 +13,8 @@ use super::{
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::c_void;
 
+pub(super) mod kv_pair;
+
 pub(super) fn project<'a, 'ctx>(
     request: ResidentProjectionRequest<'a, 'ctx>,
 ) -> Result<Buffer<'a>> {

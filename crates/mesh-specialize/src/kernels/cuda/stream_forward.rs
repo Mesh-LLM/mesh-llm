@@ -16,10 +16,12 @@
 //! readback. Full BF16 logits are downloaded only when requested.
 
 mod ab_schedule;
+mod attention_projections;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
 mod conv_prefill;
+mod decode_functions;
 mod decode_graph;
 mod decode_graph_exec;
 mod decode_norm;
@@ -27,6 +29,7 @@ mod fp8_a16;
 mod fp8_prefill_pair;
 mod fp8_prefill_schedule;
 mod fp8_prefill_tma;
+mod fp8_prefill_triple;
 mod fp8_residual_schedule;
 mod fp8_swiglu_prefill;
 mod fp8_swiglu_prefill_tma;
@@ -123,6 +126,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     staged_attention: Option<StagedAttention<'m, 'ctx>>,
     prompt_attention: Option<prompt_attention::PromptAttention<'m, 'ctx>>,
     kv_dtype: kv_dtype::KvDtype,
+    v_format: crate::kernels::kv_v_format::SessionVFormat,
     kv_fp8: Option<KvFp8<'ctx>>,
     kv_direct: Option<Direct<'m, 'ctx>>,
     ab_schedule: ab_profile::Schedule,
@@ -191,6 +195,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         config: &DecoderConfig,
         max_rows: usize,
     ) -> Result<Self> {
+        let kv_dtype = kv_dtype::current()?;
+        let v_format = crate::kernels::kv_v_format::SessionVFormat::continuation(
+            crate::kernels::kv_v_format::SessionScope::StreamForward,
+            kv_dtype,
+        )?;
         let attention_profile = ensure_supported_profiles()?;
         let ab_schedule = ab_profile::current()?;
         let context = weights.context();
@@ -225,8 +234,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 })
             })
             .transpose()?;
-        let prompt_attention = prompt_attention::PromptAttention::new(module, &shapes)?;
-        let kv_dtype = kv_dtype::current()?;
+        let prompt_attention = prompt_attention::PromptAttention::new(module, &shapes, &v_format)?;
         let kv_fp8 = (kv_dtype == kv_dtype::KvDtype::Fp8)
             .then(|| KvFp8::new(context, &shapes, config.capacity))
             .transpose()?;
@@ -247,6 +255,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         fp8_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
         fused_norm_fp8::prepare_selected(&mut specs)?;
+        fp8_prefill_triple::prepare_selected(&mut specs, max_rows)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
@@ -305,6 +314,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             staged_attention,
             prompt_attention,
             kv_dtype,
+            v_format,
             kv_fp8,
             kv_direct,
             ab_schedule,
@@ -504,6 +514,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             session.state.belongs_to(self.context),
             "stream forward session belongs to another context"
         );
+        self.v_format
+            .ensure_same_storage(session.state.v_format())?;
         ensure!(
             session
                 .cursor
@@ -543,8 +555,20 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             kv.validate_once(&session.state, self.attention_weights(), &step)?;
             if let Some(direct) = self.kv_direct.as_ref().filter(|d| d.admits(step.rows)) {
                 direct.plan(&step)?;
+                direct.validate_input(self.slots.attention.q_prepared[0], &step)?;
             }
         }
+        let verify_admitted = self
+            .kv_direct
+            .as_ref()
+            .is_none_or(|direct| direct.graph_admits(&step));
+        ensure!(
+            head != Head::EveryRow
+                || self.verify_graph.is_none()
+                || verify_admitted
+                || verify_graph::current()? != decode_graph::Mode::On,
+            "FP8 attention v2 requires nonzero past for forced verify graph replay"
+        );
         if let Some(graph) = self
             .decode_graph
             .as_ref()
@@ -554,7 +578,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         } else if let Some(graph) = self
             .verify_graph
             .as_ref()
-            .filter(|_| head == Head::EveryRow)
+            .filter(|_| head == Head::EveryRow && verify_admitted)
         {
             self.forward_verify_graph(graph, tokens, &session.state, &step)?;
         } else {

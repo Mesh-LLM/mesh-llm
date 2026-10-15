@@ -6,6 +6,7 @@ use super::{
 use crate::kernels::attention_v2_plan::{
     MAX_SPLITS, PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, validate_geometry,
 };
+use crate::kernels::kv_v_format::{CacheAccess, Reader, SessionVFormat};
 use anyhow::{Result, bail, ensure};
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -13,7 +14,6 @@ use std::sync::OnceLock;
 /// `v2` (default since w38: identical tokens, 8K draft prefill 1.22 s -> 0.77 s) or `v1`: partial kernel for multi-row resident (native MTP draft) attention.
 /// `v2` reuses the lane-parallel fine-split verify kernel with 16-key slots.
 const KERNEL_ENV: &str = "MESH_SPECIALIZE_DRAFT_ATTENTION_KERNEL";
-const V2_KERNEL: &str = "attention_split_fine_bf16_v2";
 const FINE_KEYS: usize = 16;
 
 fn parse_v2(value: Option<&str>) -> Result<bool> {
@@ -53,6 +53,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         context: &'workspace Context,
         module: &'m Module<'module_ctx>,
         shape: &Shape,
+        v_format: &SessionVFormat,
     ) -> Result<Self> {
         ensure!(
             module.belongs_to(context),
@@ -60,15 +61,18 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         );
         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
         let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
-        let kernel = if shape.rows > 1 && v2_enabled()? {
+        let reader = if shape.rows > 1 && v2_enabled()? {
             plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
             plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
-            V2_KERNEL
+            Reader::SplitFineBf16V2
         } else {
-            plan.partial_kernel()
+            match shape.rows {
+                1 => Reader::SplitDecodeBf16,
+                _ => Reader::SplitBf16,
+            }
         };
-        let partial = module.function(kernel)?;
+        let partial = module.function(v_format.entry(CacheAccess::Read(reader))?)?;
         let reduce = module.function("attention_split_reduce_bf16")?;
         let workspace = Buffer::new(context, plan.workspace_bytes)?;
         Ok(Self {

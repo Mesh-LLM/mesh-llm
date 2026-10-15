@@ -119,7 +119,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         };
         let action = decode_graph::action(graph.bindings[key.index()], binding);
         if action != Action::Replay {
-            self.capture_verify_graph(&mut graph, key, state, binding)?;
+            self.capture_verify_graph(&mut graph, key, state, (binding, step.past))?;
         }
         let ingress = verify_graph::ingress_bytes(tokens, step.past)?;
         let active = self.stream.enter()?;
@@ -131,8 +131,8 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         Ok(())
     }
 
-    /// Capture at past 0 with base RoPE tables: every position-dependent launch
-    /// reads `past` from the ingress buffer, so the nodes hold no per-forward value.
+    /// Capture with base RoPE tables. Host dispatch uses a representative positive
+    /// past for FP8 v2; every position-dependent node reads the actual ingress past.
     /// The enqueued sequence is `enqueue`'s with the token upload replaced by a
     /// device copy from the ingress buffer.
     fn capture_verify_graph(
@@ -140,13 +140,16 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         graph: &mut VerifyGraph<'m, 'ctx>,
         key: Key,
         state: &ResidentState<'_>,
-        binding: Binding,
+        (binding, actual_past): (Binding, usize),
     ) -> Result<()> {
         self.stream.synchronize()?;
         graph.bindings[key.index()] = None;
         let step = Step {
             rows: key.rows(),
-            past: 0,
+            past: self
+                .kv_direct
+                .as_ref()
+                .map_or(0, |direct| direct.capture_past(key.rows(), actual_past)),
             capacity: binding.capacity,
             cos: self.rope.cos(0)?,
             sin: self.rope.sin(0)?,

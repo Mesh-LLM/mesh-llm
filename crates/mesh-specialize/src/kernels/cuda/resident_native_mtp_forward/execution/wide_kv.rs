@@ -22,7 +22,9 @@ use super::wide::{self, Stem};
 use super::wide_project::{Rows, Widths, windows};
 use crate::kernels::cuda::{
     driver::{Buffer, Context, Module},
-    native_mtp_q8_projection::{self, SliceKind, SliceProjectionRequest},
+    native_mtp_q8_projection::{
+        self, SliceKind, SlicePairProjectionRequest, SliceProjectionRequest,
+    },
     resident_attention_core::{self, Shape},
     resident_state::ResidentState,
 };
@@ -68,22 +70,37 @@ fn run_kv(
     let Stem {
         input_normalized, ..
     } = wide::stem(model, context, module, tokens, target_hidden)?;
-    let key = project_slice(
-        model,
-        context,
-        module,
-        SliceKind::Key,
-        &input_normalized,
-        rows,
-    )?;
-    let value = project_slice(
-        model,
-        context,
-        module,
-        SliceKind::Value,
-        &input_normalized,
-        rows,
-    )?;
+    let [key, value] = if crate::kernels::mtp_q8_prefill_schedule::current()?
+        .kv_launch(rows)?
+        .is_some()
+    {
+        native_mtp_q8_projection::project_resident_q8_slice_pair(SlicePairProjectionRequest {
+            context,
+            module,
+            resident: model.native,
+            input: &input_normalized,
+            tokens: rows,
+        })?
+    } else {
+        [
+            project_slice(
+                model,
+                context,
+                module,
+                SliceKind::Key,
+                &input_normalized,
+                rows,
+            )?,
+            project_slice(
+                model,
+                context,
+                module,
+                SliceKind::Value,
+                &input_normalized,
+                rows,
+            )?,
+        ]
+    };
     let key = attention_ops::prepare_key(context, module, model, &key, rows, past)?;
     resident_attention_core::append_kv(
         context,

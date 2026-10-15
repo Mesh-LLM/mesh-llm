@@ -8,6 +8,8 @@
 //! is written or read. Under graph capture the row position is a device u32 (the same
 //! one the BF16 graph path uses); grids and the split workspace are fixed for every past.
 
+mod verify;
+
 use super::{
     super::{
         graph_position::{past_argument, split_dimensions},
@@ -37,6 +39,7 @@ const REDUCE_KERNEL: &str = "attention_split_reduce_bf16";
 pub(in super::super) struct Direct<'m, 'ctx> {
     append: [Function<'m, 'ctx>; 2],
     split: [Function<'m, 'ctx>; 6],
+    verify: verify::Verify<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
     workspace: Buffer<'ctx>,
     max_rows: usize,
@@ -77,6 +80,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         );
         validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
         let fine = fine_requested(std::env::var(FINE_ENV).ok().as_deref())?;
+        let verify = verify::Verify::new(module, fine)?;
         let rows = max_rows.min(DIRECT_MAX_ROWS);
         let mut bytes = persistent_workspace_bytes(rows, capacity)?;
         if fine {
@@ -86,6 +90,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         Ok(Self {
             append: resolve(module, &DIRECT_APPEND_KERNELS)?,
             split: resolve(module, &DIRECT_SPLIT_KERNELS)?,
+            verify,
             reduce: module.function(REDUCE_KERNEL)?,
             workspace: Buffer::new(context, bytes)?,
             max_rows: rows,
@@ -98,6 +103,18 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     /// Whether a forward of `rows` rows takes the direct path (else stage 1 applies).
     pub(in super::super) fn admits(&self, rows: usize) -> bool {
         (1..=self.max_rows).contains(&rows)
+    }
+
+    pub(in super::super) fn validate_input(&self, q: u64, step: &Step) -> Result<()> {
+        self.verify.validate_input(q, step.rows, step.past)
+    }
+
+    pub(in super::super) fn graph_admits(&self, step: &Step) -> bool {
+        self.verify.graph_admits(step.rows, step.past)
+    }
+
+    pub(in super::super) fn capture_past(&self, rows: usize, past: usize) -> usize {
+        self.verify.capture_past(rows, past)
     }
 
     /// Same partition as `SplitAttention::plan`: grids and workspace cover every past.
@@ -161,6 +178,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         step: &Step,
     ) -> Result<()> {
         let plan = self.plan(step)?;
+        self.validate_input(pointers[0], step)?;
         let fine = self.fine && step.rows > 1;
         let position = e.position;
         let planes = [
@@ -176,13 +194,20 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             plan.dimensions(),
             position.map(|p| p.past),
         );
-        let function = &self.split[split_index(position.is_some(), step.rows, fine)];
+        let selected = self
+            .verify
+            .partial(step.rows, step.past, position.is_some())?;
+        let function =
+            selected.unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
         e.launch(
             function,
             plan.partial_grid,
             [SPLIT_THREADS, 1, 1],
             args.f32(SCALE),
         )?;
+        if selected.is_some() {
+            self.verify.record_selected();
+        }
         let reduce = Args::new()
             .ptrs(&[self.workspace.pointer(), pointers[1], pointers[2]])
             .u32(to_u32(step.rows)?)
@@ -201,6 +226,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             "env": kv_dtype::DIRECT_ENV,
             "append_kernels": DIRECT_APPEND_KERNELS,
             "split_kernels": DIRECT_SPLIT_KERNELS,
+            "verify_kernel": self.verify.report(),
             "reduce_kernel": REDUCE_KERNEL,
             "rows": format!("1..={}; larger chunks use stage 1", self.max_rows),
             "verify_schedule": if self.fine { "fine" } else { "split" },

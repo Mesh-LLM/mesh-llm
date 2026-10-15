@@ -87,6 +87,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "baseline" => baseline::run(rest),
         [command, rest @ ..] if command == "baseline-plan" => fixtures::run(rest),
         [command, rest @ ..] if command == "nvfp4-probe" => probe::run(rest),
+        [command, rest @ ..] if command == "candidate-fp8-add-check" => {
+            probe::candidate_fp8_add(rest)
+        }
         [command, rest @ ..] if command == "nvfp4-prmt-check" => nvfp4_prmt::synthetic(rest),
         [command, rest @ ..] if command == "nvfp4-prmt-real-check" => nvfp4_prmt::real(rest),
         [command, rest @ ..] if command == "nvfp4-a16-swiglu-check" => {

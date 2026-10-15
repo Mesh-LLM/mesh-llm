@@ -11,7 +11,11 @@ use super::{
 };
 use crate::{
     engine::{sampling, session::Cursor},
-    kernels::{DecoderBlockKind, DecoderConfig, DecoderMlpKind},
+    kernels::{
+        DecoderBlockKind, DecoderConfig, DecoderMlpKind,
+        kv_dtype::KvDtype,
+        kv_v_format::{SessionScope, SessionVFormat},
+    },
 };
 use anyhow::{Result, ensure};
 use std::cell::RefCell;
@@ -81,6 +85,7 @@ impl<'ctx> Session<'ctx> {
 }
 impl<'w, 'ctx> Model<'w, 'ctx> {
     pub(super) fn new(weights: &'w ResidentWeights<'ctx>, config: &DecoderConfig) -> Result<Self> {
+        SessionVFormat::continuation(SessionScope::ResidentForward, KvDtype::Bf16)?;
         ensure!(
             !config.layers.is_empty() && config.layers.len() <= 256,
             "invalid decoder layer count"

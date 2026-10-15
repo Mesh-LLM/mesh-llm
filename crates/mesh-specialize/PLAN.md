@@ -1,5 +1,77 @@
 # Specialized Qwen runtime implementation plan
 
+## Current optimization checkpoint, 2026-10-13
+
+Section-9 parity is **NOT reached**. The current program is the original 27-item
+optimization and validation backlog, not just w77 or teacher-chain qualification.
+Use the [audited continuation ledger](KNOWLEDGE/optimization-continuation-20261013.md)
+for every item's status, source owners, flags, dependencies and exit evidence.
+Use the [new-session handoff](KNOWLEDGE/optimization-handoff-20261013.md) to resume.
+The dated sections below remain historical evidence, not current priorities or
+authorization.
+
+State at this checkpoint: branch `codex/issue-1393-feasibility`, HEAD
+`20315d79ba8bc74f1f7d35049638247335ff9e03`.
+
+| Area | Established | Still open |
+| --- | --- | --- |
+| w77 / item 18 | Ten pinned revision pairs match all 256 generated IDs; corrected fail-closed checker and replay preserved | Long FP8 quality, memory, matched performance and fastest-profile selection |
+| Matched capacity / part of item 25 | Opt-in `--capacity 40960`, exact report-capacity checks, six default/fixed allocation and ID pairs | Other runner-audit criteria and final semantic PASS/FAIL propagation; approved archive/docs commits remain pending |
+| Teacher proposal / item 14 | Dirty request-owned slot-zero implementation; native tests, nine short identity pairs, six mode variants and two unfiltered memchecks passed | Independent default-off teacher-seed flag, four graph/eager synccheck/racecheck cases, transfer trace, quality, paired performance, review and commit |
+| Target prefill | Existing large FP8 tiles and NVFP4 TMA/LDM defaults | V conversion, tail-wave split-K, safe Q/K/V fusion, per-op A4 tuning and remaining norm work |
+| Draft prefill | Existing wide-window and KV-only default, about 29 ms at 8K / 113 ms at 32K | R64T128 FC, C128 paired K/V, target-chunk interleaving and borrowed norm row input |
+| Decode / attention | Existing static K=6144/K=17408 and BF16 verify v2 defaults | Current budget, K17408 efficiency, three isolated loads-first experiments, M=1 long attention and compressed FP8 v2 |
+| Completion gates | Bounded identity and allocation receipts | Long-window quality, full edge/sanitizer coverage, actual peak memory/counters and the full paired matrix |
+
+No material new throughput gain has been qualified since the user's starting
+snapshot. Historical gains in the findings are already included in that snapshot.
+The teacher's 16-output smoke is not steady-throughput proof; compare combined
+draft plus teacher time and whole-request latency, not a phase that moved work.
+FP8 is not the fastest default merely because it uses less KV storage.
+
+### Parallel continuation
+
+Start disjoint `quick` and `deep` batches immediately. There is no fixed two-worker
+ceiling. Early deep lanes cover the session-wide V-format contract and private
+candidate kernels, wide Q8 FC, paired Q8 K/V, borrowed norm row input, and one A4
+tuning lane. Quick lanes cover current budgets, exact-entry SASS/source comparisons,
+semantic report gates and scenario fixtures. Keep the unfinished teacher lane in
+its reserved files while unrelated kernel development proceeds.
+
+One parent integrator owns shared Functions/Layers/program/ops, host dispatch,
+registries, common PTX helpers, build manifests, PLAN and knowledge indexes. Workers
+own disjoint candidate/reference/test files and do not delegate further. Cargo,
+PTX builds, SSH and Carrack GPU runs stay serial under parent control. If two
+candidates need a shared file, submit an interface change to the parent rather
+than editing it concurrently.
+
+All new experiments preserve the committed default when disabled, report the
+selected configuration, reject unknown selector values and run each process-fixed
+variant in a fresh process. New names in the continuation ledger are **PROPOSED**,
+not available controls. In particular, `MTP_DEVICE_TOKENS=off` also disables the
+older recursive device chain; it is not a clean A/B switch for the new teacher seed.
+Do not promote a candidate from token identity, operator timing or moved phase work.
+
+### Current authorization and preservation rules
+
+The user authorized autonomous continuation and verified atomic local commits,
+not pushes. Preserve the preexisting formatting change in
+`tools/xtask/src/specialize/stream_speculation.rs`; do not revert or stage it.
+Preserve the dirty teacher implementation and approved capacity evidence while
+integrating later work. Never overwrite the dirty Carrack deployment with a trial;
+use immutable revision/owned-overlay snapshots and retained failure receipts.
+The prototype remains Rust-only and internal. Reading the directly supported
+`.ninfer` artifact is already approved; importing upstream C++ runtime/kernel
+source is not. Skippy, HTTP serving, scheduling and MoE offload remain NOT DONE.
+
+The original w76 graph synccheck exit 11 remains nonreproduced, not rootcaused.
+The later teacher qualification wrapper's rc=5 was a newline-token `jq` report-gate
+defect, not a native sanitizer error. These are distinct from the older filtered
+graph memcheck tool crash. Four teacher synccheck/racecheck cases and transfer
+tracing remain unrun at this checkpoint; retain every failed receipt.
+
+## Historical checkpoint, 2026-10-12
+
 Status (2026-10-12, see [matched runner w33](KNOWLEDGE/findings/matched-w33-20261012.md)
 and the 20261012 findings): the runtime loads the NInfer artifact directly and runs
 prefill, decode and native MTP for one request, including prompts up to 32,767 tokens.
@@ -24,7 +96,7 @@ the same KV dtype, full-logit determinism, and no degeneration. Every arithmetic
 default (fused GDN record, gated decode RMSNorm, single-pass RMSNorm, verify fused GDN,
 NInfer FP32 SiLU, lane-parallel verify attention) passed that gate.
 
-## Ordered optimization continuation
+## Historical ordered optimization continuation
 
 1. Long prefill: 2K +23%, 8K +31%, 32K +34%. FP8 A8 projections dominate
    (three-way q|gate+k+v launch still open), then 8K prompt attention.
@@ -35,7 +107,10 @@ NInfer FP32 SiLU, lane-parallel verify attention) passed that gate.
 5. Section-9 evidence still missing: speculative edge tests, long-window quality rows,
    sanitizers on the newest kernels, matched FP8-KV MTP4, a fresh 7-rep runner pass.
 
-## Objective and boundaries
+## Historical objective and boundaries
+
+The push/pull permissions and initial import restriction in this dated section
+do not override the current authorization and preservation rules above.
 
 Build the first stages of issue 1393 in `codex/issue-1393-feasibility`, with bounded
 GPT-6-Luna max workers implementing parent-designed pieces. Establish an actual

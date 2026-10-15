@@ -14,12 +14,14 @@
 //! instead of allocating and synchronously copying it. Target selections come
 //! from the device greedy records; no target logits are downloaded.
 //!
-//! `MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on` (native draft) chains the M=1 draft
-//! steps through device slots: each step embeds the previous step's selected id
-//! with no per-step drain, readback or token upload, and the round reads every
-//! proposal in one download before verify. Proposals are identical to `off`.
+//! Native device tokens default to a host seed plus a device suffix. The opt-in
+//! teacher-seed mode retains the prefill/teacher proposal in slot 0 instead.
+//! One validated prefix download completes recursive work before verify; only
+//! device-seed mode checks an unused terminal seed. Both native chain modes
+//! drain the whole context before releasing request owners.
 
 mod draft_prefill;
+mod suffix;
 
 use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::{
@@ -28,9 +30,11 @@ use crate::kernels::{
         driver::{Buffer, Context, Module},
         resident_model::Session,
         resident_mtp,
-        resident_native_mtp_forward::{ChainStep, TokenChain},
+        resident_native_mtp_forward::{
+            ChainCompletion, TokenChain, TokenMode, drain_chain_context,
+        },
         resident_speculation::{self, Draft},
-        stream_forward::StreamForward,
+        stream_forward::{StreamForward, graph_drain::Pending},
     },
 };
 use anyhow::{Context as _, Result, ensure};
@@ -74,12 +78,47 @@ pub(super) struct Speculated {
     /// Emitted tokens after the stop token in its round; the target consumed
     /// them, so its cursor sits this many rows past the kept output.
     pub(super) discarded_after_stop: usize,
+    pub(super) token_mode: TokenMode,
 }
 
 /// The draft's next proposal and the hidden row it came from.
-struct DraftCache<'ctx> {
+struct HostCache<'ctx> {
     token: u32,
     last_hidden: Buffer<'ctx>,
+}
+
+enum DraftCache<'ctx> {
+    Host {
+        ready: Option<HostCache<'ctx>>,
+    },
+    HostSeedDeviceSuffix {
+        ready: Option<HostCache<'ctx>>,
+        chain: TokenChain<'ctx>,
+    },
+    DeviceSeed {
+        chain: TokenChain<'ctx>,
+        last_hidden: Option<Buffer<'ctx>>,
+    },
+}
+
+impl<'ctx> DraftCache<'ctx> {
+    fn token_mode(&self) -> TokenMode {
+        match self {
+            Self::Host { .. } => TokenMode::Host,
+            Self::HostSeedDeviceSuffix { .. } => TokenMode::HostSeedDeviceSuffix,
+            Self::DeviceSeed { .. } => TokenMode::DeviceSeed,
+        }
+    }
+
+    fn last_hidden(&self) -> Result<&Buffer<'ctx>> {
+        match self {
+            Self::Host { ready } | Self::HostSeedDeviceSuffix { ready, .. } => {
+                ready.as_ref().map(|cache| &cache.last_hidden)
+            }
+            Self::DeviceSeed { last_hidden, .. } => last_hidden.as_ref(),
+        }
+        .context("draft proposal cache is not initialized")
+    }
 }
 
 struct State<'ctx> {
@@ -91,6 +130,21 @@ struct State<'ctx> {
 
 fn seconds_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64()
+}
+
+fn unused_seed_read_count(proposal_count: usize, unread_seed: bool) -> Option<usize> {
+    (proposal_count == 0 && unread_seed).then_some(1)
+}
+
+fn terminal_seed_read_count(
+    mode: TokenMode,
+    proposal_count: usize,
+    unread_seed: bool,
+) -> Option<usize> {
+    match mode {
+        TokenMode::Host | TokenMode::HostSeedDeviceSuffix => None,
+        TokenMode::DeviceSeed => unused_seed_read_count(proposal_count, unread_seed),
+    }
 }
 
 /// `(first_row, rows)` of every forward of a chunked prefill, in prompt order.
@@ -207,60 +261,50 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         output_tokens: usize,
         stop: &[u32],
     ) -> Result<Speculated> {
-        let mut draft = resident_mtp::Session::new(self.context, self.config)?;
-        self.context.synchronize()?;
-        let start = Instant::now();
-        let shifted = resident_speculation::shifted_prompt(prompt, base.pending);
-        // One serial draft forward is bounded by the session row limit (2048);
-        // longer prompts take the batched path, token-identical at 512 rows.
-        let mode = match draft_prefill::mode()? {
-            draft_prefill::Mode::Serial if prompt.len() > SERIAL_DRAFT_ROWS => {
-                draft_prefill::Mode::Batched
-            }
-            mode => mode,
+        let draft = resident_mtp::Session::new(self.context, self.config)?;
+        let token_mode = self.draft.token_mode();
+        let cache = match token_mode {
+            TokenMode::DeviceSeed => DraftCache::DeviceSeed {
+                chain: self.draft.token_chain(self.context, depth)?,
+                last_hidden: None,
+            },
+            TokenMode::HostSeedDeviceSuffix => DraftCache::HostSeedDeviceSuffix {
+                chain: self.draft.token_chain(self.context, depth)?,
+                ready: None,
+            },
+            TokenMode::Host => DraftCache::Host { ready: None },
         };
-        let cache = match (mode, &self.draft) {
-            (draft_prefill::Mode::Batched, Draft::Native(_)) => {
-                let prefilled = self.draft_prefill_batched(&base.hidden, &shifted, &mut draft)?;
-                DraftCache {
-                    token: prefilled.token,
-                    last_hidden: prefilled.last_hidden,
-                }
-            }
-            (draft_prefill::Mode::Serial, _) | (draft_prefill::Mode::Batched, Draft::Legacy(_)) => {
-                let normalized = self.draft.target_hidden(
-                    self.context,
-                    self.module,
-                    &base.hidden,
-                    prompt.len(),
-                )?;
-                let output = self.draft.forward(
-                    self.context,
-                    self.module,
-                    &shifted,
-                    &normalized,
-                    &mut draft,
-                )?;
-                DraftCache {
-                    token: output.token,
-                    last_hidden: self.last_row(output.hidden, prompt.len())?,
-                }
-            }
-        };
-        ensure!(
-            draft.cursor.past() == prompt.len(),
-            "draft prefill cursor differs from the prompt"
-        );
-        let draft_prefill_seconds = seconds_since(start);
-        // `base.hidden` stays owned by `base` until this function returns, so a whole-prompt
-        // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
-        // timed intervals. Do not drop it before the decode timer stops.
-        let mut state = State {
+        let device_tokens = token_mode.uses_chain();
+        let state = State {
             target: base.target,
             draft,
             pending: base.pending,
             cache,
         };
+        let mut host_state;
+        let mut request = None;
+        // Both native chain modes need whole-context request ownership.
+        // Install all owners before normalization, prefill or round initialization.
+        let state = if device_tokens {
+            &mut request
+                .insert(Pending::new(state, || drain_chain_context(self.context)))
+                .value
+        } else {
+            host_state = state;
+            &mut host_state
+        };
+        self.context.synchronize()?;
+        let start = Instant::now();
+        self.initialize_draft(state, &base.hidden, prompt)?;
+        if device_tokens {
+            // Finish prompt work inside its original timing interval without
+            // consuming a device seed in the opt-in mode.
+            drain_chain_context(self.context)?;
+        }
+        let draft_prefill_seconds = seconds_since(start);
+        // `base.hidden` stays owned by `base` until this function returns, so a whole-prompt
+        // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
+        // timed intervals. Do not drop it before the decode timer stops.
         self.stream.enable_device_round(stop)?;
         let mut tokens = vec![base.pending];
         let mut stopped = stop.contains(&base.pending);
@@ -271,10 +315,11 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let looped = (|| -> Result<()> {
             while !stopped && tokens.len() < output_tokens {
                 let count = accounting::proposal_count(depth, output_tokens - tokens.len());
+                self.validate_unused_seed(&mut state.cache, count)?;
                 let round = if count == 0 {
-                    self.final_step(&mut state)?
+                    self.final_step(state)?
                 } else {
-                    self.round(&mut state, count)?
+                    self.round(state, count)?
                 };
                 totals.record(&round)?;
                 let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
@@ -283,28 +328,78 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 discarded_after_stop = discarded;
                 rounds.push(round);
             }
+            self.validate_unused_seed(&mut state.cache, 0)?;
+            ensure!(
+                tokens.len() == output_tokens || (stopped && tokens.len() < output_tokens),
+                "speculative decode produced {} tokens for a {output_tokens}-token request",
+                tokens.len()
+            );
             Ok(())
         })();
-        // A fold may still be running on the target state; drain before it can drop,
-        // on success (inside the timed interval) and on error alike.
-        super::super::complete(looped, self.stream.drain())?;
+        let target_past = state.target.cursor.past();
+        let draft_past = state.draft.cursor.past();
+        // The native guard covers both streams, including unused terminal seeds.
+        // Host mode keeps its original target-only completion boundary.
+        let completed = match &mut request {
+            Some(request) => request.finish(),
+            None => self.stream.drain(),
+        };
+        super::super::complete(looped, completed)?;
         let seconds = seconds_since(start);
-        ensure!(
-            tokens.len() == output_tokens || (stopped && tokens.len() < output_tokens),
-            "speculative decode produced {} tokens for a {output_tokens}-token request",
-            tokens.len()
-        );
         Ok(Speculated {
             tokens,
             rounds,
             totals,
             draft_prefill_seconds,
             seconds,
-            target_past: state.target.cursor.past(),
-            draft_past: state.draft.cursor.past(),
+            target_past,
+            draft_past,
             stopped,
             discarded_after_stop,
+            token_mode,
         })
+    }
+
+    fn initialize_draft(
+        &self,
+        state: &mut State<'ctx>,
+        hidden: &Buffer<'ctx>,
+        prompt: &[u32],
+    ) -> Result<()> {
+        let shifted = resident_speculation::shifted_prompt(prompt, state.pending);
+        // One serial draft forward is bounded by the session row limit (2048);
+        // longer prompts take the batched path, token-identical at 512 rows.
+        let mode = match draft_prefill::mode()? {
+            draft_prefill::Mode::Serial if prompt.len() > SERIAL_DRAFT_ROWS => {
+                draft_prefill::Mode::Batched
+            }
+            mode => mode,
+        };
+        match (mode, &self.draft) {
+            (draft_prefill::Mode::Batched, Draft::Native(_)) => {
+                self.draft_prefill_batched(hidden, &shifted, &mut state.draft, &mut state.cache)?;
+            }
+            (draft_prefill::Mode::Serial, _) | (draft_prefill::Mode::Batched, Draft::Legacy(_)) => {
+                let normalized =
+                    self.draft
+                        .target_hidden(self.context, self.module, hidden, prompt.len())?;
+                let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+                self.write_cache(
+                    &shifted,
+                    &normalized,
+                    &mut state.draft,
+                    &mut state.cache,
+                    (prompt.len(), "draft prefill cursor differs from the prompt"),
+                )?;
+                completion.complete();
+            }
+        }
+        ensure!(
+            state.draft.cursor.past() == prompt.len(),
+            "draft prefill cursor differs from the prompt"
+        );
+        state.cache.last_hidden()?;
+        Ok(())
     }
 
     fn round(&self, state: &mut State<'ctx>, count: usize) -> Result<Round> {
@@ -352,9 +447,9 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             0
         } else {
             let start = Instant::now();
-            // SAFETY: `state.target` lives until `speculate` drains the stream after the
-            // loop; only this StreamForward's stream touches its state (draft work uses
-            // the draft session, and every later target forward is stream-ordered).
+            // SAFETY: Request ownership retains `state.target` through completion:
+            // whole-context for native seeds, target-stream for the host path.
+            // Only the target stream touches it; draft work uses its own session.
             let kept = unsafe {
                 self.stream
                     .fold_gdn_enqueued(&mut state.target, accepted + 1)?
@@ -386,106 +481,163 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     /// `count` proposals: the cached one, then recursive draft steps fed by the
     /// draft's own output hidden. The draft cursor returns to the round base.
     fn propose(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
-        let steps = count.saturating_sub(1);
-        match self.draft.token_chain(self.context, steps)? {
-            Some(chain) => self.propose_chained(state, &chain, steps),
-            None => self.propose_host(state, count),
+        match &mut state.cache {
+            DraftCache::Host { ready } => {
+                let cache = ready
+                    .as_ref()
+                    .context("draft proposal cache is not initialized")?;
+                self.propose_host(&mut state.draft, cache, count)
+            }
+            DraftCache::HostSeedDeviceSuffix { ready, chain } => {
+                let cache = ready
+                    .as_ref()
+                    .context("draft proposal cache is not initialized")?;
+                self.propose_suffix(&mut state.draft, chain, cache, count)
+            }
+            DraftCache::DeviceSeed { chain, last_hidden } => {
+                let hidden = last_hidden
+                    .as_ref()
+                    .context("draft proposal cache is not initialized")?;
+                self.propose_chained(&mut state.draft, chain, hidden, count)
+            }
         }
     }
 
     /// Host chain: each step reads its proposal back before the next is embedded.
-    fn propose_host(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
-        let base = state.draft.cursor.past();
+    fn propose_host(
+        &self,
+        draft: &mut resident_mtp::Session<'ctx>,
+        cache: &HostCache<'ctx>,
+        count: usize,
+    ) -> Result<Vec<u32>> {
+        let base = draft.cursor.past();
         let mut proposals = Vec::with_capacity(count);
-        proposals.push(state.cache.token);
+        proposals.push(cache.token);
         let mut previous: Option<Buffer<'ctx>> = None;
         while proposals.len() < count {
-            let hidden = previous.as_ref().unwrap_or(&state.cache.last_hidden);
+            let hidden = previous.as_ref().unwrap_or(&cache.last_hidden);
             let token = *proposals.last().context("draft proposals are empty")?;
-            let output = self.draft.forward(
-                self.context,
-                self.module,
-                &[token],
-                hidden,
-                &mut state.draft,
-            )?;
+            let output = self
+                .draft
+                .forward(self.context, self.module, &[token], hidden, draft)?;
             proposals.push(output.token);
             previous = Some(output.hidden);
         }
-        state.draft.cursor.rewind(base)?;
+        draft.cursor.rewind(base)?;
         Ok(proposals)
     }
 
-    /// Device chain: step `k` embeds slot `k - 1` (step 0 the cached proposal), and
-    /// the `steps` drafted proposals come back in one download after the last step.
-    /// On error the context is drained before the chain's slots can be released.
+    /// Keep recursive hidden rows alive through the prefix read or error drain.
     fn propose_chained(
         &self,
-        state: &mut State<'ctx>,
-        chain: &TokenChain<'ctx>,
-        steps: usize,
+        draft: &mut resident_mtp::Session<'ctx>,
+        chain: &mut TokenChain<'ctx>,
+        last_hidden: &Buffer<'ctx>,
+        count: usize,
     ) -> Result<Vec<u32>> {
-        let base = state.draft.cursor.past();
-        let first_token = state.cache.token;
-        let drafted = (|| -> Result<Vec<u32>> {
-            let mut previous: Option<Buffer<'ctx>> = None;
-            for step in 0..steps {
-                let hidden = previous.as_ref().unwrap_or(&state.cache.last_hidden);
-                let (output, _past) = self.draft.forward_chained(
-                    self.context,
-                    self.module,
-                    hidden,
-                    &mut state.draft,
-                    ChainStep {
-                        chain,
-                        step,
-                        first_token,
-                    },
-                )?;
-                previous = Some(output);
-            }
-            self.draft.read_chain(chain, steps)
-        })();
-        let drafted = match drafted {
-            Ok(drafted) => drafted,
-            Err(error) => {
-                let drain = self.context.synchronize();
-                return Err(error.context(format!(
-                    "device token chain failed; synchronized drain: {drain:?}"
-                )));
-            }
-        };
-        state.draft.cursor.rewind(base)?;
-        let mut proposals = Vec::with_capacity(steps + 1);
-        proposals.push(first_token);
-        proposals.extend(drafted);
-        Ok(proposals)
+        chain.validate_round(count)?;
+        let base = draft.cursor.past();
+        let mut scratch = Vec::with_capacity(count - 1);
+        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+        for _ in 1..count {
+            let hidden = scratch.last().unwrap_or(last_hidden);
+            let (output, _past) =
+                self.draft
+                    .forward_chained(self.context, self.module, hidden, draft, chain)?;
+            scratch.push(output);
+        }
+        let drafted = self.draft.read_chain(chain, count)?;
+        draft.cursor.rewind(base)?;
+        completion.complete();
+        Ok(drafted)
     }
 
     /// Advance the draft over the accepted rows using the target's raw final
     /// residual of those rows from the last recorded verify forward (rows are
     /// causal, and the fold writes neither `hidden` nor the export).
     fn teach(&self, state: &mut State<'ctx>, tokens: &[u32]) -> Result<()> {
+        state.cache.last_hidden()?;
         let rows = tokens.len();
         let raw = self.stream.verify_hidden(rows)?;
         let normalized = self
             .draft
             .target_hidden(self.context, self.module, raw, rows)?;
-        let output = self.draft.forward(
-            self.context,
-            self.module,
+        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+        self.write_cache(
             tokens,
             &normalized,
             &mut state.draft,
+            &mut state.cache,
+            (
+                state.target.cursor.past(),
+                "draft cursor differs from the target after teaching",
+            ),
         )?;
-        ensure!(
-            output.past == state.target.cursor.past(),
-            "draft cursor differs from the target after teaching"
-        );
-        state.cache = DraftCache {
-            token: output.token,
-            last_hidden: self.last_row(output.hidden, rows)?,
-        };
+        completion.complete();
+        Ok(())
+    }
+
+    fn write_cache(
+        &self,
+        tokens: &[u32],
+        normalized: &Buffer<'_>,
+        draft: &mut resident_mtp::Session<'ctx>,
+        cache: &mut DraftCache<'ctx>,
+        expected_cursor: (usize, &'static str),
+    ) -> Result<()> {
+        let (expected_past, cursor_error) = expected_cursor;
+        let uses_chain = cache.token_mode().uses_chain();
+        match cache {
+            DraftCache::Host { ready } | DraftCache::HostSeedDeviceSuffix { ready, .. } => {
+                let output =
+                    self.draft
+                        .forward(self.context, self.module, tokens, normalized, draft)?;
+                let completion = ChainCompletion::new(|| {
+                    if uses_chain {
+                        drain_chain_context(self.context)
+                    } else {
+                        Ok(())
+                    }
+                });
+                ensure!(output.past == expected_past, cursor_error);
+                let last_hidden = self.last_row(output.hidden, tokens.len())?;
+                *ready = Some(HostCache {
+                    token: output.token,
+                    last_hidden,
+                });
+                completion.complete();
+            }
+            DraftCache::DeviceSeed { chain, last_hidden } => {
+                let (hidden, past) = self.draft.forward_to_chain(
+                    self.context,
+                    self.module,
+                    tokens,
+                    normalized,
+                    draft,
+                    chain,
+                )?;
+                let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+                ensure!(past == expected_past, cursor_error);
+                let hidden = self.last_row(hidden, tokens.len())?;
+                *last_hidden = Some(hidden);
+                completion.complete();
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_unused_seed(&self, cache: &mut DraftCache<'ctx>, count: usize) -> Result<()> {
+        cache.last_hidden()?;
+        let mode = cache.token_mode();
+        match cache {
+            DraftCache::Host { .. } | DraftCache::HostSeedDeviceSuffix { .. } => {}
+            DraftCache::DeviceSeed { chain, .. } => {
+                if let Some(count) = terminal_seed_read_count(mode, count, chain.has_unread_seed())
+                {
+                    self.draft.read_chain(chain, count)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -515,19 +667,53 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
 
     /// The draft's last hidden row; a one-row teach moves its hidden instead of copying it.
     fn last_row(&self, hidden: Buffer<'ctx>, rows: usize) -> Result<Buffer<'ctx>> {
-        rows.checked_sub(1).context("draft hidden has no rows")?;
-        resident_speculation::last_hidden_row(
+        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+        let first = rows.checked_sub(1).context("draft hidden has no rows")?;
+        if rows == 1 {
+            ensure!(
+                hidden.belongs_to(self.context) && hidden.len() == self.stream.hidden_width() * 2,
+                "draft hidden row context or extent mismatch"
+            );
+            completion.complete();
+            return Ok(hidden);
+        }
+        let last = resident_speculation::copy_hidden_rows(
             self.context,
-            hidden,
+            &hidden,
             rows,
+            first,
+            1,
             self.stream.hidden_width(),
-        )
+        )?;
+        completion.complete();
+        Ok(last)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{export_offset, prefill_chunks};
+    use super::{DraftCache, Pending, export_offset, prefill_chunks, unused_seed_read_count};
+    use anyhow::{Result, bail};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn only_device_seed_mode_reads_an_unused_terminal_teacher() {
+        use super::{TokenMode, terminal_seed_read_count};
+        for mode in [
+            TokenMode::Host,
+            TokenMode::HostSeedDeviceSuffix,
+            TokenMode::DeviceSeed,
+        ] {
+            let scheduled =
+                [0, 1, 2, 3, 4].map(|count| terminal_seed_read_count(mode, count, true));
+
+            let expected = match mode {
+                TokenMode::Host | TokenMode::HostSeedDeviceSuffix => [None; 5],
+                TokenMode::DeviceSeed => [Some(1), None, None, None, None],
+            };
+            assert_eq!(scheduled, expected);
+        }
+    }
 
     const MAX_ROWS: usize = 2_048;
     const ROW_BYTES: usize = 5_120 * 2;
@@ -574,5 +760,129 @@ mod tests {
     fn export_offset_rejects_overflow() {
         assert_eq!(export_offset(2_048, ROW_BYTES).unwrap(), 2_048 * ROW_BYTES);
         assert!(export_offset(usize::MAX, ROW_BYTES).is_err());
+    }
+
+    #[test]
+    fn uninitialized_host_cache_cannot_manufacture_a_proposal() {
+        let cache = DraftCache::Host { ready: None };
+
+        let result = cache.last_hidden();
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn unread_seed_is_validated_only_before_target_only_or_terminal_work() {
+        let counts = [0, 1, 2, 3, 4];
+
+        let scheduled = counts.map(|count| unused_seed_read_count(count, true));
+
+        assert_eq!(scheduled, [Some(1), None, None, None, None]);
+        assert!(
+            counts
+                .into_iter()
+                .all(|count| unused_seed_read_count(count, false).is_none())
+        );
+    }
+
+    #[test]
+    fn output_tails_schedule_seed_validation_for_the_final_target_only_step() {
+        let output_limits = [2, 3, 4, 5, 6];
+
+        let reads = output_limits.map(|limit| {
+            let count = super::accounting::proposal_count(4, limit - 1);
+            unused_seed_read_count(count, true)
+        });
+
+        assert_eq!(reads, [Some(1), None, None, None, None]);
+    }
+
+    struct Owner {
+        name: &'static str,
+        events: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            self.events.borrow_mut().push(self.name);
+        }
+    }
+
+    fn request_owners(events: &Rc<RefCell<Vec<&'static str>>>) -> [Owner; 4] {
+        ["target", "draft", "chain", "cache"].map(|name| Owner {
+            name,
+            events: Rc::clone(events),
+        })
+    }
+
+    #[test]
+    fn pending_request_finishes_before_owner_release_on_success_or_error() {
+        for success in [true, false] {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let mut request = Pending::new(request_owners(&events), || {
+                events.borrow_mut().push("complete");
+                Ok(())
+            });
+            let operation = if success {
+                Ok(())
+            } else {
+                Err(anyhow::anyhow!("teacher failure"))
+            };
+
+            let result = super::super::super::complete(operation, request.finish());
+            drop(request);
+
+            assert_eq!(result.is_ok(), success);
+            assert_eq!(
+                *events.borrow(),
+                ["complete", "target", "draft", "chain", "cache"]
+            );
+        }
+    }
+
+    #[test]
+    fn pending_request_retains_owners_through_early_and_late_failure() {
+        for failure in [
+            "normalize",
+            "seed extraction",
+            "round initialization",
+            "teacher",
+        ] {
+            let events = Rc::new(RefCell::new(Vec::new()));
+
+            let result = (|| -> Result<()> {
+                let _request = Pending::new(request_owners(&events), || {
+                    events.borrow_mut().push("complete");
+                    Ok(())
+                });
+                events.borrow_mut().push(failure);
+                bail!(failure)
+            })();
+
+            assert!(result.is_err());
+            assert_eq!(
+                *events.borrow(),
+                [failure, "complete", "target", "draft", "chain", "cache"]
+            );
+        }
+    }
+
+    #[test]
+    fn pending_request_completes_before_owner_release_during_unwind() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _request = Pending::new(request_owners(&events), || {
+                events.borrow_mut().push("complete");
+                Ok(())
+            });
+            panic!("seed unwind");
+        }));
+
+        assert!(result.is_err());
+        assert_eq!(
+            *events.borrow(),
+            ["complete", "target", "draft", "chain", "cache"]
+        );
     }
 }

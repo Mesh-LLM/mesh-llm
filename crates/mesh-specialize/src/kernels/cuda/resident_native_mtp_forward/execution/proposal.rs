@@ -1,6 +1,7 @@
 use super::super::{
-    BF16_BYTES, HIDDEN, Model, PROPOSAL_ROWS,
+    BF16_BYTES, ChainCompletion, HIDDEN, Model, PROPOSAL_ROWS,
     device_tokens::{self, ChainSlot},
+    drain_chain_context,
 };
 use crate::kernels::cuda::{
     driver::{Buffer, Context, Module},
@@ -18,6 +19,7 @@ pub(super) fn run<'a>(
     let rows = hidden.len() / (HIDDEN * BF16_BYTES);
     // One row (every M=1 draft step) is already the last row: the head reads it in place.
     let copied = last_row(context, &hidden, rows, HIDDEN)?;
+    let head_completion = ChainCompletion::new(|| drain_chain_context(context));
     let logits = q4_launch::run_device_input(Q4DeviceInput {
         context,
         module,
@@ -26,9 +28,13 @@ pub(super) fn run<'a>(
         input: copied.as_ref().unwrap_or(&hidden),
     })?;
     if let Some(slot) = model.chain.get() {
+        let completion = ChainCompletion::new(|| drain_chain_context(context));
         enqueue_chained(model, context, module, &logits, slot)?;
+        completion.complete();
+        head_completion.complete();
         // The proposal stays on the device; `Model::read_chain` decodes it. The
-        // placeholder row and token never leave `Model::forward_chained`.
+        // seed/recursive wrappers expose only hidden and past, never these
+        // placeholder row and token fields.
         return Ok((hidden, Vec::new(), 0, 0));
     }
     let (logits_words, proposal_row) = match &model.selector {
@@ -49,6 +55,7 @@ pub(super) fn run<'a>(
         .proposal_tokens
         .target_id(proposal_row)
         .context("native proposal row is missing from target token map")?;
+    head_completion.complete();
     Ok((hidden, logits_words, proposal_row, target.value()))
 }
 

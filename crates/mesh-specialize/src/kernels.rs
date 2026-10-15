@@ -2,14 +2,27 @@
 
 pub mod ab_schedule;
 pub mod attention_profile;
+pub mod candidate_checks;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod decode_attention_plan;
 pub mod decode_codegen;
+pub mod decode_load_schedule;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod fp8_attention_schedule;
 pub mod fp8_decode_schedule;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
 pub mod gdn_decode_schedule;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod kv_v_format;
 mod model_bench_request;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod mtp_q8_prefill_schedule;
+#[cfg(test)]
+#[path = "kernels/mtp_target_chunk_plan.rs"]
+mod mtp_target_chunk_plan;
 mod native_mtp_checks;
 mod native_mtp_q8_projection_cases;
 pub mod nvfp4_decode_schedule;

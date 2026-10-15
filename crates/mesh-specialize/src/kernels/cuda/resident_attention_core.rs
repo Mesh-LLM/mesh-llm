@@ -5,6 +5,10 @@ use super::{
     driver::{Buffer, Context, Function, Module},
     resident_state::ResidentState,
 };
+use crate::kernels::{
+    attention_profile::Profile,
+    kv_v_format::{CacheAccess, Reader, Writer},
+};
 
 const MAX_ROWS: usize = 2_048;
 const MAX_HEADS: usize = 128;
@@ -63,7 +67,7 @@ pub(super) fn run<'a>(
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
 
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
-    let append = module.function("attention_kv_append")?;
+    let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
     let profile = crate::kernels::attention_profile::current()?;
     let warp = profile.uses_warp(shape.rows);
     if warp {
@@ -73,7 +77,9 @@ pub(super) fn run<'a>(
     // Keep this owner, raw output and BF16 output alive through the final drain.
     let split = profile
         .uses_split(shape.rows)
-        .then(|| super::resident_attention_split::Prepared::new(context, module, shape))
+        .then(|| {
+            super::resident_attention_split::Prepared::new(context, module, shape, state.v_format())
+        })
         .transpose()?;
     let staged = profile
         .uses_staged(shape.rows)
@@ -81,7 +87,11 @@ pub(super) fn run<'a>(
             crate::kernels::attention_staged_plan::CoefficientSchedule::current().and_then(
                 |schedule| {
                     super::resident_attention_staged::Prepared::new(
-                        context, module, shape, schedule,
+                        context,
+                        module,
+                        shape,
+                        schedule,
+                        state.v_format(),
                     )
                 },
             )
@@ -89,7 +99,19 @@ pub(super) fn run<'a>(
         .transpose()?;
     // The plain kernel runs only when neither split nor staged attention does.
     let attention = match (&split, &staged) {
-        (None, None) => Some(module.function(profile.kernel_for_rows(shape.rows))?),
+        (None, None) => {
+            let reader = match profile {
+                Profile::Online => Reader::OnlineBf16,
+                Profile::UnrolledFp64 => Reader::UnrolledFp64,
+                Profile::WarpFp64 if warp => Reader::WarpFp64,
+                Profile::Exact
+                | Profile::OnlineAudit
+                | Profile::SplitDecode
+                | Profile::WarpFp64
+                | Profile::StagedFp64 => Reader::CausalBf16,
+            };
+            Some(module.function(state.cache_entry(CacheAccess::Read(reader))?)?)
+        }
         _ => None,
     };
     let output = Buffer::new(context, extents.output_bytes)?;
@@ -325,9 +347,7 @@ fn synchronize_after_failed_launch(
     error.context(context_message)
 }
 
-/// Kernel and launch geometry of the NInfer prompt attention
-/// (`attention_prompt_bf16`, see `stream_forward/prompt_attention.rs`).
-const PROMPT_KERNEL: &str = "attention_prompt_bf16";
+/// Launch geometry of the format-bound NInfer prompt attention reader.
 const PROMPT_SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
 const PROMPT_BLOCK: [u32; 3] = [128, 1, 1];
 const PROMPT_TILE_ROWS: usize = 64;
@@ -401,8 +421,8 @@ pub(super) fn run_prompt<'a>(
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
 
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
-    let append = module.function("attention_kv_append")?;
-    let attention = module.function(PROMPT_KERNEL)?;
+    let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
+    let attention = module.function(state.cache_entry(CacheAccess::Read(Reader::PromptBf16))?)?;
     attention.set_max_dynamic_shared(PROMPT_SHARED_BYTES)?;
     let output = Buffer::new(context, extents.output_bytes)?;
 
@@ -466,7 +486,7 @@ pub(super) fn append_kv(
         "KV append K/V buffer lengths do not match the requested chunk shape"
     );
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
-    let append = module.function("attention_kv_append")?;
+    let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
     let append_launch = AppendLaunch {
         pointers: [k.pointer(), v.pointer(), key_state, value_state],
         dimensions: extents.append_dimensions,

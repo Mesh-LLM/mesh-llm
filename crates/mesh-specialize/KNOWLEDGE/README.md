@@ -3,9 +3,17 @@
 Start with [the implementation plan](../PLAN.md) and the
 [feasibility assessment](../../../docs/design/assessments/issue-1393/README.md).
 
+For the current 27-item optimization program, use the
+[audited continuation ledger](optimization-continuation-20261013.md) and
+[copy-paste new-session handoff](optimization-handoff-20261013.md). They distinguish
+implemented controls from proposed opt-in candidates and preserve the unfinished
+teacher, long-quality, peak-memory and matched-performance gates. Dated findings
+below retain their original scope; they do not qualify later changes.
+
 | Entry | Status |
 | --- | --- |
 | [w77 revision identity qualification](findings/w77-fp8kv-identity-20261013.md) | Bounded: ten revision pairs match all 256 generated IDs; two pinned short graph synccheck runs clean; quality, matched capacity, memory, and speedup unqualified |
+| [Matched capacity increment](findings/matched-capacity-20261013.md) | Bounded: six paired GPU cases used opt-in 40960 capacity and identical generated IDs; arena payload and rope-position sizing verified; no peak-memory, throughput, quality, or NInfer parity claim |
 | [Sanitizers on current defaults](findings/sanitizer-defaults-20261012.md) | Clean: 18/18 memcheck/synccheck/racecheck runs over decode, MTP4 (graph and eager), prefill, chunked |
 | [TMA CTA shared destination](findings/tma-cta-memory-20261012.md) | Default: removes 3.55 GB first-TMA reservation (25.41 -> 21.72 GB), identical tokens, prefill +3% |
 | [Lane-parallel draft attention](findings/draft-attention-v2-20261012.md) | Default: identical tokens, 8K draft prefill 1.22 s -> 0.77 s |

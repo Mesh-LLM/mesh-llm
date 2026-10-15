@@ -15,8 +15,6 @@ pub(super) struct Position<'m, 'ctx> {
     pub(super) prepare: Function<'m, 'ctx>,
     pub(super) append: Function<'m, 'ctx>,
     pub(super) attention: Function<'m, 'ctx>,
-    pub(super) split_decode: Function<'m, 'ctx>,
-    /// `attention_split_bf16_position`: rows 1..=8, same ABI as `split_decode`.
     pub(super) split_rows: Function<'m, 'ctx>,
     pub(super) past: u64,
 }
@@ -27,7 +25,6 @@ impl<'m, 'ctx> Position<'m, 'ctx> {
             prepare: module.function("attention_qk_prepare_position")?,
             append: module.function("attention_kv_append_position")?,
             attention: module.function("causal_attention_bf16_position")?,
-            split_decode: module.function("attention_split_decode_bf16_position")?,
             split_rows: module.function("attention_split_bf16_position")?,
             past,
         })

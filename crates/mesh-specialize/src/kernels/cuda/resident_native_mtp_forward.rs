@@ -8,7 +8,9 @@ mod selection;
 #[path = "../../../reference/native_mtp_stem.rs"]
 pub(super) mod stem_reference;
 mod teacher_rows;
-pub(super) use device_tokens::{ChainStep, TokenChain};
+pub(super) use device_tokens::{
+    ChainCompletion, ChainRoutes, TokenChain, TokenMode, drain_chain_context,
+};
 pub(super) use execution::StemCase;
 #[cfg(test)]
 mod tests;
@@ -90,38 +92,9 @@ pub(super) struct Model<'w, 'ctx> {
     /// Proposal-row to target-id map on the device (device token chain only);
     /// `native_mtp_proposal_token` reads it behind its record range check.
     device_map: Option<Buffer<'ctx>>,
-    /// Slot the current `forward_chained` step writes; `None` outside one.
+    /// Slot the scoped seed, suffix start or recursive forward writes; `None` outside a route.
     chain: Cell<Option<device_tokens::ChainSlot>>,
-}
-
-/// Valid host token that `forward_chained` passes for row-count and range checks
-/// while the embedding reads the real id from the previous slot.
-const CHAINED_PLACEHOLDER: u32 = 0;
-
-/// Routes one forward to a chain slot and clears the routes however it returns.
-/// It is the only writer of both side channels: `Model::chain` (read by the
-/// proposal step) and the embedding's device id route (read by the stem).
-struct ChainRoutes<'m, 'w, 'ctx> {
-    model: &'m Model<'w, 'ctx>,
-}
-
-impl<'m, 'w, 'ctx> ChainRoutes<'m, 'w, 'ctx> {
-    fn set(
-        model: &'m Model<'w, 'ctx>,
-        slot: device_tokens::ChainSlot,
-        device_ids: Option<u64>,
-    ) -> Self {
-        model.chain.set(Some(slot));
-        model.embedding.set_device_ids(device_ids);
-        Self { model }
-    }
-}
-
-impl Drop for ChainRoutes<'_, '_, '_> {
-    fn drop(&mut self) {
-        self.model.chain.set(None);
-        self.model.embedding.set_device_ids(None);
-    }
+    token_mode: TokenMode,
 }
 
 /// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
@@ -171,6 +144,12 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         native: &'w ResidentNativeMtp<'ctx>,
         config: &DecoderConfig,
     ) -> Result<Self> {
+        let token_mode = device_tokens::mode::current()?;
+        crate::kernels::mtp_q8_prefill_schedule::current()?;
+        crate::kernels::kv_v_format::SessionVFormat::continuation(
+            crate::kernels::kv_v_format::SessionScope::NativeDraft,
+            crate::kernels::kv_dtype::KvDtype::Bf16,
+        )?;
         // The draft keeps its own BF16 KV cache in `ResidentState`; the target KV dtype
         // (BF16, or FP8 through the direct kernels) is enforced by the stream forward.
         checks::validate_model_config(config)?;
@@ -218,7 +197,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         let selector = device_selection()?
             .then(|| Selector::new(native.context(), PROPOSAL_ROWS).map(RefCell::new))
             .transpose()?;
-        let device_map = device_tokens::enabled()?
+        let device_map = token_mode
+            .uses_chain()
             .then(|| {
                 device_tokens::upload_map(native.context(), |row| {
                     views.proposal_tokens.target_id(row).map(|id| id.value())
@@ -243,6 +223,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             selector,
             device_map,
             chain: Cell::new(None),
+            token_mode,
         })
     }
 
@@ -295,64 +276,6 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             );
         }
         execution::forward_rows(self, ctx, module, tokens, normalized_target_hidden, session)
-    }
-
-    /// A per-round device token chain for `steps` M=1 draft steps, or `None` with
-    /// `MESH_SPECIALIZE_MTP_DEVICE_TOKENS` off.
-    pub(super) fn token_chain<'a>(
-        &self,
-        ctx: &'a Context,
-        steps: usize,
-    ) -> Result<Option<TokenChain<'a>>> {
-        if !device_tokens::enabled()? {
-            return Ok(None);
-        }
-        ensure!(
-            self.selector.is_some() && self.device_map.is_some(),
-            "MESH_SPECIALIZE_MTP_DEVICE_TOKENS=on requires device proposal selection"
-        );
-        TokenChain::new(ctx, steps).map(Some)
-    }
-
-    /// One M=1 draft step of a device token chain: the same forward as `forward`,
-    /// but step 0 embeds `first_token` (the round's cached proposal) and step `k`
-    /// embeds the id step `k - 1` left in its slot. The step's proposal stays in
-    /// slot `step` until `read_chain`; returns the hidden row and the new `past`.
-    pub(super) fn forward_chained<'a>(
-        &self,
-        ctx: &'a Context,
-        module: &Module<'_>,
-        normalized_target_hidden: &Buffer<'_>,
-        session: &mut resident_mtp::Session<'_>,
-        step: ChainStep<'_, '_>,
-    ) -> Result<(Buffer<'a>, usize)> {
-        let ChainStep {
-            chain,
-            step,
-            first_token,
-        } = step;
-        ensure!(
-            chain.belongs_to(ctx) && self.selector.is_some() && self.device_map.is_some(),
-            "device token chain belongs to another context or lacks device selection"
-        );
-        let slot = chain.slot(step)?;
-        let (token, device_ids) = match device_tokens::input_slot(step) {
-            None => (first_token, None),
-            Some(previous) => (CHAINED_PLACEHOLDER, Some(chain.slot(previous)?.id)),
-        };
-        let _routes = ChainRoutes::set(self, slot, device_ids);
-        let output = self.forward(ctx, module, &[token], normalized_target_hidden, session)?;
-        Ok((output.hidden, output.past))
-    }
-
-    /// The proposals of the first `steps` chain slots from one batched download,
-    /// checked against the host proposal map and the vocabulary.
-    pub(super) fn read_chain(&self, chain: &TokenChain<'_>, steps: usize) -> Result<Vec<u32>> {
-        let bytes = chain.read(steps)?;
-        let map = &self.native.views().proposal_tokens;
-        device_tokens::decode_proposals(&bytes, steps, |row| {
-            map.target_id(row).map(|id| id.value())
-        })
     }
 
     /// Prefill rows whose proposal is discarded: same draft state as `forward`

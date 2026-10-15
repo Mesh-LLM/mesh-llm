@@ -126,14 +126,14 @@ pub(in crate::kernels::cuda) fn recorded_stream<'m, 'w, 'ctx>(
     Ok(stream)
 }
 
-const TIMING_METHOD: &str = "host Instant intervals; every stream forward ends in a stream synchronize and every draft forward downloads proposal logits; the GDN fold is enqueued without a synchronize and completes before the next target forward or the final drain (inside the timed decode), so fold phase seconds are enqueue time; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward and each verify graph key captures on its first use (see stream_forward.decode_graph and verify_graph counters)";
+const TIMING_METHOD: &str = "host Instant intervals; target forwards complete their stream; default native host-seed-device-suffix reads each prefill/teacher seed on the host and reads exactly count-1 recursive slots once before verify, with no recursive launch or read at count=1; opt-in device-seed keeps the genuine prefill/teacher selection in slot 0 and validates count slots once, plus any unused terminal seed; both native chain modes include initial and final whole-context completion in the original timing intervals; host mode retains per-forward selection readbacks and target-stream final drain; GDN fold measures enqueue time on its independent stream, and opt-in device teacher work can complete in the next draft interval, so compare draft plus teacher and full decode/request time; reference runs first on a fork of the prefilled session, speculation on the original; no warmup, so a default decode graph (re)binds inside each timed decode on its first M=1 forward and each verify graph key captures on its first use (see stream_forward.decode_graph and verify_graph counters)";
 
 /// Per-round host work of the speculative loop after increment 4.
 const HOST_PER_ROUND: [&str; 4] = [
     "verify: one token/ingress HtoD, one eager enqueue or cuGraphLaunch, one stream synchronize, rows*16-byte selection DtoH; no target logits",
     "fold (partial accept): enqueue only, no synchronize",
-    "teacher: reads the persistent verify prefix export; no allocation, synchronous DtoD copy or context synchronize",
-    "draft: unchanged native MTP forwards (each downloads 131072 BF16 proposal logits)",
+    "teacher: reads persistent verify prefix export and uploads teacher input tokens; host-seed-device-suffix reads the seed on the host; opt-in device-seed writes next slot 0 without selection readback; no added hot-loop context completion",
+    "draft: host-seed-device-suffix embeds the actual host seed then preceding suffix IDs, downloads (count-1)*32 bytes once; device-seed embeds preceding IDs and downloads count*32 bytes once including seed; host mode and Legacy retain per-forward host behavior",
 ];
 
 struct Summary<'a> {
@@ -206,6 +206,7 @@ fn report(summary: &Summary<'_>) -> Value {
         "profile_env": profile_env(),
         "kv_dtype": kv_dtype::current().map_or("invalid", KvDtype::name),
         "draft": "native MTP (131072-row proposal head, signed remap to 248320 target IDs)",
+        "draft_token_mode": speculated.token_mode.name(),
         "depth": summary.depth,
         "prompt_tokens": summary.prompt.len(),
         "prompt_token_ids": summary.prompt,

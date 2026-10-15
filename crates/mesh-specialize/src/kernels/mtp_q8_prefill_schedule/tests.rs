@@ -1,0 +1,91 @@
+use super::{Choices, FC_WIDE, Fc, KV_PAIR, Kv};
+use std::ffi::OsStr;
+
+#[test]
+fn absent_switches_keep_window_schedules() {
+    let choices = Choices::parse(None, None).unwrap();
+    assert_eq!(
+        choices,
+        Choices {
+            fc: Fc::Window,
+            kv: Kv::Window
+        }
+    );
+    for tokens in [1, 2, 4, 5, 6, 127, 128, 129, 2047, 2048] {
+        let fc = choices.fc_launch(tokens).unwrap();
+        assert_eq!(
+            fc.entry,
+            if tokens == 1 {
+                "native_mtp_q8_sliced_k_fc_c4"
+            } else {
+                "native_mtp_q8_sliced_k_fc_c8"
+            }
+        );
+        assert_eq!(
+            fc.grid,
+            [320, u32::try_from(tokens.div_ceil(5)).unwrap(), 1]
+        );
+        assert_eq!(choices.kv_launch(tokens).unwrap(), None);
+    }
+}
+
+#[test]
+fn opt_in_entries_preserve_final_one_to_five_rows() {
+    let baseline = Choices::parse(None, None).unwrap();
+    let enabled =
+        Choices::parse(Some(OsStr::new("r64t128")), Some(OsStr::new("c128-pair"))).unwrap();
+    for tokens in 1..=5 {
+        assert_eq!(
+            enabled.fc_launch(tokens).unwrap(),
+            baseline.fc_launch(tokens).unwrap()
+        );
+        assert_eq!(enabled.kv_launch(tokens).unwrap(), None);
+    }
+}
+
+#[test]
+fn independent_options_change_only_their_projection() {
+    let fc = Choices::parse(Some(OsStr::new("r64t128")), None).unwrap();
+    let kv = Choices::parse(None, Some(OsStr::new("c128-pair"))).unwrap();
+    for tokens in [6, 127, 128, 129, 255, 256, 257, 2047, 2048] {
+        assert_eq!(fc.fc_launch(tokens).unwrap().entry, FC_WIDE);
+        assert_eq!(
+            fc.fc_launch(tokens).unwrap().grid,
+            [80, u32::try_from(tokens.div_ceil(128)).unwrap(), 1]
+        );
+        assert_eq!(fc.kv_launch(tokens).unwrap(), None);
+        assert_ne!(kv.fc_launch(tokens).unwrap().entry, FC_WIDE);
+        let pair = kv.kv_launch(tokens).unwrap().unwrap();
+        assert_eq!(pair.entry, KV_PAIR);
+        assert_eq!(
+            pair.grid,
+            [64, u32::try_from(tokens.div_ceil(128)).unwrap(), 1]
+        );
+    }
+}
+
+#[test]
+fn malformed_values_fail_even_without_wide_rows() {
+    for word in ["", "on", "off", "WINDOW", " r64t128", "c128-pair "] {
+        assert!(Choices::parse(Some(OsStr::new(word)), None).is_err());
+        assert!(Choices::parse(None, Some(OsStr::new(word))).is_err());
+    }
+}
+
+#[test]
+fn empty_and_oversized_row_counts_fail() {
+    let choices = Choices::parse(None, None).unwrap();
+    for tokens in [0, 2049, usize::MAX] {
+        assert!(choices.fc_launch(tokens).is_err());
+        assert!(choices.kv_launch(tokens).is_err());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_unicode_options_fail_at_the_boundary() {
+    use std::os::unix::ffi::OsStrExt;
+    let word = OsStr::from_bytes(&[0xff]);
+    assert!(Choices::parse(Some(word), None).is_err());
+    assert!(Choices::parse(None, Some(word)).is_err());
+}

@@ -2,13 +2,14 @@
 
 use super::super::driver::{Function, Module};
 use super::{
-    fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked, gdn_chunked_ninfer,
-    gdn_fusion_schedule, gdn_gating_ninfer, head_schedule, nvfp4_quantize_schedule,
-    verify_schedule::Verify,
+    decode_functions::DecodeFunctions, fp8_prefill_schedule, fp8_residual_schedule, gdn_chunked,
+    gdn_chunked_ninfer, gdn_fusion_schedule, gdn_gating_ninfer, head_schedule,
+    nvfp4_quantize_schedule, verify_schedule::Verify,
 };
 use crate::kernels::{
     decode_codegen,
-    fp8_decode_schedule::{self, Decisions, Schedule, Selection},
+    decode_load_schedule::Symbols,
+    fp8_decode_schedule::{Decisions, Schedule, Selection},
     fp8_profile::Profile,
     fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype,
     nvfp4_swiglu_schedule,
@@ -18,6 +19,7 @@ use std::cell::Cell;
 
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
+    decode_symbols: Symbols,
     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
     pub(super) embedding_norm: Function<'m, 'ctx>,
     embedding_norm_wide: Option<Function<'m, 'ctx>>,
@@ -340,7 +342,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": self.gdn_fusion_schedule.name(),
             "env": gdn_fusion_schedule::ENV,
-            "kernels": [gdn_fusion_schedule::NORM_GATING_KERNEL, gdn_fusion_schedule::CONV_KERNEL],
+            "kernels": [gdn_fusion_schedule::NORM_GATING_KERNEL, self.decode_symbols.gdn_conv],
+            "baseline_conv_kernel": gdn_fusion_schedule::CONV_KERNEL,
             "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_norm_gating": self.gdn_norm_gating_selected.get(),
@@ -354,7 +357,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": self.fp8_residual_schedule.name(),
             "env": fp8_residual_schedule::ENV,
-            "kernel": fp8_residual_schedule::KERNEL,
+            "kernel": self.decode_symbols.dynamic_add,
+            "baseline_kernel": fp8_residual_schedule::KERNEL,
+            "static_kernels": [super::fp8_a16::STATIC_ADD_KERNELS[0].1, self.decode_symbols.add_k17408],
             "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_fused": self.fp8_linear_add_selected.get(),
@@ -389,7 +394,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": self.nvfp4_swiglu_schedule.name(),
             "env": nvfp4_swiglu_schedule::ENV,
-            "kernel": super::nvfp4_swiglu_a16::KERNEL,
+            "kernel": self.decode_symbols.nvfp4_swiglu,
+            "baseline_kernel": super::nvfp4_swiglu_a16::KERNEL,
             "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
             "selected_a16": self.nvfp4_swiglu_a16_selected.get(),
@@ -401,6 +407,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let mut report = self.fp8_decode_decisions.report(self.fp8_decode_schedule);
         report["vector16_handle_resolved"] = self.fp8_linear_exact_vector16.is_some().into();
         report["a16_handle_resolved"] = self.fp8_a16_decode.is_some().into();
+        report["pair_kernel"] = self.decode_symbols.fp8_pair.into();
+        report["baseline_pair_kernel"] = super::fp8_a16::PAIR_KERNEL.into();
+        report["pair_handle_resolved"] = self.fp8_a16_decode_pair.is_some().into();
         report
     }
 
@@ -438,60 +447,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
                 .function(name)
                 .with_context(|| format!("resolve stream forward kernel {name}"))
         };
-        let fp8_decode_schedule = fp8_decode_schedule::current()?;
+        let decode = DecodeFunctions::resolve(get)?;
+        let fp8_decode_schedule = decode.fp8_decode_schedule;
         let fp8_quantize_schedule = fp8_quantize_schedule::current()?;
-        let nvfp4_swiglu_schedule = nvfp4_swiglu_schedule::current()?;
-        let nvfp4_swiglu_a16 = (nvfp4_swiglu_schedule == nvfp4_swiglu_schedule::Schedule::A16)
-            .then(|| {
-                get(decode_codegen::selected_symbol(
-                    super::nvfp4_swiglu_a16::KERNEL,
-                )?)
-            })
-            .transpose()?;
-        let fp8_linear_exact_vector16 = (fp8_decode_schedule == Schedule::Vector16)
-            .then(|| get(fp8_decode_schedule::VECTOR16_KERNEL))
-            .transpose()?;
-        let fp8_a16_decode = (fp8_decode_schedule == Schedule::A16)
-            .then(|| get(fp8_decode_schedule::A16_KERNEL))
-            .transpose()?;
-        let fp8_a16_decode_pair = (fp8_decode_schedule == Schedule::A16
-            && super::fp8_a16::pair_enabled()?)
-        .then(|| get(super::fp8_a16::PAIR_KERNEL))
-        .transpose()?;
-        let fp8_residual_schedule = fp8_residual_schedule::current()?;
-        let fp8_linear_add = fp8_residual_schedule
-            .is_fused()
-            .then(|| {
-                get(decode_codegen::selected_symbol(
-                    fp8_residual_schedule::KERNEL,
-                )?)
-            })
-            .transpose()?;
-        let fp8_add_decode = super::fp8_a16::add_decode()?;
-        let fp8_linear_add_static = (fp8_residual_schedule.is_fused()
-            && fp8_add_decode == super::fp8_a16::AddDecode::Static)
-            .then(|| {
-                super::fp8_a16::STATIC_ADD_KERNELS
-                    .iter()
-                    .map(|&(_, name)| get(name))
-                    .collect::<Result<Vec<_>>>()
-            })
-            .transpose()?;
         let (head_schedule, head_mma, head_rows) = head_schedule::resolve(get)?;
         let fused_norm_fp8 = super::fused_norm_fp8::resolve(get)?;
-        let gdn_fusion_schedule = gdn_fusion_schedule::current()?;
-        let gdn_norm_gating = gdn_fusion_schedule
-            .is_ninfer()
-            .then(|| get(gdn_fusion_schedule::NORM_GATING_KERNEL))
-            .transpose()?;
-        let gdn_conv = gdn_fusion_schedule
-            .is_ninfer()
-            .then(|| {
-                get(decode_codegen::selected_symbol(
-                    gdn_fusion_schedule::CONV_KERNEL,
-                )?)
-            })
-            .transpose()?;
         let verify = Verify::new(module)?;
         ensure!(
             !(verify.schedule().is_ninfer() && fp8_quantize_schedule.reuses_inputs()),
@@ -585,24 +545,25 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| gdn_chunked_ninfer::Kernels::resolve(module))
             .transpose()?;
         Ok(Self {
+            decode_symbols: decode.symbols,
             causal_attention_unrolled,
             causal_attention_warp,
-            fp8_linear_exact_vector16,
-            fp8_a16_decode,
-            fp8_a16_decode_pair,
-            fp8_linear_add,
-            fp8_residual_schedule,
+            fp8_linear_exact_vector16: decode.vector16,
+            fp8_a16_decode: decode.a16,
+            fp8_a16_decode_pair: decode.handles.fp8_pair,
+            fp8_linear_add: decode.handles.linear_add,
+            fp8_residual_schedule: decode.fp8_residual_schedule,
             fp8_linear_add_selected: Cell::new(0),
-            fp8_linear_add_static,
-            fp8_add_decode,
+            fp8_linear_add_static: decode.handles.static_add,
+            fp8_add_decode: decode.fp8_add_decode,
             fp8_linear_add_static_selected: Cell::new(0),
             head_mma,
             head_rows,
             head_schedule,
             head_mma_selected: Cell::new(0),
-            gdn_norm_gating,
-            gdn_conv,
-            gdn_fusion_schedule,
+            gdn_norm_gating: decode.gdn_norm_gating,
+            gdn_conv: decode.handles.gdn_conv,
+            gdn_fusion_schedule: decode.gdn_fusion_schedule,
             gdn_norm_gating_selected: Cell::new(0),
             gdn_conv_selected: Cell::new(0),
             fp8_decode_schedule,
@@ -624,8 +585,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_prefill_exact: get("fp8_prefill_exact")?,
             nvfp4_quantize: nvfp4_quantize_schedule::Kernels::resolve(module)?,
             nvfp4_decode_exact: get(crate::kernels::nvfp4_decode_schedule::current()?.kernel())?,
-            nvfp4_swiglu_a16,
-            nvfp4_swiglu_schedule,
+            nvfp4_swiglu_a16: decode.handles.nvfp4_swiglu,
+            nvfp4_swiglu_schedule: decode.nvfp4_swiglu_schedule,
             nvfp4_swiglu_a16_selected: Cell::new(0),
             nvfp4_linear: get("nvfp4_linear")?,
             nvfp4_prefill,

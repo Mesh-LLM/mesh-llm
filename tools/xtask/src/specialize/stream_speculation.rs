@@ -50,10 +50,10 @@ impl<'a> Request<'a> {
             .map(str::parse::<u32>)
             .collect::<Result<Vec<_>, _>>()?;
         if !(1..=MAX_PROMPT_TOKENS).contains(&tokens.len()) {
-            return Err(
-                format!("stream speculation requires 1..={MAX_PROMPT_TOKENS} prompt tokens")
-                    .into(),
-            );
+            return Err(format!(
+                "stream speculation requires 1..={MAX_PROMPT_TOKENS} prompt tokens"
+            )
+            .into());
         }
         let depth = VerifyDepth::try_from(depth.parse::<usize>()?)?;
         let output_tokens = OutputTokens::try_from(output_tokens.parse::<usize>()?)?;

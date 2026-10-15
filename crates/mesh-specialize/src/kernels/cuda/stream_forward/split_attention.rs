@@ -5,7 +5,9 @@
 //! (default) gives each split one 16-key tile, up to 85 splits, so a 5-row
 //! verify step over a short context fills more of the GPU. The split partition
 //! changes the online-softmax merge order; `fine` passed the 2026-10-09 verify
-//! quality gate. M=1 decode keeps the 64-key splits.
+//! quality gate. M=1 decode defaults to 64-key splits; its v2 option is separate.
+mod decode;
+
 use super::{
     graph_position::split_dimensions,
     layers::Step,
@@ -26,7 +28,7 @@ use serde_json::{Value, json};
 /// module borrow, and the workspace retains the same CUDA context borrow.
 /// StreamForward drains every successful/failed forward before any owner drops.
 pub(super) struct SplitAttention<'m, 'ctx> {
-    decode: Function<'m, 'ctx>,
+    decode: decode::Decode<'m, 'ctx>,
     verify: Function<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
     workspace: Buffer<'ctx>,
@@ -150,13 +152,14 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 ])
             })
             .transpose()?;
-        let mut bytes = persistent_workspace_bytes(max_rows, capacity)?;
+        let decode = decode::Decode::new(module, capacity)?;
+        let mut bytes =
+            persistent_workspace_bytes(max_rows, capacity)?.max(decode.workspace_bytes());
         if fine.is_some() {
             let floats = max_rows.min(8) * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
             bytes = bytes.max(floats * size_of::<f32>());
         }
         let split_slots = split_count(capacity)?;
-        let decode = module.function("attention_split_decode_bf16")?;
         let verify = module.function("attention_split_bf16")?;
         let reduce = module.function("attention_split_reduce_bf16")?;
         let workspace = Buffer::new(context, bytes)?;
@@ -184,6 +187,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         step: &Step,
     ) -> Result<()> {
         let plan = self.plan(step)?;
+        if step.rows == 1 {
+            self.decode.validate_inputs(&pointers[..3])?;
+        }
         let fine = self.fine.as_ref().filter(|_| step.rows > 1);
         // v2 shares the fine grid/workspace/reduce contract and the 192-thread block.
         let fine = fine.map(|fine| self.v2.as_ref().unwrap_or(fine));
@@ -203,9 +209,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         let partial = match (position, fine) {
             (Some(_), Some(fine)) => &fine[1],
             (None, Some(fine)) => &fine[0],
-            (Some(position), None) if step.rows == 1 => &position.split_decode,
+            (Some(_), None) if step.rows == 1 => self.decode.partial(e),
             (Some(position), None) => &position.split_rows,
-            (None, None) if step.rows == 1 => &self.decode,
+            (None, None) if step.rows == 1 => self.decode.partial(e),
             (None, None) => &self.verify,
         };
         e.launch(
@@ -231,7 +237,11 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             step.capacity == self.capacity,
             "split attention session capacity differs from configured workspace"
         );
-        let mut plan = Plan::new(step.rows, step.past, step.capacity, self.capacity)?;
+        let mut plan = if step.rows == 1 {
+            self.decode.plan(step)?
+        } else {
+            Plan::new(step.rows, step.past, step.capacity, self.capacity)?
+        };
         if self.fine.is_some() && step.rows > 1 {
             plan.split_slots = fine_slots(self.capacity);
             plan.partial_grid[1] = to_u32(plan.split_slots)?;
@@ -252,9 +262,10 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({"workspace_bytes":self.workspace.len(),"max_rows":self.max_rows,
             "capacity":self.capacity,"split_slots":self.split_slots,
-            "kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],
+            "decode": self.decode.report(),
+            "baseline_kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],
             "prefill_kernel":"causal_attention_bf16","prefill_min_rows":9,
-            "position_abi":"by-value u32 eagerly; device u32 (attention_split_decode_bf16_position) under M=1 graph decode, (attention_split_bf16_position) under verify graph replay",
+            "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
             "verify_attention_kernel":if self.v2.is_some() {"v2"} else {"v1"},

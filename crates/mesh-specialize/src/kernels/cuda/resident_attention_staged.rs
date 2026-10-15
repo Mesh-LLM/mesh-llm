@@ -5,6 +5,7 @@ use super::{
     resident_attention_core::Shape,
 };
 use crate::kernels::attention_staged_plan::{CoefficientSchedule, Plan};
+use crate::kernels::kv_v_format::{CacheAccess, Reader, SessionVFormat};
 use anyhow::{Result, ensure};
 
 pub(super) struct Prepared<'m, 'module_ctx, 'workspace> {
@@ -18,6 +19,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         module: &'m Module<'module_ctx>,
         shape: &Shape,
         schedule: CoefficientSchedule,
+        v_format: &SessionVFormat,
     ) -> Result<Self> {
         ensure!(
             module.belongs_to(context),
@@ -34,6 +36,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
             ],
             schedule,
         )?;
+        v_format.entry(CacheAccess::Read(Reader::StagedValuesFp64))?;
         let kernels = ScheduleKernels::new(module, schedule)?;
         let workspace = Buffer::new(context, plan.workspace_bytes)?;
         Ok(Self {

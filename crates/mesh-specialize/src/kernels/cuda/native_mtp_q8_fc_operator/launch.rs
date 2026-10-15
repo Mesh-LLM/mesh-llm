@@ -218,10 +218,10 @@ pub(super) fn run_bound(request: BoundRequest<'_, '_, '_>) -> Result<BoundOutput
     })
 }
 
-/// Device-input schedule: `(entry, grid-y windows)`. One row takes the C4 entry;
-/// `2..=2048` rows take the C8 entry in `ceil(tokens / 5)` five-token windows, and
-/// the kernel masks the columns of a short window (2..=4 rows run as one partial
-/// window).
+/// Historical baseline device-input schedule: `(entry, grid-y windows)`. One row
+/// takes the C4 entry; `2..=2048` rows take the C8 entry in `ceil(tokens / 5)`
+/// five-token windows, with a partial final window when needed.
+#[cfg(test)]
 fn device_schedule(tokens: usize) -> Result<(&'static str, u32)> {
     ensure!(
         (1..=2048).contains(&tokens),
@@ -238,7 +238,7 @@ fn device_schedule(tokens: usize) -> Result<(&'static str, u32)> {
 pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     request: DeviceInputRequest<'request, 'ctx, 'owner>,
 ) -> Result<Buffer<'ctx>> {
-    let (entry, windows) = device_schedule(request.tokens)?;
+    let selected = crate::kernels::mtp_q8_prefill_schedule::current()?.fc_launch(request.tokens)?;
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "resident FC owners belong to a different CUDA context"
@@ -259,7 +259,7 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
             .all(|pointer| pointer % 16 == 0),
         "resident FC operand is not 16-byte aligned"
     );
-    let function = request.module.function(entry)?;
+    let function = request.module.function(selected.entry)?;
     ensure!(
         function.max_threads_per_block()? >= 256,
         "Q8 FC block exceeds function limit"
@@ -273,9 +273,10 @@ pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: The verified complete FC planes, exact device input/output extents,
     // and scalar token count match the C4/C8 ABI and remain live through drain.
-    // C8 bounds its input loads and output stores by `tokens`, so a 2..=4-row
-    // window touches only the live rows.
-    let launch = unsafe { function.launch([320, windows, 1], [256, 1, 1], 0, &mut arguments) };
+    // The selected baseline C4/C8 or opt-in R64T128 entry receives complete
+    // token extents; the baseline masks a partial C8 window, while R64T128 is
+    // selected only for 6..=2048 rows. Qualification remains pending.
+    let launch = unsafe { function.launch(selected.grid, [256, 1, 1], 0, &mut arguments) };
     let drain = if launch.is_ok() {
         request.context.synchronize_unless_pooled()
     } else {

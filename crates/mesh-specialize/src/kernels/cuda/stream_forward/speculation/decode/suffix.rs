@@ -1,0 +1,104 @@
+use super::{Engines, HostCache};
+use crate::kernels::cuda::{
+    driver::Buffer,
+    resident_mtp,
+    resident_native_mtp_forward::{ChainCompletion, TokenChain, drain_chain_context},
+};
+use anyhow::{Result, ensure};
+
+trait SuffixDraft {
+    fn start(&mut self, seed: u32) -> Result<()>;
+    fn recurse(&mut self) -> Result<()>;
+    fn read(&mut self, count: usize) -> Result<Vec<u32>>;
+}
+
+fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<u32>> {
+    ensure!(
+        (1..=4).contains(&count),
+        "host-seeded proposal count must be 1..=4"
+    );
+    let mut proposals = Vec::with_capacity(count);
+    proposals.push(seed);
+    if count == 1 {
+        return Ok(proposals);
+    }
+    draft.start(seed)?;
+    for _ in 2..count {
+        draft.recurse()?;
+    }
+    let suffix = draft.read(count - 1)?;
+    ensure!(
+        suffix.len() == count - 1,
+        "device suffix length differs from proposal count"
+    );
+    proposals.extend(suffix);
+    Ok(proposals)
+}
+
+struct NativeSuffix<'run, 'a, 'm, 'w, 'dw, 'ctx> {
+    engines: &'run Engines<'a, 'm, 'w, 'dw, 'ctx>,
+    session: &'run mut resident_mtp::Session<'ctx>,
+    chain: &'run mut TokenChain<'ctx>,
+    cached: &'run Buffer<'ctx>,
+    scratch: Vec<Buffer<'ctx>>,
+}
+
+impl SuffixDraft for NativeSuffix<'_, '_, '_, '_, '_, '_> {
+    fn start(&mut self, seed: u32) -> Result<()> {
+        let (hidden, _) = self.engines.draft.forward_suffix_start(
+            self.engines.context,
+            self.engines.module,
+            seed,
+            self.cached,
+            self.session,
+            self.chain,
+        )?;
+        self.scratch.push(hidden);
+        Ok(())
+    }
+
+    fn recurse(&mut self) -> Result<()> {
+        let hidden = self.scratch.last().unwrap_or(self.cached);
+        let (hidden, _) = self.engines.draft.forward_chained(
+            self.engines.context,
+            self.engines.module,
+            hidden,
+            self.session,
+            self.chain,
+        )?;
+        self.scratch.push(hidden);
+        Ok(())
+    }
+
+    fn read(&mut self, count: usize) -> Result<Vec<u32>> {
+        self.engines.draft.read_chain(self.chain, count)
+    }
+}
+
+impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+    pub(super) fn propose_suffix(
+        &self,
+        session: &mut resident_mtp::Session<'ctx>,
+        chain: &mut TokenChain<'ctx>,
+        cache: &HostCache<'ctx>,
+        count: usize,
+    ) -> Result<Vec<u32>> {
+        chain.validate_suffix_round(count)?;
+        let base = session.cursor.past();
+        let mut draft = NativeSuffix {
+            engines: self,
+            session,
+            chain,
+            cached: &cache.last_hidden,
+            scratch: Vec::with_capacity(count - 1),
+        };
+        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+        let proposals = propose(cache.token, count, &mut draft)?;
+        draft.session.cursor.rewind(base)?;
+        completion.complete();
+        Ok(proposals)
+    }
+}
+
+#[cfg(test)]
+mod tests;

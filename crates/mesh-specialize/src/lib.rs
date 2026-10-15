@@ -81,6 +81,14 @@ pub mod mtp_reference;
 
 #[path = "../reference/fp8_a16_decode.rs"]
 pub mod fp8_a16_decode_reference;
+#[path = "../reference/fp8_add_k17408_loads_first.rs"]
+pub mod fp8_add_k17408_loads_first_reference;
+#[path = "../reference/fp8_pair_loads_first.rs"]
+pub mod fp8_pair_loads_first_reference;
+#[path = "../reference/gdn_conv_loads_first.rs"]
+pub mod gdn_conv_loads_first_reference;
+#[path = "../reference/nvfp4_swiglu_loads_first.rs"]
+pub mod nvfp4_swiglu_loads_first_reference;
 #[path = "../reference/stream_verify_small_t.rs"]
 pub mod stream_verify_small_t_reference;
 
@@ -118,8 +126,12 @@ pub mod bf16_ab_decode_reference;
 
 #[path = "../reference/attention_prompt.rs"]
 pub mod attention_prompt_reference;
+#[path = "../reference/attention_split_fp8_v2.rs"]
+pub mod attention_split_fp8_v2_reference;
 #[path = "../reference/attention_v2.rs"]
 pub mod attention_v2_reference;
+#[path = "../reference/attention_v_fp16.rs"]
+pub mod attention_v_fp16_reference;
 #[path = "../reference/attention_warp_fp64.rs"]
 pub mod attention_warp_reference;
 #[path = "../reference/exponential_unrolled.rs"]
@@ -133,8 +145,24 @@ pub mod gdn_gates_f32_params_reference;
 #[path = "../reference/native_mtp_q8_gemv.rs"]
 pub mod native_mtp_q8_gemv_reference;
 
+#[path = "../reference/native_mtp_q8_fc_r64t128.rs"]
+pub mod native_mtp_q8_fc_r64t128_reference;
+#[path = "../reference/native_mtp_q8_kv_c128_pair.rs"]
+pub mod native_mtp_q8_kv_c128_pair_reference;
 #[path = "../reference/native_mtp_q8_sliced_k_fc.rs"]
 pub mod native_mtp_q8_sliced_k_fc_reference;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/candidate_fp8_add_host_tests.rs"]
+mod candidate_fp8_add_host_tests;
 #[path = "../reference/native_mtp_q4_gemv.rs"]
 pub mod native_mtp_q4_gemv_reference;
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/prefill_plan_tests.rs"]
+mod prefill_plan_tests;
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/cuda/native_mtp_q8_projection/launch/kv_pair/completion.rs"]
+mod q8_pair_completion_tests;
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/cuda/resident_norm/queued_rows/completion.rs"]
+mod queued_norm_rows_completion;

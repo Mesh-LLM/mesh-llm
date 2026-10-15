@@ -11,7 +11,11 @@ use super::{
 };
 use crate::{
     engine::{layout::Layout, sampling, session::Cursor},
-    kernels::DecoderConfig,
+    kernels::{
+        DecoderConfig,
+        kv_dtype::KvDtype,
+        kv_v_format::{SessionScope, SessionVFormat},
+    },
 };
 use anyhow::{Context as _, Result, ensure};
 
@@ -51,8 +55,9 @@ impl<'ctx> Session<'ctx> {
         validate_model_config(config)?;
         let layout = mtp_state_layout(config)?;
         let cursor = Cursor::new(config.capacity)?;
+        let format = SessionVFormat::continuation(SessionScope::Bf16Draft, KvDtype::Bf16)?;
         Ok(Self {
-            state: ResidentState::new(ctx, &layout)?,
+            state: ResidentState::new_with_format(ctx, &layout, format)?,
             cursor,
         })
     }
@@ -69,6 +74,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         // Draft attention state is always BF16 in its own `ResidentState`, independent of
         // the target KV dtype.
         validate_model_config(config)?;
+        SessionVFormat::continuation(SessionScope::Bf16Draft, KvDtype::Bf16)?;
         let state_layout = mtp_state_layout(config)?;
         let hidden = config.hidden;
         let vocabulary = config.vocabulary;

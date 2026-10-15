@@ -2,6 +2,10 @@
 
 use super::driver::{Buffer, Context};
 use crate::engine::layout::Layout;
+use crate::kernels::{
+    kv_dtype,
+    kv_v_format::{CacheAccess, SessionScope, SessionVFormat},
+};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 
@@ -10,10 +14,21 @@ const TRANSFER_CHUNK_BYTES: usize = 1024 * 1024;
 pub(super) struct ResidentState<'ctx> {
     arena: Buffer<'ctx>,
     layout: Layout,
+    v_format: SessionVFormat,
 }
 
 impl<'ctx> ResidentState<'ctx> {
     pub(super) fn new(ctx: &'ctx Context, layout: &Layout) -> Result<Self> {
+        let format =
+            SessionVFormat::continuation(SessionScope::ResidentForward, kv_dtype::current()?)?;
+        Self::new_with_format(ctx, layout, format)
+    }
+
+    pub(super) fn new_with_format(
+        ctx: &'ctx Context,
+        layout: &Layout,
+        v_format: SessionVFormat,
+    ) -> Result<Self> {
         let canonical = canonical_layout(layout)?;
         let bytes = usize::try_from(canonical.bytes)
             .context("resident-state layout size does not fit usize")?;
@@ -22,7 +37,16 @@ impl<'ctx> ResidentState<'ctx> {
         Ok(Self {
             arena,
             layout: canonical,
+            v_format,
         })
+    }
+
+    pub(super) fn v_format(&self) -> &SessionVFormat {
+        &self.v_format
+    }
+
+    pub(super) fn cache_entry(&self, access: CacheAccess) -> Result<&'static str> {
+        Ok(self.v_format.entry(access)?)
     }
 
     pub(super) fn layout(&self) -> &Layout {
@@ -47,7 +71,11 @@ impl<'ctx> ResidentState<'ctx> {
         );
         let arena = Buffer::new(context, bytes)?;
         arena.copy_from_at(0, &self.arena, 0, bytes)?;
-        Ok(ResidentState { arena, layout })
+        Ok(ResidentState {
+            arena,
+            layout,
+            v_format: self.v_format.clone(),
+        })
     }
 
     /// Base device address and extent; graph replay keys captured state addresses on these.
@@ -85,6 +113,7 @@ impl<'ctx> ResidentState<'ctx> {
         bytes: usize,
     ) -> Result<()> {
         ensure!(self.layout == source.layout, "state copy layouts differ");
+        self.v_format.ensure_same_storage(&source.v_format)?;
         let start = self.region_range(name, offset, bytes)?;
         self.arena.copy_from_at(start, &source.arena, start, bytes)
     }

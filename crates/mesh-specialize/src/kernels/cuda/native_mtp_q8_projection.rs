@@ -79,6 +79,14 @@ pub(in crate::kernels::cuda) struct SliceProjectionRequest<'a, 'ctx> {
     pub(in crate::kernels::cuda) tokens: usize,
 }
 
+pub(in crate::kernels::cuda) struct SlicePairProjectionRequest<'a, 'ctx> {
+    pub(in crate::kernels::cuda) context: &'a Context,
+    pub(in crate::kernels::cuda) module: &'a Module<'ctx>,
+    pub(in crate::kernels::cuda) resident: &'a ResidentNativeMtp<'ctx>,
+    pub(in crate::kernels::cuda) input: &'a Buffer<'ctx>,
+    pub(in crate::kernels::cuda) tokens: usize,
+}
+
 pub(in crate::kernels) struct RealParentQualificationRequest<'a> {
     pub(in crate::kernels) artifact: &'a std::path::Path,
     pub(in crate::kernels) ptx: &'a str,
@@ -218,6 +226,12 @@ pub(in crate::kernels::cuda) fn project_resident_q8_slice_device<'a, 'ctx>(
     request: SliceProjectionRequest<'a, 'ctx>,
 ) -> anyhow::Result<Buffer<'a>> {
     launch::project_slice_device(request)
+}
+
+pub(in crate::kernels::cuda) fn project_resident_q8_slice_pair<'a, 'ctx>(
+    request: SlicePairProjectionRequest<'a, 'ctx>,
+) -> anyhow::Result<[Buffer<'a>; 2]> {
+    launch::kv_pair::project(request)
 }
 
 pub(in crate::kernels) fn qualify_real_parent(

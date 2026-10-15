@@ -339,25 +339,7 @@ pub(super) fn attention(
     };
     let norm = [s.hidden, s.row_ids, w.norm];
     let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
-    // Without input reuse the fused codes live in Q's own slots, so K and V quantize theirs.
-    let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
-    let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
-    // The fused grid reads one code buffer for all three outputs; only the reuse
-    // schedule keeps those codes live past Q, so baseline must not fuse.
-    let tripled =
-        shared_fp8.is_some() && e.fp8_prefill_triple(triple, a.norm.out, rows, shared_fp8)?;
-    if !tripled {
-        e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
-    }
-    let pair = [(&w.k, &a.k), (&w.v, &a.v)];
-    if !tripled
-        && !e.verify_fp8_pair(pair, a.norm.out, rows)?
-        && !e.fp8_prefill_pair(pair, a.norm.out, rows, shared_fp8)?
-        && !e.fp8_a16_pair(pair, a.norm.out, rows)?
-    {
-        e.projection_with_input(&w.k, a.norm.out, &a.k, rows, shared_fp8)?;
-        e.projection_with_input(&w.v, a.norm.out, &a.v, rows, shared_fp8)?;
-    }
+    super::attention_projections::enqueue(e, w, a, rows, first)?;
     for (input, weight, outputs, heads, with_gate) in [
         (a.q.values, w.q_norm, a.q_prepared, qh, 1),
         (a.k.values, w.k_norm, a.k_prepared, kvh, 0),

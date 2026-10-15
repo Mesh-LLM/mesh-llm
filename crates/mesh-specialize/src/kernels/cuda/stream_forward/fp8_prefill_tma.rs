@@ -54,7 +54,9 @@ const S2_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_s2";
 const S2_SHARED: u32 = 49_216;
 const PAIR_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_PAIR";
 const PAIR_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_pair";
-const TRIPLE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE";
+use super::fp8_prefill_triple::ENV as TRIPLE_ENV;
+#[cfg(test)]
+use super::fp8_prefill_triple::parse as parse_triple;
 const TRIPLE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_triple";
 const LARGE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE";
 const LARGE_ROWS_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS";
@@ -131,16 +133,6 @@ const fn tiles(rows: usize, channels: usize, tokens: usize, tile_rows: usize) ->
 /// buffer can need within a process.
 fn map_key(address: u64, rows: usize, width: usize, box_rows: u32) -> [u64; 4] {
     [address, rows as u64, width as u64, u64::from(box_rows)]
-}
-
-/// `on` launches attention Q|gate, K and V as one grid; `off` (default) keeps
-/// Q separate and pairs K with V.
-fn parse_triple(value: Option<&str>) -> Result<bool> {
-    match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
-        Some(other) => bail!("{TRIPLE_ENV} must be on or off, got {other:?}"),
-    }
 }
 
 /// `on` (default since 2026-10-12, token-identical, +1-3% prefill) pairs
@@ -381,8 +373,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         } else {
             None
         };
-        let triple_env = std::env::var(TRIPLE_ENV).ok();
-        let triple_on = parse_triple(triple_env.as_deref())?;
+        let triple_on = super::fp8_prefill_triple::current()?;
         if triple_on && !pair_supported {
             bail!("{TRIPLE_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
         }

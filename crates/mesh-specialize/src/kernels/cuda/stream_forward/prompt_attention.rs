@@ -6,11 +6,13 @@ use super::{
     program::Shapes,
     prompt_attention_schedule::{self as schedule, Schedule},
 };
-use crate::kernels::cuda::driver::{Function, Module};
+use crate::kernels::{
+    cuda::driver::{Function, Module},
+    kv_v_format::{CacheAccess, Reader, SessionVFormat},
+};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
-pub(super) const KERNEL: &str = "attention_prompt_bf16";
 /// Q, K and V tiles: three swizzled [64, 256] two-byte tiles.
 pub(super) const SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
 pub(super) const BLOCK: [u32; 3] = [128, 1, 1];
@@ -56,7 +58,6 @@ fn parse_raw(value: Option<&str>) -> Result<bool> {
 /// `attention_prompt_bf16_pipelined` (same ABI, grid, block and shared bytes; token-identical,
 /// +1.1% pg19-8k prefill in w30); `off` keeps `attention_prompt_bf16`.
 pub(super) const PIPELINE_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE";
-pub(super) const PIPELINED_KERNEL: &str = "attention_prompt_bf16_pipelined";
 
 fn parse_pipeline(value: Option<&str>) -> Result<bool> {
     match value {
@@ -71,11 +72,16 @@ pub(super) struct PromptAttention<'m, 'ctx> {
     scale: f32,
     raw: bool,
     pipeline: bool,
+    kernel: &'static str,
 }
 
 impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     /// Resolve the handle and raise its dynamic shared limit once, when selected.
-    pub(super) fn new(module: &'m Module<'ctx>, shapes: &Shapes) -> Result<Option<Self>> {
+    pub(super) fn new(
+        module: &'m Module<'ctx>,
+        shapes: &Shapes,
+        v_format: &SessionVFormat,
+    ) -> Result<Option<Self>> {
         if schedule::current()? != Schedule::Ninfer {
             return Ok(None);
         }
@@ -86,12 +92,19 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         );
         let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
         let pipeline = parse_pipeline(std::env::var(PIPELINE_ENV).ok().as_deref())?;
-        let function = module.function(if pipeline { PIPELINED_KERNEL } else { KERNEL })?;
+        let reader = if pipeline {
+            Reader::PromptPipelinedBf16
+        } else {
+            Reader::PromptBf16
+        };
+        let kernel = v_format.entry(CacheAccess::Read(reader))?;
+        let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
         Ok(Some(Self {
             function,
             raw,
             pipeline,
+            kernel,
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
     }
@@ -134,12 +147,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     }
 
     pub(super) fn report(&self) -> Value {
-        let kernel = if self.pipeline {
-            PIPELINED_KERNEL
-        } else {
-            KERNEL
-        };
-        json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": kernel,
+        json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": self.kernel,
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
             "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
