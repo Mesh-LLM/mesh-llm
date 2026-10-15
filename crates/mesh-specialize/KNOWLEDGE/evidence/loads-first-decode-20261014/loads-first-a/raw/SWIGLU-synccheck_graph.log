@@ -1,0 +1,7 @@
+Running as unit: loads-first-a-SWIGLU-synccheck_graph-353683.scope; invocation ID: 4edca6be1a7642dbbdce2a907db49487
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/SWIGLU-synccheck_graph.json"
+}
+========= ERROR SUMMARY: 0 errors

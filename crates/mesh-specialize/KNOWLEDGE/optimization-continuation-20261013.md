@@ -120,11 +120,11 @@ Paths starting with `tools/` are workspace-relative.
     Deep candidate preserves6144 and uses private K17408 entry/helper, parent-owned main-loop merge.
     Gate signed/cancellation/residual fixtures, real final-eight layers, sanitizers, paired requests.
 
-12. Three isolated loads-first SASS experiments: GDN input conv, FP8 pair, NVFP4 SwiGLU. OPEN.
+12. Three isolated loads-first SASS experiments: GDN input conv, FP8 pair, NVFP4 SwiGLU. Qualified 2026-10-14; all remain opt-in.
     Device references are `fp8_a16_gdn_conv.rs`, `fp8_a16_decode.rs`, `nvfp4_swiglu_a16.rs`.
     Old aggregate codegen v2 also changes SiLU and doesn't isolate pair; retain its -4.6% result.
     Separate private entries/helpers preserve current SiLU/FMA/reduction and history semantics.
-    Each arm needs retained entry/SASS/register/spill evidence and its own seven-pair claim.
+     GDN decode ratios ON/OFF 0.9887@512 and 0.9894@8192: FAIL, rejected. PAIR 1.0009 [1.000832,1.001197]@512 (cell parity), 1.0009 [1.000699,1.001107]@8192 (PASS). SWIGLU 1.0022 [1.002041,1.002238]@512 and 1.0019 [1.001855,1.002125]@8192, both cells PASS; full-request 0.9978/0.9984. Seven AB/BA pairs, mtp0-bf16. PAIR/SWIGLU await MTP1/MTP4/FP8/32K confirmation; no default changed. Receipts: `evidence/loads-first-decode-20261014/`.
 
 13. M=1 long32K split-decode attention. Qualification 2026-10-14: NOT promoted;
      `MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL` remains opt-in with v1 default.

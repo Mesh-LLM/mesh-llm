@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "summary": "========= ERROR SUMMARY: 0 errors",
+  "filter": "regex=loads_first",
+  "oom": false,
+  "bench_valid": true,
+  "scope": "loads-first-a-SWIGLU-synccheck_graph-353683.scope",
+  "memory": {
+    "memory.peak": "361189376",
+    "memory.swap.peak": "0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": [],
+  "log_tail": []
+}

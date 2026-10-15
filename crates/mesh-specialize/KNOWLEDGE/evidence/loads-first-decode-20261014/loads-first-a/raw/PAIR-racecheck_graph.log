@@ -1,0 +1,7 @@
+Running as unit: loads-first-a-PAIR-racecheck_graph-353683.scope; invocation ID: c61cae0855334ddfbfee86ba91b212a5
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/PAIR-racecheck_graph.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "expected_symbol": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+  "resolved_handle_field": "a16_handle_resolved",
+  "evidence": {
+    "a16_handle_resolved": true,
+    "baseline_kernel": "nvfp4_swiglu_a16_act",
+    "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+    "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+    "kernel": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+    "requested": "a16",
+    "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+    "selected_a16": 56
+  },
+  "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/selection-SWIGLU.json"
+}

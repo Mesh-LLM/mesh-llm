@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "expected_symbol": "fp8_a16_decode_pair_loads_first",
+  "resolved_handle_field": "pair_handle_resolved",
+  "evidence": {
+    "a16_handle_resolved": true,
+    "a16_kernel": "fp8_a16_decode",
+    "baseline_pair_kernel": "fp8_a16_decode_pair",
+    "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+    "fallback_alignment": 0,
+    "fallback_width": 0,
+    "ineligible_profile_or_rows": 0,
+    "pair_handle_resolved": true,
+    "pair_kernel": "fp8_a16_decode_pair_loads_first",
+    "requested": "a16",
+    "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+    "selected_a16": 64,
+    "selected_baseline": 0,
+    "selected_vector16": 0,
+    "vector16_handle_resolved": false,
+    "vector16_kernel": "fp8_linear_exact_vector16"
+  },
+  "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/selection-PAIR.json"
+}

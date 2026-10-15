@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "expected_symbol": "fp8_a16_gdn_conv_decode_ninfer_silu_loads_first",
+  "resolved_handle_field": "conv_handle_resolved",
+  "evidence": {
+    "baseline_conv_kernel": "fp8_a16_gdn_conv_decode",
+    "conv_handle_resolved": true,
+    "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+    "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+    "kernels": [
+      "gdn_norm_gating_ninfer",
+      "fp8_a16_gdn_conv_decode_ninfer_silu_loads_first"
+    ],
+    "norm_gating_handle_resolved": true,
+    "requested": "ninfer",
+    "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+    "selected_conv": 48,
+    "selected_norm_gating": 48
+  },
+  "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/selection-GDN.json"
+}

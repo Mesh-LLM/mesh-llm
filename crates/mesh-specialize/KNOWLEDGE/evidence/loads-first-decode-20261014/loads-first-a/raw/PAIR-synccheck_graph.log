@@ -1,0 +1,7 @@
+Running as unit: loads-first-a-PAIR-synccheck_graph-353683.scope; invocation ID: f0dad0a79af745c596e1e9131f080bf6
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-a/raw/PAIR-synccheck_graph.json"
+}
+========= ERROR SUMMARY: 0 errors
