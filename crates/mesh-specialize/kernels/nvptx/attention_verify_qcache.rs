@@ -1,5 +1,5 @@
 //! Private default-unselected BF16 verify v2 query-cache candidate.
-//! Grid [4,slots,1], block [192,1,1], static shared 73728 bytes, dynamic 0.
+//! Grid [4,slots,1], block [192,1,1], static shared 0, dynamic shared 73728 bytes.
 //! K0/K1/V retain offsets 0/16384/32768; Q [8,6,256] begins at 49152.
 use super::{
     attention_prompt_ops as ops, attention_split::MAX_SLOTS, attention_split_math as math,
@@ -43,7 +43,8 @@ struct Inputs {
 /// finite positive scale. Initial host admission additionally requires past>=4096.
 /// Slots<=512 and slots>=min(85,ceil((past+rows)/16)); initial trial uses 85,
 /// capacity40960. Partial is aligned FP32 [rows,24,slots,258], disjoint from inputs.
-/// Grid [4,slots,1], block [192,1,1], static shared73728, dynamic0. Invalid device
+/// Grid [4,slots,1], block [192,1,1], static shared 0, dynamic shared 73728
+/// (the function's max-dynamic-shared attribute must be raised to 73728 first). Invalid device
 /// admission returns without writes, so the host must reject before launching.
 /// All allocations stay live and inputs immutable until stream completion.
 /// Use unchanged attention_split_reduce_bf16 after this producer on the same stream.

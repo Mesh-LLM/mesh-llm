@@ -1,13 +1,18 @@
 use super::*;
-use core::arch::asm;
+use core::arch::{asm, global_asm};
+
+// Dynamic shared window: the launch must pass SHARED_BYTES (73728) as dynamic
+// shared and raise the function's max-dynamic-shared attribute to the same size.
+global_asm!(".extern .shared .align 16 .b8 attention_verify_qcache_shared[];");
 
 #[inline(always)]
 pub(super) fn shared_base() -> u32 {
     let base: u32;
-    // SAFETY: Allocates the unchanged 49152-byte KV window plus 24576-byte Q per CTA.
+    // SAFETY: Reads the shared-window address of the launch-sized dynamic allocation
+    // (unchanged 49152-byte KV window plus 24576-byte Q per CTA).
     unsafe {
-        asm!(".shared .align 16 .b8 attention_verify_qcache_tiles[73728];",
-            "mov.u32 {base}, attention_verify_qcache_tiles;", base=out(reg32)base, options(nostack));
+        asm!("mov.u32 {base}, attention_verify_qcache_shared;",
+            base=out(reg32)base, options(nomem, nostack));
     }
     base
 }

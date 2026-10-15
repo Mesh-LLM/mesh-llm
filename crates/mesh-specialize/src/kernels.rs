@@ -31,6 +31,8 @@ pub mod nvfp4_profile;
 pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod verify_attention_qcache;
 
 pub use model_bench_request::ModelBenchRequest;
 pub use native_mtp_checks::*;

@@ -132,6 +132,8 @@ pub mod attention_split_fp8_v2_reference;
 pub mod attention_v2_reference;
 #[path = "../reference/attention_v_fp16.rs"]
 pub mod attention_v_fp16_reference;
+#[path = "../reference/attention_verify_qcache.rs"]
+pub mod attention_verify_qcache_reference;
 #[path = "../reference/attention_warp_fp64.rs"]
 pub mod attention_warp_reference;
 #[path = "../reference/exponential_unrolled.rs"]

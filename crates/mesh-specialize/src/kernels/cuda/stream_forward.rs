@@ -226,6 +226,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let split_attention = (attention_profile == attention_profile::Profile::SplitDecode)
             .then(|| SplitAttention::new(context, module, &shapes, max_rows, config.capacity))
             .transpose()?;
+        ensure!(
+            split_attention.is_some()
+                || crate::kernels::verify_attention_qcache::from_env()?
+                    == crate::kernels::verify_attention_qcache::Mode::Off,
+            "{}=on requires split-decode attention",
+            crate::kernels::verify_attention_qcache::ENV
+        );
         let staged_attention = attention_profile
             .uses_staged(1)
             .then(|| {
@@ -562,6 +569,10 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             .kv_direct
             .as_ref()
             .is_none_or(|direct| direct.graph_admits(&step));
+        let qcache_admitted = self
+            .split_attention
+            .as_ref()
+            .is_none_or(|split| split.graph_admits(step.rows, step.past));
         ensure!(
             head != Head::EveryRow
                 || self.verify_graph.is_none()
@@ -578,7 +589,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         } else if let Some(graph) = self
             .verify_graph
             .as_ref()
-            .filter(|_| head == Head::EveryRow && verify_admitted)
+            .filter(|_| head == Head::EveryRow && verify_admitted && qcache_admitted)
         {
             self.forward_verify_graph(graph, tokens, &session.state, &step)?;
         } else {

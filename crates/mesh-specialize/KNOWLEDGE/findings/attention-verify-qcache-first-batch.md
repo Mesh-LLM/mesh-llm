@@ -34,7 +34,7 @@ Initial host selection additionally requires past>=4096. Past4095 is a device
 boundary fixture, not an initial selectable host workload. Equality
 past+rows==capacity is valid; one element beyond capacity must reject.
 
-Grid `[4,slots,1]`, block `[192,1,1]`, dynamic shared0. Initial fixed-capacity
+Grid `[4,slots,1]`, block `[192,1,1]`, static shared0, dynamic shared **73728** (see Integration). Initial fixed-capacity
 qualification is capacity40960, slots85. Actual partition remains32-key tiles:
 tiles=ceil((past+rows)/32), active=min(tiles,slots), split s owns tiles
 `[tiles*s/active, tiles*(s+1)/active)`. No cap or tile-size increase.
@@ -45,7 +45,7 @@ grid `[rows*24,1,1]`, block `[256,1,1]`, dynamic0.
 
 ## Storage and lifetime
 
-Exact source static allocation is **73728 bytes**, aligned16. K0 `[32,256]` BF16
+Exact dynamic window is **73728 bytes**, aligned16 (`.extern .shared`; superseded the static form). K0 `[32,256]` BF16
 occupies0..16384, K1 16384..32768, V32768..49152. Their layouts stay unchanged:
 K chunk column XOR row&7, linear V. Q starts49152 and reserves24576 bytes for
 maximum `[8,6,256]` BF16. Only `[rows,6,256]` is initialized/read.
@@ -116,7 +116,7 @@ helper site; unrelated prompt tensor-core/dynamic-window helpers are not called.
 
 | Site | Instructions | Classification and reference |
 | --- | --- | --- |
-| private memory::shared_base | `.shared .align16 .b8 ...[73728]`, `mov.u32` | New symbol/resource; source storage contract above |
+| private memory::shared_base | `.extern .shared .align16 .b8 attention_verify_qcache_shared[]` (global_asm), `mov.u32` | New symbol/resource; launch passes 73728 dynamic bytes after `set_max_dynamic_shared(73728)` |
 | private memory::load_shared_v4 | `ld.shared.v4.b32` | Re-expressed v2 site; now also Q; independent mapping/bits tests |
 | private memory::shuffle_xor | `shfl.sync.bfly.b32`, full mask | Re-expressed v2 warp-max site; unchanged order16/8/4/2/1 |
 | private memory::shuffle_index | `shfl.sync.idx.b32`, full mask | Re-expressed v2 PV broadcast; unchanged ascending key order |
@@ -148,19 +148,29 @@ reports only `unlinked-file` hints because registration is prohibited. This is
 not a type-check pass. Rust tests, Cargo check/Clippy, NVPTX compilation/JIT, Miri,
 GPU comparisons, sanitizers, long quality and performance are **NOTRUN**.
 
-Proposed, not implemented: a separate opt-in
-`MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=off|on`, defaultoff. Omitted selection
-must retain current BF16 v2/cap85; unknown values must reject at the host boundary.
-It must not overload M1 decode or compressed-FP8 flags. No current flag selects
-these entries, and no production/release integration is present.
+## Integration (2026-10-15, host-only, GPU NOTRUN)
+
+Static `.shared` of 73728 B exceeds the 48 KiB static limit, so the window is now
+dynamic: `memory.rs` declares `.extern .shared`, and the host launches with
+`Enqueue::launch_shared(.., 73728, ..)` after `Function::set_max_dynamic_shared(73728)`
+on both entries (fails closed if the device refuses). Opt-in selector
+`MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=off|on` (`src/kernels/verify_attention_qcache.rs`),
+default off, process-fixed, unknown values (including "", "ON", "1") rejected. `on`
+requires BF16 KV, fine schedule, v2 verify kernel and split-decode attention, else a
+startup error. Dispatch is qcache only for rows 2..=8 and past>=4096 (host
+`ensure_launch` re-checks the device admission; the kernel's silent no-op is never
+relied on). Graph mode: the position graph is captured with the qcache entry, so a
+forward with past<4096 is not replayed and runs eagerly on v2; only past>=4096 replays.
+`split_attention.report()` shows `verify_attention_kernel = "v2_qcache"`. The default
+(off) path is unchanged.
 
 The tradeoff is repeated uniform global Q reads versus one CTA Q copy plus72KiB
-static shared allocation instead of48KiB. Even two-row launches reserve the full
+dynamic shared window instead of48KiB static. Even two-row launches reserve the full
 72KiB. This can reduce resident CTAs and latency hiding, increase shared loads,
 or lose against an already L1-resident Q path. Register counts, spills, occupancy,
 GPU memory-resource support and speed must be measured; source bytes are not
-hardware occupancy evidence. Static shared beyond the default function limit
-requires parent device/function-resource preflight, not a dynamic-shared workaround.
+hardware occupancy evidence. The dynamic opt-in attribute needs the device's
+maximum opt-in shared per block >= 73728; `set_max_dynamic_shared` failing is a startup error.
 
 Preserve historical negative evidence: verify caps340/512 slowed rounds and changed
 merge/acceptance, so cap85 remains. Two-stage prefill never beat the paired default;

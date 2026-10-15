@@ -20,6 +20,7 @@ use crate::kernels::{
         split_count, validate_geometry,
     },
     cuda::driver::{Buffer, Context, Function, Module},
+    kv_dtype, verify_attention_qcache as qcache,
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
@@ -40,6 +41,9 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     /// Lane-parallel-key replacements for `fine` (eager, graph position); set only
     /// unless `KERNEL_ENV=v1`, when the schedule is `fine`. Same grid, block and workspace.
     v2: Option<[Function<'m, 'ctx>; 2]>,
+    /// Shared-query-cache replacements for `v2` (eager, graph position); set only under
+    /// `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on`. Launched with dynamic shared.
+    qcache: Option<[Function<'m, 'ctx>; 2]>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
@@ -152,6 +156,19 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 ])
             })
             .transpose()?;
+        let qcache = (qcache::from_env()? == qcache::Mode::On)
+            .then(|| -> Result<_> {
+                qcache::ensure_prerequisites(kv_dtype::current()?, fine.is_some(), v2.is_some())?;
+                let functions = [
+                    module.function(qcache::KERNELS[0])?,
+                    module.function(qcache::KERNELS[1])?,
+                ];
+                for function in &functions {
+                    function.set_max_dynamic_shared(qcache::SHARED_BYTES)?;
+                }
+                Ok(functions)
+            })
+            .transpose()?;
         let decode = decode::Decode::new(module, capacity)?;
         let mut bytes =
             persistent_workspace_bytes(max_rows, capacity)?.max(decode.workspace_bytes());
@@ -173,6 +190,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             split_slots,
             fine,
             v2,
+            qcache,
         })
     }
 
@@ -193,6 +211,21 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         let fine = self.fine.as_ref().filter(|_| step.rows > 1);
         // v2 shares the fine grid/workspace/reduce contract and the 192-thread block.
         let fine = fine.map(|fine| self.v2.as_ref().unwrap_or(fine));
+        // A captured position graph always holds the qcache entry; the executor replays
+        // it only where `qcache::graph_admits`, so eager forwards below the floor take v2.
+        let cached = self
+            .qcache
+            .as_ref()
+            .filter(|_| fine.is_some() && qcache::uses(step.rows, step.past, e.position.is_some()));
+        let fine = fine.map(|fine| cached.unwrap_or(fine));
+        if cached.is_some() {
+            ensure!(
+                pointers[..3]
+                    .iter()
+                    .all(|pointer| pointer.is_multiple_of(16)),
+                "qcache verify attention inputs must be 16-byte aligned"
+            );
+        }
         // Captured decode and verify read past on device. Grid and workspace stride
         // already cover capacity for every past; inactive splits write neutral records.
         let position = e.position;
@@ -214,10 +247,15 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             (None, None) if step.rows == 1 => self.decode.partial(e),
             (None, None) => &self.verify,
         };
-        e.launch(
+        let shared = if cached.is_some() {
+            qcache::SHARED_BYTES
+        } else {
+            0
+        };
+        e.launch_shared(
             partial,
-            plan.partial_grid,
-            [192, 1, 1],
+            [plan.partial_grid, [192, 1, 1]],
+            shared,
             arguments.f32(SCALE),
         )?;
         let arguments = Args::new()
@@ -252,11 +290,19 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             plan.workspace_bytes <= self.workspace.len(),
             "split attention workspace extent mismatch"
         );
+        if self.qcache.is_some() && qcache::uses(step.rows, step.past, false) {
+            qcache::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
+        }
         Ok(plan)
     }
 
     pub(super) fn workspace_bytes(&self) -> usize {
         self.workspace.len()
+    }
+
+    /// Whether a verify forward may replay the graph captured with this partial kernel.
+    pub(super) fn graph_admits(&self, rows: usize, past: usize) -> bool {
+        self.qcache.is_none() || qcache::graph_admits(rows, past)
     }
 
     pub(super) fn report(&self) -> Value {
@@ -268,8 +314,12 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
-            "verify_attention_kernel":if self.v2.is_some() {"v2"} else {"v1"},
+            "verify_attention_kernel":if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
             "v2_kernels":V2_KERNELS,
+            "verify_attention_qcache":{"env":qcache::ENV,
+                "selected":self.qcache.is_some(),"kernels":qcache::KERNELS,
+                "min_past":qcache::MIN_PAST,"dynamic_shared_bytes":qcache::SHARED_BYTES,
+                "graph":"replay only at past >= min_past; shorter forwards run eagerly on v2"},
             "status":"unqualified model opt-in"})
     }
 }
