@@ -14,14 +14,14 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
 /// Q, K and V tiles: three swizzled [64, 256] two-byte tiles.
-pub(super) const SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
-pub(super) const BLOCK: [u32; 3] = [128, 1, 1];
+pub(in crate::kernels::cuda) const SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
+pub(in crate::kernels::cuda) const BLOCK: [u32; 3] = [128, 1, 1];
 const TILE_ROWS: usize = 64;
 const MAX_ROWS: usize = 2048;
 const MAX_CAPACITY: usize = 262_144;
 
 /// Grid `[ceil(rows / 64), 24, 1]`.
-pub(super) fn grid(rows: usize) -> Result<[u32; 3]> {
+pub(in crate::kernels::cuda) fn grid(rows: usize) -> Result<[u32; 3]> {
     Ok([to_u32(rows.div_ceil(TILE_ROWS))?, 24, 1])
 }
 

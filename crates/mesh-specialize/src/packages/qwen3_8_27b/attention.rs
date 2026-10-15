@@ -14,10 +14,10 @@ use std::path::Path;
 const VOCABULARY: usize = 248_320;
 const HIDDEN: usize = 5_120;
 const QUERY_CHANNELS: usize = 12_288;
-const KV_CHANNELS: usize = 1_024;
-const HEAD_WIDTH: usize = 256;
+pub(crate) const KV_CHANNELS: usize = 1_024;
+pub(crate) const HEAD_WIDTH: usize = 256;
 const MLP_CHANNELS: usize = 17_408;
-const ATTENTION_OUTPUT_WIDTH: usize = 6_144;
+pub(crate) const ATTENTION_OUTPUT_WIDTH: usize = 6_144;
 
 pub fn trial(path: &Path, ptx: &str, device: i32) -> Result<Value> {
     let mut artifact = ModelArtifact::open(path)?;

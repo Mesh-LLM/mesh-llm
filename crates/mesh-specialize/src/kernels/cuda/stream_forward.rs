@@ -63,7 +63,7 @@ mod ops;
 mod plan;
 mod prefill_dispatch_table;
 mod program;
-mod prompt_attention;
+pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
 pub(in crate::kernels) mod speculation;
 mod split_attention;

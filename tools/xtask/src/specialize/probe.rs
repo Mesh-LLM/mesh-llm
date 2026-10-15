@@ -26,6 +26,31 @@ pub(super) fn candidate_fp8_add(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::candidate_checks::fp8_add)
 }
 
+pub(super) fn candidate_prompt_v_fp16(args: &[String]) -> DynResult<()> {
+    if args.len() < 6 {
+        return Err(
+            "expected --ptx PATH --device N --output NEW_FILE [--keys K] [--rows R]".into(),
+        );
+    }
+    let mut keys = None;
+    let mut rows = 2048;
+    let (options, remainder) = args[6..].as_chunks::<2>();
+    for pair in options {
+        match pair[0].as_str() {
+            "--keys" if keys.is_none() => keys = Some(pair[1].parse()?),
+            "--rows" => rows = pair[1].parse()?,
+            other => return Err(format!("unknown or repeated option {other}").into()),
+        }
+    }
+    if !remainder.is_empty() {
+        return Err("option requires a value".into());
+    }
+    let shape = mesh_specialize::kernels::candidate_checks::PromptVShape::new(rows, keys)?;
+    run_probe(&args[..6], |ptx, device| {
+        mesh_specialize::kernels::candidate_checks::prompt_v_fp16(ptx, device, shape)
+    })
+}
+
 pub(super) fn run_probe<E: std::fmt::Display>(
     args: &[String],
     probe: impl FnOnce(&str, i32) -> Result<serde_json::Value, E>,
