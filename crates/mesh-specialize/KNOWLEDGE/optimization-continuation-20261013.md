@@ -91,11 +91,12 @@ Paths starting with `tools/` are workspace-relative.
    Deliver private device/reference files with frozen parent-layout and output contracts.
    Keep final T1/T5 paths unchanged; qualify dequantization, tails, cache, acceptance, full request.
 
-8. Fuse KV-only draft prefill into TARGET chunk loop. OPEN target-loop scheduling.
-   Existing `stream_forward/speculation/decode/draft_prefill.rs` is KV-only after target prefill.
-   Parent integrates `stream_forward/speculation/decode.rs` after row-view/API freeze.
-   Consume hidden before arena overwrite; align row i to prompt[i+1], global final seed once.
-   Check cursors, chunk crossings, EOS/errors/drains; moving phase time isn't a speedup.
+8. DEFERRED 2026-10-15: planner `mtp_target_chunk_plan.rs` is cfg(test)-only
+    (`kernels.rs:23-25`), with no production caller. Measured KV-only draft prefill share is
+    29.3 ms of 2687 ms at pg19-8k (1.09%) and 112.9 ms of 5674 ms at wiki-32k (1.99%)
+    (`findings/draft-prefill-kv-only-20261013.md:19-21`). That ceiling assumes perfect overlap
+    with target prefill, and no overlap mechanism exists; moving phase time is not a speedup.
+    Reopen only with a second-stream overlap design or TTFT share >2% at 8K.
 
 9. Borrowed norm row input removes wide-chunk copy. OPEN API and lifetime work.
    Deep norm owner designs `resident_norm/{norm,extents}.rs` input view contract;
@@ -288,7 +289,7 @@ New unknown enum values must fail at the request/process boundary, never silentl
 | `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL` | window\|c128-pair, window | Wide paired K/V |
 | `MESH_SPECIALIZE_MTP_NORM_INPUT` | copy\|row-view, copy | Borrowed checked input |
 | `MESH_SPECIALIZE_MTP_NORM_KERNEL` | legacy\|v2, legacy | Draft norm routing |
-| `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_SCHEDULE` | post-target\|target-chunks, post-target | Target-loop interleave |
+| `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_SCHEDULE` | deferred; see item 8 | Target-loop interleave |
 | `MESH_SPECIALIZE_MTP_TEACHER_SEED` | off\|on, off | Keep recursive DEVICE_TOKENS=on fixed |
 | `MESH_SPECIALIZE_MTP_DRAFT_GRAPH` | off\|on, off | Whole draft/teacher/accept chain |
 | `MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL` | v1\|v2, v1 | BF16 M1 only initially |
