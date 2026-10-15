@@ -1,0 +1,7 @@
+Running as unit: qcache-a-synccheck_eager-2353174.scope; invocation ID: c02540f7cdf84f018bc06c1fe7a12880
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/qcache-a/raw/synccheck_eager.json"
+}
+========= ERROR SUMMARY: 0 errors

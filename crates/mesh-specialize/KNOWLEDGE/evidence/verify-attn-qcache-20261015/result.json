@@ -1,0 +1,10 @@
+{
+  "selection": "NOT-EXERCISED",
+  "identity": "PASS",
+  "synccheck_graph": "FAIL",
+  "synccheck_eager": "PASS",
+  "racecheck_graph": "PASS",
+  "racecheck_eager": "PASS",
+  "timing_gate": "parity",
+  "promotion": false
+}

@@ -1,0 +1,1351 @@
+{
+  "runs": [
+    {
+      "tag": "identity-mtp1-pg19-8k-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "identity-mtp1-pg19-8k-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "identity-mtp1-wiki-32k-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "identity-mtp1-wiki-32k-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "identity-mtp4-pg19-8k-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "identity-mtp4-pg19-8k-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "identity-mtp4-wiki-32k-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "identity-mtp4-wiki-32k-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "synccheck_graph",
+      "role": "on",
+      "status": "NOT-EXERCISED",
+      "error": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "tag": "synccheck_eager",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "racecheck_graph",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "racecheck_eager",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep1-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep1-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep1-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep1-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep1-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep1-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep1-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep1-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep2-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep2-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep2-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep2-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep2-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep2-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep2-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep2-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep3-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep3-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep3-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep3-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep3-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep3-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep3-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep3-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep4-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep4-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep4-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep4-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep4-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep4-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep4-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep4-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep5-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep5-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep5-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep5-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep5-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep5-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep5-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep5-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep6-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep6-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep6-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep6-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep6-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep6-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep6-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep6-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep7-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in8192-rep7-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep7-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp1-bf16-in32767-rep7-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep7-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in8192-rep7-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep7-off",
+      "role": "off",
+      "rc": 0,
+      "kernel": "v2",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "PASS"
+    },
+    {
+      "tag": "mtp4-bf16-in32767-rep7-on",
+      "role": "on",
+      "rc": 0,
+      "kernel": "v2_qcache",
+      "qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": true
+      },
+      "numeric_selection_counts": {},
+      "count": 0,
+      "status": "NOT-EXERCISED"
+    }
+  ],
+  "status": "NOT-EXERCISED"
+}

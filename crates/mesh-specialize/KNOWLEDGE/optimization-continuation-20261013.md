@@ -165,11 +165,7 @@ Paths starting with `tools/` are workspace-relative.
     Private device/reference proposal defines arithmetic and ABI before any new per-op selector.
     Gate verify logits/state, acceptance/rejection, quality and combined MTP throughput.
 
-17. Long-context verify attention. OPEN tuning of existing BF16 v2/fine cap85 default.
-    Own private device/plan alternative beside `attention_split_v2.rs`; parent integrates dispatch.
-    Keep separate from BF16 M1 and compressed FP8; don't blindly increase negative-tested cap85.
-    Pin long-context regime, rows, partial/reduce bounds, graph/eager safety and quality.
-    Existing v2 gains don't close a new tuning claim; require paired full-request MTP4.
+17. Long-context verify attention Q-cache. NOT PROMOTED 2026-10-15; `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE` remains opt-in/default-off. Identity 4/4 PASS (MTP1/MTP4 × pg19-8K/wiki-32K, 256 tokens); selection reports `v2_qcache` and `selected=true` but no count. Eager synccheck 0 errors; graph synccheck rc=11 with 0-error summary and no valid bench report (FAIL; item 22). Graph/eager `regex=qcache` racecheck 0 hazards; no OOM. Timing gate parity, 14 valid samples/cell; decode ON/OFF ratios 1.00083 (MTP1 8K), 1.00066 (MTP1 32K), 1.00277 (MTP4 8K), 1.00163 (MTP4 32K), all `improvement_supported`. PTXAS: qcache 129 regs, position 186 regs, v2 136 regs, 0 spills, 73,728 B dynamic shared. Evidence: `evidence/verify-attn-qcache-20261015/`.
 
 18. af444843b bind-once/batched-status w77 validation. BOUNDED identity DONE only.
     `stream_forward/kv_fp8.rs` caches validated extent and batches status readback; no new toggle.

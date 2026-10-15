@@ -1,0 +1,7 @@
+Running as unit: qcache-a-racecheck_graph-2353174.scope; invocation ID: 8b7568b61bdb49c9b62fb10de4b530d8
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/qcache-a/raw/racecheck_graph.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

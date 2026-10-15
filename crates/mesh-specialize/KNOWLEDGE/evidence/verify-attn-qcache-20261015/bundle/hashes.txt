@@ -1,0 +1,2 @@
+5771d82c21cb4084377072b92732f78f2a469abbe2c8baddf2c087ac62869e44  /home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/bundle/xtask
+3df086d67885d380287f11f7ede45fe62bafd120f440142853923d0ae3447521  /home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/bundle/probes.ptx

@@ -1,0 +1,15 @@
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2_qcache_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2_qcache_position
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 186 registers, used 1 barriers, 416 bytes cumulative stack size
+ptxas info    : Compile time = 184.996 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2_qcache' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2_qcache
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 129 registers, used 1 barriers, 416 bytes cumulative stack size
+ptxas info    : Compile time = 191.269 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 136 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 158.630 ms

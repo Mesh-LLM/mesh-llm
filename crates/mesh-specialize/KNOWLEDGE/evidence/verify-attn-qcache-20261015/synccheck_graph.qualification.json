@@ -1,0 +1,22 @@
+{
+  "status": "FAIL",
+  "rc": 11,
+  "summary": "========= ERROR SUMMARY: 0 errors",
+  "filter": null,
+  "oom": false,
+  "bench_valid": false,
+  "scope": "qcache-a-synccheck_graph-2353174.scope",
+  "memory": {
+    "memory.peak": "388292608",
+    "memory.swap.peak": "0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": [],
+  "log_tail": [
+    "Running as unit: qcache-a-synccheck_graph-2353174.scope; invocation ID: 002414ec59274c80a1033bf004a0d9e3",
+    "========= COMPUTE-SANITIZER",
+    "========= Error: process didn't terminate successfully",
+    "========= Target application returned an error",
+    "========= ERROR SUMMARY: 0 errors"
+  ]
+}

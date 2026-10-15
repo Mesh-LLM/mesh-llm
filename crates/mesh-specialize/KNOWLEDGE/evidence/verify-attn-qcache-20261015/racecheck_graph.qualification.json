@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+  "filter": "regex=qcache",
+  "oom": false,
+  "bench_valid": true,
+  "scope": "qcache-a-racecheck_graph-2353174.scope",
+  "memory": {
+    "memory.peak": "11888795648",
+    "memory.swap.peak": "159023104",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": [],
+  "log_tail": []
+}
