@@ -141,10 +141,10 @@ impl DevicePool {
     }
 
     /// Removes every parked allocation so the owner can free it.
-    pub(super) fn drain(&self) -> Vec<PooledPointer> {
+    pub(super) fn drain(&self) -> Vec<(usize, PooledPointer)> {
         let mut state = self.state.borrow_mut();
         state.parked_bytes = 0;
-        state.free.drain(..).map(|(_, pointer)| pointer).collect()
+        state.free.drain(..).collect()
     }
 
     /// Returns `(hits, misses)` since context creation.
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(pool.take(200), Some(0x2000));
         assert_eq!(pool.take(200), None);
         assert_eq!(pool.counters(), (1, 2));
-        assert_eq!(pool.drain(), vec![0x1000]);
+        assert_eq!(pool.drain(), vec![(100, 0x1000)]);
         assert!(pool.park(300, 0x4000));
     }
 

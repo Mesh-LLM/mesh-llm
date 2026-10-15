@@ -270,7 +270,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(paired) = &paired_ab {
             paired.validate_plan(&plan, max_rows)?;
         }
-        let arena = Buffer::new(context, plan.total_bytes)?;
+        let arena = Buffer::new_tagged(context, plan.total_bytes, super::driver::Category::Arena)?;
         let slots = Slots::resolve(&plan, arena.pointer())?;
         arena.upload_at(slots.row_ids_offset, &row_id_bytes(max_rows)?)?;
         let rope = Rope::new(context, config)?;
@@ -807,7 +807,7 @@ impl<'ctx> Rope<'ctx> {
             cos.len() == table_bytes && sin.len() == table_bytes,
             "RoPE table extent mismatch"
         );
-        let buffer = Buffer::new(context, table_bytes * 2)?;
+        let buffer = Buffer::new_tagged(context, table_bytes * 2, super::driver::Category::Arena)?;
         buffer.upload_at(0, &cos)?;
         buffer.upload_at(table_bytes, &sin)?;
         Ok(Self {

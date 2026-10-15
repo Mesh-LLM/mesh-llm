@@ -113,6 +113,7 @@ pub(in crate::kernels) fn run(
     let (execution_report, warmup, repetitions) = match speculation_mode {
         Mode::Off => {
             let model = Model::new(&weights, config)?;
+            memory.reset_peak(&context, "after_weights_loaded");
             let mut runner = Runner::new(
                 execution,
                 &model,
@@ -172,6 +173,7 @@ pub(in crate::kernels) fn run(
             &mut memory,
         )?,
     };
+    let peak = context.memory_accounting.snapshot();
     drop(weights);
     context.synchronize()?;
     let memory_after_release = memory.record(&context, "after_model_release", None, None)?;
@@ -224,7 +226,10 @@ pub(in crate::kernels) fn run(
             "minimum_sampled_free_bytes": memory.minimum_free_bytes,
             "after_release_free_bytes": after_release_free,
             "arena_memory_release_observed": after_release_free >= memory_before.0 as u64,
-            "transient_peak_measured": false,
+            "transient_peak_measured": memory.peak_reset_point.is_some(),
+            "peak": peak,
+            "peak_reset_point": memory.peak_reset_point,
+            "peak_reset_baseline": memory.peak_reset_baseline,
         },
         "profile": {
             "kind": "fixed-length raw-token engineering measurement",
@@ -233,7 +238,7 @@ pub(in crate::kernels) fn run(
             "timing_excludes": ["weight loading", "session allocation", "memory sampling", "JIT warmup", "graph capture and instantiation (separately reported per repetition)"],
             "qualification_claim": false,
             "serving_claim": false,
-            "memory_note": "CUDA memory values are checkpoints, not a transient peak measurement.",
+            "memory_note": "CUDA free-memory samples remain checkpoints. Peak counts requested device-buffer bytes in this context, including weights and parked pool storage, after the named reset through executor teardown. Includes warmup and optional profiling; excludes driver-internal graph/JIT allocations. Category peaks are independent and must not be summed.",
         },
         "requested_final_cursor_past": final_cursor,
         "stream_prefill_profile": prefill_profile,
@@ -322,6 +327,8 @@ fn validate_kernels(module: &Module<'_>) -> Result<()> {
 struct MemoryTracker {
     samples: Vec<Value>,
     minimum_free_bytes: usize,
+    peak_reset_point: Option<&'static str>,
+    peak_reset_baseline: Option<crate::kernels::driver_memory::Snapshot>,
 }
 
 impl MemoryTracker {
@@ -329,7 +336,14 @@ impl MemoryTracker {
         Self {
             samples: Vec::new(),
             minimum_free_bytes: usize::MAX,
+            peak_reset_point: None,
+            peak_reset_baseline: None,
         }
+    }
+
+    fn reset_peak(&mut self, context: &Context, stage: &'static str) {
+        self.peak_reset_baseline = Some(context.memory_accounting.reset());
+        self.peak_reset_point = Some(stage);
     }
 
     fn record(

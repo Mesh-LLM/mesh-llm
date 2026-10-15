@@ -110,9 +110,21 @@ impl<'ctx> KvFp8<'ctx> {
             .checked_mul(BF16_ROW_BYTES)
             .context("FP8 KV scratch extent overflows usize")?;
         Ok(Self {
-            key_scratch: Buffer::new(context, scratch_bytes)?,
-            value_scratch: Buffer::new(context, scratch_bytes)?,
-            decode_status: Buffer::new(context, rows * STATUS_BYTES)?,
+            key_scratch: Buffer::new_tagged(
+                context,
+                scratch_bytes,
+                crate::kernels::driver_memory::Category::TargetKv,
+            )?,
+            value_scratch: Buffer::new_tagged(
+                context,
+                scratch_bytes,
+                crate::kernels::driver_memory::Category::TargetKv,
+            )?,
+            decode_status: Buffer::new_tagged(
+                context,
+                rows * STATUS_BYTES,
+                crate::kernels::driver_memory::Category::TargetKv,
+            )?,
             kv_heads: shapes.kv_heads,
             capacity,
             encode_launches: Cell::new(0),
@@ -205,7 +217,11 @@ impl<'ctx> KvFp8<'ctx> {
         if total > 0 {
             let mut staging = self.status_staging.borrow_mut();
             if staging.as_ref().is_none_or(|buffer| buffer.len() < total) {
-                *staging = Some(Buffer::new(self.context, total)?);
+                *staging = Some(Buffer::new_tagged(
+                    self.context,
+                    total,
+                    crate::kernels::driver_memory::Category::TargetKv,
+                )?);
             }
             let staging = staging
                 .as_ref()

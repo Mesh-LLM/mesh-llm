@@ -19,6 +19,8 @@ use std::marker::PhantomData;
 use std::ptr;
 use std::rc::Rc;
 
+use crate::kernels::driver_memory::Accounting;
+pub(super) use crate::kernels::driver_memory::{Attribution, Category};
 pub(super) use current_context::CurrentContextGuard;
 use driver_pool::{DevicePool, check_transfer_range, checked_device_pointer_offset};
 type CuResult = c_int;
@@ -285,6 +287,7 @@ pub(super) struct Context {
     raw: CuContext,
     info: DeviceInfo,
     pool: DevicePool,
+    pub(super) memory_accounting: Accounting,
     // CUDA contexts are current-thread state; never move or share this wrapper across threads.
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -344,6 +347,7 @@ impl Context {
                 raw,
                 info,
                 pool: DevicePool::from_env(),
+                memory_accounting: Accounting::default(),
                 _thread_bound: PhantomData,
             })
         }
@@ -384,11 +388,14 @@ impl Drop for Context {
         let parked = self.pool.drain();
         if !parked.is_empty() {
             if let Ok(_current_context) = self.activate() {
-                for pointer in parked {
+                for (bytes, pointer) in parked {
                     // SAFETY: Each parked pointer is a live allocation owned only by this pool.
-                    report_cleanup_error("cuMemFree_v2", unsafe {
-                        (self.api.cu_mem_free_v2)(pointer)
-                    });
+                    let result = unsafe { (self.api.cu_mem_free_v2)(pointer) };
+                    if result == CUDA_SUCCESS {
+                        self.memory_accounting
+                            .free(Attribution::new(Category::PoolParked, bytes));
+                    }
+                    report_cleanup_error("cuMemFree_v2", result);
                 }
             }
         }
@@ -402,20 +409,37 @@ pub(super) struct Buffer<'ctx> {
     context: &'ctx Context,
     pointer: CuDevicePtr,
     bytes: usize,
+    attribution: Attribution,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl<'ctx> Buffer<'ctx> {
     /// Allocate `bytes` on the context's selected device.
     pub(super) fn new(context: &'ctx Context, bytes: usize) -> Result<Self> {
+        Self::new_tagged(context, bytes, Category::Other)
+    }
+    pub(super) fn new_tagged(
+        context: &'ctx Context,
+        bytes: usize,
+        category: Category,
+    ) -> Result<Self> {
+        Self::new_accounted(context, bytes, Attribution::new(category, bytes))
+    }
+    pub(super) fn new_accounted(
+        context: &'ctx Context,
+        bytes: usize,
+        attribution: Attribution,
+    ) -> Result<Self> {
         graph::ensure_driver_operation_allowed("allocate device memory")?;
         if bytes == 0 {
             bail!("CUDA buffer allocation size must be greater than zero");
         }
         if let Some(pointer) = context.pool.take(bytes) {
+            context.memory_accounting.take(attribution);
             return Ok(Self {
                 context,
                 pointer,
                 bytes,
+                attribution,
                 _thread_bound: PhantomData,
             });
         }
@@ -429,10 +453,12 @@ impl<'ctx> Buffer<'ctx> {
         if pointer == 0 {
             bail!("cuMemAlloc_v2 succeeded but returned a null device pointer");
         }
+        context.memory_accounting.allocate(attribution);
         Ok(Self {
             context,
             pointer,
             bytes,
+            attribution,
             _thread_bound: PhantomData,
         })
     }
@@ -446,6 +472,9 @@ impl<'ctx> Buffer<'ctx> {
     /// Return the allocation size in bytes.
     pub(super) fn len(&self) -> usize {
         self.bytes
+    }
+    pub(super) fn attribution(&self) -> Attribution {
+        self.attribution
     }
     pub(super) fn belongs_to(&self, context: &Context) -> bool {
         std::ptr::eq(self.context, context)
@@ -533,12 +562,16 @@ impl<'ctx> Buffer<'ctx> {
 impl Drop for Buffer<'_> {
     fn drop(&mut self) {
         if self.context.pool.park(self.bytes, self.pointer) {
+            self.context.memory_accounting.park(self.attribution);
             return;
         }
         match self.context.activate() {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the allocation and its context is current.
                 let result = unsafe { (self.context.api.cu_mem_free_v2)(self.pointer) };
+                if result == CUDA_SUCCESS {
+                    self.context.memory_accounting.free(self.attribution);
+                }
                 report_cleanup_error("cuMemFree_v2", result);
             }
             Err(error) => {

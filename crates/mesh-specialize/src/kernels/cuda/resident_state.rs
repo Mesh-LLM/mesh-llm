@@ -1,6 +1,6 @@
 //! One bounded CUDA allocation for canonical persistent model state.
 
-use super::driver::{Buffer, Context};
+use super::driver::{Attribution, Buffer, Category, Context};
 use crate::engine::layout::Layout;
 use crate::kernels::{
     kv_dtype,
@@ -32,7 +32,8 @@ impl<'ctx> ResidentState<'ctx> {
         let canonical = canonical_layout(layout)?;
         let bytes = usize::try_from(canonical.bytes)
             .context("resident-state layout size does not fit usize")?;
-        let arena = Buffer::new(ctx, bytes)?;
+        let attribution = state_attribution(&canonical)?;
+        let arena = Buffer::new_accounted(ctx, bytes, attribution)?;
         initialize_zero(&arena)?;
         Ok(Self {
             arena,
@@ -69,7 +70,7 @@ impl<'ctx> ResidentState<'ctx> {
             self.arena.len() == bytes,
             "resident-state arena extent differs from its layout"
         );
-        let arena = Buffer::new(context, bytes)?;
+        let arena = Buffer::new_accounted(context, bytes, self.arena.attribution())?;
         arena.copy_from_at(0, &self.arena, 0, bytes)?;
         Ok(ResidentState {
             arena,
@@ -209,6 +210,30 @@ fn canonical_layout(layout: &Layout) -> Result<Layout> {
         "resident-state layout is not canonical"
     );
     Ok(canonical)
+}
+
+fn state_attribution(layout: &Layout) -> Result<Attribution> {
+    let draft = layout
+        .regions
+        .iter()
+        .all(|region| region.name.starts_with("mtp.attention."));
+    let category = if draft {
+        Category::DraftKv
+    } else {
+        Category::TargetKv
+    };
+    let kv_bytes = layout
+        .regions
+        .iter()
+        .filter(|region| region.name.contains(".attention."))
+        .try_fold(0_usize, |bytes, region| -> Result<usize> {
+            bytes
+                .checked_add(usize::try_from(region.length)?)
+                .context("state KV attribution overflows usize")
+        })?;
+    let mut attribution = Attribution::new(category, kv_bytes);
+    attribution.other_bytes = usize::try_from(layout.bytes)? - kv_bytes;
+    Ok(attribution)
 }
 
 fn initialize_zero(arena: &Buffer<'_>) -> Result<()> {

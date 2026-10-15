@@ -92,7 +92,11 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             split: resolve(module, &DIRECT_SPLIT_KERNELS)?,
             verify,
             reduce: module.function(REDUCE_KERNEL)?,
-            workspace: Buffer::new(context, bytes)?,
+            workspace: Buffer::new_tagged(
+                context,
+                bytes,
+                crate::kernels::driver_memory::Category::Arena,
+            )?,
             max_rows: rows,
             capacity,
             fine,

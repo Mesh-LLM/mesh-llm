@@ -89,6 +89,7 @@ pub(super) fn run(
     );
     let native = load_native(context, artifact)?;
     memory.record(context, "after_native_mtp_loaded", None, None)?;
+    memory.reset_peak(context, "after_native_mtp_loaded");
     let draft = NativeModel::new(weights, &native, config)?;
     let stream = recorded_stream(weights, module, config, request.tokens.len())?;
     let speculator = Speculator::new(&stream, &draft, config);

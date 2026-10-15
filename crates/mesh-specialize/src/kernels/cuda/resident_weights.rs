@@ -40,7 +40,7 @@ impl<'ctx> ResidentWeights<'ctx> {
         )?;
         let arena_bytes =
             usize::try_from(layout.bytes).context("weight arena size does not fit usize")?;
-        let arena = Buffer::new(context, arena_bytes)?;
+        let arena = Buffer::new_tagged(context, arena_bytes, super::driver::Category::Weights)?;
         for object in objects {
             copy_object_to_arena(artifact, &arena, &layout, object)?;
         }

@@ -76,7 +76,11 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
                 .iter()
                 .map(|parent| (parent.object_id().to_owned(), parent.bytes())),
         )?;
-        let arena = Buffer::new(context, usize::try_from(layout.bytes)?)?;
+        let arena = Buffer::new_tagged(
+            context,
+            usize::try_from(layout.bytes)?,
+            super::driver::Category::Weights,
+        )?;
         let mut hashes = BTreeMap::new();
         for parent in &parents {
             let region = layout.region(parent.object_id())?;
@@ -94,7 +98,8 @@ impl<'ctx> ResidentNativeMtp<'ctx> {
             hashes.insert(parent.object_id().to_owned(), parent.sha256().to_owned());
         }
         let row_bytes: Vec<u8> = (0..HEAD_ROWS).flat_map(u32::to_le_bytes).collect();
-        let head_row_map = Buffer::new(context, row_bytes.len())?;
+        let head_row_map =
+            Buffer::new_tagged(context, row_bytes.len(), super::driver::Category::Weights)?;
         head_row_map.upload(&row_bytes)?;
         // `views` is never mutated after load, so these runs stay valid for its lifetime.
         let q8_rows = saved_q8(&views).map(|view| checks::contiguous_rows(&view.source_rows));
