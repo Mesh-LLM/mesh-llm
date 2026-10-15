@@ -1,0 +1,38 @@
+[
+  {
+    "case": "pg19-512/mtp0-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "prompt_tokens": 512,
+    "generated_tokens": 256,
+    "errors": []
+  },
+  {
+    "case": "pg19-512/mtp4-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "prompt_tokens": 512,
+    "generated_tokens": 256,
+    "errors": []
+  },
+  {
+    "case": "wiki-2k/mtp0-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "prompt_tokens": 2048,
+    "generated_tokens": 256,
+    "errors": []
+  },
+  {
+    "case": "wiki-2k/mtp4-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "prompt_tokens": 2048,
+    "generated_tokens": 256,
+    "errors": []
+  }
+]

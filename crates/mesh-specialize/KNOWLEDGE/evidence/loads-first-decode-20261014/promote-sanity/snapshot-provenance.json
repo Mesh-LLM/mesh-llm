@@ -1,0 +1,8 @@
+{
+  "head": "df39f7f32a29949eab4054b5e357b573d4b95d8f",
+  "staged_tree": "434441accd36f745c514f44ebc76f1ed2b1f3eb9",
+  "index_sha256_before": "78f24b50b80fd21a2939925c35a36256bcf407af3b2a8265a1a3fdabefcc1f3c",
+  "index_sha256_after": "b0e2f442a87ca7ffeda93b54e4aaa443a3614564e903f9ed68129f18c407e822",
+  "index_unchanged": false,
+  "note": "Index file checksum changed immediately after requested git write-tree despite GIT_OPTIONAL_LOCKS=0; no attempt made to rewrite/restore index. No local source edits, commits, or pushes."
+}

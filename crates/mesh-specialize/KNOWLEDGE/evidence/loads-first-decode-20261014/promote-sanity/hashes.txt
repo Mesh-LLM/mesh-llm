@@ -1,0 +1,2 @@
+7005ef348b52d4c46b0da5018bf3c6051d7590db340cf8d7276a5c36e82bfa1a  /home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/bundle/xtask
+f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330  /home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/bundle/probes.ptx

@@ -120,7 +120,7 @@ Paths starting with `tools/` are workspace-relative.
     Deep candidate preserves6144 and uses private K17408 entry/helper, parent-owned main-loop merge.
     Gate signed/cancellation/residual fixtures, real final-eight layers, sanitizers, paired requests.
 
-12. Three isolated loads-first SASS experiments: GDN input conv, FP8 pair, NVFP4 SwiGLU. Qualified 2026-10-14; all remain opt-in.
+12. Three isolated loads-first SASS experiments: GDN input conv, FP8 pair, NVFP4 SwiGLU. After the sanity check, SWIGLU and FP8 PAIR loads-first were promoted to default in the staged batch; GDN was rejected.
     Device references are `fp8_a16_gdn_conv.rs`, `fp8_a16_decode.rs`, `nvfp4_swiglu_a16.rs`.
     Old aggregate codegen v2 also changes SiLU and doesn't isolate pair; retain its -4.6% result.
     Separate private entries/helpers preserve current SiLU/FMA/reduction and history semantics.

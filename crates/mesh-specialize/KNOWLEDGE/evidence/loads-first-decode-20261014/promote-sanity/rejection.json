@@ -1,0 +1,6 @@
+{
+  "status": "PASS",
+  "rc": 1,
+  "message": "  \"error\": \"MESH_SPECIALIZE_FP8_PAIR_CODEGEN must be baseline or loads-first (found \\\"bogus\\\")\",",
+  "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/unknown-value-retry.json"
+}

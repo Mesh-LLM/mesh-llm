@@ -1,0 +1,244 @@
+{
+  "selection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "arm": "DEFAULT",
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+          "pair": "fp8_a16_decode_pair_loads_first",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/pg19-512-mtp0-bf16-DEFAULT.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "BASELINE",
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu",
+          "pair": "fp8_a16_decode_pair",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/pg19-512-mtp0-bf16-BASELINE.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "DEFAULT",
+        "case": "pg19-512/mtp4-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+          "pair": "fp8_a16_decode_pair_loads_first",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/pg19-512-mtp4-bf16-DEFAULT.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "BASELINE",
+        "case": "pg19-512/mtp4-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu",
+          "pair": "fp8_a16_decode_pair",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/pg19-512-mtp4-bf16-BASELINE.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "DEFAULT",
+        "case": "wiki-2k/mtp0-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+          "pair": "fp8_a16_decode_pair_loads_first",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/wiki-2k-mtp0-bf16-DEFAULT.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "BASELINE",
+        "case": "wiki-2k/mtp0-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu",
+          "pair": "fp8_a16_decode_pair",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/wiki-2k-mtp0-bf16-BASELINE.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "DEFAULT",
+        "case": "wiki-2k/mtp4-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+          "pair": "fp8_a16_decode_pair_loads_first",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/wiki-2k-mtp4-bf16-DEFAULT.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      },
+      {
+        "arm": "BASELINE",
+        "case": "wiki-2k/mtp4-bf16",
+        "status": "PASS",
+        "symbols": {
+          "swiglu": "nvfp4_swiglu_a16_act_ninfer_silu",
+          "pair": "fp8_a16_decode_pair",
+          "gdn": [
+            "gdn_norm_gating_ninfer",
+            "fp8_a16_gdn_conv_decode_ninfer_silu"
+          ],
+          "static_add": [
+            "fp8_a16_linear_add_decode_k6144",
+            "fp8_a16_linear_add_decode_k17408"
+          ]
+        },
+        "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/wiki-2k-mtp4-bf16-BASELINE.json",
+        "fields": [
+          "execution.stream_forward.nvfp4_swiglu_schedule.kernel",
+          "execution.stream_forward.fp8_decode_schedule.pair_kernel"
+        ]
+      }
+    ]
+  },
+  "rejection": {
+    "status": "PASS",
+    "rc": 1,
+    "message": "  \"error\": \"MESH_SPECIALIZE_FP8_PAIR_CODEGEN must be baseline or loads-first (found \\\"bogus\\\")\",",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/promote-sanity-20261015.26vcjn/promote-sanity/raw/unknown-value-retry.json"
+  },
+  "identity": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "errors": []
+      },
+      {
+        "case": "pg19-512/mtp4-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "errors": []
+      },
+      {
+        "case": "wiki-2k/mtp0-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "prompt_tokens": 2048,
+        "generated_tokens": 256,
+        "errors": []
+      },
+      {
+        "case": "wiki-2k/mtp4-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "prompt_tokens": 2048,
+        "generated_tokens": 256,
+        "errors": []
+      }
+    ]
+  },
+  "cleanup": {
+    "restored": true,
+    "owned_processes_stopped": true,
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "health_http": 200
+  },
+  "promotion_sanity": "PASS"
+}

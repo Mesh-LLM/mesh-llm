@@ -1,0 +1,31 @@
+{
+  "staged_tree": "434441accd36f745c514f44ebc76f1ed2b1f3eb9",
+  "arms": {
+    "DEFAULT": {},
+    "BASELINE": {
+      "MESH_SPECIALIZE_NVFP4_SWIGLU_CODEGEN": "baseline",
+      "MESH_SPECIALIZE_FP8_PAIR_CODEGEN": "baseline"
+    },
+    "BOGUS": {
+      "MESH_SPECIALIZE_FP8_PAIR_CODEGEN": "bogus"
+    }
+  },
+  "inputs": {
+    "pg19-512": {
+      "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/inputs/512.txt",
+      "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8"
+    },
+    "wiki-2k": {
+      "source": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/loads-first-b/inputs/2048.txt",
+      "sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb"
+    }
+  },
+  "output_tokens": 256,
+  "capacity": 40960,
+  "hashes": [
+    "7005ef348b52d4c46b0da5018bf3c6051d7590db340cf8d7276a5c36e82bfa1a",
+    "f1b02ffbf069f8e6696f0c32bad4cd5e8a426f88027c0f2df8fded0e78646330",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ],
+  "selection_source": "bench execution.stream_forward reports, functions.rs:397 and :410; nsys unnecessary if present"
+}
