@@ -1,0 +1,279 @@
+{
+  "passed": true,
+  "cells": [
+    {
+      "cell": "off-bf16-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-bf16-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-fp8-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-fp8-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-bf16-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-bf16-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-fp8-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-fp8-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-bf16-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-bf16-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-fp8-8192",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-fp8-32767",
+      "passed": true,
+      "checks": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    }
+  ],
+  "original_runner_exit": {
+    "exit_code": 1,
+    "workload_exit_code": 1,
+    "restored": true,
+    "cells": 12,
+    "started": "2026-10-15T04:50:24",
+    "finished": "2026-10-15T05:03:11"
+  },
+  "cleanup": {
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restored": true,
+    "health_http": "200",
+    "errors": [],
+    "owned_processes_stopped": true
+  }
+}

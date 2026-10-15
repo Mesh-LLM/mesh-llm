@@ -1,0 +1,7 @@
+Raw benchmark JSON reports above the 500,000-byte inclusion limit are retained on Carrack and listed here by SHA-256 and exact byte count.
+982facd963321a6f52bbc585f7a915767c0a1aa6a965ab65d9c74a7e63c25795 733074 peak-a/raw/mtp1-bf16-32767.json
+f8eb5c8084cb78772991240e1a5c33766b36d9c1862f93cc1baccbdd6a0afd83 735708 peak-a/raw/mtp1-fp8-32767.json
+bd67455b15a4b2f0a63c6ba7448704aa6fab0e5c7a1661dee014ce40e9d7c20b 732256 peak-a/raw/mtp4-bf16-32767.json
+6736811803c2d6ac55690b007a76e2829fcd1d7542b79b1f69c7204bcbbe5c14 734917 peak-a/raw/mtp4-fp8-32767.json
+f84f92f6d82a1b64214bc57fd30511876c5e55274afeead8cd5711e15da340f7 793996 peak-a/raw/off-bf16-32767.json
+b855b90ac6f637d96992f2dd5da5870943efeb1c9766084e008d83e6574f7985 796642 peak-a/raw/off-fp8-32767.json

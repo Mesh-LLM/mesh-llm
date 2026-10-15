@@ -182,11 +182,14 @@ Paths starting with `tools/` are workspace-relative.
 
 20. Long-window FP8 default qualification. COMPLETE: timing gate FAIL (126 valid samples, 7 AB/BA pairs x 9 cells); FP8 remains opt-in and bf16 default. Quality not measured; see `evidence/fp8kv-20261014/`.
 
-21. Actual8K/32K MTP peak-memory attribution. OPEN measurement.
-    `resident_model_bench.rs` checkpoints/payload and `stream_forward.rs` planned arena aren't peaks.
-    Account weights/state, arena/RoPE, draft/session/pool, graph/JIT, attention workspace separately.
-    FP8 still allocates full BF16 scratch/status planes; growable status staging matters too.
-    Parent owns driver/report counters; isolate transient sampling from performance and implementation.
+21. Actual8K/32K MTP peak-memory attribution. MEASURED 2026-10-15 on Carrack: all 12
+     off/mtp1/mtp4 × BF16/FP8 × 8192/32767 cells exited 0. `evidence/device-memory-peak-20261015/`
+     has high-water table and receipts. FP8 target KV saves 1088 MiB; MTP adds 160 MiB
+     draft KV, about 550–600 MiB pool parked, 488–728 MiB other, and 771 MiB weights.
+     NVIDIA sampled maximum exceeds counter total by 949–981 MiB (unmeasured context
+     overhead). Driver-internal graph/JIT/context reservations excluded. Initial console
+     EXIT=1 was extraction label mismatch; corrected validation passed without reruns.
+     Counter implementation remains unstaged in the worktree, not HEAD.
 
 22. Post-w71/current-kernel sanitizers. OPEN current-stack and teacher completion.
      2026-10-15 qcache graph synccheck rc11 diagnosis: the baseline did not reproduce (all arms and no-sanitizer control rc0, 0 errors; graphs confirmed executed). Historical rc11 was a target SIGSEGV in instrumented verify-graph launch, not a sync error or OOM. Cause unresolved; teacher/FP8 v2 attribution unconfirmed. See `evidence/graph-synccheck-rc11-20261015/README.md` and retained receipts.

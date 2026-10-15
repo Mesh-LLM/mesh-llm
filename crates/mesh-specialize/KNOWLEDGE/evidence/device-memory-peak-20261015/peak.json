@@ -1,0 +1,1536 @@
+{
+  "root": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi",
+  "hashes": {
+    "xtask": "11927e4b74b7b1fbf43717022c2df707b58898d2d7942856b0a85ba5da8aeaac",
+    "probes.ptx": "3df086d67885d380287f11f7ede45fe62bafd120f440142853923d0ae3447521",
+    "model": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "matched_prompts": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+    "source_archive": "06b2d3b18fe76016995b4bb5731953439eba784c37a62408008881d20c142e96"
+  },
+  "cells": [
+    {
+      "cell": "off-bf16-8192",
+      "mode": "off",
+      "kv": "bf16",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "off",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3018210,
+      "rc": 0,
+      "elapsed_seconds": 45.31458017299883,
+      "nvidia_smi_max_mib": 23723,
+      "nvidia_sample_count": 452,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 170858440,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 22157256,
+          "live_bytes": 22157256
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 23879985352,
+          "live_bytes": 20397836232
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_weights_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 40,
+          "live_bytes": 40
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 20375679016,
+          "live_bytes": 20375679016
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 949.2712936401367,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-bf16-32767",
+      "mode": "off",
+      "kv": "bf16",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "off",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-bf16-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3022395,
+      "rc": 0,
+      "elapsed_seconds": 52.163416556082666,
+      "nvidia_smi_max_mib": 23723,
+      "nvidia_sample_count": 520,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 170859080,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 22157896,
+          "live_bytes": 22157896
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 23879985992,
+          "live_bytes": 20397836872
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_weights_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 40,
+          "live_bytes": 40
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 20375679016,
+          "live_bytes": 20375679016
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 949.2706832885742,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-fp8-8192",
+      "mode": "off",
+      "kv": "fp8",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "off",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3027032,
+      "rc": 0,
+      "elapsed_seconds": 45.23254423006438,
+      "nvidia_smi_max_mib": 22651,
+      "nvidia_sample_count": 451,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 170858440,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 40703432,
+          "live_bytes": 40703432
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 22755583688,
+          "live_bytes": 20416382408
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_weights_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 40,
+          "live_bytes": 40
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 20375679016,
+          "live_bytes": 20375679016
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 949.5842819213867,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "off-fp8-32767",
+      "mode": "off",
+      "kv": "fp8",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "off",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/off-fp8-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3031441,
+      "rc": 0,
+      "elapsed_seconds": 52.24973989301361,
+      "nvidia_smi_max_mib": 22651,
+      "nvidia_sample_count": 521,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 170859080,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 40704072,
+          "live_bytes": 40704072
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 22755584328,
+          "live_bytes": 20416383048
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_weights_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 40,
+          "live_bytes": 40
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 20375679016,
+          "live_bytes": 20375679016
+        },
+        "weights": {
+          "high_water_bytes": 20375678976,
+          "live_bytes": 20375678976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 949.5836715698242,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-bf16-8192",
+      "mode": "mtp1",
+      "kv": "bf16",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp1",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3035871,
+      "rc": 0,
+      "elapsed_seconds": 65.62689196306746,
+      "nvidia_smi_max_mib": 25459,
+      "nvidia_sample_count": 654,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 682431700,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 598477848,
+          "live_bytes": 598477848
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 25686374680,
+          "live_bytes": 20974156824
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 962.5641860961914,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-bf16-32767",
+      "mode": "mtp1",
+      "kv": "bf16",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp1",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-bf16-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3041765,
+      "rc": 0,
+      "elapsed_seconds": 71.88840011204593,
+      "nvidia_smi_max_mib": 25699,
+      "nvidia_sample_count": 717,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 934080340,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 598341268,
+          "live_bytes": 598341268
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 25937886100,
+          "live_bytes": 20974020244
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 962.7042045593262,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-fp8-8192",
+      "mode": "mtp1",
+      "kv": "fp8",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp1",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3048391,
+      "rc": 0,
+      "elapsed_seconds": 65.6180212899344,
+      "nvidia_smi_max_mib": 24389,
+      "nvidia_sample_count": 654,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 682431700,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 617024024,
+          "live_bytes": 617024024
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 24561973016,
+          "live_bytes": 20992703000
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 964.8771743774414,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp1-fp8-32767",
+      "mode": "mtp1",
+      "kv": "fp8",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp1",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp1-fp8-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3054316,
+      "rc": 0,
+      "elapsed_seconds": 72.34229866194073,
+      "nvidia_smi_max_mib": 24629,
+      "nvidia_sample_count": 721,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 934080340,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 616887444,
+          "live_bytes": 616887444
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 24813484436,
+          "live_bytes": 20992566420
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 965.0171928405762,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-bf16-8192",
+      "mode": "mtp4",
+      "kv": "bf16",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp4",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3061082,
+      "rc": 0,
+      "elapsed_seconds": 65.01077396504115,
+      "nvidia_smi_max_mib": 25497,
+      "nvidia_sample_count": 648,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 682431796,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 627749288,
+          "live_bytes": 627749288
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 25715646120,
+          "live_bytes": 21003428264
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 972.6487655639648,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-bf16-32767",
+      "mode": "mtp4",
+      "kv": "bf16",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp4",
+        "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-bf16-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3066739,
+      "rc": 0,
+      "elapsed_seconds": 71.1016244039638,
+      "nvidia_smi_max_mib": 25733,
+      "nvidia_sample_count": 709,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 649093376,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 934080436,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 627612708,
+          "live_bytes": 627612708
+        },
+        "target_kv": {
+          "high_water_bytes": 2684354560,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 25967157540,
+          "live_bytes": 21003291684
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 968.7887840270996,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-fp8-8192",
+      "mode": "mtp4",
+      "kv": "fp8",
+      "input_tokens": 8192,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-8192.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-8192.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp4",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/8192.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-8192.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3073578,
+      "rc": 0,
+      "elapsed_seconds": 65.77631796698552,
+      "nvidia_smi_max_mib": 24433,
+      "nvidia_sample_count": 655,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 682431796,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 646295464,
+          "live_bytes": 646295464
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 24591244456,
+          "live_bytes": 21021974440
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 980.9617538452148,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    },
+    {
+      "cell": "mtp4-fp8-32767",
+      "mode": "mtp4",
+      "kv": "fp8",
+      "input_tokens": 32767,
+      "output_tokens": 256,
+      "capacity": 40960,
+      "report": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-32767.json",
+      "samples": "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-32767.nvidia.csv",
+      "environment": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "MESH_SPECIALIZE_SPECULATION": "mtp4",
+        "MESH_SPECIALIZE_KV_DTYPE": "fp8"
+      },
+      "argv": [
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/xtask",
+        "specialize",
+        "qwen-model-bench",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+        "--tokens",
+        "@/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/inputs/32767.txt",
+        "--output-tokens",
+        "256",
+        "--repetitions",
+        "1",
+        "--ptx",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/bundle/probes.ptx",
+        "--device",
+        "0",
+        "--output",
+        "/home/ndizazzo/dev/mesh/worktrees/peak-20261015.aJVNNi/peak-a/raw/mtp4-fp8-32767.json",
+        "--capacity",
+        "40960"
+      ],
+      "nvidia_smi_before_mib": 429,
+      "pid": 3082948,
+      "rc": 0,
+      "elapsed_seconds": 73.6969219170278,
+      "nvidia_smi_max_mib": 24663,
+      "nvidia_sample_count": 735,
+      "peak": {
+        "arena": {
+          "high_water_bytes": 665935616,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 167772160,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 934080436,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 646158884,
+          "live_bytes": 646158884
+        },
+        "target_kv": {
+          "high_water_bytes": 1543110656,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 24842755876,
+          "live_bytes": 21021837860
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 20375678976
+        }
+      },
+      "peak_reset_point": "after_native_mtp_loaded",
+      "peak_reset_baseline": {
+        "arena": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "draft_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "other": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "pool_parked": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "target_kv": {
+          "high_water_bytes": 0,
+          "live_bytes": 0
+        },
+        "total": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        },
+        "weights": {
+          "high_water_bytes": 21184510976,
+          "live_bytes": 21184510976
+        }
+      },
+      "transient_peak_measured": true,
+      "nvidia_gap_mib": 971.1017723083496,
+      "total_le_nvidia_max": true,
+      "initial_runner_errors": [
+        "AssertionError()"
+      ],
+      "errors": [],
+      "validation": {
+        "process_success": true,
+        "completed": true,
+        "capacity": true,
+        "mode": true,
+        "kv": true,
+        "ptx": true,
+        "model": true,
+        "prompt": true,
+        "outputs": true,
+        "reset": true,
+        "measured": true,
+        "counters": true,
+        "live_total": true,
+        "baseline_total": true,
+        "nvidia_crosscheck": true
+      }
+    }
+  ],
+  "started": "2026-10-15T04:50:24",
+  "notes": [
+    "Category high-water marks are independent and must not be summed.",
+    "Total includes weights. NVIDIA gap is sampled device-used maximum minus total high-water, not an independent context-overhead measurement.",
+    "nvidia-smi memory.used samples GPU0 every 100 ms during each benchmark process."
+  ],
+  "extraction_correction": "Initial runner incorrectly required after_weights_loaded for MTP. Mode-specific reset validation uses after_native_mtp_loaded for MTP. Raw reports and original run/task-exit receipts are unchanged.",
+  "all_cells_valid": true
+}

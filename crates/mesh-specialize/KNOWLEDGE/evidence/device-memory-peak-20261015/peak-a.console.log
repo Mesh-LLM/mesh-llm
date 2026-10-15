@@ -1,0 +1,26 @@
+WAIT_GPU_LOCK
+RUN off-bf16-8192 2026-10-15T04:50:38
+DONE off-bf16-8192 rc=0 errors=[]
+RUN off-bf16-32767 2026-10-15T04:51:23
+DONE off-bf16-32767 rc=0 errors=[]
+RUN off-fp8-8192 2026-10-15T04:52:15
+DONE off-fp8-8192 rc=0 errors=[]
+RUN off-fp8-32767 2026-10-15T04:53:01
+DONE off-fp8-32767 rc=0 errors=[]
+RUN mtp1-bf16-8192 2026-10-15T04:53:53
+DONE mtp1-bf16-8192 rc=0 errors=['AssertionError()']
+RUN mtp1-bf16-32767 2026-10-15T04:54:58
+DONE mtp1-bf16-32767 rc=0 errors=['AssertionError()']
+RUN mtp1-fp8-8192 2026-10-15T04:56:10
+DONE mtp1-fp8-8192 rc=0 errors=['AssertionError()']
+RUN mtp1-fp8-32767 2026-10-15T04:57:16
+DONE mtp1-fp8-32767 rc=0 errors=['AssertionError()']
+RUN mtp4-bf16-8192 2026-10-15T04:58:28
+DONE mtp4-bf16-8192 rc=0 errors=['AssertionError()']
+RUN mtp4-bf16-32767 2026-10-15T04:59:33
+DONE mtp4-bf16-32767 rc=0 errors=['AssertionError()']
+RUN mtp4-fp8-8192 2026-10-15T05:00:45
+DONE mtp4-fp8-8192 rc=0 errors=['AssertionError()']
+RUN mtp4-fp8-32767 2026-10-15T05:01:50
+DONE mtp4-fp8-32767 rc=0 errors=['AssertionError()']
+EXIT=1
