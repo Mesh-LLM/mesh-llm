@@ -1,0 +1,19 @@
+{
+  "score_fp8": "NOT-SUPPORTED",
+  "scope": "Requested legacy scoring path with only KV dtype, forward rows and logits hash set",
+  "citations": [
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs:166 reads MESH_SPECIALIZE_EXECUTION",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs:630-634 unset execution selects legacy; stream requires explicit opt-in",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs:453-454 legacy prefill calls forward_window",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs:343-359 forward_window calls Model.forward_hidden",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model.rs:454 legacy forward calls ensure_bf16",
+    "src/crates/mesh-specialize/src/kernels/kv_dtype.rs:136-143 ensure_bf16 rejects fp8"
+  ],
+  "alternative": "Explicit MESH_SPECIALIZE_EXECUTION=stream exists, but is outside the requested template conditions; no substitution made",
+  "dtype_fields": {
+    "run_receipt": "kv and environment.MESH_SPECIALIZE_KV_DTYPE",
+    "bench": "execution.stream_forward.kv_dtype",
+    "opt_in_stream_score": "stream_forward.kv_dtype",
+    "legacy_score": "No kv dtype field; stream_forward is null"
+  }
+}

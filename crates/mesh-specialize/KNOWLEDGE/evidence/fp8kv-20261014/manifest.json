@@ -1,0 +1,22 @@
+{
+  "item": 20,
+  "arms": {
+    "ninfer": "bf16",
+    "ours": "fp8"
+  },
+  "cell_kv_label": "candidate profile, actual arm dtype in info.kv_dtype and actual_kv_dtype",
+  "capacity": 40960,
+  "output_tokens": 256,
+  "required_pairs": 7,
+  "all_other_MESH_SPECIALIZE_unset": true,
+  "promotion": false,
+  "dropped_cells": [],
+  "input_source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+  "inputs_sha256": {
+    "512": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8",
+    "8192": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de",
+    "32767": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+  },
+  "projected_seconds_from_first_pair_round": 5731.399409021949,
+  "mtp0_selector_correction": "mtp0 cell uses MESH_SPECIALIZE_SPECULATION=off; initial rejected attempts preserved in rejected-mtp0"
+}

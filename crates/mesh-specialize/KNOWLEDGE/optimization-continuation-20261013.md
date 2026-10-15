@@ -166,11 +166,7 @@ Paths starting with `tools/` are workspace-relative.
     Preserve current code*FP16scale -> BF16 staging, causal/tail/barrier contracts, common partial ABI.
     Independent codec+attention oracle, verify quality, rollback, position entries and safety required.
 
-20. Long-window FP8 quality/full request+memory, matched FP8 off/1/4; fastest only if it wins. OPEN.
-    Use existing dtype/direct/speculation controls, fresh processes, same-KV NInfer references.
-    Score decode and verify independently; direct-v1 versus stage1 and qualified-v2 are distinct arms.
-    Current8K single sample loses to BF16. Don't infer speed from compression or identity.
-    Parent chooses fastest quality-passing workload profile only after matched paired evidence.
+20. Long-window FP8 default qualification. COMPLETE: timing gate FAIL (126 valid samples, 7 AB/BA pairs x 9 cells); FP8 remains opt-in and bf16 default. Quality not measured; see `evidence/fp8kv-20261014/`.
 
 21. Actual8K/32K MTP peak-memory attribution. OPEN measurement.
     `resident_model_bench.rs` checkpoints/payload and `stream_forward.rs` planned arena aren't peaks.
