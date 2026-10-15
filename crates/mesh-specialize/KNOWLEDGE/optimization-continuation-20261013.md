@@ -103,11 +103,16 @@ Paths starting with `tools/` are workspace-relative.
    Checked offsets/alignment/context/lifetime, owned disjoint outputs, unchanged arithmetic.
    Freeze API before target-loop integration; require bit identity and real DtoD/memory counters.
 
-10. Refresh plain-decode current budget. OPEN measurement, quick budget owner.
-    Use current static6144/static17408, GDN conv, FP8 pair, SwiGLU, attention and status costs.
-    `resident_model_bench/stream_profile.rs` profiles eight eager forwards with per-launch sync.
-    Pin 106/512/2048/8192/32767 inputs; graph-on paired wall requests decide performance.
-    Don't subtract event sums from wall time or reuse w64 as today's budget.
+10. Refresh plain-decode current budget. DONE 2026-10-14 on Carrack, RTX 5090.
+     BF16 KV, MTP off, capacity40960, 256 outputs, three processes per arm/length;
+     eager profile covers eight forwards with per-launch CUDA-event synchronization and
+     graph-on wall requests. Graph tok/s at 512/2048/8192/32767: 73.214/72.934/70.306/61.278.
+     Historical NInfer d44ab584 is 76.8/76.4/74.9/69.8 tok/s (not re-measured here).
+     Eager top families: NVFP4 SwiGLU 3.676/3.675, GDN projection+conv 2.673/2.673,
+     NVFP4 down 1.945/1.949, FP8 linear+residual 1.908/1.907, FP8 pair 1.080/1.085,
+     BF16 split attention 0.654/3.306 ms/token (18.5% at 32K); 766 launches/token.
+     Event attribution includes sync overhead; don't equate sums with graph wall savings.
+     See `evidence/decode-budget-20261014/` for receipts; raw/ was absent.
 
 11. Further tune ALREADY IMPLEMENTED static K17408 linear-add. OPEN tuning.
     `kernels/nvptx/fp8_a16_linear_add.rs` has static6144 and17408; both default in `fp8_a16.rs`.

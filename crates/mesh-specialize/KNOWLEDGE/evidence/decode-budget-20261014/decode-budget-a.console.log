@@ -1,0 +1,52 @@
+/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/xtask: OK
+/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/probes.ptx: OK
+/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer: OK
+START length=512 rep=1 arm=graph time=2026-10-14T20:26:26-04:00
+DONE length=512 rep=1 arm=graph time=2026-10-14T20:27:11-04:00
+START length=512 rep=1 arm=eager time=2026-10-14T20:27:11-04:00
+DONE length=512 rep=1 arm=eager time=2026-10-14T20:27:57-04:00
+START length=512 rep=2 arm=graph time=2026-10-14T20:27:57-04:00
+DONE length=512 rep=2 arm=graph time=2026-10-14T20:28:42-04:00
+START length=512 rep=2 arm=eager time=2026-10-14T20:28:42-04:00
+DONE length=512 rep=2 arm=eager time=2026-10-14T20:29:28-04:00
+START length=512 rep=3 arm=graph time=2026-10-14T20:29:28-04:00
+DONE length=512 rep=3 arm=graph time=2026-10-14T20:30:14-04:00
+START length=512 rep=3 arm=eager time=2026-10-14T20:30:14-04:00
+DONE length=512 rep=3 arm=eager time=2026-10-14T20:31:00-04:00
+START length=2048 rep=1 arm=graph time=2026-10-14T20:31:00-04:00
+DONE length=2048 rep=1 arm=graph time=2026-10-14T20:31:45-04:00
+START length=2048 rep=1 arm=eager time=2026-10-14T20:31:45-04:00
+DONE length=2048 rep=1 arm=eager time=2026-10-14T20:32:31-04:00
+START length=2048 rep=2 arm=graph time=2026-10-14T20:32:31-04:00
+DONE length=2048 rep=2 arm=graph time=2026-10-14T20:33:17-04:00
+START length=2048 rep=2 arm=eager time=2026-10-14T20:33:17-04:00
+DONE length=2048 rep=2 arm=eager time=2026-10-14T20:34:03-04:00
+START length=2048 rep=3 arm=graph time=2026-10-14T20:34:03-04:00
+DONE length=2048 rep=3 arm=graph time=2026-10-14T20:34:49-04:00
+START length=2048 rep=3 arm=eager time=2026-10-14T20:34:49-04:00
+DONE length=2048 rep=3 arm=eager time=2026-10-14T20:35:35-04:00
+START length=8192 rep=1 arm=graph time=2026-10-14T20:35:35-04:00
+DONE length=8192 rep=1 arm=graph time=2026-10-14T20:36:22-04:00
+START length=8192 rep=1 arm=eager time=2026-10-14T20:36:22-04:00
+DONE length=8192 rep=1 arm=eager time=2026-10-14T20:37:10-04:00
+START length=8192 rep=2 arm=graph time=2026-10-14T20:37:10-04:00
+DONE length=8192 rep=2 arm=graph time=2026-10-14T20:37:56-04:00
+START length=8192 rep=2 arm=eager time=2026-10-14T20:37:56-04:00
+DONE length=8192 rep=2 arm=eager time=2026-10-14T20:38:44-04:00
+START length=8192 rep=3 arm=graph time=2026-10-14T20:38:44-04:00
+DONE length=8192 rep=3 arm=graph time=2026-10-14T20:39:31-04:00
+START length=8192 rep=3 arm=eager time=2026-10-14T20:39:31-04:00
+DONE length=8192 rep=3 arm=eager time=2026-10-14T20:40:19-04:00
+START length=32767 rep=1 arm=graph time=2026-10-14T20:40:19-04:00
+DONE length=32767 rep=1 arm=graph time=2026-10-14T20:41:13-04:00
+START length=32767 rep=1 arm=eager time=2026-10-14T20:41:13-04:00
+DONE length=32767 rep=1 arm=eager time=2026-10-14T20:42:16-04:00
+START length=32767 rep=2 arm=graph time=2026-10-14T20:42:16-04:00
+DONE length=32767 rep=2 arm=graph time=2026-10-14T20:43:12-04:00
+START length=32767 rep=2 arm=eager time=2026-10-14T20:43:12-04:00
+DONE length=32767 rep=2 arm=eager time=2026-10-14T20:44:10-04:00
+START length=32767 rep=3 arm=graph time=2026-10-14T20:44:10-04:00
+DONE length=32767 rep=3 arm=graph time=2026-10-14T20:45:05-04:00
+START length=32767 rep=3 arm=eager time=2026-10-14T20:45:05-04:00
+DONE length=32767 rep=3 arm=eager time=2026-10-14T20:46:03-04:00
+EXIT=0

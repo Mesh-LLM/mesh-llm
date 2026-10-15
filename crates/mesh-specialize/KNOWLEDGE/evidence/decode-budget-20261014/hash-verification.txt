@@ -1,0 +1,3 @@
+/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/xtask: OK
+/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/bundle/probes.ptx: OK
+/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer: OK

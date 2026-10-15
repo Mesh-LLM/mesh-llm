@@ -1,0 +1,6458 @@
+{
+  "method": "eager synchronized CUDA event attribution plus separate graph-on wall throughput",
+  "source": [
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/stream_profile.rs:3-9",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/stream_profile.rs:52-58",
+    "src/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/stream_profile.rs:93-120"
+  ],
+  "why_not_nsys": "Native decode profile exists; graph replay hides per-launch timing. No build or code changes needed.",
+  "limitations": [
+    "Attribution profiles eight forwards at prompt+0..7, wall covers 255 decode intervals after first token in prefill.",
+    "Per-launch synchronization perturbs timing; event totals exclude host allocation/copies and are not additive graph savings.",
+    "Percent of decode step uses summed eager event time, not graph wall time. Coverage ratios are instrumentation comparisons, not missing-work fractions.",
+    "Three fresh processes per arm per length; medians for whole-run metrics, arithmetic means of per-run family timings. No NInfer benchmark run."
+  ],
+  "inputs": {
+    "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+    "source_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+    "prompts": [
+      {
+        "name": "pg19-512",
+        "tokens": 512,
+        "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/512.txt",
+        "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8"
+      },
+      {
+        "name": "wiki-2k",
+        "tokens": 2048,
+        "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/2048.txt",
+        "sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb"
+      },
+      {
+        "name": "pg19-8k",
+        "tokens": 8192,
+        "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/8192.txt",
+        "sha256": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de"
+      },
+      {
+        "name": "wiki-32k",
+        "tokens": 32767,
+        "path": "/home/ndizazzo/dev/mesh/worktrees/item23-score-b-20261014.8CfYnT/decode-budget-a/inputs/32767.txt",
+        "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+      }
+    ]
+  },
+  "lengths": [
+    {
+      "input_tokens": 512,
+      "graph_wall_tok_s": 73.21430217930042,
+      "graph_wall_ms_token": 13.65853351372549,
+      "graph_interval_tok_s": 73.38438990579769,
+      "graph_wall_tok_s_range": [
+        72.85517210392169,
+        73.23759210193721
+      ],
+      "eager_wall_ms_token": 13.85505742745098,
+      "profile_ms_token": 15.208140026331725,
+      "profile_vs_graph_wall_percent": 111.34533594729648,
+      "profile_vs_eager_wall_percent": 109.76598333111119,
+      "launches_token": 766.0,
+      "families": [
+        {
+          "family": "NVFP4 SwiGLU",
+          "ms_token": 3.6762800167004266,
+          "percent_eager_event_step": 24.17310736444582,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 GDN projection + conv",
+          "ms_token": 2.673282672651112,
+          "percent_eager_event_step": 17.577972506976717,
+          "launches_token": 48.0
+        },
+        {
+          "family": "NVFP4 MLP down",
+          "ms_token": 1.9451786667729418,
+          "percent_eager_event_step": 12.790378464460575,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 linear + residual",
+          "ms_token": 1.9078840050691117,
+          "percent_eager_event_step": 12.545150174615419,
+          "launches_token": 72.0
+        },
+        {
+          "family": "FP8 paired projections",
+          "ms_token": 1.079824005253613,
+          "percent_eager_event_step": 7.1003028863751965,
+          "launches_token": 24.0
+        },
+        {
+          "family": "LM head",
+          "ms_token": 0.7532599940896034,
+          "percent_eager_event_step": 4.953005382547713,
+          "launches_token": 1.0
+        },
+        {
+          "family": "FP8 attention query projection",
+          "ms_token": 0.6597253326326609,
+          "percent_eager_event_step": 4.337975133648146,
+          "launches_token": 16.0
+        },
+        {
+          "family": "BF16 split attention core",
+          "ms_token": 0.6540226656555509,
+          "percent_eager_event_step": 4.300477668690326,
+          "launches_token": 32.0
+        },
+        {
+          "family": "GDN other norms",
+          "ms_token": 0.3507426682432803,
+          "percent_eager_event_step": 2.306282475279662,
+          "launches_token": 96.0
+        },
+        {
+          "family": "GDN recurrence",
+          "ms_token": 0.34164133404071134,
+          "percent_eager_event_step": 2.246437325334891,
+          "launches_token": 48.0
+        },
+        {
+          "family": "RMSNorm",
+          "ms_token": 0.33843333161591244,
+          "percent_eager_event_step": 2.2253433426437494,
+          "launches_token": 82.0
+        },
+        {
+          "family": "Activation quantize",
+          "ms_token": 0.23007599834818393,
+          "percent_eager_event_step": 1.5128477114875656,
+          "launches_token": 56.0
+        },
+        {
+          "family": "Residual / SiLU / gather / greedy",
+          "ms_token": 0.2022386684839148,
+          "percent_eager_event_step": 1.3298054077208266,
+          "launches_token": 67.0
+        },
+        {
+          "family": "Attention prepare / append / gate",
+          "ms_token": 0.19832933348758766,
+          "percent_eager_event_step": 1.3040998645738116,
+          "launches_token": 64.0
+        },
+        {
+          "family": "GDN norm + gating",
+          "ms_token": 0.19722133328711303,
+          "percent_eager_event_step": 1.2968142911995777,
+          "launches_token": 48.0
+        }
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "graph_wall_tok_s": 73.23759210193721,
+          "graph_wall_ms_token": 13.65419003137255,
+          "graph_interval_tok_s": 73.39086912498118,
+          "eager_wall_ms_token": 13.847894709803922,
+          "profile_ms_token": 15.205532037609373,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 2,
+          "graph_wall_tok_s": 72.85517210392169,
+          "graph_wall_ms_token": 13.725861474509802,
+          "graph_interval_tok_s": 73.37389545477095,
+          "eager_wall_ms_token": 13.89488417254902,
+          "profile_ms_token": 15.218528002878884,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 3,
+          "graph_wall_tok_s": 73.21430217930042,
+          "graph_wall_ms_token": 13.65853351372549,
+          "graph_interval_tok_s": 73.38438990579769,
+          "eager_wall_ms_token": 13.85505742745098,
+          "profile_ms_token": 15.200360038506915,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        }
+      ],
+      "raw_profiles": [
+        {
+          "rep": 1,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06784000247716904,
+              "min_gpu_ms": 0.06374400109052658,
+              "total_gpu_ms": 29.40688018500805
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.0575999990105629,
+              "min_gpu_ms": 0.05350400134921074,
+              "total_gpu_ms": 21.392928045243025
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.05910399928689003,
+              "min_gpu_ms": 0.032735999673604965,
+              "total_gpu_ms": 15.584735963493586
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.02393599972128868,
+              "min_gpu_ms": 0.021663999184966087,
+              "total_gpu_ms": 11.592384058982134
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11286400258541107,
+              "min_gpu_ms": 0.11049599945545197,
+              "total_gpu_ms": 7.16368006169796
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7538560032844543,
+              "min_gpu_ms": 0.7517759799957275,
+              "total_gpu_ms": 6.023487985134125
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.043296001851558685,
+              "min_gpu_ms": 0.04070400074124336,
+              "total_gpu_ms": 5.278751991689205
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.03200000151991844,
+              "min_gpu_ms": 0.02844800055027008,
+              "total_gpu_ms": 3.9129600152373314
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.058687999844551086,
+              "min_gpu_ms": 0.05708799883723259,
+              "total_gpu_ms": 3.6784959882497787
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.004896000027656555,
+              "min_gpu_ms": 0.003263999940827489,
+              "total_gpu_ms": 2.729631973663345
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.009279999881982803,
+              "min_gpu_ms": 0.00598399993032217,
+              "total_gpu_ms": 2.696288012433797
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.0046720001846551895,
+              "min_gpu_ms": 0.0029120000544935465,
+              "total_gpu_ms": 1.8566079789306968
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.006016000173985958,
+              "min_gpu_ms": 0.0025919999461621046,
+              "total_gpu_ms": 1.5914880025666207
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.00595200015231967,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 1.5771199990995228
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012480000033974648,
+              "min_gpu_ms": 0.01017600018531084,
+              "total_gpu_ms": 1.4782080063596368
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.01152000017464161,
+              "min_gpu_ms": 0.010015999898314476,
+              "total_gpu_ms": 1.3274879939854145
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004736000206321478,
+              "min_gpu_ms": 0.0019199999514967203,
+              "total_gpu_ms": 1.1775360209867358
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004191999789327383,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.0412160152336583
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.00470399996265769,
+              "min_gpu_ms": 0.0032319999299943447,
+              "total_gpu_ms": 0.5179199993144721
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.5161279996391386
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006271999794989824,
+              "min_gpu_ms": 0.005696000065654516,
+              "total_gpu_ms": 0.37942400155588984
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.003903999924659729,
+              "min_gpu_ms": 0.0017920000245794654,
+              "total_gpu_ms": 0.2792320017470047
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0035520000383257866,
+              "min_gpu_ms": 0.0016959999920800328,
+              "total_gpu_ms": 0.2688960015075281
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.012896000407636166,
+              "min_gpu_ms": 0.009759999811649323,
+              "total_gpu_ms": 0.0934719992801547
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.0066559999249875546,
+              "min_gpu_ms": 0.005888000130653381,
+              "total_gpu_ms": 0.04822399979457259
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004383999854326248,
+              "min_gpu_ms": 0.0023360000923275948,
+              "total_gpu_ms": 0.031072000041604042
+            }
+          ]
+        },
+        {
+          "rep": 2,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.07731200009584427,
+              "min_gpu_ms": 0.06374400109052658,
+              "total_gpu_ms": 29.40956798195839
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05788800120353699,
+              "min_gpu_ms": 0.053247999399900436,
+              "total_gpu_ms": 21.38252805545926
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03859199956059456,
+              "min_gpu_ms": 0.032575998455286026,
+              "total_gpu_ms": 15.55481605604291
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.024960000067949295,
+              "min_gpu_ms": 0.021695999428629875,
+              "total_gpu_ms": 11.570976002141833
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.1128000020980835,
+              "min_gpu_ms": 0.11036799848079681,
+              "total_gpu_ms": 7.15862400829792
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7562239766120911,
+              "min_gpu_ms": 0.7532479763031006,
+              "total_gpu_ms": 6.030495882034302
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.04303999990224838,
+              "min_gpu_ms": 0.04047999903559685,
+              "total_gpu_ms": 5.272640001028776
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.031968001276254654,
+              "min_gpu_ms": 0.028543999418616295,
+              "total_gpu_ms": 3.9098240062594414
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05955199897289276,
+              "min_gpu_ms": 0.05708799883723259,
+              "total_gpu_ms": 3.674976009875536
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.010528000071644783,
+              "min_gpu_ms": 0.005824000108987093,
+              "total_gpu_ms": 2.770752003416419
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.007840000092983246,
+              "min_gpu_ms": 0.002687999978661537,
+              "total_gpu_ms": 2.674368003383279
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.008128000423312187,
+              "min_gpu_ms": 0.0025919999461621046,
+              "total_gpu_ms": 1.8144319942221045
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.006047999951988459,
+              "min_gpu_ms": 0.003648000070825219,
+              "total_gpu_ms": 1.582624004688114
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.011744000017642975,
+              "min_gpu_ms": 0.002368000103160739,
+              "total_gpu_ms": 1.5411839995067567
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012896000407636166,
+              "min_gpu_ms": 0.010015999898314476,
+              "total_gpu_ms": 1.4891200009733438
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.007327999919652939,
+              "min_gpu_ms": 0.0019839999731630087,
+              "total_gpu_ms": 1.3222720017656684
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.011807999573647976,
+              "min_gpu_ms": 0.009824000298976898,
+              "total_gpu_ms": 1.3173759952187538
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.006335999816656113,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.1084160092286766
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.0050559998489916325,
+              "min_gpu_ms": 0.002976000076159835,
+              "total_gpu_ms": 0.514144001994282
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.0050559998489916325,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.5138559995684773
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006783999968320131,
+              "min_gpu_ms": 0.00559999980032444,
+              "total_gpu_ms": 0.37916800007224083
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.004383999854326248,
+              "min_gpu_ms": 0.0018240000354126096,
+              "total_gpu_ms": 0.30848000093828887
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.003776000114157796,
+              "min_gpu_ms": 0.0016959999920800328,
+              "total_gpu_ms": 0.2683200015453622
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.01740800030529499,
+              "min_gpu_ms": 0.010048000141978264,
+              "total_gpu_ms": 0.09753600228577852
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006560000125318766,
+              "min_gpu_ms": 0.005696000065654516,
+              "total_gpu_ms": 0.04976000031456351
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004224000032991171,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.03196800081059337
+            }
+          ]
+        },
+        {
+          "rep": 3,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06787200272083282,
+              "min_gpu_ms": 0.06351999938488007,
+              "total_gpu_ms": 29.414272233843803
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.059328000992536545,
+              "min_gpu_ms": 0.05353600159287453,
+              "total_gpu_ms": 21.383328042924404
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03564799949526787,
+              "min_gpu_ms": 0.03276799991726875,
+              "total_gpu_ms": 15.544735983014107
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.024800000712275505,
+              "min_gpu_ms": 0.021663999184966087,
+              "total_gpu_ms": 11.59251206368208
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11379200220108032,
+              "min_gpu_ms": 0.11017599701881409,
+              "total_gpu_ms": 7.166688047349453
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7538560032844543,
+              "min_gpu_ms": 0.7515199780464172,
+              "total_gpu_ms": 6.024255990982056
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.0432640016078949,
+              "min_gpu_ms": 0.04076800122857094,
+              "total_gpu_ms": 5.282015990465879
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.031199999153614044,
+              "min_gpu_ms": 0.028511999174952507,
+              "total_gpu_ms": 3.903199978172779
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05875200033187866,
+              "min_gpu_ms": 0.057151999324560165,
+              "total_gpu_ms": 3.6798719987273216
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008352000266313553,
+              "min_gpu_ms": 0.00595200015231967,
+              "total_gpu_ms": 2.7323520011268556
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0029440000653266907,
+              "total_gpu_ms": 2.718399981735274
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.00508800009265542,
+              "min_gpu_ms": 0.002848000032827258,
+              "total_gpu_ms": 1.850783987203613
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.006016000173985958,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.573567995103076
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.004352000076323748,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 1.5640640000347048
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012512000277638435,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 1.4594560014083982
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.011552000418305397,
+              "min_gpu_ms": 0.010015999898314476,
+              "total_gpu_ms": 1.3256959868595004
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.0019199999514967203,
+              "total_gpu_ms": 1.2212800129782408
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.042176015325822
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.004544000141322613,
+              "min_gpu_ms": 0.0032319999299943447,
+              "total_gpu_ms": 0.515071997884661
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005344000179320574,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.5143679964821786
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006912000011652708,
+              "min_gpu_ms": 0.004832000005990267,
+              "total_gpu_ms": 0.3814720003865659
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.0038399999029934406,
+              "min_gpu_ms": 0.0017600000137463212,
+              "total_gpu_ms": 0.2727040018653497
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0036800000816583633,
+              "min_gpu_ms": 0.0016639999812468886,
+              "total_gpu_ms": 0.27078400121536106
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.013120000250637531,
+              "min_gpu_ms": 0.0098879998549819,
+              "total_gpu_ms": 0.09296000003814697
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.005919999908655882,
+              "min_gpu_ms": 0.005535999778658152,
+              "total_gpu_ms": 0.04643199918791652
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004352000076323748,
+              "min_gpu_ms": 0.0023360000923275948,
+              "total_gpu_ms": 0.030432000057771802
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input_tokens": 2048,
+      "graph_wall_tok_s": 72.9343708327097,
+      "graph_wall_ms_token": 13.710956694117646,
+      "graph_interval_tok_s": 73.09593122511959,
+      "graph_wall_tok_s_range": [
+        72.93422132595465,
+        72.96819745154399
+      ],
+      "eager_wall_ms_token": 13.904828117647059,
+      "profile_ms_token": 15.285586703258256,
+      "profile_vs_graph_wall_percent": 111.48446490109743,
+      "profile_vs_eager_wall_percent": 109.93006582985971,
+      "launches_token": 766.0,
+      "families": [
+        {
+          "family": "NVFP4 SwiGLU",
+          "ms_token": 3.6772946855053306,
+          "percent_eager_event_step": 24.05726883039094,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 GDN projection + conv",
+          "ms_token": 2.6757520083338022,
+          "percent_eager_event_step": 17.50506578699686,
+          "launches_token": 48.0
+        },
+        {
+          "family": "NVFP4 MLP down",
+          "ms_token": 1.9451746678290267,
+          "percent_eager_event_step": 12.725547966139866,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 linear + residual",
+          "ms_token": 1.90862133866176,
+          "percent_eager_event_step": 12.486412041056434,
+          "launches_token": 72.0
+        },
+        {
+          "family": "FP8 paired projections",
+          "ms_token": 1.082381337493037,
+          "percent_eager_event_step": 7.081058506326866,
+          "launches_token": 24.0
+        },
+        {
+          "family": "LM head",
+          "ms_token": 0.753410667181015,
+          "percent_eager_event_step": 4.928895971133506,
+          "launches_token": 1.0
+        },
+        {
+          "family": "BF16 split attention core",
+          "ms_token": 0.7199213334436839,
+          "percent_eager_event_step": 4.709805043271427,
+          "launches_token": 32.0
+        },
+        {
+          "family": "FP8 attention query projection",
+          "ms_token": 0.6586413321395715,
+          "percent_eager_event_step": 4.30890449235538,
+          "launches_token": 16.0
+        },
+        {
+          "family": "GDN other norms",
+          "ms_token": 0.35390800129971467,
+          "percent_eager_event_step": 2.315305314543642,
+          "launches_token": 96.0
+        },
+        {
+          "family": "GDN recurrence",
+          "ms_token": 0.34412133319225785,
+          "percent_eager_event_step": 2.251279848609968,
+          "launches_token": 48.0
+        },
+        {
+          "family": "RMSNorm",
+          "ms_token": 0.33726933153229766,
+          "percent_eager_event_step": 2.2064532953805807,
+          "launches_token": 82.0
+        },
+        {
+          "family": "Activation quantize",
+          "ms_token": 0.23062533232344626,
+          "percent_eager_event_step": 1.5087764493481068,
+          "launches_token": 56.0
+        },
+        {
+          "family": "Residual / SiLU / gather / greedy",
+          "ms_token": 0.2045093347939352,
+          "percent_eager_event_step": 1.3379227030280902,
+          "launches_token": 67.0
+        },
+        {
+          "family": "Attention prepare / append / gate",
+          "ms_token": 0.1975879996510533,
+          "percent_eager_event_step": 1.2926425624796967,
+          "launches_token": 64.0
+        },
+        {
+          "family": "GDN norm + gating",
+          "ms_token": 0.19636799987832396,
+          "percent_eager_event_step": 1.2846611889386386,
+          "launches_token": 48.0
+        }
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "graph_wall_tok_s": 72.93422132595465,
+          "graph_wall_ms_token": 13.7109848,
+          "graph_interval_tok_s": 73.09593122511959,
+          "eager_wall_ms_token": 13.904828117647059,
+          "profile_ms_token": 15.298296023276635,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 2,
+          "graph_wall_tok_s": 72.96819745154399,
+          "graph_wall_ms_token": 13.704600564705881,
+          "graph_interval_tok_s": 73.10811040467907,
+          "eager_wall_ms_token": 13.906466698039216,
+          "profile_ms_token": 15.278088042250602,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 3,
+          "graph_wall_tok_s": 72.9343708327097,
+          "graph_wall_ms_token": 13.710956694117646,
+          "graph_interval_tok_s": 73.09578625159567,
+          "eager_wall_ms_token": 13.901926325490196,
+          "profile_ms_token": 15.280376044247532,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        }
+      ],
+      "raw_profiles": [
+        {
+          "rep": 1,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06777600198984146,
+              "min_gpu_ms": 0.06460800021886826,
+              "total_gpu_ms": 29.399871990084648
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05804799869656563,
+              "min_gpu_ms": 0.05347200110554695,
+              "total_gpu_ms": 21.37235204130411
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03619199991226196,
+              "min_gpu_ms": 0.032607998698949814,
+              "total_gpu_ms": 15.551008053123951
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.04681599885225296,
+              "min_gpu_ms": 0.021536000072956085,
+              "total_gpu_ms": 11.586816037073731
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11478400230407715,
+              "min_gpu_ms": 0.11033599823713303,
+              "total_gpu_ms": 7.174816012382507
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7556480169296265,
+              "min_gpu_ms": 0.7515519857406616,
+              "total_gpu_ms": 6.029504060745239
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.043136000633239746,
+              "min_gpu_ms": 0.04047999903559685,
+              "total_gpu_ms": 5.268831990659237
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.0318400003015995,
+              "min_gpu_ms": 0.028736000880599022,
+              "total_gpu_ms": 3.909471994265914
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05961599946022034,
+              "min_gpu_ms": 0.05676800012588501,
+              "total_gpu_ms": 3.6771200001239777
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.009312000125646591,
+              "min_gpu_ms": 0.005888000130653381,
+              "total_gpu_ms": 2.8176960004493594
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.006688000168651342,
+              "min_gpu_ms": 0.002623999956995249,
+              "total_gpu_ms": 2.6684159943833947
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.015519999898970127,
+              "min_gpu_ms": 0.013952000066637993,
+              "total_gpu_ms": 1.8415680034086108
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.005439999978989363,
+              "min_gpu_ms": 0.0027840000111609697,
+              "total_gpu_ms": 1.8127359978388995
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5655360016971827
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.014879999682307243,
+              "min_gpu_ms": 0.0029440000653266907,
+              "total_gpu_ms": 1.554239999037236
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.01244799979031086,
+              "min_gpu_ms": 0.009952000342309475,
+              "total_gpu_ms": 1.4977919990196824
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.0326399989426136,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 1.3813760080374777
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.001888000057078898,
+              "total_gpu_ms": 1.1482560054864734
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005247999913990498,
+              "min_gpu_ms": 0.0029120000544935465,
+              "total_gpu_ms": 0.5086399978026748
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005344000179320574,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.5078079989179969
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006752000190317631,
+              "min_gpu_ms": 0.005696000065654516,
+              "total_gpu_ms": 0.3791040014475584
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.003903999924659729,
+              "min_gpu_ms": 0.0017920000245794654,
+              "total_gpu_ms": 0.3007039985386655
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0037120000924915075,
+              "min_gpu_ms": 0.0016959999920800328,
+              "total_gpu_ms": 0.2603840009542182
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.012959999963641167,
+              "min_gpu_ms": 0.010495999827980995,
+              "total_gpu_ms": 0.09324799943715334
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.005727999843657017,
+              "total_gpu_ms": 0.046431999653577805
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004224000032991171,
+              "min_gpu_ms": 0.003936000168323517,
+              "total_gpu_ms": 0.032640000339597464
+            }
+          ]
+        },
+        {
+          "rep": 2,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06889600306749344,
+              "min_gpu_ms": 0.06483200192451477,
+              "total_gpu_ms": 29.424928203225136
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.081727996468544,
+              "min_gpu_ms": 0.05347200110554695,
+              "total_gpu_ms": 21.444448046386242
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.036159999668598175,
+              "min_gpu_ms": 0.032735999673604965,
+              "total_gpu_ms": 15.570975977927446
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.023903999477624893,
+              "min_gpu_ms": 0.02179200015962124,
+              "total_gpu_ms": 11.59292808547616
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11283200234174728,
+              "min_gpu_ms": 0.11033599823713303,
+              "total_gpu_ms": 7.166080042719841
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.75382399559021,
+              "min_gpu_ms": 0.7535359859466553,
+              "total_gpu_ms": 6.029407978057861
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.0432640016078949,
+              "min_gpu_ms": 0.04041599854826927,
+              "total_gpu_ms": 5.269087988883257
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.03219199925661087,
+              "min_gpu_ms": 0.028831999748945236,
+              "total_gpu_ms": 3.9189440086483955
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.0586559996008873,
+              "min_gpu_ms": 0.0570559985935688,
+              "total_gpu_ms": 3.6777280047535896
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005504000000655651,
+              "min_gpu_ms": 0.0027520000003278255,
+              "total_gpu_ms": 2.716607975307852
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008576000109314919,
+              "min_gpu_ms": 0.0058559998869895935,
+              "total_gpu_ms": 2.6977920019999146
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.029952000826597214,
+              "min_gpu_ms": 0.0028800000436604023,
+              "total_gpu_ms": 1.8793919885065407
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.015135999768972397,
+              "min_gpu_ms": 0.013504000380635262,
+              "total_gpu_ms": 1.8417600048705935
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.577247999375686
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.004511999897658825,
+              "min_gpu_ms": 0.0023040000814944506,
+              "total_gpu_ms": 1.5641919984482229
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012512000277638435,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 1.4702080050483346
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.005727999843657017,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 1.1897600144147873
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.001888000057078898,
+              "total_gpu_ms": 1.0487040139269084
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005408000200986862,
+              "min_gpu_ms": 0.003776000114157796,
+              "total_gpu_ms": 0.5224959978368133
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.00470399996265769,
+              "min_gpu_ms": 0.0037440001033246517,
+              "total_gpu_ms": 0.5141119977924973
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.007007999811321497,
+              "min_gpu_ms": 0.005632000043988228,
+              "total_gpu_ms": 0.38227200182154775
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.003967999946326017,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 0.2852480015717447
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0035840000491589308,
+              "min_gpu_ms": 0.0016639999812468886,
+              "total_gpu_ms": 0.2686080017592758
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.015904000028967857,
+              "min_gpu_ms": 0.010463999584317207,
+              "total_gpu_ms": 0.09619199950248003
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006688000168651342,
+              "min_gpu_ms": 0.005535999778658152,
+              "total_gpu_ms": 0.04745599953457713
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004255999810993671,
+              "min_gpu_ms": 0.002240000059828162,
+              "total_gpu_ms": 0.028128000209107995
+            }
+          ]
+        },
+        {
+          "rep": 3,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06764800101518631,
+              "min_gpu_ms": 0.06371200084686279,
+              "total_gpu_ms": 29.43027225881815
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05907199904322624,
+              "min_gpu_ms": 0.053279999643564224,
+              "total_gpu_ms": 21.4012481123209
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.036896001547575,
+              "min_gpu_ms": 0.032735999673604965,
+              "total_gpu_ms": 15.562207996845245
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.024831999093294144,
+              "min_gpu_ms": 0.021856000646948814,
+              "total_gpu_ms": 11.596288016065955
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11283200234174728,
+              "min_gpu_ms": 0.11043199896812439,
+              "total_gpu_ms": 7.170560047030449
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.75382399559021,
+              "min_gpu_ms": 0.7513920068740845,
+              "total_gpu_ms": 6.02294397354126
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.04323200136423111,
+              "min_gpu_ms": 0.04076800122857094,
+              "total_gpu_ms": 5.269471991807222
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.03190400078892708,
+              "min_gpu_ms": 0.02864000014960766,
+              "total_gpu_ms": 3.920767990872264
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.057631999254226685,
+              "min_gpu_ms": 0.05721599981188774,
+              "total_gpu_ms": 3.6760319843888283
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008352000266313553,
+              "min_gpu_ms": 0.005919999908655882,
+              "total_gpu_ms": 2.743423994164914
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005439999978989363,
+              "min_gpu_ms": 0.002816000021994114,
+              "total_gpu_ms": 2.709439987083897
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.015135999768972397,
+              "min_gpu_ms": 0.01408000010997057,
+              "total_gpu_ms": 1.8456000005826354
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.004896000027656555,
+              "min_gpu_ms": 0.002816000021994114,
+              "total_gpu_ms": 1.8428799894172698
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 1.570047996006906
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.004608000162988901,
+              "min_gpu_ms": 0.002687999978661537,
+              "total_gpu_ms": 1.5614080000668764
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012671999633312225,
+              "min_gpu_ms": 0.010111999697983265,
+              "total_gpu_ms": 1.4976959936320782
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004544000141322613,
+              "min_gpu_ms": 0.0019199999514967203,
+              "total_gpu_ms": 1.2428160111885518
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.00431999983265996,
+              "min_gpu_ms": 0.0019199999514967203,
+              "total_gpu_ms": 1.0584960135165602
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0037440001033246517,
+              "total_gpu_ms": 0.5159359963145107
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0037440001033246517,
+              "total_gpu_ms": 0.5086399985011667
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.007007999811321497,
+              "min_gpu_ms": 0.004832000005990267,
+              "total_gpu_ms": 0.37948800111189485
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.004064000211656094,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 0.2828800013521686
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.003903999924659729,
+              "min_gpu_ms": 0.001728000002913177,
+              "total_gpu_ms": 0.26665600028354675
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.012927999719977379,
+              "min_gpu_ms": 0.010432000271975994,
+              "total_gpu_ms": 0.09001599904149771
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.00595200015231967,
+              "min_gpu_ms": 0.005727999843657017,
+              "total_gpu_ms": 0.046879999339580536
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004191999789327383,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 0.030912000685930252
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input_tokens": 8192,
+      "graph_wall_tok_s": 70.30569690930247,
+      "graph_wall_ms_token": 14.223598427450982,
+      "graph_interval_tok_s": 70.44841845827031,
+      "graph_wall_tok_s_range": [
+        70.29185432620844,
+        70.32180494503528
+      ],
+      "eager_wall_ms_token": 14.427619713725491,
+      "profile_ms_token": 15.802677354372767,
+      "profile_vs_graph_wall_percent": 111.10182444320296,
+      "profile_vs_eager_wall_percent": 109.53073111110031,
+      "launches_token": 766.0,
+      "families": [
+        {
+          "family": "NVFP4 SwiGLU",
+          "ms_token": 3.6776106789087257,
+          "percent_eager_event_step": 23.27207343691727,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 GDN projection + conv",
+          "ms_token": 2.6753960034499564,
+          "percent_eager_event_step": 16.930017258813717,
+          "launches_token": 48.0
+        },
+        {
+          "family": "NVFP4 MLP down",
+          "ms_token": 1.9468800029717386,
+          "percent_eager_event_step": 12.31993768722372,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 linear + residual",
+          "ms_token": 1.9090160079455625,
+          "percent_eager_event_step": 12.080332750812746,
+          "launches_token": 72.0
+        },
+        {
+          "family": "BF16 split attention core",
+          "ms_token": 1.2178719985143591,
+          "percent_eager_event_step": 7.706744693976562,
+          "launches_token": 32.0
+        },
+        {
+          "family": "FP8 paired projections",
+          "ms_token": 1.0818560043117031,
+          "percent_eager_event_step": 6.84602982172728,
+          "launches_token": 24.0
+        },
+        {
+          "family": "LM head",
+          "ms_token": 0.7536986594398817,
+          "percent_eager_event_step": 4.769436485592268,
+          "launches_token": 1.0
+        },
+        {
+          "family": "FP8 attention query projection",
+          "ms_token": 0.6597226653248072,
+          "percent_eager_event_step": 4.1747524835863015,
+          "launches_token": 16.0
+        },
+        {
+          "family": "GDN other norms",
+          "ms_token": 0.3549373336039328,
+          "percent_eager_event_step": 2.246058219404941,
+          "launches_token": 96.0
+        },
+        {
+          "family": "GDN recurrence",
+          "ms_token": 0.34449466773852083,
+          "percent_eager_event_step": 2.1799765951887613,
+          "launches_token": 48.0
+        },
+        {
+          "family": "RMSNorm",
+          "ms_token": 0.3374879985349253,
+          "percent_eager_event_step": 2.1356381008534533,
+          "launches_token": 82.0
+        },
+        {
+          "family": "Activation quantize",
+          "ms_token": 0.22866933222394437,
+          "percent_eager_event_step": 1.4470290514453183,
+          "launches_token": 56.0
+        },
+        {
+          "family": "Residual / SiLU / gather / greedy",
+          "ms_token": 0.2122426678154928,
+          "percent_eager_event_step": 1.3430804353969994,
+          "launches_token": 67.0
+        },
+        {
+          "family": "Attention prepare / append / gate",
+          "ms_token": 0.20533733366270704,
+          "percent_eager_event_step": 1.299383193480743,
+          "launches_token": 64.0
+        },
+        {
+          "family": "GDN norm + gating",
+          "ms_token": 0.19745599992650872,
+          "percent_eager_event_step": 1.2495097855799138,
+          "launches_token": 48.0
+        }
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "graph_wall_tok_s": 70.29185432620844,
+          "graph_wall_ms_token": 14.226399482352942,
+          "graph_interval_tok_s": 70.4386517537548,
+          "eager_wall_ms_token": 14.424169043137255,
+          "profile_ms_token": 15.787308029772248,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 2,
+          "graph_wall_tok_s": 70.32180494503528,
+          "graph_wall_ms_token": 14.22034034509804,
+          "graph_interval_tok_s": 70.45160876714155,
+          "eager_wall_ms_token": 14.427619713725491,
+          "profile_ms_token": 15.806124022739823,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 3,
+          "graph_wall_tok_s": 70.30569690930247,
+          "graph_wall_ms_token": 14.223598427450982,
+          "graph_interval_tok_s": 70.44841845827031,
+          "eager_wall_ms_token": 14.431011541176469,
+          "profile_ms_token": 15.814600010606227,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        }
+      ],
+      "raw_profiles": [
+        {
+          "rep": 1,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06761600077152252,
+              "min_gpu_ms": 0.06518399715423584,
+              "total_gpu_ms": 29.41772821545601
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05859199911355972,
+              "min_gpu_ms": 0.05379199981689453,
+              "total_gpu_ms": 21.404384046792984
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03680000081658363,
+              "min_gpu_ms": 0.03280000016093254,
+              "total_gpu_ms": 15.590431988239288
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.02521600015461445,
+              "min_gpu_ms": 0.02131200022995472,
+              "total_gpu_ms": 11.594176031649113
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11286400258541107,
+              "min_gpu_ms": 0.11033599823713303,
+              "total_gpu_ms": 7.16012804210186
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.07942400127649307,
+              "min_gpu_ms": 0.05478399991989136,
+              "total_gpu_ms": 7.119936000555754
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.75382399559021,
+              "min_gpu_ms": 0.7515519857406616,
+              "total_gpu_ms": 6.027071952819824
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.04323200136423111,
+              "min_gpu_ms": 0.040511999279260635,
+              "total_gpu_ms": 5.280191995203495
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.058687999844551086,
+              "min_gpu_ms": 0.05711999908089638,
+              "total_gpu_ms": 3.6781759820878506
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005408000200986862,
+              "min_gpu_ms": 0.0031999999191612005,
+              "total_gpu_ms": 2.7167359886225313
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008352000266313553,
+              "min_gpu_ms": 0.005888000130653381,
+              "total_gpu_ms": 2.6999040096998215
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.021983999758958817,
+              "min_gpu_ms": 0.020255999639630318,
+              "total_gpu_ms": 2.634463969618082
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.004863999783992767,
+              "min_gpu_ms": 0.002623999956995249,
+              "total_gpu_ms": 1.8383359853178263
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.0058559998869895935,
+              "min_gpu_ms": 0.003648000070825219,
+              "total_gpu_ms": 1.5745920008048415
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.0025279999244958162,
+              "total_gpu_ms": 1.5597440011333674
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.013791999779641628,
+              "min_gpu_ms": 0.010111999697983265,
+              "total_gpu_ms": 1.4786879997700453
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.006591999903321266,
+              "min_gpu_ms": 0.0019199999514967203,
+              "total_gpu_ms": 1.2445440124720335
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.0044479998759925365,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.0881280122557655
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005247999913990498,
+              "min_gpu_ms": 0.003295999951660633,
+              "total_gpu_ms": 0.517311998642981
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005344000179320574,
+              "min_gpu_ms": 0.0037440001033246517,
+              "total_gpu_ms": 0.5157439974136651
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.00684799998998642,
+              "min_gpu_ms": 0.005632000043988228,
+              "total_gpu_ms": 0.3820160012692213
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.0041600000113248825,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 0.3360640025930479
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0033279999624937773,
+              "min_gpu_ms": 0.0016959999920800328,
+              "total_gpu_ms": 0.2657920019701123
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.018624000251293182,
+              "min_gpu_ms": 0.010208000428974628,
+              "total_gpu_ms": 0.09660800080746412
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006496000103652477,
+              "min_gpu_ms": 0.0055680000223219395,
+              "total_gpu_ms": 0.04777600057423115
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.00431999983265996,
+              "min_gpu_ms": 0.0023040000814944506,
+              "total_gpu_ms": 0.029792000306770205
+            }
+          ]
+        },
+        {
+          "rep": 2,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06777600198984146,
+              "min_gpu_ms": 0.06361600011587143,
+              "total_gpu_ms": 29.418976083397865
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05942400172352791,
+              "min_gpu_ms": 0.053279999643564224,
+              "total_gpu_ms": 21.402272015810013
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03680000081658363,
+              "min_gpu_ms": 0.03280000016093254,
+              "total_gpu_ms": 15.57750404626131
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.04790399968624115,
+              "min_gpu_ms": 0.02191999927163124,
+              "total_gpu_ms": 11.602784087881446
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11382400244474411,
+              "min_gpu_ms": 0.11030399799346924,
+              "total_gpu_ms": 7.171232037246227
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.05820799991488457,
+              "min_gpu_ms": 0.05491200089454651,
+              "total_gpu_ms": 7.099327996373177
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7539200186729431,
+              "min_gpu_ms": 0.7534719705581665,
+              "total_gpu_ms": 6.029055893421173
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.043296001851558685,
+              "min_gpu_ms": 0.04047999903559685,
+              "total_gpu_ms": 5.274655986577272
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05814399942755699,
+              "min_gpu_ms": 0.05718399956822395,
+              "total_gpu_ms": 3.6739840246737003
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008383999578654766,
+              "min_gpu_ms": 0.005888000130653381,
+              "total_gpu_ms": 2.7539200107567012
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005344000179320574,
+              "min_gpu_ms": 0.0027199999894946814,
+              "total_gpu_ms": 2.687295987503603
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.021856000646948814,
+              "min_gpu_ms": 0.019967999309301376,
+              "total_gpu_ms": 2.633024003356695
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.029600000008940697,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 1.8513919922988862
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.005888000130653381,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5762239980977029
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 1.5511359991505742
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012543999589979649,
+              "min_gpu_ms": 0.009983999654650688,
+              "total_gpu_ms": 1.476960003376007
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004255999810993671,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 1.2968320031650364
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.029152000322937965,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.177760006627068
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.01152000017464161,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.5192640037275851
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005375999957323074,
+              "min_gpu_ms": 0.003295999951660633,
+              "total_gpu_ms": 0.516095997299999
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006943999789655209,
+              "min_gpu_ms": 0.004863999783992767,
+              "total_gpu_ms": 0.3795840013772249
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.004064000211656094,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 0.34166400227695704
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0049600000493228436,
+              "min_gpu_ms": 0.0016639999812468886,
+              "total_gpu_ms": 0.2702080012531951
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.014175999909639359,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 0.09075199998915195
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006816000211983919,
+              "min_gpu_ms": 0.005791999865323305,
+              "total_gpu_ms": 0.04768000030890107
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004255999810993671,
+              "min_gpu_ms": 0.002240000059828162,
+              "total_gpu_ms": 0.029407999711111188
+            }
+          ]
+        },
+        {
+          "rep": 3,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06774400174617767,
+              "min_gpu_ms": 0.06464000046253204,
+              "total_gpu_ms": 29.42595199495554
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05929600074887276,
+              "min_gpu_ms": 0.05344000086188316,
+              "total_gpu_ms": 21.40284802019596
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.035999998450279236,
+              "min_gpu_ms": 0.03276799991726875,
+              "total_gpu_ms": 15.557184036821127
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.02454400062561035,
+              "min_gpu_ms": 0.021727999672293663,
+              "total_gpu_ms": 11.595552038401365
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11462400108575821,
+              "min_gpu_ms": 0.11036799848079681,
+              "total_gpu_ms": 7.175776019692421
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.05740800127387047,
+              "min_gpu_ms": 0.05491200089454651,
+              "total_gpu_ms": 7.11209599301219
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7558720111846924,
+              "min_gpu_ms": 0.753216028213501,
+              "total_gpu_ms": 6.032639980316162
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.0432640016078949,
+              "min_gpu_ms": 0.04070400074124336,
+              "total_gpu_ms": 5.278495986014605
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05801599845290184,
+              "min_gpu_ms": 0.056992001831531525,
+              "total_gpu_ms": 3.671712026000023
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008383999578654766,
+              "min_gpu_ms": 0.005824000108987093,
+              "total_gpu_ms": 2.8140480052679777
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.029472000896930695,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 2.6956799887120724
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.021888000890612602,
+              "min_gpu_ms": 0.020128000527620316,
+              "total_gpu_ms": 2.6300800014287233
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.0054720002226531506,
+              "min_gpu_ms": 0.002687999978661537,
+              "total_gpu_ms": 1.7983359957579523
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.006111999973654747,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5881279993336648
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0023040000814944506,
+              "total_gpu_ms": 1.5195839903317392
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012575999833643436,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 1.5017600012943149
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.0019839999731630087,
+              "total_gpu_ms": 1.3466560002416372
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004511999897658825,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.1740160040790215
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.5149120010901242
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005408000200986862,
+              "min_gpu_ms": 0.002623999956995249,
+              "total_gpu_ms": 0.5125760012306273
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006783999968320131,
+              "min_gpu_ms": 0.005632000043988228,
+              "total_gpu_ms": 0.3746880004182458
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.004127999767661095,
+              "min_gpu_ms": 0.0018240000354126096,
+              "total_gpu_ms": 0.34700799942947924
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.003871999913826585,
+              "min_gpu_ms": 0.0016959999920800328,
+              "total_gpu_ms": 0.2714560009771958
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.023104000836610794,
+              "min_gpu_ms": 0.010111999697983265,
+              "total_gpu_ms": 0.10015999991446733
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.005696000065654516,
+              "total_gpu_ms": 0.046688000205904245
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004191999789327383,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 0.028767999727278948
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input_tokens": 32767,
+      "graph_wall_tok_s": 61.277800010671946,
+      "graph_wall_ms_token": 16.319123725490197,
+      "graph_interval_tok_s": 61.41270064343022,
+      "graph_wall_tok_s_range": [
+        60.480653715434514,
+        61.32991977124862
+      ],
+      "eager_wall_ms_token": 16.52383680392157,
+      "profile_ms_token": 17.91053734487893,
+      "profile_vs_graph_wall_percent": 109.75183255031622,
+      "profile_vs_eager_wall_percent": 108.39212198360768,
+      "launches_token": 766.0,
+      "families": [
+        {
+          "family": "NVFP4 SwiGLU",
+          "ms_token": 3.6751946716879806,
+          "percent_eager_event_step": 20.519734282225826,
+          "launches_token": 56.0
+        },
+        {
+          "family": "BF16 split attention core",
+          "ms_token": 3.305526652528594,
+          "percent_eager_event_step": 18.45576483205696,
+          "launches_token": 32.0
+        },
+        {
+          "family": "FP8 GDN projection + conv",
+          "ms_token": 2.673418676635871,
+          "percent_eager_event_step": 14.926512952445107,
+          "launches_token": 48.0
+        },
+        {
+          "family": "NVFP4 MLP down",
+          "ms_token": 1.949340003542602,
+          "percent_eager_event_step": 10.883760581867563,
+          "launches_token": 56.0
+        },
+        {
+          "family": "FP8 linear + residual",
+          "ms_token": 1.9065826742444187,
+          "percent_eager_event_step": 10.645033354007987,
+          "launches_token": 72.0
+        },
+        {
+          "family": "FP8 paired projections",
+          "ms_token": 1.0850360029144213,
+          "percent_eager_event_step": 6.058087381865515,
+          "launches_token": 24.0
+        },
+        {
+          "family": "LM head",
+          "ms_token": 0.7537359992663065,
+          "percent_eager_event_step": 4.208338280156728,
+          "launches_token": 1.0
+        },
+        {
+          "family": "FP8 attention query projection",
+          "ms_token": 0.659191998342673,
+          "percent_eager_event_step": 3.680470248600065,
+          "launches_token": 16.0
+        },
+        {
+          "family": "GDN other norms",
+          "ms_token": 0.3607933339565837,
+          "percent_eager_event_step": 2.0144193722906003,
+          "launches_token": 96.0
+        },
+        {
+          "family": "GDN recurrence",
+          "ms_token": 0.34728533287610236,
+          "percent_eager_event_step": 1.9390000768201403,
+          "launches_token": 48.0
+        },
+        {
+          "family": "RMSNorm",
+          "ms_token": 0.33494799872278236,
+          "percent_eager_event_step": 1.8701169723339004,
+          "launches_token": 82.0
+        },
+        {
+          "family": "Activation quantize",
+          "ms_token": 0.22750533246047175,
+          "percent_eager_event_step": 1.2702317528486728,
+          "launches_token": 56.0
+        },
+        {
+          "family": "Attention prepare / append / gate",
+          "ms_token": 0.22330266695159176,
+          "percent_eager_event_step": 1.246766987789116,
+          "launches_token": 64.0
+        },
+        {
+          "family": "Residual / SiLU / gather / greedy",
+          "ms_token": 0.21318666750448756,
+          "percent_eager_event_step": 1.1902862733788553,
+          "launches_token": 67.0
+        },
+        {
+          "family": "GDN norm + gating",
+          "ms_token": 0.1954893332440406,
+          "percent_eager_event_step": 1.091476651312954,
+          "launches_token": 48.0
+        }
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "graph_wall_tok_s": 61.32991977124862,
+          "graph_wall_ms_token": 16.305255309803922,
+          "graph_interval_tok_s": 61.42575114418359,
+          "eager_wall_ms_token": 16.521046941176472,
+          "profile_ms_token": 17.897068022342864,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 2,
+          "graph_wall_tok_s": 60.480653715434514,
+          "graph_wall_ms_token": 16.53421281960784,
+          "graph_interval_tok_s": 61.41270064343022,
+          "eager_wall_ms_token": 16.52383680392157,
+          "profile_ms_token": 17.916932003674447,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        },
+        {
+          "rep": 3,
+          "graph_wall_tok_s": 61.27780001067195,
+          "graph_wall_ms_token": 16.319123725490197,
+          "graph_interval_tok_s": 61.38307316439933,
+          "eager_wall_ms_token": 16.527209580392157,
+          "profile_ms_token": 17.91761200861947,
+          "launches_token": 766.0,
+          "graph_counters": {
+            "captures": 1,
+            "instantiations": 1,
+            "launches": 256,
+            "mode": "on",
+            "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+            "replays": 255,
+            "replays_are": "launches that reused the executable without capture",
+            "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+            "update_fallback_instantiations": 0,
+            "updates": 0
+          }
+        }
+      ],
+      "raw_profiles": [
+        {
+          "rep": 1,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06758400052785873,
+              "min_gpu_ms": 0.06521599739789963,
+              "total_gpu_ms": 29.409984163939953
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.18854400515556335,
+              "min_gpu_ms": 0.1823039948940277,
+              "total_gpu_ms": 23.840607926249504
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05939200147986412,
+              "min_gpu_ms": 0.053408000618219376,
+              "total_gpu_ms": 21.38512011989951
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03622400015592575,
+              "min_gpu_ms": 0.03296000137925148,
+              "total_gpu_ms": 15.617151971906424
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.024831999093294144,
+              "min_gpu_ms": 0.021727999672293663,
+              "total_gpu_ms": 11.589440006762743
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11459200084209442,
+              "min_gpu_ms": 0.11036799848079681,
+              "total_gpu_ms": 7.1755200400948524
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7538560032844543,
+              "min_gpu_ms": 0.7534400224685669,
+              "total_gpu_ms": 6.029056012630463
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.043487999588251114,
+              "min_gpu_ms": 0.040672000497579575,
+              "total_gpu_ms": 5.271711949259043
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05926400050520897,
+              "min_gpu_ms": 0.05696000158786774,
+              "total_gpu_ms": 3.6765759997069836
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.008383999578654766,
+              "min_gpu_ms": 0.005919999908655882,
+              "total_gpu_ms": 2.717631991021335
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005408000200986862,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 2.694911997532472
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.022016000002622604,
+              "min_gpu_ms": 0.019999999552965164,
+              "total_gpu_ms": 2.595039987936616
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.004863999783992767,
+              "min_gpu_ms": 0.0027520000003278255,
+              "total_gpu_ms": 1.8331199893727899
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.005824000108987093,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5635839977767318
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.00431999983265996,
+              "min_gpu_ms": 0.0025599999353289604,
+              "total_gpu_ms": 1.5564160046633333
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012512000277638435,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 1.4904639925807714
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004608000162988901,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 1.267456010216847
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.0041600000113248825,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.111008012900129
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005375999957323074,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 0.5163840004242957
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005247999913990498,
+              "min_gpu_ms": 0.0037440001033246517,
+              "total_gpu_ms": 0.510943999979645
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.002208000048995018,
+              "total_gpu_ms": 0.49577600322663784
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.007040000054985285,
+              "min_gpu_ms": 0.005663999821990728,
+              "total_gpu_ms": 0.38118400098755956
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.003616000059992075,
+              "min_gpu_ms": 0.001728000002913177,
+              "total_gpu_ms": 0.268928000703454
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.022911999374628067,
+              "min_gpu_ms": 0.010432000271975994,
+              "total_gpu_ms": 0.10127999912947416
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006432000081986189,
+              "min_gpu_ms": 0.005727999843657017,
+              "total_gpu_ms": 0.0481279999949038
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004127999767661095,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 0.029119999846443534
+            }
+          ]
+        },
+        {
+          "rep": 2,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06761600077152252,
+              "min_gpu_ms": 0.06470400094985962,
+              "total_gpu_ms": 29.406144067645073
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.18902400135993958,
+              "min_gpu_ms": 0.18201600015163422,
+              "total_gpu_ms": 23.84358385205269
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.058559998869895935,
+              "min_gpu_ms": 0.05347200110554695,
+              "total_gpu_ms": 21.401984073221684
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.03673600032925606,
+              "min_gpu_ms": 0.032896000891923904,
+              "total_gpu_ms": 15.58966401591897
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.024480000138282776,
+              "min_gpu_ms": 0.022048000246286392,
+              "total_gpu_ms": 11.589056057855487
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11283200234174728,
+              "min_gpu_ms": 0.11036799848079681,
+              "total_gpu_ms": 7.175456024706364
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.75382399559021,
+              "min_gpu_ms": 0.7517439723014832,
+              "total_gpu_ms": 6.027071952819824
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.04323200136423111,
+              "min_gpu_ms": 0.04070400074124336,
+              "total_gpu_ms": 5.280799984931946
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05798399820923805,
+              "min_gpu_ms": 0.056992001831531525,
+              "total_gpu_ms": 3.674240007996559
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.009119999594986439,
+              "min_gpu_ms": 0.005888000130653381,
+              "total_gpu_ms": 2.7958079953677952
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.002655999967828393,
+              "total_gpu_ms": 2.682143985759467
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.022112000733613968,
+              "min_gpu_ms": 0.019999999552965164,
+              "total_gpu_ms": 2.6080000083893538
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.002848000032827258,
+              "total_gpu_ms": 1.82787198969163
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.005919999908655882,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5688639997970313
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.005791999865323305,
+              "min_gpu_ms": 0.002623999956995249,
+              "total_gpu_ms": 1.5449599963612854
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.012575999833643436,
+              "min_gpu_ms": 0.010080000385642052,
+              "total_gpu_ms": 1.5006079990416765
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.004255999810993671,
+              "min_gpu_ms": 0.0019519999623298645,
+              "total_gpu_ms": 1.3288960077334195
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004416000097990036,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.159872010583058
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0037120000924915075,
+              "total_gpu_ms": 0.5096960023511201
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005311999935656786,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.509696000488475
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.0044479998759925365,
+              "min_gpu_ms": 0.002208000048995018,
+              "total_gpu_ms": 0.4957119987811893
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006463999859988689,
+              "min_gpu_ms": 0.004863999783992767,
+              "total_gpu_ms": 0.3738559982739389
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.003776000114157796,
+              "min_gpu_ms": 0.001728000002913177,
+              "total_gpu_ms": 0.2678080011392012
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.021247999742627144,
+              "min_gpu_ms": 0.010143999941647053,
+              "total_gpu_ms": 0.09631999861449003
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.00595200015231967,
+              "min_gpu_ms": 0.005632000043988228,
+              "total_gpu_ms": 0.046335999853909016
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.004288000054657459,
+              "min_gpu_ms": 0.0022720000706613064,
+              "total_gpu_ms": 0.031008000019937754
+            }
+          ]
+        },
+        {
+          "rep": 3,
+          "groups": [
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_swiglu_a16_act_ninfer_silu",
+              "max_gpu_ms": 0.06755200028419495,
+              "min_gpu_ms": 0.06406400352716446,
+              "total_gpu_ms": 29.388543888926506
+            },
+            {
+              "block": [
+                192,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                85,
+                1
+              ],
+              "kernel": "attention_split_decode_bf16",
+              "max_gpu_ms": 0.18863999843597412,
+              "min_gpu_ms": 0.18403199315071106,
+              "total_gpu_ms": 23.845247849822044
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_gdn_conv_decode_ninfer_silu",
+              "max_gpu_ms": 0.05961599946022034,
+              "min_gpu_ms": 0.05337600037455559,
+              "total_gpu_ms": 21.374944046139717
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1280,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_decode_exact_prmt",
+              "max_gpu_ms": 0.036928001791238785,
+              "min_gpu_ms": 0.03283200040459633,
+              "total_gpu_ms": 15.577344097197056
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 512,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k6144",
+              "max_gpu_ms": 0.025472000241279602,
+              "min_gpu_ms": 0.02208000048995018,
+              "total_gpu_ms": 11.554336093366146
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                2176,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.11308799684047699,
+              "min_gpu_ms": 0.11036799848079681,
+              "total_gpu_ms": 7.1753920167684555
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                15520,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_head_mma",
+              "max_gpu_ms": 0.7556160092353821,
+              "min_gpu_ms": 0.7534400224685669,
+              "total_gpu_ms": 6.033536016941071
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                768,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode",
+              "max_gpu_ms": 0.043168000876903534,
+              "min_gpu_ms": 0.04044799879193306,
+              "total_gpu_ms": 5.268096026033163
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                320,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_linear_add_decode_k17408",
+              "max_gpu_ms": 0.05923200026154518,
+              "min_gpu_ms": 0.05660799890756607,
+              "total_gpu_ms": 3.674336016178131
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                8
+              ],
+              "kernel": "gdn_recurrent_ninfer",
+              "max_gpu_ms": 0.01152000017464161,
+              "min_gpu_ms": 0.0058559998869895935,
+              "total_gpu_ms": 2.8214080026373267
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 656,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "embedding_norm_bf16_v2",
+              "max_gpu_ms": 0.00598399993032217,
+              "min_gpu_ms": 0.0027520000003278255,
+              "total_gpu_ms": 2.6616959860548377
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_split_reduce_bf16",
+              "max_gpu_ms": 0.022112000733613968,
+              "min_gpu_ms": 0.019999999552965164,
+              "total_gpu_ms": 2.6001600362360477
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                5,
+                1,
+                1
+              ],
+              "kernel": "nvfp4_quantize_ninfer",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.0029440000653266907,
+              "total_gpu_ms": 1.7991359999869019
+            },
+            {
+              "block": [
+                512,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                48,
+                1,
+                1
+              ],
+              "kernel": "gdn_norm_gating_ninfer",
+              "max_gpu_ms": 0.00595200015231967,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 1.5592960002832115
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "kernel": "gdn_qk_norm",
+              "max_gpu_ms": 0.00902399979531765,
+              "min_gpu_ms": 0.0025279999244958162,
+              "total_gpu_ms": 1.5408319977577776
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "kernel": "fp8_a16_decode_pair",
+              "max_gpu_ms": 0.019487999379634857,
+              "min_gpu_ms": 0.010015999898314476,
+              "total_gpu_ms": 1.5234239967539907
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 384,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                12,
+                1,
+                1
+              ],
+              "kernel": "gdn_gated_rms_norm_ninfer",
+              "max_gpu_ms": 0.005663999821990728,
+              "min_gpu_ms": 0.0019839999731630087,
+              "total_gpu_ms": 1.4204799982253462
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 448,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                20,
+                1,
+                1
+              ],
+              "kernel": "residual_add_bf16",
+              "max_gpu_ms": 0.004191999789327383,
+              "min_gpu_ms": 0.0018560000462457538,
+              "total_gpu_ms": 1.1870720037259161
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.0049600000493228436,
+              "min_gpu_ms": 0.003295999951660633,
+              "total_gpu_ms": 0.5076800007373095
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_qk_prepare",
+              "max_gpu_ms": 0.005344000179320574,
+              "min_gpu_ms": 0.0036800000816583633,
+              "total_gpu_ms": 0.5072000012733042
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                24,
+                1,
+                1
+              ],
+              "kernel": "attention_gate_bf16",
+              "max_gpu_ms": 0.005280000157654285,
+              "min_gpu_ms": 0.002208000048995018,
+              "total_gpu_ms": 0.5060479955282062
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 64,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                68,
+                1,
+                1
+              ],
+              "kernel": "mlp_silu_product",
+              "max_gpu_ms": 0.006816000211983919,
+              "min_gpu_ms": 0.0055680000223219395,
+              "total_gpu_ms": 0.3761599976569414
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 128,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                4,
+                1,
+                1
+              ],
+              "kernel": "attention_kv_append",
+              "max_gpu_ms": 0.0037120000924915075,
+              "min_gpu_ms": 0.001728000002913177,
+              "total_gpu_ms": 0.2633920022053644
+            },
+            {
+              "block": [
+                256,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "fp8_embedding_gather",
+              "max_gpu_ms": 0.018719999119639397,
+              "min_gpu_ms": 0.010304000228643417,
+              "total_gpu_ms": 0.09679999947547913
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                243,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_tiles",
+              "max_gpu_ms": 0.006527999881654978,
+              "min_gpu_ms": 0.00559999980032444,
+              "total_gpu_ms": 0.047359999269247055
+            },
+            {
+              "block": [
+                128,
+                1,
+                1
+              ],
+              "count": 8,
+              "dynamic_shared_bytes": 0,
+              "grid": [
+                1,
+                1,
+                1
+              ],
+              "kernel": "greedy_bf16_finish",
+              "max_gpu_ms": 0.0041600000113248825,
+              "min_gpu_ms": 0.0032319999299943447,
+              "total_gpu_ms": 0.030975999776273966
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "historical": {
+    "20261008": {
+      "source": "crates/mesh-specialize/KNOWLEDGE/findings/stream-decode-profile-20261008.md:17-23",
+      "profile_ms_token": 17.7,
+      "launches_token": 790,
+      "graph_tok_s_range": [
+        61.4,
+        61.6
+      ]
+    },
+    "20261013": {
+      "source": "crates/mesh-specialize/KNOWLEDGE/evidence/gap-budget-20261013/budget.md:8-26",
+      "ours_graph_interval_ms_token": 13.597,
+      "ninfer_d44ab584_ms_token": 13.022,
+      "ours_family_ms_token": {
+        "NVFP4 SwiGLU": 3.64,
+        "FP8 GDN projection + conv": 2.677,
+        "FP8 linear + residual": 1.998,
+        "NVFP4 MLP down": 1.942
+      }
+    },
+    "ninfer_d44ab584": {
+      "source": "crates/mesh-specialize/KNOWLEDGE/findings/ninfer-reference-bench-20261009.md:14-20,41-53",
+      "bf16_mtp0_tok_s": {
+        "512": 76.8,
+        "2048": 76.4,
+        "8192": 74.9,
+        "32767": 69.8
+      },
+      "standalone_us": {
+        "NVFP4 SwiGLU A16": 65.2,
+        "NVFP4 linear_add A16": 36.5,
+        "FP8 linear_add K6144 A16": 22.5,
+        "LM head": 769.8
+      },
+      "caution": "Historical standalone/cache conditions differ from eager event profiles; no new NInfer run."
+    }
+  },
+  "priorities": "Item 12 targets SwiGLU, GDN conv and FP8 pair, summed shares reported below. Item 13 targets the long-context BF16 split attention core. FP8 KV status-check sync and MTP draft Buffer::new are outside BF16 MTP-off execution and cannot explain this budget."
+}
