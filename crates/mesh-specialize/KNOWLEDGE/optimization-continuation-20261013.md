@@ -189,10 +189,10 @@ Paths starting with `tools/` are workspace-relative.
     Parent owns driver/report counters; isolate transient sampling from performance and implementation.
 
 22. Post-w71/current-kernel sanitizers. OPEN current-stack and teacher completion.
-    w76 originally20/21 clean; graph synccheck exit11 was nonreproduced, NOT root-caused.
-    Earlier filtered cuGraphLaunch memcheck tool crash is a different event; keep both records.
-    Teacher wrapper rc5 was jq trailing-newline report failure, NOT native sanitizer failure.
-    Corrected runners prepared only; four graph/eager synccheck/racecheck cases still pending.
+     2026-10-15 qcache graph synccheck rc11 diagnosis: the baseline did not reproduce (all arms and no-sanitizer control rc0, 0 errors; graphs confirmed executed). Historical rc11 was a target SIGSEGV in instrumented verify-graph launch, not a sync error or OOM. Cause unresolved; teacher/FP8 v2 attribution unconfirmed. See `evidence/graph-synccheck-rc11-20261015/README.md` and retained receipts.
+     Earlier filtered cuGraphLaunch memcheck tool crash is a different event; keep both records.
+     Teacher wrapper rc5 was jq trailing-newline report failure, NOT native sanitizer failure.
+     Corrected runners prepared only; graph/eager synccheck/racecheck cases remain pending.
 
 23. Long quality4096/2048 plus8192/4096. Scorer cap lifted and verified; quality gates remain OPEN.
      `MAX_CONTEXT` is 40960 and scorer forwards are chunked to at most 2048 rows;

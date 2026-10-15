@@ -1,0 +1,16 @@
+{
+  "rc": 0,
+  "summary": [
+    "========= ERROR SUMMARY: 0 errors"
+  ],
+  "tail": [
+    "Running as unit: rc11-baseline-mtp4-auto-2847412.scope; invocation ID: 0bb3e8db9f274656b2eb8f9a1c2caa0d",
+    "========= COMPUTE-SANITIZER",
+    "{",
+    "  \"completed\": true,",
+    "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-mtp4-auto.json\"",
+    "}",
+    "========= ERROR SUMMARY: 0 errors"
+  ],
+  "bench_written": true
+}

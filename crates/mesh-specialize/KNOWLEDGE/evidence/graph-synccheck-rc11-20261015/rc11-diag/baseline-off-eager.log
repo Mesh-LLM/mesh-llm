@@ -1,0 +1,7 @@
+Running as unit: rc11-baseline-off-eager-2847412.scope; invocation ID: d022f8dddcf249918b2aa6141e383d8d
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-off-eager.json"
+}
+========= ERROR SUMMARY: 0 errors

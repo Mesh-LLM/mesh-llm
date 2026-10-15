@@ -1,0 +1,1 @@
+Oct 15 03:04:13 carrack kernel: xtask[2401829]: segfault at 1c1 ip 00007f6980b245c9 sp 00007fff3ceea678 error 4 in libcuda.so.615.71.09[3245c9,7f69809b1000+12be000] likely on CPU 9 (core 16, socket 0)

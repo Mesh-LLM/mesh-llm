@@ -1,0 +1,9 @@
+RUN baseline-off-auto 2026-10-15T04:25:07.225126
+DONE baseline-off-auto {"rc": 0, "summary": ["========= ERROR SUMMARY: 0 errors"], "tail": ["Running as unit: rc11-baseline-off-auto-2847412.scope; invocation ID: 3a77246b679d41989fa84678c2191ff3", "========= COMPUTE-SANITIZER", "{", "  \"completed\": true,", "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-off-auto.json\"", "}", "========= ERROR SUMMARY: 0 errors"], "bench_written": true}
+RUN baseline-off-eager 2026-10-15T04:26:21.660475
+DONE baseline-off-eager {"rc": 0, "summary": ["========= ERROR SUMMARY: 0 errors"], "tail": ["Running as unit: rc11-baseline-off-eager-2847412.scope; invocation ID: d022f8dddcf249918b2aa6141e383d8d", "========= COMPUTE-SANITIZER", "{", "  \"completed\": true,", "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-off-eager.json\"", "}", "========= ERROR SUMMARY: 0 errors"], "bench_written": true}
+RUN baseline-mtp4-auto 2026-10-15T04:27:34.854963
+DONE baseline-mtp4-auto {"rc": 0, "summary": ["========= ERROR SUMMARY: 0 errors"], "tail": ["Running as unit: rc11-baseline-mtp4-auto-2847412.scope; invocation ID: 0bb3e8db9f274656b2eb8f9a1c2caa0d", "========= COMPUTE-SANITIZER", "{", "  \"completed\": true,", "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-mtp4-auto.json\"", "}", "========= ERROR SUMMARY: 0 errors"], "bench_written": true}
+RUN baseline-control-auto 2026-10-15T04:29:12.677504
+DONE baseline-control-auto {"rc": 0, "summary": [], "tail": ["Running as unit: rc11-baseline-control-auto-2847412.scope; invocation ID: 1959c55e02fc4d35849c4fcdad4a4e75", "{", "  \"completed\": true,", "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-control-auto.json\"", "}"], "bench_written": true}
+EXIT=0

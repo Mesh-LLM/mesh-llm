@@ -1,0 +1,16 @@
+{
+  "rc": 0,
+  "summary": [
+    "========= ERROR SUMMARY: 0 errors"
+  ],
+  "tail": [
+    "Running as unit: rc11-baseline-off-auto-2847412.scope; invocation ID: 3a77246b679d41989fa84678c2191ff3",
+    "========= COMPUTE-SANITIZER",
+    "{",
+    "  \"completed\": true,",
+    "  \"output\": \"/home/ndizazzo/dev/mesh/worktrees/qcache-20261015.WZ9pwp/rc11-diag/baseline-off-auto.json\"",
+    "}",
+    "========= ERROR SUMMARY: 0 errors"
+  ],
+  "bench_written": true
+}
