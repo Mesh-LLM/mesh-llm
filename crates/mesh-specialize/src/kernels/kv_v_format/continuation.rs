@@ -6,6 +6,7 @@ use crate::kernels::kv_dtype::KvDtype;
 const BF16_READERS: &[Reader] = &[
     Reader::PromptBf16,
     Reader::PromptPipelinedBf16,
+    Reader::PromptTiledBf16,
     Reader::CausalBf16,
     Reader::CausalBf16Position,
     Reader::OnlineBf16,

@@ -18,18 +18,18 @@
 use super::attention_prompt_ops as ops;
 use core::arch::asm;
 
-const D: u32 = 256;
-const BR: u32 = 64;
-const BC: u32 = 64;
+pub(super) const D: u32 = 256;
+pub(super) const BR: u32 = 64;
+pub(super) const BC: u32 = 64;
 const THREADS: u32 = 128;
-const Q_HEADS: u32 = 24;
-const KV_HEADS: u32 = 4;
-const GROUP: u32 = Q_HEADS / KV_HEADS;
+pub(super) const Q_HEADS: u32 = 24;
+pub(super) const KV_HEADS: u32 = 4;
+pub(super) const GROUP: u32 = Q_HEADS / KV_HEADS;
 const CHUNKS_PER_ROW: u32 = D / 8;
-const TILE_BYTES: u32 = 64 * ops::ROW_BYTES;
+pub(super) const TILE_BYTES: u32 = 64 * ops::ROW_BYTES;
 const MAX_ROWS: u32 = 2048;
 const MAX_CAPACITY: u32 = 262_144;
-const LOG2E: f32 = core::f32::consts::LOG2_E;
+pub(super) const LOG2E: f32 = core::f32::consts::LOG2_E;
 
 // Expand `$body` once per literal with `$i` bound as a `usize` constant, so every
 // fragment/accumulator index is a compile-time constant and stays in registers.
@@ -38,6 +38,7 @@ macro_rules! unroll {
         $( { #[allow(non_upper_case_globals)] const $i: usize = $n; $body } )*
     }};
 }
+pub(super) use unroll;
 
 /// `ldmatrix.x4` with a compile-time byte offset folded into the address operand.
 #[inline(always)]
@@ -62,7 +63,7 @@ fn ldmatrix_x4<const OFF: u32>(address: u32) -> [u32; 4] {
 
 /// `ldmatrix.x4.trans` with a compile-time byte offset (V B fragments).
 #[inline(always)]
-fn ldmatrix_x4_trans<const OFF: u32>(address: u32) -> [u32; 4] {
+pub(super) fn ldmatrix_x4_trans<const OFF: u32>(address: u32) -> [u32; 4] {
     let (a, b, c, d): (u32, u32, u32, u32);
     // SAFETY: All 32 lanes pass aligned swizzled row addresses; `address + OFF` stays
     // inside the published, FP16-converted 32 KiB V tile.
@@ -86,15 +87,15 @@ fn ldmatrix_x4_trans<const OFF: u32>(address: u32) -> [u32; 4] {
 /// 4..6), so four lane bases per operand cover all 16 steps and `hi * 128` plus the
 /// tile-row offset become immediates.
 #[derive(Clone, Copy)]
-struct LaneBases {
-    q: [u32; 4],
-    k: [u32; 4],
-    v: [u32; 4],
+pub(super) struct LaneBases {
+    pub(super) q: [u32; 4],
+    pub(super) k: [u32; 4],
+    pub(super) v: [u32; 4],
 }
 
 impl LaneBases {
     #[inline(always)]
-    fn new(shared: u32, lane: u32, warp_row0: u32) -> Self {
+    pub(super) fn new(shared: u32, lane: u32, warp_row0: u32) -> Self {
         let (q_s, k_s, v_s) = (shared, shared + TILE_BYTES, shared + 2 * TILE_BYTES);
         let a_mat = lane >> 3;
         let rin = lane & 7;
@@ -194,7 +195,7 @@ impl QSource {
 /// loaded before the MMAs of step s; MMA order (k-step outer, key tile inner) matches
 /// `attention_prompt.rs`.
 #[inline(always)]
-fn scores(a: &LaneBases) -> [[f32; 4]; 8] {
+pub(super) fn scores(a: &LaneBases) -> [[f32; 4]; 8] {
     let mut score = [[0.0_f32; 4]; 8];
     let mut af = [[0_u32; 4]; 2];
     let mut bf = [[[0_u32; 2]; 8]; 2];
@@ -223,27 +224,31 @@ fn scores(a: &LaneBases) -> [[f32; 4]; 8] {
 }
 
 #[derive(Clone, Copy)]
-struct TileRows {
-    rows: u32,
-    qrow0: u32,
-    qrow1: u32,
-    qabs0: u32,
-    qabs1: u32,
-    k0: u32,
-    lid: u32,
+pub(super) struct TileRows {
+    pub(super) rows: u32,
+    pub(super) qrow0: u32,
+    pub(super) qrow1: u32,
+    pub(super) qabs0: u32,
+    pub(super) qabs1: u32,
+    pub(super) k0: u32,
+    pub(super) lid: u32,
 }
 
 #[derive(Clone, Copy)]
-struct RowState {
-    m0: f32,
-    m1: f32,
-    l0: f32,
-    l1: f32,
+pub(super) struct RowState {
+    pub(super) m0: f32,
+    pub(super) m1: f32,
+    pub(super) l0: f32,
+    pub(super) l1: f32,
 }
 
 #[inline(always)]
 fn masked(score: f32, valid: bool, key: u32, qabs: u32) -> f32 {
-    if valid && key <= qabs { score } else { f32::NEG_INFINITY }
+    if valid && key <= qabs {
+        score
+    } else {
+        f32::NEG_INFINITY
+    }
 }
 
 #[inline(always)]
@@ -259,7 +264,7 @@ fn probability<const FULL: bool>(score: f32, scale_l2: f32, max_scaled: f32) -> 
 /// `FULL` tiles have every row valid and every key at or below the first row's
 /// causal limit, so the masked path would be an identity there.
 #[inline(always)]
-fn softmax_tile<const FULL: bool>(
+pub(super) fn softmax_tile<const FULL: bool>(
     score: &mut [[f32; 4]; 8],
     t: TileRows,
     s: &mut RowState,
@@ -319,7 +324,12 @@ fn softmax_tile<const FULL: bool>(
 /// O += P V over the 64 keys. `first` is the step-0 fragment, already loaded by the
 /// caller; transposed V loads stay one step ahead of the MMA pair that consumes them.
 #[inline(always)]
-fn accumulate_values(a: &LaneBases, first: [u32; 4], p: &[[u32; 4]; 4], acc: &mut [[f32; 4]; 32]) {
+pub(super) fn accumulate_values(
+    a: &LaneBases,
+    first: [u32; 4],
+    p: &[[u32; 4]; 4],
+    acc: &mut [[f32; 4]; 32],
+) {
     let mut vf = [first, [0_u32; 4]];
     unroll!(K in [0, 1, 2, 3] {
         unroll!(N in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
@@ -336,11 +346,11 @@ fn accumulate_values(a: &LaneBases, first: [u32; 4], p: &[[u32; 4]; 4], acc: &mu
 }
 
 #[derive(Clone, Copy)]
-struct Output {
-    bf16: *mut u16,
-    raw: *mut f32,
-    rows: u32,
-    q_head: u32,
+pub(super) struct Output {
+    pub(super) bf16: *mut u16,
+    pub(super) raw: *mut f32,
+    pub(super) rows: u32,
+    pub(super) q_head: u32,
 }
 
 /// Store two adjacent channels of one row as BF16 RNE and FP32.
@@ -352,7 +362,10 @@ unsafe fn store_pair(out: Output, row: u32, d: u32, lo: f32, hi: f32) {
     let index = ((row * Q_HEADS + out.q_head) * D + d) as usize;
     // SAFETY: This CTA/lane exclusively owns the even-aligned channel pair.
     unsafe {
-        out.bf16.add(index).cast::<u32>().write(ops::pack_bf16x2(lo, hi));
+        out.bf16
+            .add(index)
+            .cast::<u32>()
+            .write(ops::pack_bf16x2(lo, hi));
         // A null `raw` means no reader needs the FP32 plane.
         if !out.raw.is_null() {
             out.raw.add(index).cast::<[f32; 2]>().write([lo, hi]);
@@ -365,7 +378,13 @@ unsafe fn store_pair(out: Output, row: u32, d: u32, lo: f32, hi: f32) {
 /// # Safety
 /// Same output contract as `store_pair`.
 #[inline(always)]
-unsafe fn epilogue(out: Output, s: &RowState, acc: &[[f32; 4]; 32], qrow0: u32, lid: u32) {
+pub(super) unsafe fn epilogue(
+    out: Output,
+    s: &RowState,
+    acc: &[[f32; 4]; 32],
+    qrow0: u32,
+    lid: u32,
+) {
     let l0 = ops::quad_sum(s.l0);
     let l1 = ops::quad_sum(s.l1);
     let inv0 = if l0 > 0.0 { ops::reciprocal(l0) } else { 0.0 };
@@ -387,7 +406,7 @@ unsafe fn epilogue(out: Output, s: &RowState, acc: &[[f32; 4]; 32], qrow0: u32, 
 }
 
 #[inline(always)]
-fn valid_launch(rows: u32, past: u32, capacity: u32, scale: f32) -> bool {
+pub(super) fn valid_launch(rows: u32, past: u32, capacity: u32, scale: f32) -> bool {
     (1..=MAX_ROWS).contains(&rows)
         && (1..=MAX_CAPACITY).contains(&capacity)
         && past <= capacity
@@ -410,9 +429,9 @@ struct Cta {
 }
 
 /// Online-softmax state and the O accumulator, carried across key blocks.
-struct Running {
-    state: RowState,
-    acc: [[f32; 4]; 32],
+pub(super) struct Running {
+    pub(super) state: RowState,
+    pub(super) acc: [[f32; 4]; 32],
 }
 
 /// One key block. `FULL` blocks lie wholly below every row's causal limit and skip masking.
@@ -495,14 +514,28 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_bf16_pipelined(
     // Key blocks 0..n_full end at or below `past + q0` (the first row's causal limit);
     // the same predicate as the sibling kernel's per-block `full`, hoisted. Each such
     // block index is below `n_block_max` because `past + q0 <= max_query_abs`.
-    let n_full = if q0 + BR <= rows { (past + q0 + 1) / BC } else { 0 };
+    let n_full = if q0 + BR <= rows {
+        (past + q0 + 1) / BC
+    } else {
+        0
+    };
 
     let qrow0 = q0 + warp_row0 + gid;
     let qrow1 = qrow0 + 8;
     let cta = Cta {
         lanes: LaneBases::new(shared, lane, warp_row0),
-        k_stage: Staging { cache: cache_k, kv_head, max_abs: max_query_abs, tid },
-        v_stage: Staging { cache: cache_v, kv_head, max_abs: max_query_abs, tid },
+        k_stage: Staging {
+            cache: cache_k,
+            kv_head,
+            max_abs: max_query_abs,
+            tid,
+        },
+        v_stage: Staging {
+            cache: cache_v,
+            kv_head,
+            max_abs: max_query_abs,
+            tid,
+        },
         k_s: shared + TILE_BYTES,
         v_s: shared + 2 * TILE_BYTES,
         tile: TileRows {
@@ -519,14 +552,27 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_bf16_pipelined(
     };
 
     // SAFETY: Launch contract bounds Q rows and the visible cache prefix.
-    unsafe { QSource { q, q_head, q0, rows }.stage(shared, tid) };
+    unsafe {
+        QSource {
+            q,
+            q_head,
+            q0,
+            rows,
+        }
+        .stage(shared, tid)
+    };
     ops::commit();
     // SAFETY: Key 0 <= max_query_abs < past + rows <= capacity.
     unsafe { cta.k_stage.stage(cta.k_s, 0) };
     ops::commit();
 
     let mut run = Running {
-        state: RowState { m0: f32::NEG_INFINITY, m1: f32::NEG_INFINITY, l0: 0.0, l1: 0.0 },
+        state: RowState {
+            m0: f32::NEG_INFINITY,
+            m1: f32::NEG_INFINITY,
+            l0: 0.0,
+            l1: 0.0,
+        },
         acc: [[0.0_f32; 4]; 32],
     };
     let mut kb = 0;
@@ -540,7 +586,12 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_bf16_pipelined(
         unsafe { block_step::<false>(&cta, kb, &mut run) };
         kb += 1;
     }
-    let out = Output { bf16: output, raw, rows, q_head };
+    let out = Output {
+        bf16: output,
+        raw,
+        rows,
+        q_head,
+    };
     // SAFETY: Launch contract covers both output extents; rows are bounds-checked.
     unsafe { epilogue(out, &run.state, &run.acc, qrow0, lid) };
 }

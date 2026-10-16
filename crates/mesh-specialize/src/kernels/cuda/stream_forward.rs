@@ -65,6 +65,7 @@ mod prefill_dispatch_table;
 mod program;
 pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
+mod prompt_attention_tiled_schedule;
 pub(in crate::kernels) mod speculation;
 mod split_attention;
 mod staged_attention;

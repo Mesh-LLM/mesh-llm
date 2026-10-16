@@ -42,6 +42,7 @@ below retain their original scope; they do not qualify later changes.
 | [verify-attention-v2-20261012.md](findings/verify-attention-v2-20261012.md) | Default (5a5469e89) | Lane-parallel verify fine-split attention: MTP4 +6.5% / +10.6% / +37% at 512 / 2K / 8K; quality PASS -0.00412 vs NInfer |
 | [Verify fine-split cap above 85](findings/verify-split-cap-20261012.md) | Negative: more splits slow MTP4 rounds at 2K/8K; cap stays 85 |
 | [Pipelined prompt attention](findings/prompt-attention-pipeline-20261012.md) | Default: identical tokens, +1.1% pg19-8k, +0.4% wiki-2k prefill |
+| [Unrolled-staging prompt attention](findings/prompt-attention-tiled-20261015.md) | Opt-in candidate `MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=on`; PTX built, GPU operator check not yet run |
 | [Prompt attention without the FP32 plane](findings/prompt-attention-noraw-20261012.md) | Default: identical tokens, ~+0.1% prefill (noise), removes dead FP32 stores |
 | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
 | [Paired FP8 MLP gate/up](findings/mlp-fp8-pair-20261012.md) | Default | Gate+up share one pair launch on verify/prefill/decode; bit-identical, decode +1.4% (72.5 -> 73.6), prefill/MTP4 noise |

@@ -187,4 +187,5 @@ mod kv_fp8_append;
 mod attention_prompt;
 mod attention_prompt_ops;
 mod attention_prompt_pipelined;
+mod attention_prompt_tiled;
 mod attention_v_fp16;

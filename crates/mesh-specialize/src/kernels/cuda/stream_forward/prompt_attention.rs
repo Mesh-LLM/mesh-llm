@@ -5,6 +5,7 @@ use super::{
     ops::{Args, Enqueue, to_u32},
     program::Shapes,
     prompt_attention_schedule::{self as schedule, Schedule},
+    prompt_attention_tiled_schedule as tiled_schedule,
 };
 use crate::kernels::{
     cuda::driver::{Function, Module},
@@ -67,11 +68,26 @@ fn parse_pipeline(value: Option<&str>) -> Result<bool> {
     }
 }
 
+/// Which BF16 prompt kernel a session launches. `Tiled` is the opt-in candidate and
+/// refines the pipelined schedule, so it is only admitted with `pipeline` on.
+fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
+    match (tiled, pipeline) {
+        (true, true) => Ok(Reader::PromptTiledBf16),
+        (true, false) => anyhow::bail!(
+            "{}=on conflicts with {PIPELINE_ENV}=off: the tiled kernel replaces the pipelined one",
+            tiled_schedule::ENV
+        ),
+        (false, true) => Ok(Reader::PromptPipelinedBf16),
+        (false, false) => Ok(Reader::PromptBf16),
+    }
+}
+
 pub(super) struct PromptAttention<'m, 'ctx> {
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
     pipeline: bool,
+    tiled: bool,
     kernel: &'static str,
 }
 
@@ -82,7 +98,15 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         shapes: &Shapes,
         v_format: &SessionVFormat,
     ) -> Result<Option<Self>> {
-        if schedule::current()? != Schedule::Ninfer {
+        let tiled = tiled_schedule::current()?;
+        let prompt_schedule = schedule::current()?;
+        ensure!(
+            !tiled || prompt_schedule == Schedule::Ninfer,
+            "{}=on requires {}=ninfer",
+            tiled_schedule::ENV,
+            schedule::ENV
+        );
+        if prompt_schedule != Schedule::Ninfer {
             return Ok(None);
         }
         ensure!(
@@ -92,18 +116,14 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         );
         let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
         let pipeline = parse_pipeline(std::env::var(PIPELINE_ENV).ok().as_deref())?;
-        let reader = if pipeline {
-            Reader::PromptPipelinedBf16
-        } else {
-            Reader::PromptBf16
-        };
-        let kernel = v_format.entry(CacheAccess::Read(reader))?;
+        let kernel = v_format.entry(CacheAccess::Read(reader(pipeline, tiled)?))?;
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
         Ok(Some(Self {
             function,
             raw,
             pipeline,
+            tiled,
             kernel,
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
@@ -151,6 +171,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
             "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
+            "tiled": self.tiled, "tiled_env": tiled_schedule::ENV,
             "status": "unqualified opt-in"})
     }
 }
@@ -186,5 +207,18 @@ mod tests {
         assert!(!parse_pipeline(Some("off")).unwrap());
         assert!(parse_pipeline(Some("on")).unwrap());
         assert!(parse_pipeline(Some("1")).is_err());
+    }
+
+    #[test]
+    fn reader_selects_kernel_and_rejects_tiled_without_pipeline() {
+        let entry = |reader: Reader| CacheAccess::Read(reader).entry();
+        let selected = |pipeline, tiled| reader(pipeline, tiled).map(entry).ok();
+        assert_eq!(
+            selected(true, false),
+            Some("attention_prompt_bf16_pipelined")
+        );
+        assert_eq!(selected(false, false), Some("attention_prompt_bf16"));
+        assert_eq!(selected(true, true), Some("attention_prompt_bf16_tiled"));
+        assert_eq!(selected(false, true), None);
     }
 }

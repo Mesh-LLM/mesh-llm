@@ -101,6 +101,7 @@ fn construction_rejects_every_bf16_reader_when_v_is_fp16() {
     for reader in [
         Reader::PromptBf16,
         Reader::PromptPipelinedBf16,
+        Reader::PromptTiledBf16,
         Reader::CausalBf16,
         Reader::CausalBf16Position,
         Reader::OnlineBf16,

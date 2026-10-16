@@ -17,6 +17,7 @@ pub(crate) enum Writer {
 pub(crate) enum Reader {
     PromptBf16,
     PromptPipelinedBf16,
+    PromptTiledBf16,
     PromptFp16,
     CausalBf16,
     CausalBf16Position,
@@ -88,6 +89,7 @@ impl CacheAccess {
             | Self::Read(
                 Reader::PromptBf16
                 | Reader::PromptPipelinedBf16
+                | Reader::PromptTiledBf16
                 | Reader::CausalBf16
                 | Reader::CausalBf16Position
                 | Reader::OnlineBf16
@@ -131,6 +133,7 @@ impl CacheAccess {
             Self::Read(reader) => match reader {
                 Reader::PromptBf16 => "attention_prompt_bf16",
                 Reader::PromptPipelinedBf16 => "attention_prompt_bf16_pipelined",
+                Reader::PromptTiledBf16 => "attention_prompt_bf16_tiled",
                 Reader::PromptFp16 => super::PROMPT_ENTRY,
                 Reader::CausalBf16 => "causal_attention_bf16",
                 Reader::CausalBf16Position => "causal_attention_bf16_position",

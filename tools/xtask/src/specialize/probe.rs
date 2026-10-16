@@ -26,7 +26,9 @@ pub(super) fn candidate_fp8_add(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::candidate_checks::fp8_add)
 }
 
-pub(super) fn candidate_prompt_v_fp16(args: &[String]) -> DynResult<()> {
+fn prompt_shape(
+    args: &[String],
+) -> DynResult<mesh_specialize::kernels::candidate_checks::PromptVShape> {
     if args.len() < 6 {
         return Err(
             "expected --ptx PATH --device N --output NEW_FILE [--keys K] [--rows R]".into(),
@@ -45,9 +47,22 @@ pub(super) fn candidate_prompt_v_fp16(args: &[String]) -> DynResult<()> {
     if !remainder.is_empty() {
         return Err("option requires a value".into());
     }
-    let shape = mesh_specialize::kernels::candidate_checks::PromptVShape::new(rows, keys)?;
+    Ok(mesh_specialize::kernels::candidate_checks::PromptVShape::new(rows, keys)?)
+}
+
+pub(super) fn candidate_prompt_v_fp16(args: &[String]) -> DynResult<()> {
+    let shape = prompt_shape(args)?;
     run_probe(&args[..6], |ptx, device| {
         mesh_specialize::kernels::candidate_checks::prompt_v_fp16(ptx, device, shape)
+    })
+}
+
+pub(super) fn attention_prompt_tiled(args: &[String]) -> DynResult<()> {
+    let shape = prompt_shape(args)?;
+    run_probe(&args[..6], |ptx, device| {
+        mesh_specialize::kernels::attention_prompt_check::attention_prompt_tiled_trial(
+            ptx, device, shape,
+        )
     })
 }
 
