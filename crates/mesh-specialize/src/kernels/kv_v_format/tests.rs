@@ -115,6 +115,8 @@ fn construction_rejects_every_bf16_reader_when_v_is_fp16() {
         Reader::SplitFineBf16V2Position,
         Reader::SplitFineBf16Qcache,
         Reader::SplitFineBf16QcachePosition,
+        Reader::SplitFineBf16Mma,
+        Reader::SplitFineBf16MmaPosition,
         Reader::StagedValuesFp64,
         Reader::WarpFp64,
         Reader::UnrolledFp64,

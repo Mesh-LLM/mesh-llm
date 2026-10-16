@@ -119,6 +119,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "attention-prompt-tiled-check" => {
             probe::attention_prompt_tiled(rest)
         }
+        [command, rest @ ..] if command == "verify-attention-mma-check" => {
+            probe::verify_attention_mma(rest)
+        }
         [command, rest @ ..] if command == "attention-warp-check" => probe::attention_warp(rest),
         [command, rest @ ..] if command == "attention-staged-check" => {
             probe::attention_staged(rest)

@@ -235,6 +235,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "{}=on requires split-decode attention",
             crate::kernels::verify_attention_qcache::ENV
         );
+        ensure!(
+            split_attention.is_some()
+                || crate::kernels::verify_attention_mma::from_env()?
+                    == crate::kernels::verify_attention_mma::Mode::Off,
+            "{}=on requires split-decode attention",
+            crate::kernels::verify_attention_mma::ENV
+        );
         let staged_attention = attention_profile
             .uses_staged(1)
             .then(|| {

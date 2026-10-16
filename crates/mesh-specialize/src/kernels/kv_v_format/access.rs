@@ -32,6 +32,8 @@ pub(crate) enum Reader {
     SplitFineBf16V2Position,
     SplitFineBf16Qcache,
     SplitFineBf16QcachePosition,
+    SplitFineBf16Mma,
+    SplitFineBf16MmaPosition,
     StagedValuesFp64,
     WarpFp64,
     UnrolledFp64,
@@ -103,6 +105,8 @@ impl CacheAccess {
                 | Reader::SplitFineBf16V2Position
                 | Reader::SplitFineBf16Qcache
                 | Reader::SplitFineBf16QcachePosition
+                | Reader::SplitFineBf16Mma
+                | Reader::SplitFineBf16MmaPosition
                 | Reader::StagedValuesFp64
                 | Reader::WarpFp64
                 | Reader::UnrolledFp64
@@ -150,6 +154,8 @@ impl CacheAccess {
                 Reader::SplitFineBf16QcachePosition => {
                     "attention_split_fine_bf16_v2_qcache_position"
                 }
+                Reader::SplitFineBf16Mma => "attention_split_fine_bf16_mma",
+                Reader::SplitFineBf16MmaPosition => "attention_split_fine_bf16_mma_position",
                 Reader::StagedValuesFp64 => "attention_staged_values_fp64",
                 Reader::WarpFp64 => "causal_attention_warp_fp64",
                 Reader::UnrolledFp64 => "causal_attention_unrolled_fp64",

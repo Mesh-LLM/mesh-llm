@@ -38,6 +38,8 @@ pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod verify_attention_mma;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod verify_attention_qcache;
 
 pub use model_bench_request::ModelBenchRequest;
@@ -896,6 +898,7 @@ pub mod attention_staged_plan;
 pub mod attention_v2_plan;
 pub mod attention_warp_plan;
 pub mod stream_verify_check;
+pub mod verify_attention_mma_check;
 
 /// Qualify the three-stage M=1 schedule; defaults to short cases and no timing.
 pub fn attention_staged_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {

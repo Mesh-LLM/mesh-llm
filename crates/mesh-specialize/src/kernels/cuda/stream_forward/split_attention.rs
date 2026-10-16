@@ -21,10 +21,11 @@ use crate::kernels::{
         split_count, validate_geometry,
     },
     cuda::driver::{Buffer, Context, Function, Module},
-    kv_dtype, verify_attention_qcache as qcache,
+    kv_dtype, verify_attention_mma as mma, verify_attention_qcache as qcache,
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
+use std::cell::Cell;
 
 /// Owned by StreamForward alongside its stream and arena. Handles retain the
 /// module borrow, and the workspace retains the same CUDA context borrow.
@@ -45,6 +46,12 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     /// Shared-query-cache replacements for `v2` (eager, graph position); set only under
     /// `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on`. Launched with dynamic shared.
     qcache: Option<[Function<'m, 'ctx>; 2]>,
+    /// Grouped tensor-core replacements for the fine partial (eager, graph position) at
+    /// rows 2..=5; set only under `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on`. 128-thread block.
+    mma: Option<[Function<'m, 'ctx>; 2]>,
+    /// Verify enqueues that launched the MMA partial: eager launches and graph captures,
+    /// not graph replays.
+    mma_enqueues: Cell<u64>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
@@ -157,7 +164,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 ])
             })
             .transpose()?;
-        let qcache = (qcache::from_env()? == qcache::Mode::On)
+        let qcache_on = qcache::from_env()? == qcache::Mode::On;
+        let qcache = qcache_on
             .then(|| -> Result<_> {
                 qcache::ensure_prerequisites(kv_dtype::current()?, fine.is_some(), v2.is_some())?;
                 let functions = [
@@ -168,6 +176,15 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                     function.set_max_dynamic_shared(qcache::SHARED_BYTES)?;
                 }
                 Ok(functions)
+            })
+            .transpose()?;
+        let mma = (mma::from_env()? == mma::Mode::On)
+            .then(|| -> Result<_> {
+                mma::ensure_prerequisites(kv_dtype::current()?, fine.is_some(), qcache_on)?;
+                Ok([
+                    module.function(mma::KERNELS[0])?,
+                    module.function(mma::KERNELS[1])?,
+                ])
             })
             .transpose()?;
         let decode = decode::Decode::new(module, capacity)?;
@@ -192,6 +209,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             fine,
             v2,
             qcache,
+            mma,
+            mma_enqueues: Cell::new(0),
         })
     }
 
@@ -227,6 +246,21 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 "qcache verify attention inputs must be 16-byte aligned"
             );
         }
+        // The MMA entry depends only on `rows`, so a captured graph and its eager twin agree.
+        let grouped = self
+            .mma
+            .as_ref()
+            .filter(|_| fine.is_some() && mma::uses(step.rows));
+        let fine = fine.map(|fine| grouped.unwrap_or(fine));
+        if grouped.is_some() {
+            ensure!(
+                pointers[..3]
+                    .iter()
+                    .all(|pointer| pointer.is_multiple_of(16)),
+                "MMA verify attention inputs must be 16-byte aligned"
+            );
+            self.mma_enqueues.set(self.mma_enqueues.get() + 1);
+        }
         // Captured decode and verify read past on device. Grid and workspace stride
         // already cover capacity for every past; inactive splits write neutral records.
         let position = e.position;
@@ -253,9 +287,10 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         } else {
             0
         };
+        let threads = if grouped.is_some() { mma::THREADS } else { 192 };
         e.launch_shared(
             partial,
-            [plan.partial_grid, [192, 1, 1]],
+            [plan.partial_grid, [threads, 1, 1]],
             shared,
             arguments.f32(SCALE),
         )?;
@@ -294,6 +329,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         if self.qcache.is_some() && qcache::uses(step.rows, step.past, false) {
             qcache::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
         }
+        if self.mma.is_some() && self.fine.is_some() && mma::uses(step.rows) {
+            mma::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
+        }
         Ok(plan)
     }
 
@@ -315,8 +353,13 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
-            "verify_attention_kernel":if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
+            "verify_attention_kernel":if self.mma.is_some() {"v2_mma"} else if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
             "v2_kernels":V2_KERNELS,
+            "verify_attention_mma":{"env":mma::ENV,"selected":self.mma.is_some(),
+                "kernels":mma::KERNELS,"rows":[mma::MIN_ROWS,mma::MAX_ROWS],
+                "threads":mma::THREADS,"dispatch_count":self.mma_enqueues.get(),
+                "dispatch_count_scope":"enqueues that launched or captured the MMA partial; graph replays are not counted",
+                "other_rows":"keep the selected v2/v1 partial"},
             "verify_attention_qcache":{"env":qcache::ENV,
                 "selected":self.qcache.is_some(),"kernels":qcache::KERNELS,
                 "min_past":qcache::MIN_PAST,"dynamic_shared_bytes":qcache::SHARED_BYTES,

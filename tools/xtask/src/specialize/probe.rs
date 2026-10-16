@@ -66,6 +66,39 @@ pub(super) fn attention_prompt_tiled(args: &[String]) -> DynResult<()> {
     })
 }
 
+fn verify_mma_shape(
+    args: &[String],
+) -> DynResult<mesh_specialize::kernels::candidate_checks::PromptVShape> {
+    if args.len() < 6 {
+        return Err(
+            "expected --ptx PATH --device N --output NEW_FILE [--keys K] [--rows R]".into(),
+        );
+    }
+    let mut keys = None;
+    let mut rows = 5;
+    let (options, remainder) = args[6..].as_chunks::<2>();
+    for pair in options {
+        match pair[0].as_str() {
+            "--keys" if keys.is_none() => keys = Some(pair[1].parse()?),
+            "--rows" => rows = pair[1].parse()?,
+            other => return Err(format!("unknown or repeated option {other}").into()),
+        }
+    }
+    if !remainder.is_empty() {
+        return Err("option requires a value".into());
+    }
+    Ok(mesh_specialize::kernels::candidate_checks::PromptVShape::new(rows, keys)?)
+}
+
+pub(super) fn verify_attention_mma(args: &[String]) -> DynResult<()> {
+    let shape = verify_mma_shape(args)?;
+    run_probe(&args[..6], |ptx, device| {
+        mesh_specialize::kernels::verify_attention_mma_check::verify_attention_mma_trial(
+            ptx, device, shape,
+        )
+    })
+}
+
 pub(super) fn run_probe<E: std::fmt::Display>(
     args: &[String],
     probe: impl FnOnce(&str, i32) -> Result<serde_json::Value, E>,

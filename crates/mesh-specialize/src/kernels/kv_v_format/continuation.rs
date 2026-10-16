@@ -20,6 +20,8 @@ const BF16_READERS: &[Reader] = &[
     Reader::SplitFineBf16V2Position,
     Reader::SplitFineBf16Qcache,
     Reader::SplitFineBf16QcachePosition,
+    Reader::SplitFineBf16Mma,
+    Reader::SplitFineBf16MmaPosition,
     Reader::StagedValuesFp64,
     Reader::WarpFp64,
     Reader::UnrolledFp64,

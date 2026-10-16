@@ -331,3 +331,4 @@ mod resident_attention_split;
 mod resident_attention_staged;
 
 pub(super) mod attention_prompt_trial;
+pub(super) mod verify_attention_mma_trial;
