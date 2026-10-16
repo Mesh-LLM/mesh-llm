@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/bundle/xtask",
+    "specialize",
+    "qwen-model-score",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--streams",
+    "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/inputs/wiki-long-offset512.json",
+    "--context",
+    "40960",
+    "--stride",
+    "512",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset512-v2"
+  ],
+  "environment": {
+    "CUDA_VISIBLE_DEVICES": "0",
+    "MESH_SPECIALIZE_SPECULATION": "off",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_SCORE_MODE": "decode",
+    "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL": "v2"
+  },
+  "rc": 0,
+  "seconds": 920.3923172950745,
+  "owned_setsid": true
+}

@@ -1,0 +1,34 @@
+RUN pg19-00-512-v1 2026-10-16T01:12:44
+DONE pg19-00-512-v1 rc=0 seconds=78.94
+RUN pg19-00-512-v2 2026-10-16T01:14:03
+DONE pg19-00-512-v2 rc=0 seconds=78.98
+RUN zhwiki-00-512-v2 2026-10-16T01:15:22
+DONE zhwiki-00-512-v2 rc=0 seconds=78.72
+RUN zhwiki-00-512-v1 2026-10-16T01:16:40
+DONE zhwiki-00-512-v1 rc=0 seconds=79.86
+RUN pg19-00-2048-v1 2026-10-16T01:18:00
+DONE pg19-00-2048-v1 rc=0 seconds=122.74
+RUN pg19-00-2048-v2 2026-10-16T01:20:03
+DONE pg19-00-2048-v2 rc=0 seconds=120.34
+RUN zhwiki-00-2048-v2 2026-10-16T01:22:03
+DONE zhwiki-00-2048-v2 rc=0 seconds=119.59
+RUN zhwiki-00-2048-v1 2026-10-16T01:24:03
+DONE zhwiki-00-2048-v1 rc=0 seconds=120.18
+RUN pg19-00-8192-v1 2026-10-16T01:26:03
+DONE pg19-00-8192-v1 rc=0 seconds=288.27
+RUN pg19-00-8192-v2 2026-10-16T01:30:51
+DONE pg19-00-8192-v2 rc=0 seconds=284.5
+RUN zhwiki-00-8192-v2 2026-10-16T01:35:36
+DONE zhwiki-00-8192-v2 rc=0 seconds=283.56
+RUN zhwiki-00-8192-v1 2026-10-16T01:40:19
+DONE zhwiki-00-8192-v1 rc=0 seconds=284.37
+RUN wiki-long-offset0-v1 2026-10-16T01:45:04
+DONE wiki-long-offset0-v1 rc=0 seconds=956.67
+RUN wiki-long-offset0-v2 2026-10-16T02:01:00
+DONE wiki-long-offset0-v2 rc=0 seconds=928.74
+RUN wiki-long-offset512-v2 2026-10-16T02:16:29
+DONE wiki-long-offset512-v2 rc=0 seconds=920.39
+RUN wiki-long-offset512-v1 2026-10-16T02:31:50
+DONE wiki-long-offset512-v1 rc=0 seconds=944.19
+{"inputs": 8, "scored_tokens_per_arm": 4096, "v1_nll": 2.6116672438424433, "v2_nll": 2.6039347037914338, "delta_v2_minus_v1": -0.007732540051009734, "paired_95_ci": [-0.02175550683729996, 0.006290426735280489], "verdict": "NOT ACCEPTABLE", "rule": "abs(mean delta)<=0.002 and (CI includes 0 or v2 mean NLL lower)", "promotion_decided": false, "first_top1_divergence_indices": [5, 9, 99, 4, 5, 12, 19, 35]}
+EXIT=0

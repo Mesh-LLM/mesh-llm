@@ -1,0 +1,36 @@
+{
+  "kernel": "v2",
+  "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset512-v2/manifest.json",
+  "field": "stream_forward.split_attention.decode.kernel",
+  "capacity": 40960,
+  "kv_dtype": "bf16",
+  "window": {
+    "decode_input_rows": {
+      "begin": 1,
+      "end": 32254
+    },
+    "decode_scored_hidden_rows": {
+      "begin": 1,
+      "end": 32254
+    },
+    "first_target": 1,
+    "index": 0,
+    "input_begin": 0,
+    "input_end": 32255,
+    "mean_nll": 1.7724870177345349,
+    "prefill_context_rows": {
+      "begin": 0,
+      "end": 1
+    },
+    "prefill_scored_input_rows": {
+      "begin": 0,
+      "end": 1
+    },
+    "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+    "scored_tokens": 32254,
+    "seconds": 868.221702658,
+    "target_begin": 1,
+    "target_end": 32255,
+    "total_nll": 57169.79627000969
+  }
+}

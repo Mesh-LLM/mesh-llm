@@ -1,0 +1,715 @@
+{
+  "method": "teacher-forced decode NLL",
+  "inputs": [
+    {
+      "input": "pg19-00-512",
+      "prefix_tokens": 512,
+      "scored_tokens": 512,
+      "v1_nll": 1.7769892295466452,
+      "v2_nll": 1.7691457367689178,
+      "delta_v2_minus_v1": -0.007843492777727334,
+      "first_top1_divergence_index_zero_based": 5,
+      "top1_agreement": 0.96875,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-512-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 1024,
+            "mean_nll": 1.7467939393175123,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 1023,
+            "seconds": 27.369584102,
+            "target_begin": 1,
+            "target_end": 1024,
+            "total_nll": 1786.970199921815
+          }
+        },
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-512-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 1024,
+            "mean_nll": 1.7395711513316845,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 1023,
+            "seconds": 27.27537034,
+            "target_begin": 1,
+            "target_end": 1024,
+            "total_nll": 1779.5812878123133
+          }
+        }
+      }
+    },
+    {
+      "input": "zhwiki-00-512",
+      "prefix_tokens": 512,
+      "scored_tokens": 512,
+      "v1_nll": 2.932935285566259,
+      "v2_nll": 2.925558823147952,
+      "delta_v2_minus_v1": -0.007376462418307028,
+      "first_top1_divergence_index_zero_based": 9,
+      "top1_agreement": 0.958984375,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-512-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 1024,
+            "mean_nll": 3.0681870567141827,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 1023,
+            "seconds": 27.006921548,
+            "target_begin": 1,
+            "target_end": 1024,
+            "total_nll": 3138.755359018609
+          }
+        },
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-512-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 1023
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 1024,
+            "mean_nll": 3.080073447291338,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 1023,
+            "seconds": 27.820838711,
+            "target_begin": 1,
+            "target_end": 1024,
+            "total_nll": 3150.9151365790385
+          }
+        }
+      }
+    },
+    {
+      "input": "pg19-00-2048",
+      "prefix_tokens": 2048,
+      "scored_tokens": 512,
+      "v1_nll": 2.0926180095071283,
+      "v2_nll": 2.0808227661962073,
+      "delta_v2_minus_v1": -0.011795243310920966,
+      "first_top1_divergence_index_zero_based": 99,
+      "top1_agreement": 0.962890625,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-2048-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 2560,
+            "mean_nll": 1.8687911545793898,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 2559,
+            "seconds": 70.307848287,
+            "target_begin": 1,
+            "target_end": 2560,
+            "total_nll": 4782.236564568659
+          }
+        },
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-2048-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 2560,
+            "mean_nll": 1.863950808248605,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 2559,
+            "seconds": 68.40757655,
+            "target_begin": 1,
+            "target_end": 2560,
+            "total_nll": 4769.85011830818
+          }
+        }
+      }
+    },
+    {
+      "input": "zhwiki-00-2048",
+      "prefix_tokens": 2048,
+      "scored_tokens": 512,
+      "v1_nll": 1.9364250974102641,
+      "v2_nll": 1.941263219130328,
+      "delta_v2_minus_v1": 0.004838121720063926,
+      "first_top1_divergence_index_zero_based": 4,
+      "top1_agreement": 0.951171875,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-2048-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 2560,
+            "mean_nll": 2.558775248831635,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 2559,
+            "seconds": 67.838379255,
+            "target_begin": 1,
+            "target_end": 2560,
+            "total_nll": 6547.905861760154
+          }
+        },
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-2048-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 2559
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 2560,
+            "mean_nll": 2.5603762930225686,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 2559,
+            "seconds": 68.408119587,
+            "target_begin": 1,
+            "target_end": 2560,
+            "total_nll": 6552.002933844753
+          }
+        }
+      }
+    },
+    {
+      "input": "pg19-00-8192",
+      "prefix_tokens": 8192,
+      "scored_tokens": 512,
+      "v1_nll": 1.9254369787899979,
+      "v2_nll": 1.9257221619100635,
+      "delta_v2_minus_v1": 0.0002851831200656463,
+      "first_top1_divergence_index_zero_based": 5,
+      "top1_agreement": 0.958984375,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-8192-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 8704,
+            "mean_nll": 1.826143366428208,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 8703,
+            "seconds": 236.378927969,
+            "target_begin": 1,
+            "target_end": 8704,
+            "total_nll": 15892.925718024695
+          }
+        },
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/pg19-00-8192-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 8704,
+            "mean_nll": 1.8266055458190755,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 8703,
+            "seconds": 232.881620284,
+            "target_begin": 1,
+            "target_end": 8704,
+            "total_nll": 15896.948065263414
+          }
+        }
+      }
+    },
+    {
+      "input": "zhwiki-00-8192",
+      "prefix_tokens": 8192,
+      "scored_tokens": 512,
+      "v1_nll": 1.7903224400097457,
+      "v2_nll": 1.795965413646293,
+      "delta_v2_minus_v1": 0.0056429736365473104,
+      "first_top1_divergence_index_zero_based": 12,
+      "top1_agreement": 0.951171875,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-8192-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 8704,
+            "mean_nll": 2.0811638278820443,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 8703,
+            "seconds": 231.469985572,
+            "target_begin": 1,
+            "target_end": 8704,
+            "total_nll": 18112.36879405743
+          }
+        },
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-8192-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 8703
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 8704,
+            "mean_nll": 2.079991621844284,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 8703,
+            "seconds": 233.013840595,
+            "target_begin": 1,
+            "target_end": 8704,
+            "total_nll": 18102.167084910805
+          }
+        }
+      }
+    },
+    {
+      "input": "wiki-long-offset0",
+      "prefix_tokens": 32255,
+      "scored_tokens": 512,
+      "v1_nll": 6.6381869326455805,
+      "v2_nll": 6.591959139374098,
+      "delta_v2_minus_v1": -0.0462277932714823,
+      "first_top1_divergence_index_zero_based": 19,
+      "top1_agreement": 0.939453125,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset0-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 32766
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 32766
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 32767,
+            "mean_nll": 6.845204124735588,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 32766,
+            "seconds": 905.056769415,
+            "target_begin": 1,
+            "target_end": 32767,
+            "total_nll": 224289.95835108627
+          }
+        },
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset0-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 32766
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 32766
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 32767,
+            "mean_nll": 6.844320891781517,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 32766,
+            "seconds": 876.377494806,
+            "target_begin": 1,
+            "target_end": 32767,
+            "total_nll": 224261.0183401132
+          }
+        }
+      }
+    },
+    {
+      "input": "wiki-long-offset512",
+      "prefix_tokens": 31743,
+      "scored_tokens": 512,
+      "v1_nll": 1.8004239772639272,
+      "v2_nll": 1.80104037015761,
+      "delta_v2_minus_v1": 0.0006163928936828711,
+      "first_top1_divergence_index_zero_based": 35,
+      "top1_agreement": 0.970703125,
+      "top1_agreement_up_to_divergence": 1.0,
+      "selection": {
+        "v2": {
+          "kernel": "v2",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset512-v2/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 32254
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 32254
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 32255,
+            "mean_nll": 1.7724870177345349,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 32254,
+            "seconds": 868.221702658,
+            "target_begin": 1,
+            "target_end": 32255,
+            "total_nll": 57169.79627000969
+          }
+        },
+        "v1": {
+          "kernel": "v1",
+          "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/wiki-long-offset512-v1/manifest.json",
+          "field": "stream_forward.split_attention.decode.kernel",
+          "capacity": 40960,
+          "kv_dtype": "bf16",
+          "window": {
+            "decode_input_rows": {
+              "begin": 1,
+              "end": 32254
+            },
+            "decode_scored_hidden_rows": {
+              "begin": 1,
+              "end": 32254
+            },
+            "first_target": 1,
+            "index": 0,
+            "input_begin": 0,
+            "input_end": 32255,
+            "mean_nll": 1.7722890463975656,
+            "prefill_context_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "prefill_scored_input_rows": {
+              "begin": 0,
+              "end": 1
+            },
+            "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+            "scored_tokens": 32254,
+            "seconds": 892.731973207,
+            "target_begin": 1,
+            "target_end": 32255,
+            "total_nll": 57163.41090250708
+          }
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "inputs": 8,
+    "scored_tokens_per_arm": 4096,
+    "v1_nll": 2.6116672438424433,
+    "v2_nll": 2.6039347037914338,
+    "delta_v2_minus_v1": -0.007732540051009734,
+    "paired_95_ci": [
+      -0.02175550683729996,
+      0.006290426735280489
+    ],
+    "verdict": "NOT ACCEPTABLE",
+    "rule": "abs(mean delta)<=0.002 and (CI includes 0 or v2 mean NLL lower)",
+    "promotion_decided": false,
+    "first_top1_divergence_indices": [
+      5,
+      9,
+      99,
+      4,
+      5,
+      12,
+      19,
+      35
+    ]
+  },
+  "limitations": [
+    "Two long-context inputs overlap and share wiki source; input-level CI does not establish corpus generalization.",
+    "Scorer has no suffix-only option: all earlier tokens are teacher-forced M1 too; final 512 rows only enter metrics.",
+    "No greedy generation performed; divergence denotes top1 on identical forced histories, not free-running divergence.",
+    "Bundle hashes match user pin; snapshot provenance names 9843f3c79 rather than requested HEAD 141c1c75c."
+  ]
+}

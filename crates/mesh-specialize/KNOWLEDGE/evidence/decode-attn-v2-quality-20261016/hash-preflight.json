@@ -1,0 +1,18 @@
+{
+  "expected": [
+    "6b32de6f666634ab59dce28fd03886fb0832578e90dde21da0169c1f5be4a4b5",
+    "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ],
+  "actual": [
+    "6b32de6f666634ab59dce28fd03886fb0832578e90dde21da0169c1f5be4a4b5",
+    "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ],
+  "hashes_txt": "6b32de6f666634ab59dce28fd03886fb0832578e90dde21da0169c1f5be4a4b5  /home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/bundle/xtask\n914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f  /home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/bundle/probes.ptx\n",
+  "snapshot_provenance": {
+    "commit": "9843f3c79c7db4a1c9ae64963229d1735cb88fb6",
+    "source_tar_sha256": "d759e85597e1b25141fa142294fb1c9a1cb319a08eae54d337abacf9b742cb43"
+  },
+  "requested_head": "141c1c75c"
+}

@@ -1,0 +1,36 @@
+{
+  "kernel": "v1",
+  "source": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/decode-attn-v2-quality/raw/zhwiki-00-8192-v1/manifest.json",
+  "field": "stream_forward.split_attention.decode.kernel",
+  "capacity": 40960,
+  "kv_dtype": "bf16",
+  "window": {
+    "decode_input_rows": {
+      "begin": 1,
+      "end": 8703
+    },
+    "decode_scored_hidden_rows": {
+      "begin": 1,
+      "end": 8703
+    },
+    "first_target": 1,
+    "index": 0,
+    "input_begin": 0,
+    "input_end": 8704,
+    "mean_nll": 2.079991621844284,
+    "prefill_context_rows": {
+      "begin": 0,
+      "end": 1
+    },
+    "prefill_scored_input_rows": {
+      "begin": 0,
+      "end": 1
+    },
+    "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+    "scored_tokens": 8703,
+    "seconds": 233.013840595,
+    "target_begin": 1,
+    "target_end": 8704,
+    "total_nll": 18102.167084910805
+  }
+}
