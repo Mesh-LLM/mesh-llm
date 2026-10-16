@@ -18,33 +18,33 @@ use core::arch::asm;
 use super::fp8_a16_decode::warp_reduce_pair;
 use super::nvfp4_linear::swizzled_scale_offset;
 
-const WARP_SIZE: u32 = 32;
+pub(super) const WARP_SIZE: u32 = 32;
 /// Gate/up pairs per CTA: eight warps, each owning the two paired rows of one channel.
 const CHANNELS_PER_CTA: usize = 8;
-const VALUES_PER_LANE: usize = 16;
-const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
+pub(super) const VALUES_PER_LANE: usize = 16;
+pub(super) const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
 /// Swizzled scale bytes advanced per phase: 32 K16 groups are eight 512-byte tiles.
 const SCALE_BYTES_PER_PHASE: usize = VALUES_PER_PHASE / 64 * 512;
-const CODE_BYTES_PER_LANE: usize = VALUES_PER_LANE / 2;
-const ACCUMULATOR_CHAINS: usize = 4;
+pub(super) const CODE_BYTES_PER_LANE: usize = VALUES_PER_LANE / 2;
+pub(super) const ACCUMULATOR_CHAINS: usize = 4;
 
-type Chains = [f32; ACCUMULATOR_CHAINS];
+pub(super) type Chains = [f32; ACCUMULATOR_CHAINS];
 /// `accumulators[kRowsPerWarp][kAccumulatorChains]`: index 0 is gate, 1 is up.
-type Accumulators = [Chains; 2];
+pub(super) type Accumulators = [Chains; 2];
 /// Sixteen BF16 activations as eight `(x, y)` pairs.
 type Values = [(f32, f32); 8];
 
 /// Per-row lane-relative sources: packed codes, the lane's K16 scale byte, and the
 /// reciprocal weight global scale (`alpha`).
 #[derive(Clone, Copy)]
-struct Row {
-    codes: *const u8,
-    scale: *const u8,
-    inverse_divisor: f32,
+pub(super) struct Row {
+    pub(super) codes: *const u8,
+    pub(super) scale: *const u8,
+    pub(super) inverse_divisor: f32,
 }
 
 #[inline(always)]
-fn coordinates() -> (u32, u32) {
+pub(super) fn coordinates() -> (u32, u32) {
     let thread: u32;
     let block: u32;
     // SAFETY: Register-only reads of the thread and CTA identifiers.
@@ -240,7 +240,7 @@ fn mul_rn(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn bf16_rn(value: f32) -> u16 {
+pub(super) fn bf16_rn(value: f32) -> u16 {
     let bits: u16;
     // SAFETY: Register-only BF16 round-to-nearest-even conversion.
     unsafe {
@@ -633,7 +633,7 @@ fn phase_compute(rows: [Row; 2], loads: &PhaseLoads, acc: Accumulators) -> Accum
 
 /// Two phases: all loads issue before either phase's arithmetic.
 #[inline(always)]
-unsafe fn phase_pair_v2(
+pub(super) unsafe fn phase_pair_v2(
     rows: [Row; 2],
     activations: *const u16,
     first: usize,
@@ -716,7 +716,7 @@ unsafe fn paired_totals_v2(
 
 /// `row_total` without the reduction: `sum = 0; sum += chain[c]` for c = 0..3.
 #[inline(always)]
-fn chain_sum(chains: Chains) -> f32 {
+pub(super) fn chain_sum(chains: Chains) -> f32 {
     add_rn(
         add_rn(add_rn(add_rn(0.0, chains[0]), chains[1]), chains[2]),
         chains[3],
@@ -759,7 +759,8 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_a16_act_v2(
         },
     ];
     // SAFETY: The entry contract supplies immutable, aligned input and weight spans.
-    let Some((lane, channel, gate, up)) = (unsafe { paired_totals_v2(input, rows, channels, width) })
+    let Some((lane, channel, gate, up)) =
+        (unsafe { paired_totals_v2(input, rows, channels, width) })
     else {
         return;
     };

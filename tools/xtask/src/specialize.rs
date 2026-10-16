@@ -19,6 +19,7 @@ mod native_mtp_qualify;
 mod native_mtp_report;
 mod native_mtp_residency;
 mod ninfer_inspect;
+mod nvfp4_a16_down;
 mod nvfp4_prmt;
 mod observations;
 mod probe;
@@ -93,6 +94,7 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "candidate-prompt-v-fp16-check" => {
             probe::candidate_prompt_v_fp16(rest)
         }
+        [command, rest @ ..] if command == "nvfp4-a16-down-check" => nvfp4_a16_down::run(rest),
         [command, rest @ ..] if command == "nvfp4-prmt-check" => nvfp4_prmt::synthetic(rest),
         [command, rest @ ..] if command == "nvfp4-prmt-real-check" => nvfp4_prmt::real(rest),
         [command, rest @ ..] if command == "nvfp4-a16-swiglu-check" => {

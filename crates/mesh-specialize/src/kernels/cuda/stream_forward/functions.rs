@@ -12,7 +12,7 @@ use crate::kernels::{
     fp8_decode_schedule::{Decisions, Schedule, Selection},
     fp8_profile::Profile,
     fp8_quantize_schedule, gdn_decode_schedule, gdn_prefill_schedule, kv_dtype,
-    nvfp4_swiglu_schedule,
+    nvfp4_down_decode_schedule, nvfp4_swiglu_schedule,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::cell::Cell;
@@ -61,6 +61,9 @@ pub(super) struct Functions<'m, 'ctx> {
     nvfp4_swiglu_a16: Option<Function<'m, 'ctx>>,
     nvfp4_swiglu_schedule: nvfp4_swiglu_schedule::Schedule,
     nvfp4_swiglu_a16_selected: Cell<usize>,
+    nvfp4_down_decode: Option<Function<'m, 'ctx>>,
+    nvfp4_down_decode_schedule: nvfp4_down_decode_schedule::Schedule,
+    nvfp4_down_decode_selected: Cell<usize>,
     pub(super) nvfp4_linear: Function<'m, 'ctx>,
     pub(super) nvfp4_prefill: Option<Function<'m, 'ctx>>,
     pub(super) nvfp4_profile: crate::kernels::nvfp4_profile::Profile,
@@ -390,6 +393,46 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("nvfp4 a16 swiglu handle was not resolved")
     }
 
+    /// The fused A16 down-projection linear-add kernel when the opt-in schedule admits
+    /// this decode MLP. Only admitted launches are counted; fallbacks run quantize, the
+    /// exact GEMV and the separate residual add.
+    pub(super) fn nvfp4_down_decode(
+        &self,
+        rows: usize,
+        width: usize,
+        channels: usize,
+    ) -> Result<Option<&Function<'m, 'ctx>>> {
+        if !self
+            .nvfp4_down_decode_schedule
+            .admits(rows, width, channels)
+        {
+            return Ok(None);
+        }
+        self.nvfp4_down_decode_selected
+            .set(self.nvfp4_down_decode_selected.get().saturating_add(1));
+        self.nvfp4_down_decode
+            .as_ref()
+            .map(Some)
+            .context("nvfp4 a16 down linear-add handle was not resolved")
+    }
+
+    pub(super) fn nvfp4_down_decode_report(&self) -> serde_json::Value {
+        let schedule = self.nvfp4_down_decode_schedule;
+        serde_json::json!({
+            "requested": schedule.name(),
+            "env": nvfp4_down_decode_schedule::ENV,
+            "resolved_kernel": match schedule {
+                nvfp4_down_decode_schedule::Schedule::Off => "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+                nvfp4_down_decode_schedule::Schedule::A16Add => nvfp4_down_decode_schedule::A16_ADD_KERNEL,
+            },
+            "a16_add_kernel": nvfp4_down_decode_schedule::A16_ADD_KERNEL,
+            "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+            "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+            "selected_a16_add": self.nvfp4_down_decode_selected.get(),
+            "a16_add_handle_resolved": self.nvfp4_down_decode.is_some(),
+        })
+    }
+
     pub(super) fn nvfp4_swiglu_report(&self) -> serde_json::Value {
         serde_json::json!({
             "requested": self.nvfp4_swiglu_schedule.name(),
@@ -530,6 +573,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
             .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
             .transpose()?;
+        let nvfp4_down_decode_schedule = nvfp4_down_decode_schedule::current()?;
+        let nvfp4_down_decode = (nvfp4_down_decode_schedule
+            == nvfp4_down_decode_schedule::Schedule::A16Add)
+            .then(|| get(nvfp4_down_decode_schedule::A16_ADD_KERNEL))
+            .transpose()?;
         let gdn_prefill_schedule = gdn_prefill_schedule::current()?;
         let gdn_chunked = gdn_prefill_schedule
             .is_chunked()
@@ -588,6 +636,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             nvfp4_swiglu_a16: decode.handles.nvfp4_swiglu,
             nvfp4_swiglu_schedule: decode.nvfp4_swiglu_schedule,
             nvfp4_swiglu_a16_selected: Cell::new(0),
+            nvfp4_down_decode,
+            nvfp4_down_decode_schedule,
+            nvfp4_down_decode_selected: Cell::new(0),
             nvfp4_linear: get("nvfp4_linear")?,
             nvfp4_prefill,
             nvfp4_profile,

@@ -53,6 +53,7 @@ mod layers;
 mod max_rows;
 mod norm_kernel;
 mod nvfp4_a4_tile;
+mod nvfp4_linear_add_decode;
 mod nvfp4_linear_add_prefill;
 mod nvfp4_prefill_schedule;
 mod nvfp4_quantize_schedule;
@@ -415,6 +416,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 .map(|f| f.resources().map(|r| [r.registers, r.local_bytes]).ok())
                 .collect::<Vec<_>>()
         }));
+        report["nvfp4_down_decode"] = self.kernels.nvfp4_down_decode_report();
         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
         report["nvfp4_quantize"] = json!({
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),

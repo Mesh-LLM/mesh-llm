@@ -501,6 +501,9 @@ pub(super) fn mlp(
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }
     if fused {
+        if e.nvfp4_linear_add_decode(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+            return Ok(());
+        }
         if e.nvfp4_linear_add_prefill(
             &w.down,
             m.activation[0],
