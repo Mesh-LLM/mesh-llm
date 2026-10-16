@@ -1,0 +1,62 @@
+Running as unit: p1-race-control-b-3032971.scope; invocation ID: a95d3472d4614d77ad70c9ce0e7eb796
+========= COMPUTE-SANITIZER
+========= Error: Potential RAW hazard detected at __shared__ 0x158a8 in block (13,7,0) :
+=========     Write Thread (72,0,0) at attention_prompt_bf16_pipelined+0x24d0
+=========     Read Thread (106,0,0) at attention_prompt_bf16_pipelined+0x43b0
+=========     Current Value : 40
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+=========         Host Frame: _RNvMs5_NtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda6driverNtB5_8Function6launch [0x43e790] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial6launch [0x592c01] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial13event_samples [0x591ce1] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial9run_tiled.llvm.8134075811795460534 [0x595c59] in xtask
+=========         Host Frame: _RNvNtNtCs2AJ40MpJYRX_5xtask10specialize5probe22attention_prompt_tiled [0x9e664b] in xtask
+=========         Host Frame: _RNvCs2AJ40MpJYRX_5xtask4main [0x95ac68] in xtask
+=========         Host Frame: _RINvNtNtCs5sLIpkBkczP_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs2AJ40MpJYRX_5xtask [0x90c1ca] in xtask
+=========         Host Frame: _RNCINvNtCs5sLIpkBkczP_3std2rt10lang_startuE0Cs2AJ40MpJYRX_5xtask [0x959568] in xtask
+=========         Host Frame: _RNvNtCs5sLIpkBkczP_3std2rt19lang_start_internal [0x808d57] in xtask
+=========         Host Frame: main [0xa05044] in xtask
+========= 
+========= Error: Potential WAW hazard detected at __shared__ 0x12460 in block (28,7,0) :
+=========     Write Thread (6,0,0) at attention_prompt_bf16_pipelined+0x24d0
+=========     Write Thread (2,0,0) at attention_prompt_bf16_pipelined+0x24d0
+=========     Current Value : 184, Incoming Value : 0
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+=========         Host Frame: _RNvMs5_NtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda6driverNtB5_8Function6launch [0x43e790] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial6launch [0x592c01] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial13event_samples [0x591ce1] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial9run_tiled.llvm.8134075811795460534 [0x595c59] in xtask
+=========         Host Frame: _RNvNtNtCs2AJ40MpJYRX_5xtask10specialize5probe22attention_prompt_tiled [0x9e664b] in xtask
+=========         Host Frame: _RNvCs2AJ40MpJYRX_5xtask4main [0x95ac68] in xtask
+=========         Host Frame: _RINvNtNtCs5sLIpkBkczP_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs2AJ40MpJYRX_5xtask [0x90c1ca] in xtask
+=========         Host Frame: _RNCINvNtCs5sLIpkBkczP_3std2rt10lang_startuE0Cs2AJ40MpJYRX_5xtask [0x959568] in xtask
+=========         Host Frame: _RNvNtCs5sLIpkBkczP_3std2rt19lang_start_internal [0x808d57] in xtask
+=========         Host Frame: main [0xa05044] in xtask
+========= 
+========= Error: Race reported between Write access at attention_prompt_bf16_pipelined+0x24d0
+=========     and Read access at attention_prompt_bf16_pipelined+0x43b0 [1 hazards]
+========= 
+========= Error: Race reported between Write access at attention_prompt_bf16_pipelined+0x24d0
+=========     and Write access at attention_prompt_bf16_pipelined+0x24d0 [1 hazards]
+========= 
+========= Error: Potential WAR hazard detected at __shared__ 0x172ab in block (1,22,0) :
+=========     Read Thread (87,0,0) at attention_prompt_bf16_tiled+0x76b0
+=========     Write Thread (109,0,0) at attention_prompt_bf16_tiled+0x2ea0
+=========     Current Value : 46, Incoming Value : 63
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x3f268a] in libcuda.so.1
+=========         Host Frame: _RNvMs5_NtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda6driverNtB5_8Function6launch [0x43e790] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial6launch [0x592c01] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial13event_samples [0x591ce1] in xtask
+=========         Host Frame: _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda22attention_prompt_trial9run_tiled.llvm.8134075811795460534 [0x595cf7] in xtask
+=========         Host Frame: _RNvNtNtCs2AJ40MpJYRX_5xtask10specialize5probe22attention_prompt_tiled [0x9e664b] in xtask
+=========         Host Frame: _RNvCs2AJ40MpJYRX_5xtask4main [0x95ac68] in xtask
+=========         Host Frame: _RINvNtNtCs5sLIpkBkczP_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs2AJ40MpJYRX_5xtask [0x90c1ca] in xtask
+=========         Host Frame: _RNCINvNtCs5sLIpkBkczP_3std2rt10lang_startuE0Cs2AJ40MpJYRX_5xtask [0x959568] in xtask
+=========         Host Frame: _RNvNtCs5sLIpkBkczP_3std2rt19lang_start_internal [0x808d57] in xtask
+=========         Host Frame: main [0xa05044] in xtask
+========= 
+========= Error: Race reported between Write access at attention_prompt_bf16_tiled+0x2ea0
+=========     and Read access at attention_prompt_bf16_tiled+0x76b0 [1 hazards]
+========= 

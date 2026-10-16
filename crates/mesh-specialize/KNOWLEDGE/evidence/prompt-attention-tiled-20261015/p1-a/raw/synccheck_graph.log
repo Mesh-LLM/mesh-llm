@@ -1,0 +1,7 @@
+Running as unit: p1-tiled-a-synccheck_graph-1534451.scope; invocation ID: 02e75bee47934e79bd5bc736d95e0aaa
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/p1-a/raw/synccheck_graph.json"
+}
+========= ERROR SUMMARY: 0 errors

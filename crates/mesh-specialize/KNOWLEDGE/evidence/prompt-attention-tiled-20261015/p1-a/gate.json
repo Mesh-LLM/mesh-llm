@@ -1,0 +1,100 @@
+{
+  "schema": "matched-semantic-gate-v1",
+  "verdict": "parity",
+  "complete": true,
+  "required_pairs": 7,
+  "expected_cells": [
+    "mtp0-bf16,in=8192",
+    "mtp0-bf16,in=32767",
+    "mtp4-bf16,in=32767"
+  ],
+  "reasons": [],
+  "cells": [
+    {
+      "cell": "mtp0-bf16,in=32767",
+      "verdict": "parity",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "parity",
+          "improvement_supported": false
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        }
+      ]
+    },
+    {
+      "cell": "mtp0-bf16,in=8192",
+      "verdict": "PASS",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        }
+      ]
+    },
+    {
+      "cell": "mtp4-bf16,in=32767",
+      "verdict": "parity",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "parity",
+          "improvement_supported": false
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "PASS",
+          "improvement_supported": true
+        }
+      ]
+    }
+  ],
+  "capacity_verification": "NOT VERIFIED",
+  "provenance_verification": "NOT VERIFIED"
+}

@@ -1,0 +1,10 @@
+RUN A 2026-10-15T22:11:56
+DONE A rc=97 summary=['========= RACECHECK SUMMARY: 4 hazards displayed (3 errors, 1 warning)'] cored=True
+RUN B 2026-10-15T22:47:07
+DONE B rc=124 summary=[] cored=False
+Traceback (most recent call last):
+  File "<stdin>", line 84, in <module>
+  File "<stdin>", line 23, in run
+RuntimeError: C: MemAvailable below 50 GiB
+
+EXIT=2

@@ -1,0 +1,134 @@
+{
+  "A": {
+    "rc": 97,
+    "summary": [
+      "========= RACECHECK SUMMARY: 4 hazards displayed (3 errors, 1 warning)"
+    ],
+    "cored": true,
+    "hazards": [
+      {
+        "class": "RAW",
+        "accesses": [
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x24d0"
+          },
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x45c0"
+          }
+        ]
+      },
+      {
+        "class": "WAR",
+        "accesses": [
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x1a90"
+          },
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x2740"
+          }
+        ]
+      },
+      {
+        "class": "RAW",
+        "accesses": [
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x1590"
+          },
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x2400"
+          }
+        ]
+      },
+      {
+        "class": "WAR",
+        "accesses": [
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x4330"
+          },
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x1590"
+          }
+        ]
+      }
+    ],
+    "complete": false
+  },
+  "B": {
+    "rc": 124,
+    "summary": [],
+    "cored": false,
+    "hazards": [
+      {
+        "class": "RAW",
+        "accesses": [
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x24d0"
+          },
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x43b0"
+          }
+        ]
+      },
+      {
+        "class": "WAW",
+        "accesses": [
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x24d0"
+          },
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_pipelined",
+            "offset": "+0x24d0"
+          }
+        ]
+      },
+      {
+        "class": "WAR",
+        "accesses": [
+          {
+            "type": "Read",
+            "kernel": "attention_prompt_bf16_tiled",
+            "offset": "+0x76b0"
+          },
+          {
+            "type": "Write",
+            "kernel": "attention_prompt_bf16_tiled",
+            "offset": "+0x2ea0"
+          }
+        ]
+      }
+    ],
+    "complete": false
+  },
+  "C": {
+    "rc": null,
+    "status": "NOT RUN: MemAvailable 18232930304 < 53687091200 bytes"
+  },
+  "D": {
+    "rc": null,
+    "status": "NOT RUN: runner aborted at C memory preflight"
+  },
+  "verdict": "ARTEFACT by requested control criterion: pipelined also reports RAW/WAR hazards. Not proof either kernel is race-free; controls incomplete."
+}

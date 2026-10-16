@@ -1,0 +1,9 @@
+{
+  "selection": "PASS",
+  "identity": "PASS",
+  "synccheck_graph": "PASS",
+  "racecheck_graph": "FAIL",
+  "timing_gate": "parity",
+  "promotion": false,
+  "operator_gate": "PASS"
+}

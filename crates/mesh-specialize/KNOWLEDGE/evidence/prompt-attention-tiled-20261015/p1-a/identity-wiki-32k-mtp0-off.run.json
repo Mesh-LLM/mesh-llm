@@ -1,0 +1,40 @@
+{
+  "rc": 0,
+  "revision": "948eecb64-working-tree-p1-tiled",
+  "xtask_sha256": "019fc4e4a750b9cb40ff42b5a1fa32b1cac51bc27d60afcfbaf8a6777f0fbcaa",
+  "ptx_sha256": "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f",
+  "tokens_sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b",
+  "kv": "bf16",
+  "mode": "off",
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16",
+    "MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=off"
+  ],
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "1800",
+    "/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/p1-a/inputs/32767.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/p1-a/raw/identity-wiki-32k-mtp0-off.json",
+    "--capacity",
+    "40960"
+  ]
+}

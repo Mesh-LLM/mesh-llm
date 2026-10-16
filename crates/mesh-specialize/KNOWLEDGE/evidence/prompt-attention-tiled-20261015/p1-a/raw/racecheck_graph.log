@@ -1,0 +1,14 @@
+Running as unit: p1-tiled-a-racecheck_graph-1534451.scope; invocation ID: 1564eaa3a1cb4555bc3cc855320f2dba
+========= COMPUTE-SANITIZER
+========= Error: Race reported between Read access at attention_prompt_bf16_tiled+0x3310
+=========     and Write access at attention_prompt_bf16_tiled+0x5430 [1 hazards]
+========= 
+========= Error: Race reported between Write access at attention_prompt_bf16_tiled+0x2e90
+=========     and Read access at attention_prompt_bf16_tiled+0x7740 [1 hazards]
+========= 
+========= Error: Race reported between Read access at attention_prompt_bf16_tiled+0x73c0
+=========     and Read access at attention_prompt_bf16_tiled+0x73c0 [1 hazards]
+========= 
+========= Error: process didn't terminate successfully
+========= Target application returned an error
+========= RACECHECK SUMMARY: 3 hazards displayed (3 errors, 0 warnings)

@@ -1,0 +1,10 @@
+ptxas info    : Compiling entry function 'attention_prompt_bf16_tiled' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_bf16_tiled
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 8 bytes cumulative stack size
+ptxas info    : Compile time = 221.941 ms
+ptxas info    : Compiling entry function 'attention_prompt_bf16_pipelined' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_bf16_pipelined
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 236 registers, used 1 barriers
+ptxas info    : Compile time = 151.036 ms

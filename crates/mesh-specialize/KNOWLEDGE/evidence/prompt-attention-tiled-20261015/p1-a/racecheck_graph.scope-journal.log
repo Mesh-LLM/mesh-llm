@@ -1,0 +1,290 @@
+Oct 15 18:45:07 carrack systemd[1374]: Started [systemd-run] /usr/bin/timeout --kill-after=30s 5400 compute-sanitizer --tool racecheck --error-exitcode 97 --kernel-name regex=attention_prompt /home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/xtask specialize qwen-model-bench --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --tokens @/home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/p1-a/inputs/8192.txt --output-tokens 16 --repetitions 1 --ptx /home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/probes.ptx --device 0 --output /home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/p1-a/raw/racecheck_graph.json --capacity 16384.
+Oct 15 20:04:50 carrack systemd-coredump[2043026]: Process 1569345 (xtask) of user 1000 dumped core.
+                                                   
+                                                   Module libsanitizer-public.so without build-id.
+                                                   Module libTreeLauncherTargetInjection.so without build-id.
+                                                   Module libInterceptorInjectionTarget.so without build-id.
+                                                   Module libTreeLauncherTargetUpdatePreloadInjection.so without build-id.
+                                                   Module libsanitizer-collection.so without build-id.
+                                                   Stack trace of thread 1570223:
+                                                   #0  0x00007f7f8139ff14 n/a (libsanitizer-collection.so + 0x19ff14)
+                                                   #1  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #2  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #3  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1569345:
+                                                   #0  0x00007f7f7985ebec n/a (libcuda.so.1 + 0x45ebec)
+                                                   #1  0x00007f7f7a744cc8 n/a (libcuda.so.1 + 0x1344cc8)
+                                                   #2  0x00007f7f7968cd1d n/a (libcuda.so.1 + 0x28cd1d)
+                                                   #3  0x00007f7f79746d53 n/a (libcuda.so.1 + 0x346d53)
+                                                   #4  0x00007f7f7a74ff95 n/a (libcuda.so.1 + 0x134ff95)
+                                                   #5  0x00007f7f79657290 n/a (libcuda.so.1 + 0x257290)
+                                                   #6  0x00007f7f79807341 n/a (libcuda.so.1 + 0x407341)
+                                                   #7  0x00007f7f797f258a cuStreamSynchronize (libcuda.so.1 + 0x3f258a)
+                                                   #8  0x000055d4281a4b64 _RNvMs9_NtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda6driver5graphNtB5_12ActiveStream11synchronize (xtask + 0x440b64)
+                                                   #9  0x000055d428134953 _RNvMNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forwardNtB2_13StreamForward7prefill (xtask + 0x3d0953)
+                                                   #10 0x000055d4281b78a3 _RNvMs_NtNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda14stream_forward5benchNtB4_6Runner16forward_selected (xtask + 0x4538a3)
+                                                   #11 0x000055d4282de455 _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda20resident_model_bench13timed_forward (xtask + 0x57a455)
+                                                   #12 0x000055d4282de89b _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda20resident_model_bench14run_repetition (xtask + 0x57a89b)
+                                                   #13 0x000055d4282e1544 _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize7kernels4cuda20resident_model_bench3run (xtask + 0x57d544)
+                                                   #14 0x000055d42836d612 _RNvNtNtNtCsfprRfGRbWsT_15mesh_specialize8packages11qwen3_8_27b15model_benchmark3run (xtask + 0x609612)
+                                                   #15 0x000055d4287131e5 _RNvNtNtCs2AJ40MpJYRX_5xtask10specialize11model_bench3run (xtask + 0x9af1e5)
+                                                   #16 0x000055d4286bec69 _RNvCs2AJ40MpJYRX_5xtask4main (xtask + 0x95ac69)
+                                                   #17 0x000055d4286701cb _RINvNtNtCs5sLIpkBkczP_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs2AJ40MpJYRX_5xtask (xtask + 0x90c1cb)
+                                                   #18 0x000055d4286bd569 _RNCINvNtCs5sLIpkBkczP_3std2rt10lang_startuE0Cs2AJ40MpJYRX_5xtask (xtask + 0x959569)
+                                                   #19 0x000055d42856cd58 _RNvNtCs5sLIpkBkczP_3std2rt19lang_start_internal (xtask + 0x808d58)
+                                                   #20 0x000055d428769045 main (xtask + 0xa05045)
+                                                   #21 0x00007f7f80827d0e n/a (libc.so.6 + 0x27d0e)
+                                                   #22 0x00007f7f80827e4b __libc_start_main (libc.so.6 + 0x27e4b)
+                                                   #23 0x000055d427fc3325 _start (xtask + 0x25f325)
+                                                   
+                                                   Stack trace of thread 1569346:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8094f178 epoll_wait (libc.so.6 + 0x14f178)
+                                                   #2  0x00007f7f80c84076 n/a (libTreeLauncherTargetInjection.so + 0x84076)
+                                                   #3  0x00007f7f80c5a9bd _ZNSt6thread11_State_implINS_8_InvokerISt5tupleIJZN2NV11ProcessTree14LauncherTargetC4EvEUlvE_EEEEE6_M_runEv (libTreeLauncherTargetInjection.so + 0x5a9bd)
+                                                   #4  0x00007f7f80eb1397 n/a (libTreeLauncherTargetInjection.so + 0x2b1397)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570224:
+                                                   #0  0x00007f7f8138f4b8 n/a (libsanitizer-collection.so + 0x18f4b8)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570225:
+                                                   #0  0x00007f7f808bbd0d n/a (libc.so.6 + 0xbbd0d)
+                                                   #1  0x00007f7f813ec94b n/a (libsanitizer-collection.so + 0x1ec94b)
+                                                   #2  0x00007f7f813ec836 n/a (libsanitizer-collection.so + 0x1ec836)
+                                                   #3  0x00007f7f8139ff40 n/a (libsanitizer-collection.so + 0x19ff40)
+                                                   #4  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570226:
+                                                   #0  0x00007f7f8138d0fa n/a (libsanitizer-collection.so + 0x18d0fa)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570228:
+                                                   #0  0x00007f7f81797fa3 n/a (libsanitizer-collection.so + 0x597fa3)
+                                                   #1  0x00007f7f8138f7ff n/a (libsanitizer-collection.so + 0x18f7ff)
+                                                   #2  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #3  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #4  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #5  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570230:
+                                                   #0  0x00007f7f817bcdad n/a (libsanitizer-collection.so + 0x5bcdad)
+                                                   #1  0x00007f7f8139ff27 n/a (libsanitizer-collection.so + 0x19ff27)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570231:
+                                                   #0  0x00007f7f808a9239 __lll_lock_wait_private (libc.so.6 + 0xa9239)
+                                                   #1  0x00007f7f808bd768 n/a (libc.so.6 + 0xbd768)
+                                                   #2  0x00007f7f817b9ef9 n/a (libsanitizer-collection.so + 0x5b9ef9)
+                                                   #3  0x00007f7f8138d193 n/a (libsanitizer-collection.so + 0x18d193)
+                                                   #4  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #5  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #6  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #7  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570233:
+                                                   #0  0x00007f7f808a9239 __lll_lock_wait_private (libc.so.6 + 0xa9239)
+                                                   #1  0x00007f7f808bd768 n/a (libc.so.6 + 0xbd768)
+                                                   #2  0x00007f7f817b9ef9 n/a (libsanitizer-collection.so + 0x5b9ef9)
+                                                   #3  0x00007f7f8138d193 n/a (libsanitizer-collection.so + 0x18d193)
+                                                   #4  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #5  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #6  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #7  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570232:
+                                                   #0  0x00007f7f8138f4eb n/a (libsanitizer-collection.so + 0x18f4eb)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570234:
+                                                   #0  0x00007f7f813ec593 n/a (libsanitizer-collection.so + 0x1ec593)
+                                                   #1  0x00007f7f8138fd6e n/a (libsanitizer-collection.so + 0x18fd6e)
+                                                   #2  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #3  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #4  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #5  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570222:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8093db92 __poll (libc.so.6 + 0x13db92)
+                                                   #2  0x00007f7f7977eba7 n/a (libcuda.so.1 + 0x37eba7)
+                                                   #3  0x00007f7f7984ea34 n/a (libcuda.so.1 + 0x44ea34)
+                                                   #4  0x00007f7f79766bc3 n/a (libcuda.so.1 + 0x366bc3)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570235:
+                                                   #0  0x00007f7f8138f464 n/a (libsanitizer-collection.so + 0x18f464)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570236:
+                                                   #0  0x00007f7f817bcd1d n/a (libsanitizer-collection.so + 0x5bcd1d)
+                                                   #1  0x00007f7f817bcf40 n/a (libsanitizer-collection.so + 0x5bcf40)
+                                                   #2  0x00007f7f8138d1a8 n/a (libsanitizer-collection.so + 0x18d1a8)
+                                                   #3  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #4  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570237:
+                                                   #0  0x00007f7f808bd653 n/a (libc.so.6 + 0xbd653)
+                                                   #1  0x00007f7f817b9ef9 n/a (libsanitizer-collection.so + 0x5b9ef9)
+                                                   #2  0x00007f7f8138d193 n/a (libsanitizer-collection.so + 0x18d193)
+                                                   #3  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #4  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570238:
+                                                   #0  0x00007f7f8138f84a n/a (libsanitizer-collection.so + 0x18f84a)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570239:
+                                                   #0  0x00007f7f8138f602 n/a (libsanitizer-collection.so + 0x18f602)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570240:
+                                                   #0  0x00007f7f813e4930 n/a (libsanitizer-collection.so + 0x1e4930)
+                                                   #1  0x00007f7f8138d171 n/a (libsanitizer-collection.so + 0x18d171)
+                                                   #2  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #3  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #4  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #5  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570241:
+                                                   #0  0x00007f7f8138fc56 n/a (libsanitizer-collection.so + 0x18fc56)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570242:
+                                                   #0  0x00007f7f8138f531 n/a (libsanitizer-collection.so + 0x18f531)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570243:
+                                                   #0  0x00007f7f8138fcff n/a (libsanitizer-collection.so + 0x18fcff)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570245:
+                                                   #0  0x00007f7f813e4920 n/a (libsanitizer-collection.so + 0x1e4920)
+                                                   #1  0x00007f7f8138d171 n/a (libsanitizer-collection.so + 0x18d171)
+                                                   #2  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #3  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #4  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #5  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570244:
+                                                   #0  0x00007f7f817bcdad n/a (libsanitizer-collection.so + 0x5bcdad)
+                                                   #1  0x00007f7f8139ff27 n/a (libsanitizer-collection.so + 0x19ff27)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570229:
+                                                   #0  0x00007f7f8138f599 n/a (libsanitizer-collection.so + 0x18f599)
+                                                   #1  0x00007f7f8139f9f0 n/a (libsanitizer-collection.so + 0x19f9f0)
+                                                   #2  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #3  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #4  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570227:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f808a908a n/a (libc.so.6 + 0xa908a)
+                                                   #2  0x00007f7f808b5713 n/a (libc.so.6 + 0xb5713)
+                                                   #3  0x00007f7f8139f09e n/a (libsanitizer-collection.so + 0x19f09e)
+                                                   #4  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570218:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f808a908a n/a (libc.so.6 + 0xa908a)
+                                                   #2  0x00007f7f808abc70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                                                   #3  0x00007f7f8157069b n/a (libsanitizer-collection.so + 0x37069b)
+                                                   #4  0x00007f7f8156ffc1 n/a (libsanitizer-collection.so + 0x36ffc1)
+                                                   #5  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #6  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #7  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570219:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8094f178 epoll_wait (libc.so.6 + 0x14f178)
+                                                   #2  0x00007f7f815727d6 n/a (libsanitizer-collection.so + 0x3727d6)
+                                                   #3  0x00007f7f8157059f n/a (libsanitizer-collection.so + 0x37059f)
+                                                   #4  0x00007f7f81571dec n/a (libsanitizer-collection.so + 0x371dec)
+                                                   #5  0x00007f7f8157d93d n/a (libsanitizer-collection.so + 0x37d93d)
+                                                   #6  0x00007f7f8157e025 n/a (libsanitizer-collection.so + 0x37e025)
+                                                   #7  0x00007f7f813ccddf n/a (libsanitizer-collection.so + 0x1ccddf)
+                                                   #8  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #9  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #10 0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570213:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8093db92 __poll (libc.so.6 + 0x13db92)
+                                                   #2  0x00007f7f7977eba7 n/a (libcuda.so.1 + 0x37eba7)
+                                                   #3  0x00007f7f7984ea34 n/a (libcuda.so.1 + 0x44ea34)
+                                                   #4  0x00007f7f79766bc3 n/a (libcuda.so.1 + 0x366bc3)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570217:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f808a908a n/a (libc.so.6 + 0xa908a)
+                                                   #2  0x00007f7f808abc70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                                                   #3  0x00007f7f8157069b n/a (libsanitizer-collection.so + 0x37069b)
+                                                   #4  0x00007f7f8156ffc1 n/a (libsanitizer-collection.so + 0x36ffc1)
+                                                   #5  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #6  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #7  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570221:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8093db92 __poll (libc.so.6 + 0x13db92)
+                                                   #2  0x00007f7f7977eba7 n/a (libcuda.so.1 + 0x37eba7)
+                                                   #3  0x00007f7f7984ea34 n/a (libcuda.so.1 + 0x44ea34)
+                                                   #4  0x00007f7f79766bc3 n/a (libcuda.so.1 + 0x366bc3)
+                                                   #5  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #6  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   
+                                                   Stack trace of thread 1570220:
+                                                   #0  0x00007f7f808b5a22 n/a (libc.so.6 + 0xb5a22)
+                                                   #1  0x00007f7f8093db92 __poll (libc.so.6 + 0x13db92)
+                                                   #2  0x00007f7f813bd603 n/a (libsanitizer-collection.so + 0x1bd603)
+                                                   #3  0x00007f7f817fbf41 n/a (libsanitizer-collection.so + 0x5fbf41)
+                                                   #4  0x00007f7f808ac93f n/a (libc.so.6 + 0xac93f)
+                                                   #5  0x00007f7f8094eeec n/a (libc.so.6 + 0x14eeec)
+                                                   ELF object binary architecture: AMD x86-64
+Oct 15 20:04:51 carrack systemd[1374]: p1-tiled-a-racecheck_graph-1534451.scope: Consumed 1d 2h 23min 32.423s CPU time over 1h 19min 43.694s wall clock time, 13.6G memory peak, 685.8M memory swap peak.

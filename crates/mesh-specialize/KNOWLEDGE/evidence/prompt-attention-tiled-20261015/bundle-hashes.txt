@@ -1,0 +1,2 @@
+019fc4e4a750b9cb40ff42b5a1fa32b1cac51bc27d60afcfbaf8a6777f0fbcaa  /home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/xtask
+914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f  /home/ndizazzo/dev/mesh/worktrees/p1-tiled-20261015.kEJo7f/bundle/probes.ptx
