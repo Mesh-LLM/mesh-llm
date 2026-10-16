@@ -22,7 +22,8 @@ class InputBinding(TypedDict):
 
 
 def render(user_text: str) -> str:
-    return (f"<|im_start|>user\n{user_text}<|im_end|>\n"
+    # The Qwen chat template trims message content before rendering.
+    return (f"<|im_start|>user\n{user_text.strip()}<|im_end|>\n"
             "<|im_start|>assistant\n<think>\n\n</think>\n\n")
 
 
