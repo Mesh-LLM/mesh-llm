@@ -1,0 +1,107 @@
+{
+  "selection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "arm": "DEFAULT",
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_tiled",
+        "expected": "attention_prompt_bf16_tiled",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-512-mtp0-bf16-DEFAULT.json"
+      },
+      {
+        "arm": "OFF",
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_pipelined",
+        "expected": "attention_prompt_bf16_pipelined",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-512-mtp0-bf16-OFF.json"
+      },
+      {
+        "arm": "DEFAULT",
+        "case": "wiki-32k/mtp0-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_tiled",
+        "expected": "attention_prompt_bf16_tiled",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/wiki-32k-mtp0-bf16-DEFAULT.json"
+      },
+      {
+        "arm": "OFF",
+        "case": "wiki-32k/mtp0-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_pipelined",
+        "expected": "attention_prompt_bf16_pipelined",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/wiki-32k-mtp0-bf16-OFF.json"
+      },
+      {
+        "arm": "DEFAULT",
+        "case": "pg19-8k/mtp4-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_tiled",
+        "expected": "attention_prompt_bf16_tiled",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-8k-mtp4-bf16-DEFAULT.json"
+      },
+      {
+        "arm": "OFF",
+        "case": "pg19-8k/mtp4-bf16",
+        "status": "PASS",
+        "kernel": "attention_prompt_bf16_pipelined",
+        "expected": "attention_prompt_bf16_pipelined",
+        "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-8k-mtp4-bf16-OFF.json"
+      }
+    ]
+  },
+  "rejection": {
+    "status": "PASS",
+    "rc": 1,
+    "message": "  \"error\": \"MESH_SPECIALIZE_PROMPT_ATTENTION_TILED must be off or on, got \\\"bogus\\\"\",",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/unknown-value.log"
+  },
+  "identity": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "pg19-512/mtp0-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": [],
+        "prompt_tokens": 512,
+        "generated_tokens": 256
+      },
+      {
+        "case": "wiki-32k/mtp0-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": [],
+        "prompt_tokens": 32767,
+        "generated_tokens": 256
+      },
+      {
+        "case": "pg19-8k/mtp4-bf16",
+        "status": "PASS",
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": [],
+        "prompt_tokens": 8192,
+        "generated_tokens": 256
+      }
+    ]
+  },
+  "cleanup": {
+    "restored": true,
+    "owned_processes_stopped": true,
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "health_http": 200
+  },
+  "tiled_default_sanity": "PASS"
+}

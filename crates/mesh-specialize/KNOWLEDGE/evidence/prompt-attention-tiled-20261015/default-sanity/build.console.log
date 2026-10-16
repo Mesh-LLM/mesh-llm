@@ -1,0 +1,10 @@
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+BEGIN tools-build
+END tools-build exit=0
+BEGIN ptx-build
+END ptx-build exit=0
+BEGIN prompt-attention-tests
+END prompt-attention-tests exit=0
+BUILD_READY /home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/bundle
+EXIT=0

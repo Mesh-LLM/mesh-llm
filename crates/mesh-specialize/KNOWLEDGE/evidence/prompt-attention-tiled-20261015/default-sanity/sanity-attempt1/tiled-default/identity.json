@@ -1,0 +1,29 @@
+[
+  {
+    "case": "pg19-512/mtp0-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "errors": [],
+    "prompt_tokens": 512,
+    "generated_tokens": 256
+  },
+  {
+    "case": "wiki-32k/mtp0-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "errors": [],
+    "prompt_tokens": 32767,
+    "generated_tokens": 256
+  },
+  {
+    "case": "pg19-8k/mtp4-bf16",
+    "status": "PASS",
+    "prompt_first_divergence": null,
+    "generated_first_divergence": null,
+    "errors": [],
+    "prompt_tokens": 8192,
+    "generated_tokens": 256
+  }
+]

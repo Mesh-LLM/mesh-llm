@@ -1,0 +1,50 @@
+[
+  {
+    "arm": "DEFAULT",
+    "case": "pg19-512/mtp0-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_tiled",
+    "expected": "attention_prompt_bf16_tiled",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-512-mtp0-bf16-DEFAULT.json"
+  },
+  {
+    "arm": "OFF",
+    "case": "pg19-512/mtp0-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_pipelined",
+    "expected": "attention_prompt_bf16_pipelined",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-512-mtp0-bf16-OFF.json"
+  },
+  {
+    "arm": "DEFAULT",
+    "case": "wiki-32k/mtp0-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_tiled",
+    "expected": "attention_prompt_bf16_tiled",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/wiki-32k-mtp0-bf16-DEFAULT.json"
+  },
+  {
+    "arm": "OFF",
+    "case": "wiki-32k/mtp0-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_pipelined",
+    "expected": "attention_prompt_bf16_pipelined",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/wiki-32k-mtp0-bf16-OFF.json"
+  },
+  {
+    "arm": "DEFAULT",
+    "case": "pg19-8k/mtp4-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_tiled",
+    "expected": "attention_prompt_bf16_tiled",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-8k-mtp4-bf16-DEFAULT.json"
+  },
+  {
+    "arm": "OFF",
+    "case": "pg19-8k/mtp4-bf16",
+    "status": "PASS",
+    "kernel": "attention_prompt_bf16_pipelined",
+    "expected": "attention_prompt_bf16_pipelined",
+    "file": "/home/ndizazzo/dev/mesh/worktrees/tiled-default-20261016.ktW548/tiled-default/raw/pg19-8k-mtp4-bf16-OFF.json"
+  }
+]
