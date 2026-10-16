@@ -1,0 +1,5 @@
+{
+  "completed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/explicit-v2-fp8.json"
+}
+error: model benchmark failed; inspect saved report

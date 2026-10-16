@@ -1,0 +1,114 @@
+[
+  {
+    "case": "default-bf16",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/default-bf16.json"
+  },
+  {
+    "case": "explicit-v1-bf16",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v1"
+      }
+    ],
+    "expected": "v1",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/explicit-v1-bf16.json"
+  },
+  {
+    "case": "default-fp8",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v1"
+      }
+    ],
+    "expected": "v1",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/default-fp8.json"
+  },
+  {
+    "case": "pg19-512-off-V2",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-off-V2.json"
+  },
+  {
+    "case": "wiki-32k-off-DEFAULT",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/wiki-32k-off-DEFAULT.json"
+  },
+  {
+    "case": "wiki-32k-off-V2",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/wiki-32k-off-V2.json"
+  },
+  {
+    "case": "pg19-512-mtp4-DEFAULT",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-mtp4-DEFAULT.json"
+  },
+  {
+    "case": "pg19-512-mtp4-V2",
+    "status": "PASS",
+    "rc": 0,
+    "kernel": [
+      {
+        "path": "$.execution.stream_forward.split_attention.decode.kernel",
+        "kernel": "v2"
+      }
+    ],
+    "expected": "v2",
+    "errors": [],
+    "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-mtp4-V2.json"
+  }
+]

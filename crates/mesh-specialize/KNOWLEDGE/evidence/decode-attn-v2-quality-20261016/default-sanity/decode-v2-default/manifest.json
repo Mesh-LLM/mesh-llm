@@ -1,0 +1,35 @@
+{
+  "commit": "b3a3668c4",
+  "tested_change": "41d4e0485",
+  "arms": {
+    "DEFAULT": {},
+    "V1": {
+      "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL": "v1"
+    },
+    "V2": {
+      "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL": "v2"
+    },
+    "BOGUS": {
+      "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL": "bogus"
+    }
+  },
+  "inputs": {
+    "pg19-512": {
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8",
+      "tokens": 512
+    },
+    "wiki-32k": {
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b",
+      "tokens": 32767
+    }
+  },
+  "output_tokens": 256,
+  "capacity": 40960,
+  "hashes": [
+    "29769e4d8503457b59e54a50351654b3e280bd73ba194b61250c5a5906443639",
+    "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "rc": 0,
+  "revision": "b3a3668c4",
+  "xtask_sha256": "29769e4d8503457b59e54a50351654b3e280bd73ba194b61250c5a5906443639",
+  "ptx_sha256": "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f",
+  "tokens_sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b",
+  "kv": "bf16",
+  "mode": "off",
+  "environment": [
+    "CUDA_VISIBLE_DEVICES=0",
+    "MESH_SPECIALIZE_SPECULATION=off",
+    "MESH_SPECIALIZE_KV_DTYPE=bf16"
+  ],
+  "argv": [
+    "timeout",
+    "--foreground",
+    "--kill-after=30s",
+    "1800",
+    "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/inputs/32767.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/wiki-32k-off-DEFAULT.json",
+    "--capacity",
+    "40960"
+  ]
+}

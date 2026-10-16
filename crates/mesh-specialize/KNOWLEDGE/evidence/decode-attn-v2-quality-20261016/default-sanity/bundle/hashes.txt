@@ -1,0 +1,2 @@
+29769e4d8503457b59e54a50351654b3e280bd73ba194b61250c5a5906443639  /home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/xtask
+914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f  /home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/probes.ptx

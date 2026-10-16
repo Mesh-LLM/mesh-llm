@@ -1,0 +1,22 @@
+RUN default-bf16 2026-10-16T03:18:32
+DONE default-bf16 rc=0
+RUN explicit-v1-bf16 2026-10-16T03:19:20
+DONE explicit-v1-bf16 rc=0
+RUN default-fp8 2026-10-16T03:20:06
+DONE default-fp8 rc=0
+RUN explicit-v2-fp8 2026-10-16T03:20:52
+DONE explicit-v2-fp8 rc=1
+RUN unknown-value 2026-10-16T03:21:34
+DONE unknown-value rc=1
+RUN pg19-512-off-V2 2026-10-16T03:22:16
+DONE pg19-512-off-V2 rc=0
+RUN wiki-32k-off-DEFAULT 2026-10-16T03:23:02
+DONE wiki-32k-off-DEFAULT rc=0
+RUN wiki-32k-off-V2 2026-10-16T03:23:54
+DONE wiki-32k-off-V2 rc=0
+RUN pg19-512-mtp4-DEFAULT 2026-10-16T03:24:48
+DONE pg19-512-mtp4-DEFAULT rc=0
+RUN pg19-512-mtp4-V2 2026-10-16T03:25:54
+DONE pg19-512-mtp4-V2 rc=0
+RUNNER_RC=0
+EXIT=0

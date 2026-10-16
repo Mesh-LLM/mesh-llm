@@ -1,0 +1,16 @@
+[
+  {
+    "case": "explicit-v2-fp8",
+    "status": "PASS",
+    "rc": 1,
+    "message": "  \"error\": \"MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL=v2 requires BF16 KV\",",
+    "log": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/explicit-v2-fp8.log"
+  },
+  {
+    "case": "unknown-value",
+    "status": "PASS",
+    "rc": 1,
+    "message": "  \"error\": \"MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL must be v1 or v2 (found \\\"bogus\\\")\",",
+    "log": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/unknown-value.log"
+  }
+]

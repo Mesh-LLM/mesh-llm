@@ -1,0 +1,184 @@
+{
+  "selection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "default-bf16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/default-bf16.json"
+      },
+      {
+        "case": "explicit-v1-bf16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v1"
+          }
+        ],
+        "expected": "v1",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/explicit-v1-bf16.json"
+      },
+      {
+        "case": "default-fp8",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v1"
+          }
+        ],
+        "expected": "v1",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/default-fp8.json"
+      },
+      {
+        "case": "pg19-512-off-V2",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-off-V2.json"
+      },
+      {
+        "case": "wiki-32k-off-DEFAULT",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/wiki-32k-off-DEFAULT.json"
+      },
+      {
+        "case": "wiki-32k-off-V2",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/wiki-32k-off-V2.json"
+      },
+      {
+        "case": "pg19-512-mtp4-DEFAULT",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-mtp4-DEFAULT.json"
+      },
+      {
+        "case": "pg19-512-mtp4-V2",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": [
+          {
+            "path": "$.execution.stream_forward.split_attention.decode.kernel",
+            "kernel": "v2"
+          }
+        ],
+        "expected": "v2",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/pg19-512-mtp4-V2.json"
+      }
+    ]
+  },
+  "rejection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "explicit-v2-fp8",
+        "status": "PASS",
+        "rc": 1,
+        "message": "  \"error\": \"MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL=v2 requires BF16 KV\",",
+        "log": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/explicit-v2-fp8.log"
+      },
+      {
+        "case": "unknown-value",
+        "status": "PASS",
+        "rc": 1,
+        "message": "  \"error\": \"MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL must be v1 or v2 (found \\\"bogus\\\")\",",
+        "log": "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/decode-v2-default/raw/unknown-value.log"
+      }
+    ]
+  },
+  "identity": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "pg19-512-off",
+        "status": "PASS",
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      },
+      {
+        "case": "wiki-32k-off",
+        "status": "PASS",
+        "prompt_tokens": 32767,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      },
+      {
+        "case": "pg19-512-mtp4",
+        "status": "PASS",
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      }
+    ]
+  },
+  "cleanup": {
+    "restored": true,
+    "owned_processes_stopped": true,
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "health_http": 200
+  },
+  "decode_default_sanity": "PASS"
+}
