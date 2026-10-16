@@ -1,0 +1,5 @@
+Running as unit: run-p1627049-i39404285.scope; invocation ID: 43b25127c81f47b5a62297cae7c7b1a8
+========= COMPUTE-SANITIZER
+========= Error: process didn't terminate successfully
+========= Target application returned an error
+========= ERROR SUMMARY: 0 errors

@@ -1,0 +1,7 @@
+Running as unit: run-p1628119-i38833898.scope; invocation ID: 25047658d0a54d50929510c775e90327
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/p4-a/racecheck-auto.json"
+}
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)

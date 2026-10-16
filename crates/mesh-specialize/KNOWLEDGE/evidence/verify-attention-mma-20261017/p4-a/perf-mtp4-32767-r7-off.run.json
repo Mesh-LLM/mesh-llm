@@ -1,0 +1,31 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/p4-a/wiki-32k.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/p4-a/perf-mtp4-32767-r7-off.json",
+    "--capacity",
+    "40960"
+  ],
+  "rc": 0,
+  "seconds": 70.82679009437561,
+  "env": {
+    "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA": "off",
+    "MESH_SPECIALIZE_SPECULATION": "mtp4",
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+  }
+}

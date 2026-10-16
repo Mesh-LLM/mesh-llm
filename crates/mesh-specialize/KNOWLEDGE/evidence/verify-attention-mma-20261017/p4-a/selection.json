@@ -1,0 +1,51 @@
+{
+  "off": {
+    "rc": 0,
+    "kernels": [
+      "v2"
+    ],
+    "mma": [
+      {
+        "dispatch_count": 0,
+        "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+        "kernels": [
+          "attention_split_fine_bf16_mma",
+          "attention_split_fine_bf16_mma_position"
+        ],
+        "other_rows": "keep the selected v2/v1 partial",
+        "rows": [
+          2,
+          5
+        ],
+        "selected": false,
+        "threads": 128
+      }
+    ]
+  },
+  "on": {
+    "rc": 0,
+    "kernels": [
+      "v2_mma"
+    ],
+    "mma": [
+      {
+        "dispatch_count": 32,
+        "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+        "kernels": [
+          "attention_split_fine_bf16_mma",
+          "attention_split_fine_bf16_mma_position"
+        ],
+        "other_rows": "keep the selected v2/v1 partial",
+        "rows": [
+          2,
+          5
+        ],
+        "selected": true,
+        "threads": 128
+      }
+    ]
+  },
+  "passed": true
+}

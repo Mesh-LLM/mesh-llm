@@ -1,0 +1,194 @@
+{
+  "promotion": false,
+  "operator": {
+    "passed": true,
+    "runs": [
+      {
+        "rep": 1,
+        "rc": 0,
+        "correctness": true,
+        "ratios": {
+          "8192": 0.6638949969431425,
+          "32767": 0.6581761335996876
+        },
+        "passed": true
+      },
+      {
+        "rep": 2,
+        "rc": 0,
+        "correctness": true,
+        "ratios": {
+          "8192": 0.664042025626649,
+          "32767": 0.6642868662752689
+        },
+        "passed": true
+      },
+      {
+        "rep": 3,
+        "rc": 0,
+        "correctness": true,
+        "ratios": {
+          "8192": 0.6636045769657563,
+          "32767": 0.6583333308927606
+        },
+        "passed": true
+      }
+    ]
+  },
+  "selection": {
+    "off": {
+      "rc": 0,
+      "kernels": [
+        "v2"
+      ],
+      "mma": [
+        {
+          "dispatch_count": 0,
+          "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+          "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+          "kernels": [
+            "attention_split_fine_bf16_mma",
+            "attention_split_fine_bf16_mma_position"
+          ],
+          "other_rows": "keep the selected v2/v1 partial",
+          "rows": [
+            2,
+            5
+          ],
+          "selected": false,
+          "threads": 128
+        }
+      ]
+    },
+    "on": {
+      "rc": 0,
+      "kernels": [
+        "v2_mma"
+      ],
+      "mma": [
+        {
+          "dispatch_count": 32,
+          "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+          "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+          "kernels": [
+            "attention_split_fine_bf16_mma",
+            "attention_split_fine_bf16_mma_position"
+          ],
+          "other_rows": "keep the selected v2/v1 partial",
+          "rows": [
+            2,
+            5
+          ],
+          "selected": true,
+          "threads": 128
+        }
+      ]
+    },
+    "passed": true
+  },
+  "identity": [
+    {
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": 28,
+      "identical": false
+    },
+    {
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": 79,
+      "identical": false
+    },
+    {
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": null,
+      "identical": true
+    },
+    {
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": 28,
+      "identical": false
+    },
+    {
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": 79,
+      "identical": false
+    },
+    {
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "rc": {
+        "off": 0,
+        "on": 0
+      },
+      "counts": {
+        "off": 256,
+        "on": 256
+      },
+      "first_divergence": null,
+      "identical": true
+    }
+  ],
+  "sanitizers": [],
+  "nll": "NOT REQUIRED",
+  "performance": "NOT RUN",
+  "error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')",
+  "cleanup": {
+    "before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restore_rc": {
+      "ninfer-qwen38.service": 0
+    },
+    "restored": true,
+    "health_code": 200
+  }
+}

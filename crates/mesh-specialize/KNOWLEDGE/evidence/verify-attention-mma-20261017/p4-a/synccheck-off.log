@@ -1,0 +1,7 @@
+Running as unit: run-p1627817-i38833896.scope; invocation ID: 6674e44c670f43fe86cfd38525d1ec43
+========= COMPUTE-SANITIZER
+{
+  "completed": true,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/p4-mma-20261017b.xjhsnA/p4-a/synccheck-off.json"
+}
+========= ERROR SUMMARY: 0 errors

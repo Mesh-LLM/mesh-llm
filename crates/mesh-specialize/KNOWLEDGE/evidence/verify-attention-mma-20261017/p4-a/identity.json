@@ -1,0 +1,86 @@
+[
+  {
+    "mode": "mtp1",
+    "prompt": "pg19-512",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": 28,
+    "identical": false
+  },
+  {
+    "mode": "mtp1",
+    "prompt": "pg19-8k",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": 79,
+    "identical": false
+  },
+  {
+    "mode": "mtp1",
+    "prompt": "wiki-32k",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": null,
+    "identical": true
+  },
+  {
+    "mode": "mtp4",
+    "prompt": "pg19-512",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": 28,
+    "identical": false
+  },
+  {
+    "mode": "mtp4",
+    "prompt": "pg19-8k",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": 79,
+    "identical": false
+  },
+  {
+    "mode": "mtp4",
+    "prompt": "wiki-32k",
+    "rc": {
+      "off": 0,
+      "on": 0
+    },
+    "counts": {
+      "off": 256,
+      "on": 256
+    },
+    "first_divergence": null,
+    "identical": true
+  }
+]
