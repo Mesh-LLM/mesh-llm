@@ -1,0 +1,80 @@
+{
+  "cases": [
+    {
+      "case": "pg19-512",
+      "graph": "auto",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "prompt_identical": true,
+      "prompt_first_divergence_index": null,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    },
+    {
+      "case": "wiki-2k",
+      "graph": "auto",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": false,
+      "prompt_identical": true,
+      "prompt_first_divergence_index": null,
+      "count_compared": 256,
+      "first_divergence_index": 72,
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "pg19-8k",
+      "graph": "auto",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": false,
+      "prompt_identical": true,
+      "prompt_first_divergence_index": null,
+      "count_compared": 256,
+      "first_divergence_index": 64,
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "wiki-32k",
+      "graph": "auto",
+      "order": [
+        "on",
+        "off"
+      ],
+      "identical": false,
+      "prompt_identical": true,
+      "prompt_first_divergence_index": null,
+      "count_compared": 256,
+      "first_divergence_index": 28,
+      "failures": [],
+      "status": "DIVERGENT"
+    },
+    {
+      "case": "pg19-512-mtp4",
+      "graph": "auto",
+      "order": [
+        "off",
+        "on"
+      ],
+      "identical": true,
+      "prompt_identical": true,
+      "prompt_first_divergence_index": null,
+      "count_compared": 256,
+      "first_divergence_index": null,
+      "failures": [],
+      "status": "PASS"
+    }
+  ],
+  "status": "DIVERGENT"
+}

@@ -1,0 +1,842 @@
+[
+  {
+    "input": "pg19-00-512",
+    "prefix_tokens": 512,
+    "scored_tokens": 512,
+    "off_nll": 1.7691457367689178,
+    "on_nll": 1.7743441749300564,
+    "delta_on_minus_off": 0.005198438161138519,
+    "first_top1_divergence_index_zero_based": 101,
+    "top1_agreement": 0.97265625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-512-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 1024,
+          "mean_nll": 1.7395711513316845,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 1023,
+          "seconds": 26.918435581,
+          "target_begin": 1,
+          "target_end": 1024,
+          "total_nll": 1779.5812878123133
+        }
+      },
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-512-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 1024,
+          "mean_nll": 1.7385186866362226,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 1023,
+          "seconds": 26.751891049,
+          "target_begin": 1,
+          "target_end": 1024,
+          "total_nll": 1778.5046164288556
+        }
+      }
+    }
+  },
+  {
+    "input": "zhwiki-00-512",
+    "prefix_tokens": 512,
+    "scored_tokens": 512,
+    "off_nll": 2.925558823147952,
+    "on_nll": 2.927807131951198,
+    "delta_on_minus_off": 0.002248308803245891,
+    "first_top1_divergence_index_zero_based": 9,
+    "top1_agreement": 0.966796875,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-512-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 1024,
+          "mean_nll": 3.072600535850235,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 1023,
+          "seconds": 26.596697047,
+          "target_begin": 1,
+          "target_end": 1024,
+          "total_nll": 3143.2703481747903
+        }
+      },
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-512-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 1023
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 1024,
+          "mean_nll": 3.0681870567141827,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 1023,
+          "seconds": 26.824470337,
+          "target_begin": 1,
+          "target_end": 1024,
+          "total_nll": 3138.755359018609
+        }
+      }
+    }
+  },
+  {
+    "input": "pg19-00-2048",
+    "prefix_tokens": 2048,
+    "scored_tokens": 512,
+    "off_nll": 2.0808227661962073,
+    "on_nll": 2.0769791703200458,
+    "delta_on_minus_off": -0.003843595876161565,
+    "first_top1_divergence_index_zero_based": 99,
+    "top1_agreement": 0.97265625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-2048-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 2560,
+          "mean_nll": 1.863950808248605,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 2559,
+          "seconds": 67.507890918,
+          "target_begin": 1,
+          "target_end": 2560,
+          "total_nll": 4769.85011830818
+        }
+      },
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-2048-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 2560,
+          "mean_nll": 1.8617216748438852,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 2559,
+          "seconds": 66.957127115,
+          "target_begin": 1,
+          "target_end": 2560,
+          "total_nll": 4764.145765925502
+        }
+      }
+    }
+  },
+  {
+    "input": "zhwiki-00-2048",
+    "prefix_tokens": 2048,
+    "scored_tokens": 512,
+    "off_nll": 1.941263219130328,
+    "on_nll": 1.9436628311924975,
+    "delta_on_minus_off": 0.0023996120621694317,
+    "first_top1_divergence_index_zero_based": 4,
+    "top1_agreement": 0.962890625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-2048-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 2560,
+          "mean_nll": 2.5572215118732204,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 2559,
+          "seconds": 66.57648559,
+          "target_begin": 1,
+          "target_end": 2560,
+          "total_nll": 6543.929848883571
+        }
+      },
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-2048-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 2559
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 2560,
+          "mean_nll": 2.558775248831635,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 2559,
+          "seconds": 67.942950908,
+          "target_begin": 1,
+          "target_end": 2560,
+          "total_nll": 6547.905861760154
+        }
+      }
+    }
+  },
+  {
+    "input": "pg19-00-8192",
+    "prefix_tokens": 8192,
+    "scored_tokens": 512,
+    "off_nll": 1.9257221619100635,
+    "on_nll": 1.919405304367574,
+    "delta_on_minus_off": -0.006316857542489451,
+    "first_top1_divergence_index_zero_based": 22,
+    "top1_agreement": 0.9765625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-8192-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 8704,
+          "mean_nll": 1.8266055458190755,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 8703,
+          "seconds": 233.700488258,
+          "target_begin": 1,
+          "target_end": 8704,
+          "total_nll": 15896.948065263414
+        }
+      },
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/pg19-00-8192-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 8704,
+          "mean_nll": 1.8222908642668618,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 8703,
+          "seconds": 227.30822503,
+          "target_begin": 1,
+          "target_end": 8704,
+          "total_nll": 15859.397391714498
+        }
+      }
+    }
+  },
+  {
+    "input": "zhwiki-00-8192",
+    "prefix_tokens": 8192,
+    "scored_tokens": 512,
+    "off_nll": 1.795965413646293,
+    "on_nll": 1.7876250387627515,
+    "delta_on_minus_off": -0.008340374883541557,
+    "first_top1_divergence_index_zero_based": 27,
+    "top1_agreement": 0.94140625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-8192-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 8704,
+          "mean_nll": 2.077671088666543,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 8703,
+          "seconds": 226.201035085,
+          "target_begin": 1,
+          "target_end": 8704,
+          "total_nll": 18081.971484664922
+        }
+      },
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/zhwiki-00-8192-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 8703
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 8704,
+          "mean_nll": 2.0811638278820443,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 8703,
+          "seconds": 229.697782446,
+          "target_begin": 1,
+          "target_end": 8704,
+          "total_nll": 18112.36879405743
+        }
+      }
+    }
+  },
+  {
+    "input": "wiki-long-offset0",
+    "prefix_tokens": 32255,
+    "scored_tokens": 512,
+    "off_nll": 6.591959139374098,
+    "on_nll": 6.659323639189453,
+    "delta_on_minus_off": 0.06736449981535486,
+    "first_top1_divergence_index_zero_based": 53,
+    "top1_agreement": 0.947265625,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/wiki-long-offset0-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 32766
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 32766
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 32767,
+          "mean_nll": 6.844320891781517,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 32766,
+          "seconds": 866.942874968,
+          "target_begin": 1,
+          "target_end": 32767,
+          "total_nll": 224261.0183401132
+        }
+      },
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/wiki-long-offset0-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 32766
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 32766
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 32767,
+          "mean_nll": 6.850898224023151,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 32766,
+          "seconds": 858.71959473,
+          "target_begin": 1,
+          "target_end": 32767,
+          "total_nll": 224476.53120834258
+        }
+      }
+    }
+  },
+  {
+    "input": "wiki-long-offset512",
+    "prefix_tokens": 31743,
+    "scored_tokens": 512,
+    "off_nll": 1.80104037015761,
+    "on_nll": 1.7914307797072249,
+    "delta_on_minus_off": -0.00960959045038523,
+    "first_top1_divergence_index_zero_based": 35,
+    "top1_agreement": 0.970703125,
+    "top1_agreement_up_to_divergence": 1.0,
+    "selection": {
+      "on": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/wiki-long-offset512-on/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 32254
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 32254
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 32255,
+          "mean_nll": 1.7601343409112509,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 32254,
+          "seconds": 851.316424416,
+          "target_begin": 1,
+          "target_end": 32255,
+          "total_nll": 56771.373031751486
+        }
+      },
+      "off": {
+        "nvfp4_down_decode": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "kernel": "v2",
+        "source": "/home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/p5-a/raw/wiki-long-offset512-off/manifest.json",
+        "field": "stream_forward.split_attention.decode.kernel",
+        "capacity": 40960,
+        "kv_dtype": "bf16",
+        "window": {
+          "decode_input_rows": {
+            "begin": 1,
+            "end": 32254
+          },
+          "decode_scored_hidden_rows": {
+            "begin": 1,
+            "end": 32254
+          },
+          "first_target": 1,
+          "index": 0,
+          "input_begin": 0,
+          "input_end": 32255,
+          "mean_nll": 1.7724870177345349,
+          "prefill_context_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "prefill_scored_input_rows": {
+            "begin": 0,
+            "end": 1
+          },
+          "row_index_space": "input ranges are window-local; hidden rows are compact scored-buffer rows",
+          "scored_tokens": 32254,
+          "seconds": 857.60925489,
+          "target_begin": 1,
+          "target_end": 32255,
+          "total_nll": 57169.79627000969
+        }
+      }
+    }
+  }
+]

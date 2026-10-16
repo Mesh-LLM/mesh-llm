@@ -23,6 +23,17 @@ Preflight actual support. Unsupported cells stay explicit FAIL/NOT RUN until res
 
 ## Evidence boundary and speed budget
 
+### P5: A16 NVFP4 down decode (2026-10-16)
+
+Added an independently gated `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=off|a16-add`
+candidate; it remains off by default. Carrack qualification found a 47-register
+kernel with no spill and clean memcheck, synccheck, and racecheck. MTP0 decode
+improved 1.3-1.4% with paired-CI support, but teacher-forced quality was mixed
+(NLL delta +0.006138; paired 95% CI [-0.015038, +0.027313], wiki-long offset0
++0.067) and greedy decode diverged at tokens 28-72 on longer prompts. MTP4 at
+8192 was parity; the semantic gate failed only 512 prefill (+0.03%). Keep opt-in
+pending quality decision; see [qualification receipts](evidence/nvfp4-a16-down-20261016/README.md).
+
 | Starting-user measurement | Ours | NInfer | Interpretation |
 | --- | --- | --- | --- |
 | Target prefill 2K / 8K / 32K, ms | 142.3 / 651 / 3706 | 135.1 / 569 / 3038 | Refresh current-default attribution |

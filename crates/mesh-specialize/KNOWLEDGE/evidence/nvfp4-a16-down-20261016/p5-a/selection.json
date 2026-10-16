@@ -1,0 +1,31 @@
+{
+  "off": {
+    "status": "PASS",
+    "rc": 0,
+    "evidence": {
+      "a16_add_handle_resolved": false,
+      "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+      "requested": "off",
+      "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+      "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+      "selected_a16_add": 0
+    }
+  },
+  "on": {
+    "status": "PASS",
+    "rc": 0,
+    "evidence": {
+      "a16_add_handle_resolved": true,
+      "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+      "requested": "a16-add",
+      "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+      "selected_a16_add": 56
+    }
+  },
+  "status": "PASS"
+}

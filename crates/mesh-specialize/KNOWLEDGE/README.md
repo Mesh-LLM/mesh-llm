@@ -43,6 +43,7 @@ below retain their original scope; they do not qualify later changes.
 | [Verify fine-split cap above 85](findings/verify-split-cap-20261012.md) | Negative: more splits slow MTP4 rounds at 2K/8K; cap stays 85 |
 | [Pipelined prompt attention](findings/prompt-attention-pipeline-20261012.md) | Default: identical tokens, +1.1% pg19-8k, +0.4% wiki-2k prefill |
 | [Unrolled-staging prompt attention](findings/prompt-attention-tiled-20261015.md) | Opt-in candidate `MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=on`; PTX built, GPU operator check not yet run |
+| [A16 NVFP4 down decode](evidence/nvfp4-a16-down-20261016/README.md) | Opt-in `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=a16-add`, default off: operator/sanitizers clean and MTP0 decode +1.3-1.4%, but long greedy divergence and mixed teacher-forced quality keep promotion pending |
 | [Prompt attention without the FP32 plane](findings/prompt-attention-noraw-20261012.md) | Default: identical tokens, ~+0.1% prefill (noise), removes dead FP32 stores |
 | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
 | [Paired FP8 MLP gate/up](findings/mlp-fp8-pair-20261012.md) | Default | Gate+up share one pair launch on verify/prefill/decode; bit-identical, decode +1.4% (72.5 -> 73.6), prefill/MTP4 noise |

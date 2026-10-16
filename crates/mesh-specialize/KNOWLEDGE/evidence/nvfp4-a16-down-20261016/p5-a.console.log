@@ -1,0 +1,186 @@
+OPERATOR 1 rc 0 correct True
+OPERATOR 2 rc 0 correct True
+OPERATOR 3 rc 0 correct True
+RUN selection-off 2026-10-16T05:43:37
+DONE selection-off rc=0
+RUN selection-on 2026-10-16T05:44:21
+DONE selection-on rc=0
+RUN pg19-00-512-off 2026-10-16T05:45:05
+DONE pg19-00-512-off rc=0 seconds=76.79
+RUN pg19-00-512-on 2026-10-16T05:46:22
+DONE pg19-00-512-on rc=0 seconds=76.9
+RUN zhwiki-00-512-on 2026-10-16T05:47:39
+DONE zhwiki-00-512-on rc=0 seconds=76.56
+RUN zhwiki-00-512-off 2026-10-16T05:48:55
+DONE zhwiki-00-512-off rc=0 seconds=76.97
+RUN pg19-00-2048-off 2026-10-16T05:50:12
+DONE pg19-00-2048-off rc=0 seconds=117.47
+RUN pg19-00-2048-on 2026-10-16T05:52:10
+DONE pg19-00-2048-on rc=0 seconds=116.86
+RUN zhwiki-00-2048-on 2026-10-16T05:54:06
+DONE zhwiki-00-2048-on rc=0 seconds=116.48
+RUN zhwiki-00-2048-off 2026-10-16T05:56:03
+DONE zhwiki-00-2048-off rc=0 seconds=118.04
+RUN pg19-00-8192-off 2026-10-16T05:58:01
+DONE pg19-00-8192-off rc=0 seconds=284.36
+RUN pg19-00-8192-on 2026-10-16T06:02:45
+DONE pg19-00-8192-on rc=0 seconds=278.09
+RUN zhwiki-00-8192-on 2026-10-16T06:07:23
+DONE zhwiki-00-8192-on rc=0 seconds=276.24
+RUN zhwiki-00-8192-off 2026-10-16T06:12:00
+DONE zhwiki-00-8192-off rc=0 seconds=279.73
+RUN wiki-long-offset0-off 2026-10-16T06:16:39
+DONE wiki-long-offset0-off rc=0 seconds=917.01
+RUN wiki-long-offset0-on 2026-10-16T06:31:56
+DONE wiki-long-offset0-on rc=0 seconds=908.71
+RUN wiki-long-offset512-on 2026-10-16T06:47:05
+DONE wiki-long-offset512-on rc=0 seconds=901.48
+RUN wiki-long-offset512-off 2026-10-16T07:02:07
+DONE wiki-long-offset512-off rc=0 seconds=908.35
+RUN identity-pg19-512-off 2026-10-16T07:17:15
+DONE identity-pg19-512-off rc=0
+RUN identity-pg19-512-on 2026-10-16T07:18:00
+DONE identity-pg19-512-on rc=0
+RUN identity-wiki-2k-on 2026-10-16T07:18:44
+DONE identity-wiki-2k-on rc=0
+RUN identity-wiki-2k-off 2026-10-16T07:19:28
+DONE identity-wiki-2k-off rc=0
+RUN identity-pg19-8k-off 2026-10-16T07:20:12
+DONE identity-pg19-8k-off rc=0
+RUN identity-pg19-8k-on 2026-10-16T07:20:57
+DONE identity-pg19-8k-on rc=0
+RUN identity-wiki-32k-on 2026-10-16T07:21:42
+DONE identity-wiki-32k-on rc=0
+RUN identity-wiki-32k-off 2026-10-16T07:22:33
+DONE identity-wiki-32k-off rc=0
+RUN identity-pg19-512-mtp4-off 2026-10-16T07:23:24
+DONE identity-pg19-512-mtp4-off rc=0
+RUN identity-pg19-512-mtp4-on 2026-10-16T07:24:27
+DONE identity-pg19-512-mtp4-on rc=0
+RUN synccheck_graph 2026-10-16T07:25:31
+DONE synccheck_graph rc=0
+RUN synccheck_eager 2026-10-16T07:26:14
+DONE synccheck_eager rc=0
+RUN racecheck_graph 2026-10-16T07:26:57
+DONE racecheck_graph rc=0
+RUN mtp0-bf16-in512-rep1-off 2026-10-16T07:27:53
+DONE mtp0-bf16-in512-rep1-off rc=0
+RUN mtp0-bf16-in512-rep1-on 2026-10-16T07:28:38
+DONE mtp0-bf16-in512-rep1-on rc=0
+RUN mtp0-bf16-in8192-rep1-off 2026-10-16T07:29:23
+DONE mtp0-bf16-in8192-rep1-off rc=0
+RUN mtp0-bf16-in8192-rep1-on 2026-10-16T07:30:09
+DONE mtp0-bf16-in8192-rep1-on rc=0
+RUN mtp0-bf16-in32767-rep1-off 2026-10-16T07:30:55
+DONE mtp0-bf16-in32767-rep1-off rc=0
+RUN mtp0-bf16-in32767-rep1-on 2026-10-16T07:31:46
+DONE mtp0-bf16-in32767-rep1-on rc=0
+RUN mtp4-bf16-in8192-rep1-off 2026-10-16T07:32:38
+DONE mtp4-bf16-in8192-rep1-off rc=0
+RUN mtp4-bf16-in8192-rep1-on 2026-10-16T07:33:44
+DONE mtp4-bf16-in8192-rep1-on rc=0
+REP 1/7 complete
+RUN mtp4-bf16-in8192-rep2-on 2026-10-16T07:34:50
+DONE mtp4-bf16-in8192-rep2-on rc=0
+RUN mtp4-bf16-in8192-rep2-off 2026-10-16T07:35:56
+DONE mtp4-bf16-in8192-rep2-off rc=0
+RUN mtp0-bf16-in32767-rep2-on 2026-10-16T07:37:02
+DONE mtp0-bf16-in32767-rep2-on rc=0
+RUN mtp0-bf16-in32767-rep2-off 2026-10-16T07:37:53
+DONE mtp0-bf16-in32767-rep2-off rc=0
+RUN mtp0-bf16-in8192-rep2-on 2026-10-16T07:38:44
+DONE mtp0-bf16-in8192-rep2-on rc=0
+RUN mtp0-bf16-in8192-rep2-off 2026-10-16T07:39:29
+DONE mtp0-bf16-in8192-rep2-off rc=0
+RUN mtp0-bf16-in512-rep2-on 2026-10-16T07:40:14
+DONE mtp0-bf16-in512-rep2-on rc=0
+RUN mtp0-bf16-in512-rep2-off 2026-10-16T07:40:58
+DONE mtp0-bf16-in512-rep2-off rc=0
+REP 2/7 complete
+RUN mtp0-bf16-in512-rep3-off 2026-10-16T07:41:42
+DONE mtp0-bf16-in512-rep3-off rc=0
+RUN mtp0-bf16-in512-rep3-on 2026-10-16T07:42:26
+DONE mtp0-bf16-in512-rep3-on rc=0
+RUN mtp0-bf16-in8192-rep3-off 2026-10-16T07:43:10
+DONE mtp0-bf16-in8192-rep3-off rc=0
+RUN mtp0-bf16-in8192-rep3-on 2026-10-16T07:43:55
+DONE mtp0-bf16-in8192-rep3-on rc=0
+RUN mtp0-bf16-in32767-rep3-off 2026-10-16T07:44:40
+DONE mtp0-bf16-in32767-rep3-off rc=0
+RUN mtp0-bf16-in32767-rep3-on 2026-10-16T07:45:31
+DONE mtp0-bf16-in32767-rep3-on rc=0
+RUN mtp4-bf16-in8192-rep3-off 2026-10-16T07:46:22
+DONE mtp4-bf16-in8192-rep3-off rc=0
+RUN mtp4-bf16-in8192-rep3-on 2026-10-16T07:47:27
+DONE mtp4-bf16-in8192-rep3-on rc=0
+REP 3/7 complete
+RUN mtp4-bf16-in8192-rep4-on 2026-10-16T07:48:32
+DONE mtp4-bf16-in8192-rep4-on rc=0
+RUN mtp4-bf16-in8192-rep4-off 2026-10-16T07:49:37
+DONE mtp4-bf16-in8192-rep4-off rc=0
+RUN mtp0-bf16-in32767-rep4-on 2026-10-16T07:50:42
+DONE mtp0-bf16-in32767-rep4-on rc=0
+RUN mtp0-bf16-in32767-rep4-off 2026-10-16T07:51:34
+DONE mtp0-bf16-in32767-rep4-off rc=0
+RUN mtp0-bf16-in8192-rep4-on 2026-10-16T07:52:26
+DONE mtp0-bf16-in8192-rep4-on rc=0
+RUN mtp0-bf16-in8192-rep4-off 2026-10-16T07:53:12
+DONE mtp0-bf16-in8192-rep4-off rc=0
+RUN mtp0-bf16-in512-rep4-on 2026-10-16T07:53:57
+DONE mtp0-bf16-in512-rep4-on rc=0
+RUN mtp0-bf16-in512-rep4-off 2026-10-16T07:54:41
+DONE mtp0-bf16-in512-rep4-off rc=0
+REP 4/7 complete
+RUN mtp0-bf16-in512-rep5-off 2026-10-16T07:55:25
+DONE mtp0-bf16-in512-rep5-off rc=0
+RUN mtp0-bf16-in512-rep5-on 2026-10-16T07:56:09
+DONE mtp0-bf16-in512-rep5-on rc=0
+RUN mtp0-bf16-in8192-rep5-off 2026-10-16T07:56:53
+DONE mtp0-bf16-in8192-rep5-off rc=0
+RUN mtp0-bf16-in8192-rep5-on 2026-10-16T07:57:38
+DONE mtp0-bf16-in8192-rep5-on rc=0
+RUN mtp0-bf16-in32767-rep5-off 2026-10-16T07:58:23
+DONE mtp0-bf16-in32767-rep5-off rc=0
+RUN mtp0-bf16-in32767-rep5-on 2026-10-16T07:59:14
+DONE mtp0-bf16-in32767-rep5-on rc=0
+RUN mtp4-bf16-in8192-rep5-off 2026-10-16T08:00:05
+DONE mtp4-bf16-in8192-rep5-off rc=0
+RUN mtp4-bf16-in8192-rep5-on 2026-10-16T08:01:10
+DONE mtp4-bf16-in8192-rep5-on rc=0
+REP 5/7 complete
+RUN mtp4-bf16-in8192-rep6-on 2026-10-16T08:02:15
+DONE mtp4-bf16-in8192-rep6-on rc=0
+RUN mtp4-bf16-in8192-rep6-off 2026-10-16T08:03:20
+DONE mtp4-bf16-in8192-rep6-off rc=0
+RUN mtp0-bf16-in32767-rep6-on 2026-10-16T08:04:25
+DONE mtp0-bf16-in32767-rep6-on rc=0
+RUN mtp0-bf16-in32767-rep6-off 2026-10-16T08:05:16
+DONE mtp0-bf16-in32767-rep6-off rc=0
+RUN mtp0-bf16-in8192-rep6-on 2026-10-16T08:06:07
+DONE mtp0-bf16-in8192-rep6-on rc=0
+RUN mtp0-bf16-in8192-rep6-off 2026-10-16T08:06:52
+DONE mtp0-bf16-in8192-rep6-off rc=0
+RUN mtp0-bf16-in512-rep6-on 2026-10-16T08:07:37
+DONE mtp0-bf16-in512-rep6-on rc=0
+RUN mtp0-bf16-in512-rep6-off 2026-10-16T08:08:21
+DONE mtp0-bf16-in512-rep6-off rc=0
+REP 6/7 complete
+RUN mtp0-bf16-in512-rep7-off 2026-10-16T08:09:05
+DONE mtp0-bf16-in512-rep7-off rc=0
+RUN mtp0-bf16-in512-rep7-on 2026-10-16T08:09:49
+DONE mtp0-bf16-in512-rep7-on rc=0
+RUN mtp0-bf16-in8192-rep7-off 2026-10-16T08:10:33
+DONE mtp0-bf16-in8192-rep7-off rc=0
+RUN mtp0-bf16-in8192-rep7-on 2026-10-16T08:11:18
+DONE mtp0-bf16-in8192-rep7-on rc=0
+RUN mtp0-bf16-in32767-rep7-off 2026-10-16T08:12:03
+DONE mtp0-bf16-in32767-rep7-off rc=0
+RUN mtp0-bf16-in32767-rep7-on 2026-10-16T08:12:57
+DONE mtp0-bf16-in32767-rep7-on rc=0
+RUN mtp4-bf16-in8192-rep7-off 2026-10-16T08:13:49
+DONE mtp4-bf16-in8192-rep7-off rc=0
+RUN mtp4-bf16-in8192-rep7-on 2026-10-16T08:14:55
+DONE mtp4-bf16-in8192-rep7-on rc=0
+REP 7/7 complete
+REPORT_EXIT=0 GATE_EXIT=1
+EXIT=1

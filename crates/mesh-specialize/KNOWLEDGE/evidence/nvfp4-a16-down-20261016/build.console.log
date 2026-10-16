@@ -1,0 +1,12 @@
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+BEGIN tools-build
+END tools-build exit=0
+BEGIN ptx-build
+END ptx-build exit=0
+BEGIN down-schedule-tests
+END down-schedule-tests exit=0
+BEGIN down-xtask-tests
+END down-xtask-tests exit=0
+BUILD_READY /home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/bundle
+EXIT=0

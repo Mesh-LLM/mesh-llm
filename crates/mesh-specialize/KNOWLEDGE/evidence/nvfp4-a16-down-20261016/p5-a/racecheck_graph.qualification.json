@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "rc": 0,
+  "summary": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)",
+  "filter": "regex=nvfp4_a16_linear_add",
+  "oom": false,
+  "bench_valid": true,
+  "scope": "p5-a16-down-racecheck_graph-1362301.scope",
+  "memory": {
+    "memory.peak": "11655299072",
+    "memory.swap.peak": "0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+  },
+  "instrumented_kernel_names_observed": [],
+  "log_tail": []
+}

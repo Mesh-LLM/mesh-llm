@@ -1,0 +1,75 @@
+{
+  "method": "teacher-forced stream M1 decode; last 512 target records only",
+  "cases": [
+    {
+      "id": "pg19-00-512",
+      "domain": "english_long_form",
+      "prefix": 512,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "zhwiki-00-512",
+      "domain": "chinese_reference",
+      "prefix": 512,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "pg19-00-2048",
+      "domain": "english_long_form",
+      "prefix": 2048,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "zhwiki-00-2048",
+      "domain": "chinese_reference",
+      "prefix": 2048,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "pg19-00-8192",
+      "domain": "english_long_form",
+      "prefix": 8192,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "zhwiki-00-8192",
+      "domain": "chinese_reference",
+      "prefix": 8192,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+      "offset": 0
+    },
+    {
+      "id": "wiki-long-offset0",
+      "domain": "english_reference",
+      "prefix": 32255,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "offset": 0
+    },
+    {
+      "id": "wiki-long-offset512",
+      "domain": "english_reference",
+      "prefix": 31743,
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "offset": 512
+    }
+  ],
+  "hashes": [
+    "bc07069d2f9c1c8becd0c5c9566ac3d049978a9aefaefe498d618356025aedd3",
+    "47f374d70987d9dd578212cf43e5118fa68a58b7d6eed1ab5701e5782522a942",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ],
+  "continuation_tokens": 512,
+  "capacity": 40960,
+  "ci": "paired Student t, df=7, inputs equally weighted, t=2.364624251",
+  "limitations": [
+    "Two long-context inputs overlap and share wiki source; input-level CI does not establish corpus generalization.",
+    "Scorer has no suffix-only option: all earlier tokens are teacher-forced M1 too; final 512 rows only enter metrics.",
+    "Quality top1 uses forced histories. Separate identity.json contains free-running greedy divergence.",
+    "Working-tree snapshot at b12d2f677 includes unstaged and untracked P5 edits."
+  ]
+}

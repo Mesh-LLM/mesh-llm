@@ -1,0 +1,4 @@
+43c85adee03eb2b4bdda864cffac4c39336d89bb8bd8670b1b23a1063584b7f8  /home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/source.tar.gz
+bc07069d2f9c1c8becd0c5c9566ac3d049978a9aefaefe498d618356025aedd3  /home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/bundle/xtask
+47f374d70987d9dd578212cf43e5118fa68a58b7d6eed1ab5701e5782522a942  /home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/bundle/probes.ptx
+fc6303f7197497a20e659d57294ef1bb143a5ce24bb703e55a447489a6704e45  /home/ndizazzo/dev/mesh/worktrees/p5-a16-down-20261016.s0Vyzv/bundle/probes.cubin

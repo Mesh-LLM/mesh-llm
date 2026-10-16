@@ -611,6 +611,19 @@ qualification. Host build, PTX, real/synthetic GPU cases, three sanitizers,
 whole-model quality, and timings are pending; baseline remains the default.
 See [NVFP4 A16 SwiGLU](findings/nvfp4-a16-swiglu.md).
 
+## NVFP4 A16 down-projection linear-add decode (unqualified)
+
+`kernels/nvptx/nvfp4_a16_linear_add.rs::nvfp4_a16_linear_add_decode_k17408` is the
+NInfer d44ab584 NVFP4 A16 GEMV with `LinearResidualAddEpilogue` at static K = 17408
+(N % 16 == 0). It adds no new PTX family: the mainloop (`phase_pair_v2`), `chain_sum`,
+`warp_reduce_pair`, `lane0_load_u16`, `add.rn.f32` and `cvt.rn.bf16.f32` are the
+inventoried `nvfp4_swiglu_a16` / `fp8_a16_decode` helpers, with those helpers' visibility
+widened to `pub(super)`. Epilogue: `out = bf16_rn(total + f32(residual))`, one rounding.
+ABI `(input, codes, scales, residual, out, n, inverse_divisor)`, grid `n/16`, block 256.
+Opt-in `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=a16-add`; default `off`. Operator check:
+`xtask specialize nvfp4-a16-down-check`. PTX build confirms the entry and no `.local`;
+ptxas register count, GPU correctness, timing and model quality are NOTRUN.
+
 ## FP8 A16 decode linear-add (unqualified)
 
 `kernels/nvptx/fp8_a16_linear_add.rs::fp8_a16_linear_add_decode` ports the NInfer
