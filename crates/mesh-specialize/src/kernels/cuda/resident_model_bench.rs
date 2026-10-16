@@ -444,15 +444,17 @@ fn run_repetition<'ctx>(
         None,
     )?;
 
-    let sequence_start = Instant::now();
+    let mut sequence_start = Instant::now();
     let (prefill, prefill_seconds) =
         timed_forward(context, module, model, request.tokens, &mut session)?;
+    let memory_start = Instant::now();
     memory.record(
         context,
         "prefill_forward_completed",
         Some(repetition),
         Some(0),
     )?;
+    sequence_start += memory_start.elapsed();
     let mut generated = Vec::with_capacity(request.output_tokens);
     let mut previous_token = prefill.token;
     generated.push(previous_token);
@@ -460,7 +462,7 @@ fn run_repetition<'ctx>(
 
     // Graph setup is outside both prefill and every decode interval. The lease
     // binds exactly this fresh session until all replay work and graph handles end.
-    let decode_start = Instant::now();
+    let mut decode_start = Instant::now();
     let mut decoder = model.prepare_decode(&mut session)?;
     let decode_setup_seconds = decode_start.elapsed().as_secs_f64();
     let mut decode_interval_seconds = Vec::with_capacity(request.output_tokens - 1);
@@ -470,12 +472,17 @@ fn run_repetition<'ctx>(
         generated.push(previous_token);
         decode_interval_seconds.push(seconds);
 
+        // Pause both wall clocks for the driver query and checkpoint serialization.
+        let memory_start = Instant::now();
         memory.record(
             context,
             "decode_forward_completed",
             Some(repetition),
             Some(step),
         )?;
+        let memory_elapsed = memory_start.elapsed();
+        decode_start += memory_elapsed;
+        sequence_start += memory_elapsed;
     }
 
     let decode_wall_seconds = decode_start.elapsed().as_secs_f64();
@@ -510,7 +517,7 @@ fn run_repetition<'ctx>(
         "decode_wall_tokens_per_second_including_setup": rate(request.output_tokens - 1, decode_wall_seconds),
         "sequence_wall_seconds": sequence_wall_seconds,
         "sequence_output_tokens_per_second": rate(request.output_tokens, sequence_wall_seconds),
-        "wall_scope": "Sequence starts before eager prefill; decode wall starts before graph setup; both end after last decode memory checkpoint. Includes per-session capture/instantiate, host loop and memory sampling, excludes session/weight allocation and final graph destruction. Setup-inclusive interval rate excludes memory sampling, wall rate includes it.",
+        "wall_scope": "Sequence starts before eager prefill; decode wall starts before graph setup; both end after last decode with wall clocks paused during memory checkpoints. Includes per-session capture/instantiate and host loop, excludes memory sampling, session/weight allocation and final graph destruction.",
         "generated_token_ids": generated,
         "final_cursor_past": final_cursor_past,
         "cursor_poisoned": session.cursor.is_poisoned(),
