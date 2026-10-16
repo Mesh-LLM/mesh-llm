@@ -1,8 +1,8 @@
 //! A16 NVFP4 decode MLP down projection: the BF16 SwiGLU activation feeds
 //! `nvfp4_a16_linear_add_decode_k17408` directly, which adds the BF16 residual in FP32
 //! and rounds once. It replaces the activation quantize, the exact GEMV, and the
-//! separate residual add (three launches) with one. Opt-in through
-//! `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=a16-add`; the kernel handle is resolved once at
+//! separate residual add (three launches) with one. Default where admitted;
+//! `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=off` restores the quantized path. The kernel handle is resolved once at
 //! executor construction, and the launch uses only fixed arena and weight pointers, so
 //! it is safe to capture in the decode graph.
 

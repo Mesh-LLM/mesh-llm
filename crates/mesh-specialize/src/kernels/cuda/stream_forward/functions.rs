@@ -393,7 +393,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .context("nvfp4 a16 swiglu handle was not resolved")
     }
 
-    /// The fused A16 down-projection linear-add kernel when the opt-in schedule admits
+    /// The fused A16 down-projection linear-add kernel when the schedule admits
     /// this decode MLP. Only admitted launches are counted; fallbacks run quantize, the
     /// exact GEMV and the separate residual add.
     pub(super) fn nvfp4_down_decode(
@@ -421,10 +421,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": schedule.name(),
             "env": nvfp4_down_decode_schedule::ENV,
-            "resolved_kernel": match schedule {
-                nvfp4_down_decode_schedule::Schedule::Off => "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
-                nvfp4_down_decode_schedule::Schedule::A16Add => nvfp4_down_decode_schedule::A16_ADD_KERNEL,
-            },
+            "resolved_kernel": schedule.kernel().unwrap_or("nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16"),
             "a16_add_kernel": nvfp4_down_decode_schedule::A16_ADD_KERNEL,
             "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
             "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
@@ -574,10 +571,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
             .transpose()?;
         let nvfp4_down_decode_schedule = nvfp4_down_decode_schedule::current()?;
-        let nvfp4_down_decode = (nvfp4_down_decode_schedule
-            == nvfp4_down_decode_schedule::Schedule::A16Add)
-            .then(|| get(nvfp4_down_decode_schedule::A16_ADD_KERNEL))
-            .transpose()?;
+        let nvfp4_down_decode = nvfp4_down_decode_schedule.kernel().map(get).transpose()?;
         let gdn_prefill_schedule = gdn_prefill_schedule::current()?;
         let gdn_chunked = gdn_prefill_schedule
             .is_chunked()

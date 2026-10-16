@@ -611,7 +611,7 @@ qualification. Host build, PTX, real/synthetic GPU cases, three sanitizers,
 whole-model quality, and timings are pending; baseline remains the default.
 See [NVFP4 A16 SwiGLU](findings/nvfp4-a16-swiglu.md).
 
-## NVFP4 A16 down-projection linear-add decode (unqualified)
+## NVFP4 A16 down-projection linear-add decode
 
 `kernels/nvptx/nvfp4_a16_linear_add.rs::nvfp4_a16_linear_add_decode_k17408` is the
 NInfer d44ab584 NVFP4 A16 GEMV with `LinearResidualAddEpilogue` at static K = 17408
@@ -620,9 +620,14 @@ NInfer d44ab584 NVFP4 A16 GEMV with `LinearResidualAddEpilogue` at static K = 17
 inventoried `nvfp4_swiglu_a16` / `fp8_a16_decode` helpers, with those helpers' visibility
 widened to `pub(super)`. Epilogue: `out = bf16_rn(total + f32(residual))`, one rounding.
 ABI `(input, codes, scales, residual, out, n, inverse_divisor)`, grid `n/16`, block 256.
-Opt-in `MESH_SPECIALIZE_NVFP4_DOWN_DECODE=a16-add`; default `off`. Operator check:
-`xtask specialize nvfp4-a16-down-check`. PTX build confirms the entry and no `.local`;
-ptxas register count, GPU correctness, timing and model quality are NOTRUN.
+Default promotion approved 2026-10-16: unset selects `a16-add` where admitted;
+explicit `off` restores the quantized path. Arithmetic matches NInfer d44ab584,
+with no activation quantization at M=1. Teacher-forced decode NLL delta +0.0061,
+95% CI [-0.0150, +0.0273]; decode +1.4% at 512 and +1.4% at 8K.
+Operator check: `xtask specialize nvfp4-a16-down-check`. PTX has no `.local`;
+ptxas reports 47 registers, no spill. Operator and sanitizer runs are clean.
+See [qualification evidence](evidence/nvfp4-a16-down-20261016/README.md) for
+the retained greedy divergence and quality limitations.
 
 ## FP8 A16 decode linear-add (unqualified)
 
