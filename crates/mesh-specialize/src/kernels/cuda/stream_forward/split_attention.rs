@@ -5,7 +5,8 @@
 //! (default) gives each split one 16-key tile, up to 85 splits, so a 5-row
 //! verify step over a short context fills more of the GPU. The split partition
 //! changes the online-softmax merge order; `fine` passed the 2026-10-09 verify
-//! quality gate. M=1 decode defaults to 64-key splits; its v2 option is separate.
+//! quality gate. M=1 decode defaults to v2 with BF16 KV and v1 with FP8 KV;
+//! its selector is independent of verify.
 mod decode;
 
 use super::{

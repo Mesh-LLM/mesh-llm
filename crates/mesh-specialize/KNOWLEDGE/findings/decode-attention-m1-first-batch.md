@@ -1,5 +1,20 @@
 # BF16 M=1 decode attention host plan
 
+## Default promotion 2026-10-16
+
+Promoted with user approval: unset `MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL`
+selects v2 for BF16 KV and silently falls back to v1 for FP8 KV. Explicit `v1`
+restores the prior kernel; explicit `v2` still rejects FP8 KV. Geometry, replay,
+and 16-byte input-alignment checks remain unchanged. Verify selection is unchanged.
+
+Teacher-forced decode NLL was v1 2.611667 versus v2 2.603935, mean Δ −0.00773
+nats/token, paired 95% CI [−0.02176, +0.00629] over 8 inputs at 512-32K.
+Top-1 agreement on identical histories was 93.9-97.1%, not token identity.
+The two 32K inputs overlap, and the interval includes zero. Recorded decode
+speed changes were +2.4/+2.9/+10.2% at 512/8K/32K; these do not establish
+full-request speedups. See the [decode quality evidence](../evidence/decode-attn-v2-quality-20261016/).
+The dated qualification and original implementation notes below are historical.
+
 Status, 2026-10-14: candidate integrated and qualified, but not promoted; the v1
 default remains in place. See the qualification below. Earlier host-plan notes
 retain their original scope.

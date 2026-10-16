@@ -935,7 +935,7 @@ terminal receipt and is not covered by the four-codegen PTX hash above.
 
 BF16 M1 adds no device assembly site. Its independent host selector reuses
 `attention_split_fine_bf16_v2` and its position entry with a decode-owned fixed
-workspace plan. V1 remains default; verify selection is unchanged. Existing
+workspace plan. BF16 M1 v2 became the user-approved default on 2026-10-16; FP8 KV defaults to v1, and verify selection is unchanged. Existing
 verify-v2 evidence does not qualify the new M1 consumer. See
 [M1 contract](findings/decode-attention-m1-first-batch.md).
 

@@ -26,23 +26,53 @@ fn interval(past: usize, max_length: usize) -> ReplayInterval {
 }
 
 #[test]
-fn selector_preserves_v1_when_absent_or_explicit() {
+fn selector_parses_default_and_explicit_kernels() {
     let values = [
-        (None, Kernel::V1),
-        (Some("v1"), Kernel::V1),
-        (Some("v2"), Kernel::V2),
+        (None, Schedule::Default),
+        (Some("v1"), Schedule::V1),
+        (Some("v2"), Schedule::V2),
     ];
     for (value, expected) in values {
-        let selected = Kernel::parse(value.map(OsStr::new)).unwrap();
+        let selected = Schedule::parse(value.map(OsStr::new)).unwrap();
         assert_eq!(selected, expected);
     }
+}
+
+#[test]
+fn defaults_to_v2_when_kv_is_bf16() {
+    let schedule = Schedule::parse(None).unwrap();
+    let kernel = schedule.resolve(KvDtype::Bf16).unwrap();
+    assert_eq!(kernel, Kernel::V2);
+}
+
+#[test]
+fn defaults_to_v1_without_error_when_kv_is_fp8() {
+    let schedule = Schedule::parse(None).unwrap();
+    let kernel = schedule.resolve(KvDtype::Fp8).unwrap();
+    assert_eq!(kernel, Kernel::V1);
+}
+
+#[test]
+fn explicit_v1_restores_prior_kernel_for_both_kv_types() {
+    let schedule = Schedule::parse(Some(OsStr::new("v1"))).unwrap();
+    for kv in [KvDtype::Bf16, KvDtype::Fp8] {
+        let kernel = schedule.resolve(kv).unwrap();
+        assert_eq!(kernel, Kernel::V1);
+    }
+}
+
+#[test]
+fn explicit_v2_requires_bf16_kv() {
+    let schedule = Schedule::parse(Some(OsStr::new("v2"))).unwrap();
+    assert_eq!(schedule.resolve(KvDtype::Bf16).unwrap(), Kernel::V2);
+    assert!(schedule.resolve(KvDtype::Fp8).is_err());
 }
 
 #[test]
 fn selector_rejects_malformed_values() {
     let values = ["", "V1", "V2", "v2 ", " v1", "on", "off", "v3", "v1\nv2"];
     for value in values {
-        let selected = Kernel::parse(Some(OsStr::new(value)));
+        let selected = Schedule::parse(Some(OsStr::new(value)));
         assert!(selected.is_err(), "accepted {value:?}");
     }
 }
@@ -52,22 +82,22 @@ fn selector_rejects_malformed_values() {
 fn selector_rejects_non_unicode_when_present() {
     use std::os::unix::ffi::OsStrExt;
     let value = OsStr::from_bytes(b"v2\xff");
-    let selected = Kernel::parse(Some(value));
+    let selected = Schedule::parse(Some(value));
     assert!(selected.is_err());
 }
 
 #[test]
 fn selection_is_fixed_when_a_later_read_would_differ() {
     let cache = OnceLock::new();
-    let first = fixed_selection(&cache, || Kernel::parse(Some(OsStr::new("v2")))).unwrap();
+    let first = fixed_selection(&cache, || Schedule::parse(Some(OsStr::new("v2")))).unwrap();
     let second = fixed_selection(&cache, || panic!("selector read twice")).unwrap();
-    assert_eq!((first, second), (Kernel::V2, Kernel::V2));
+    assert_eq!((first, second), (Schedule::V2, Schedule::V2));
 }
 
 #[test]
 fn invalid_selection_stays_rejected_when_a_later_read_would_succeed() {
     let cache = OnceLock::new();
-    let first = fixed_selection(&cache, || Kernel::parse(Some(OsStr::new("invalid"))));
+    let first = fixed_selection(&cache, || Schedule::parse(Some(OsStr::new("invalid"))));
     let second = fixed_selection(&cache, || panic!("failed selector read twice"));
     assert!(first.is_err() && second.is_err());
 }

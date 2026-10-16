@@ -1,5 +1,8 @@
 //! Host-only BF16 M=1 launch planning. No CUDA dispatch or arithmetic oracle.
+//! Unset selects v2 with BF16 KV and falls back to v1 with FP8 KV. Explicit v2
+//! requires BF16 KV. The requested selection, including errors, is process-fixed.
 use super::attention_v2_plan::{self, MAX_SPLITS, PARTIAL_FLOATS, QUERY_HEADS};
+use super::kv_dtype::KvDtype;
 use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
 
@@ -11,10 +14,17 @@ pub(crate) enum Kernel {
     V2,
 }
 
-impl Kernel {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Schedule {
+    Default,
+    V1,
+    V2,
+}
+
+impl Schedule {
     pub(crate) fn parse(value: Option<&OsStr>) -> Result<Self> {
         match value {
-            None => Ok(Self::V1),
+            None => Ok(Self::Default),
             Some(value) => match value.to_str() {
                 Some("v1") => Ok(Self::V1),
                 Some("v2") => Ok(Self::V2),
@@ -24,6 +34,17 @@ impl Kernel {
         }
     }
 
+    /// Resolve the requested schedule without changing explicit-v2 admission.
+    pub(crate) fn resolve(self, kv: KvDtype) -> Result<Kernel> {
+        match (self, kv) {
+            (Self::Default, KvDtype::Bf16) | (Self::V2, KvDtype::Bf16) => Ok(Kernel::V2),
+            (Self::Default, KvDtype::Fp8) | (Self::V1, _) => Ok(Kernel::V1),
+            (Self::V2, KvDtype::Fp8) => bail!("{ENV}=v2 requires BF16 KV"),
+        }
+    }
+}
+
+impl Kernel {
     #[cfg(target_os = "linux")]
     pub(crate) const fn name(self) -> &'static str {
         match self {
@@ -35,17 +56,17 @@ impl Kernel {
 
 /// Freeze success or failure on first access; never consult the verify selector.
 #[cfg(target_os = "linux")]
-pub(crate) fn from_env() -> Result<Kernel> {
-    static SELECTED: OnceLock<Result<Kernel, String>> = OnceLock::new();
+pub(crate) fn from_env() -> Result<Schedule> {
+    static SELECTED: OnceLock<Result<Schedule, String>> = OnceLock::new();
     fixed_selection(&SELECTED, || {
-        Kernel::parse(std::env::var_os(ENV).as_deref())
+        Schedule::parse(std::env::var_os(ENV).as_deref())
     })
 }
 
 fn fixed_selection(
-    selected: &OnceLock<Result<Kernel, String>>,
-    read: impl FnOnce() -> Result<Kernel>,
-) -> Result<Kernel> {
+    selected: &OnceLock<Result<Schedule, String>>,
+    read: impl FnOnce() -> Result<Schedule>,
+) -> Result<Schedule> {
     match selected.get_or_init(|| read().map_err(|error| error.to_string())) {
         Ok(kernel) => Ok(*kernel),
         Err(error) => Err(anyhow!(error.clone())),

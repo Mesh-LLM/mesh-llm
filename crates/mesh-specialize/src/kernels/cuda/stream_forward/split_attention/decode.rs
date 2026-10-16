@@ -3,7 +3,7 @@ use crate::kernels::{
     attention_v2_plan,
     cuda::driver::{Function, Module},
     decode_attention_plan::{self, Kernel, Plan, Position, ReplayInterval},
-    kv_dtype::{self, KvDtype},
+    kv_dtype,
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -16,18 +16,7 @@ pub(super) struct Decode<'m, 'ctx> {
 
 impl<'m, 'ctx> Decode<'m, 'ctx> {
     pub(super) fn new(module: &'m Module<'ctx>, capacity: usize) -> Result<Self> {
-        let requested = decode_attention_plan::from_env()?;
-        let kernel = match kv_dtype::current()? {
-            KvDtype::Bf16 => requested,
-            KvDtype::Fp8 => {
-                ensure!(
-                    requested == Kernel::V1,
-                    "{}=v2 requires BF16 KV",
-                    decode_attention_plan::ENV
-                );
-                Kernel::V1
-            }
-        };
+        let kernel = decode_attention_plan::from_env()?.resolve(kv_dtype::current()?)?;
         let frozen = Plan::new(
             kernel,
             ReplayInterval {
@@ -92,7 +81,7 @@ impl<'m, 'ctx> Decode<'m, 'ctx> {
             "reduce_kernel": self.frozen.reduce_kernel(),
             "reduce_block": self.frozen.reduce_block(),
             "workspace_bytes": self.workspace_bytes(),
-            "qualification": "v2 M1 correctness, quality, safety and speed gates pending",
+            "qualification": "BF16 v2 M1 default promoted with user approval 2026-10-16; bounded decode quality and speed evidence recorded",
         })
     }
 }
