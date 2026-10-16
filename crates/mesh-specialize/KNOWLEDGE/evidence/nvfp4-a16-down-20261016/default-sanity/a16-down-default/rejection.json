@@ -1,0 +1,9 @@
+[
+  {
+    "case": "unknown-value",
+    "status": "PASS",
+    "rc": 1,
+    "message": "  \"error\": \"MESH_SPECIALIZE_NVFP4_DOWN_DECODE must be off or a16-add (found \\\"bogus\\\")\",",
+    "log": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/unknown-value.log"
+  }
+]

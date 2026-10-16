@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE must be off or a16-add (found \"bogus\")",
+  "harness_elapsed_seconds": 40.111519724,
+  "ptx_sha256": "47f374d70987d9dd578212cf43e5118fa68a58b7d6eed1ab5701e5782522a942"
+}

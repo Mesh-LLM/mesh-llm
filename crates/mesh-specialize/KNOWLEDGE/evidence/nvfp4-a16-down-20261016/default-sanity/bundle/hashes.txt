@@ -1,0 +1,3 @@
+086f833ac8d4326ed0591fbd0b7bdbfa3e61203b09b107291ad5ec2688725994  /home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/bundle/xtask
+47f374d70987d9dd578212cf43e5118fa68a58b7d6eed1ab5701e5782522a942  /home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/bundle/probes.ptx
+82253d01d81b78400286663b3f926b5e624bf319527feb9334b80501b1d6787a  /home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/source.tar.gz

@@ -1,0 +1,10 @@
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+BEGIN tools-build
+END tools-build exit=0
+BEGIN ptx-build
+END ptx-build exit=0
+BEGIN nvfp4-down-tests
+END nvfp4-down-tests exit=0
+BUILD_READY /home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/bundle
+EXIT=0

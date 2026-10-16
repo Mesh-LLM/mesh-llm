@@ -1,0 +1,191 @@
+{
+  "selection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "default-bf16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "default",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "expected": "default",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/default-bf16.json"
+      },
+      {
+        "case": "explicit-off-bf16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": false,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "off",
+          "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "expected": "off",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/explicit-off-bf16.json"
+      },
+      {
+        "case": "pg19-512-off-A16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "expected": "a16-add",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/pg19-512-off-A16.json"
+      },
+      {
+        "case": "wiki-32k-off-DEFAULT",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "default",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "expected": "default",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/wiki-32k-off-DEFAULT.json"
+      },
+      {
+        "case": "wiki-32k-off-A16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 56
+        },
+        "expected": "a16-add",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/wiki-32k-off-A16.json"
+      },
+      {
+        "case": "pg19-512-mtp4-DEFAULT",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "default",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "expected": "default",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/pg19-512-mtp4-DEFAULT.json"
+      },
+      {
+        "case": "pg19-512-mtp4-A16",
+        "status": "PASS",
+        "rc": 0,
+        "kernel": {
+          "a16_add_handle_resolved": true,
+          "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+          "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+          "requested": "a16-add",
+          "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+          "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+          "selected_a16_add": 0
+        },
+        "expected": "a16-add",
+        "errors": [],
+        "report": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/pg19-512-mtp4-A16.json"
+      }
+    ]
+  },
+  "rejection": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "unknown-value",
+        "status": "PASS",
+        "rc": 1,
+        "message": "  \"error\": \"MESH_SPECIALIZE_NVFP4_DOWN_DECODE must be off or a16-add (found \\\"bogus\\\")\",",
+        "log": "/home/ndizazzo/dev/mesh/worktrees/a16-down-default-20261016.kER4kq/a16-down-default/raw/unknown-value.log"
+      }
+    ]
+  },
+  "identity": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "pg19-512-off",
+        "status": "PASS",
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      },
+      {
+        "case": "wiki-32k-off",
+        "status": "PASS",
+        "prompt_tokens": 32767,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      },
+      {
+        "case": "pg19-512-mtp4",
+        "status": "PASS",
+        "prompt_tokens": 512,
+        "generated_tokens": 256,
+        "prompt_first_divergence": null,
+        "generated_first_divergence": null,
+        "errors": []
+      }
+    ]
+  },
+  "cleanup": {
+    "restored": true,
+    "owned_processes_stopped": true,
+    "services_before": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "services_after": {
+      "ninfer-qwen38.service": "active",
+      "battlecity-comfy.service": "inactive"
+    },
+    "health_http": 200
+  },
+  "a16_down_default_sanity": "PASS"
+}

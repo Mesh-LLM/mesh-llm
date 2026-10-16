@@ -1,0 +1,36 @@
+{
+  "commit": "d11905f88",
+  "tested_change": "d11905f88",
+  "arms": {
+    "DEFAULT": {},
+    "OFF": {
+      "MESH_SPECIALIZE_NVFP4_DOWN_DECODE": "off"
+    },
+    "A16": {
+      "MESH_SPECIALIZE_NVFP4_DOWN_DECODE": "a16-add"
+    },
+    "BOGUS": {
+      "MESH_SPECIALIZE_NVFP4_DOWN_DECODE": "bogus"
+    }
+  },
+  "inputs": {
+    "pg19-512": {
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8",
+      "tokens": 512
+    },
+    "wiki-32k": {
+      "source": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b",
+      "tokens": 32767
+    }
+  },
+  "output_tokens": 256,
+  "capacity": 40960,
+  "hashes": [
+    "086f833ac8d4326ed0591fbd0b7bdbfa3e61203b09b107291ad5ec2688725994",
+    "47f374d70987d9dd578212cf43e5118fa68a58b7d6eed1ab5701e5782522a942",
+    "82253d01d81b78400286663b3f926b5e624bf319527feb9334b80501b1d6787a",
+    "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  ]
+}

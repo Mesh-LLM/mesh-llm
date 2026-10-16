@@ -1,0 +1,4 @@
+Excluded source files (sha256, bytes, reason):
+bad06ed3073b95b9c3e058dc9d1160069797c928b938a01d7d6403ed2d8cecf4  794629  a16-down-default/raw/wiki-32k-off-DEFAULT.json  [over 500KB]
+dbc5ffc41f284286b41381fef513faaf62f3cfb0bdc58fbfb65bb170d6d46bbc  794646  a16-down-default/raw/wiki-32k-off-A16.json  [over 500KB]
+169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23  786793  a16-down-default/matched-prompts.json  [over 500KB]
