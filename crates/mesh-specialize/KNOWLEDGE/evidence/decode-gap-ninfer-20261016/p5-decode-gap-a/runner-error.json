@@ -1,0 +1,4 @@
+{
+  "error": "FileExistsError(17, 'File exists')",
+  "traceback": "Traceback (most recent call last):\n  File \"<stdin>\", line 79, in <module>\n  File \"/usr/lib/python3.14/pathlib/__init__.py\", line 1011, in mkdir\n    os.mkdir(self, mode)\n    ~~~~~~~~^^^^^^^^^^^^\nFileExistsError: [Errno 17] File exists: '/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/inputs'\n"
+}

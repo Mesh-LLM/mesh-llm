@@ -1,0 +1,7 @@
+{
+  "CUDA_VISIBLE_DEVICES": "0",
+  "CUDA_DISABLE_PERF_BOOST": "1",
+  "PATH": "/usr/local/cuda/bin:/usr/local/cuda-12.8/bin:/usr/local/cuda/bin:/usr/local/cuda-12.8/bin:/usr/bin:/bin",
+  "MESH_SPECIALIZE_SPECULATION": "off",
+  "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+}

@@ -1,0 +1,21 @@
+[
+  "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/xtask",
+  "specialize",
+  "qwen-model-bench",
+  "--artifact",
+  "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "--tokens",
+  "@/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/inputs/8192.txt",
+  "--output-tokens",
+  "256",
+  "--repetitions",
+  "1",
+  "--ptx",
+  "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/probes.ptx",
+  "--device",
+  "0",
+  "--output",
+  "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ours-8192-rep2-graph.json",
+  "--capacity",
+  "40960"
+]

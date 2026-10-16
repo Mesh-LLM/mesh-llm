@@ -1,0 +1,12 @@
+{
+  "ours_head": "b3a3668c4",
+  "bundle_sha256": {
+    "xtask": "29769e4d8503457b59e54a50351654b3e280bd73ba194b61250c5a5906443639",
+    "probes.ptx": "914ae0802a85ed3961773e48224db7c7908d2d32f201269df564a35d40825d9f"
+  },
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "ninfer_head": "d44ab58408aa389728cd8b1ee50179527e1f3e0d",
+  "ninfer_binary_sha256": "c2c9c7e625270a102c75779fafb7ceb6e11ef493d6b72b152bbd84669ec6050d",
+  "prompts_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+  "nsys_version": "NVIDIA Nsight Systems version 2024.6.2.225-246235244400v0\n"
+}

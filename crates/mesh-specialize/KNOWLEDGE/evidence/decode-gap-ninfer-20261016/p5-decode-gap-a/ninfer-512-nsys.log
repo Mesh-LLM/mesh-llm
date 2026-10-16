@@ -1,0 +1,7 @@
+REQUEST ninfer-512-nsys 0
+REQUEST ninfer-512-nsys 1
+Collecting data...
+Generating '/tmp/nsys-report-0b92.qdstrm'
+[1/1] [0%                          ] ninfer-512-nsys.nsys-rep[1/1] [0%                          ] ninfer-512-nsys.nsys-rep[1/1] [7%                          ] ninfer-512-nsys.nsys-rep[1/1] [8%                          ] ninfer-512-nsys.nsys-rep[1/1] [===========52%              ] ninfer-512-nsys.nsys-rep[1/1] [=====================88%    ] ninfer-512-nsys.nsys-rep[1/1] [========================100%] ninfer-512-nsys.nsys-rep[1/1] [========================100%] ninfer-512-nsys.nsys-rep
+Generated:
+    /home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ninfer-512-nsys.nsys-rep

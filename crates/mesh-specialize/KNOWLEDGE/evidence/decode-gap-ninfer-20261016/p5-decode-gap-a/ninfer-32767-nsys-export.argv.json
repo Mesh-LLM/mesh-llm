@@ -1,0 +1,7 @@
+[
+  "/usr/local/cuda-12.8/bin/nsys",
+  "export",
+  "--type=sqlite",
+  "--output=/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ninfer-32767-nsys.sqlite",
+  "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ninfer-32767-nsys.nsys-rep"
+]

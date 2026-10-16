@@ -1,0 +1,13 @@
+[
+  "/usr/local/cuda-12.8/bin/nsys",
+  "profile",
+  "--trace=cuda",
+  "--sample=none",
+  "--cpuctxsw=none",
+  "--output=/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ninfer-32767-nsys",
+  "bash",
+  "/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a.sh",
+  "serve",
+  "ninfer-32767-nsys",
+  "32767"
+]

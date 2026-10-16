@@ -1,0 +1,64 @@
+RUN ours-512-rep1-graph 2026-10-16T03:49:00.316007
+RUN ours-512-rep1-eager 2026-10-16T03:49:46.075154
+RUN ours-512-rep2-graph 2026-10-16T03:50:31.463583
+RUN ours-512-rep2-eager 2026-10-16T03:51:16.069459
+RUN ours-512-rep3-graph 2026-10-16T03:52:01.189790
+RUN ours-512-rep3-eager 2026-10-16T03:52:46.111443
+REQUEST ninfer-512-wall 0
+REQUEST ninfer-512-wall 1
+REQUEST ninfer-512-wall 2
+REQUEST ninfer-512-wall 3
+RUN ours-2048-rep1-graph 2026-10-16T03:53:49.176942
+RUN ours-2048-rep2-graph 2026-10-16T03:54:34.060835
+RUN ours-2048-rep3-graph 2026-10-16T03:55:19.179856
+REQUEST ninfer-2048-wall 0
+REQUEST ninfer-2048-wall 1
+REQUEST ninfer-2048-wall 2
+REQUEST ninfer-2048-wall 3
+RUN ours-8192-rep1-graph 2026-10-16T03:56:22.514256
+RUN ours-8192-rep2-graph 2026-10-16T03:57:08.585530
+RUN ours-8192-rep3-graph 2026-10-16T03:57:54.703103
+REQUEST ninfer-8192-wall 0
+REQUEST ninfer-8192-wall 1
+REQUEST ninfer-8192-wall 2
+REQUEST ninfer-8192-wall 3
+RUN ours-32767-rep1-graph 2026-10-16T03:59:01.352075
+RUN ours-32767-rep1-eager 2026-10-16T03:59:53.240025
+RUN ours-32767-rep2-graph 2026-10-16T04:00:48.921329
+RUN ours-32767-rep2-eager 2026-10-16T04:01:40.905437
+RUN ours-32767-rep3-graph 2026-10-16T04:02:36.396482
+RUN ours-32767-rep3-eager 2026-10-16T04:03:29.135216
+REQUEST ninfer-32767-wall 0
+REQUEST ninfer-32767-wall 1
+REQUEST ninfer-32767-wall 2
+REQUEST ninfer-32767-wall 3
+RUN ninfer-512-nsys 2026-10-16T04:04:56.541009
+RUN ninfer-512-nsys-export 2026-10-16T04:05:10.477849
+RUN ninfer-32767-nsys 2026-10-16T04:05:10.541785
+RUN ninfer-32767-nsys-export 2026-10-16T04:05:31.738009
+Traceback (most recent call last):
+  File "<stdin>", line 129, in <module>
+AssertionError: 4
+EXIT=1
+Traceback (most recent call last):
+  File "<stdin>", line 79, in <module>
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 1011, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+FileExistsError: [Errno 17] File exists: '/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/inputs'
+EXIT=1
+RUN ninfer-512-nsys-node 2026-10-16T04:15:14.364806
+RUN ninfer-512-nsys-node-export 2026-10-16T04:15:29.815734
+RUN ninfer-32767-nsys-node 2026-10-16T04:15:30.582245
+RUN ninfer-32767-nsys-node-export 2026-10-16T04:15:53.298487
+# Plain-decode gap
+
+Three fresh ours graph processes per prompt; NInfer one warm request then three measured requests per prompt, 255 decode intervals for 256 outputs. Attribution: mean of three ours eager event profiles, first eight decode steps; NInfer nsys first eight decode steps of second request. FP8 MLP pair included in SwiGLU; FP8/NVFP4 down projections included in MLP down.
+
+| Input | Ours tok/s | NInfer tok/s | Ours/NInfer |
+|---:|---:|---:|---:|
+| 512 | 75.361 | 76.872 | 0.98034 |
+| 2048 | 74.331 | 76.338 | 0.97370 |
+| 8192 | 72.686 | 74.797 | 0.97177 |
+| 32767 | 67.880 | 69.705 | 0.97383 |
+EXIT=0

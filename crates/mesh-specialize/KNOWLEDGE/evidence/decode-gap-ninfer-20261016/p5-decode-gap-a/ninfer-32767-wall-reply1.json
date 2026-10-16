@@ -1,0 +1,40 @@
+{
+  "choices": [
+    {
+      "finish_reason": "length",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "Here is a detailed, section-by-section summary of the provided text:\n\n### **Temnospondyl Phylogeny and Evolution**\n*   **Early Studies:** Most early phylogenetic analyses focused on individual families. Andrew Milner conducted one of the first broad-scale studies in 1990. A 2007 study by Ruta et al. created a \"supertree\" combining family-level trees.\n*   **Basal Groups:** The most basal group is **Edopoidea**, characterized by primitive features like a single occipital condyle and an intertemporal bone. It includes *Edops* and the family Cochleosauridae. *Dendrerpetontidae* (including *Balanerpeton woodi*, the oldest known temnospondyl from the Early Carboniferous) was once included here but is now placed in a more derived position. Other primitive groups include *Capetus*, *Iberospondylus*, *Saharastega*, and *Nigerpeton*. The latter two are from the Late Permian, suggesting a long \"ghost lineage\" of unknown species.\n*   **Derived Clades (Yates & Warren, 2000):**\n   ",
+        "refusal": null,
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1792137876,
+  "id": "chatcmpl-d0084ade680edbed",
+  "model": "p5-gap",
+  "object": "chat.completion",
+  "timings": {
+    "cache_n": 0,
+    "predicted_ms": 3659.097675,
+    "predicted_n": 256,
+    "predicted_per_second": 69.68931213348931,
+    "predicted_per_token_ms": 14.349402647058824,
+    "prompt_ms": 3045.221562,
+    "prompt_n": 32767,
+    "prompt_per_second": 10760.136605127584,
+    "prompt_per_token_ms": 0.09293562309640797
+  },
+  "usage": {
+    "completion_tokens": 256,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "prompt_tokens": 32767,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 33023
+  }
+}

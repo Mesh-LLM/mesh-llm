@@ -1,0 +1,40 @@
+{
+  "choices": [
+    {
+      "finish_reason": "length",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "### Detailed Summary\n\nThe passage begins with production credits indicating the text was produced by Suzanne Shell and the Online Distributed Proofreading Team, sourced from images provided by The Internet Archive/American Libraries. It then presents the title page for the book *In Camp with a Tin Soldier* by John Kendrick Bangs, illustrated by E. M. Ashe, published in New York by R. H. Russell & Son in 1892 (MDCCCXCII). The copyright is held by John Kendrick Bangs, and the book is dedicated to \"Russell.\"\n\nThe narrative begins in Chapter I, titled \"The Start.\" The scene opens with the sound of a drum playing a rhythmic tune (\"Br-r-r-rub-a-dub-dub...\"). A young boy named Jimmieboy wakes up from his sleep on a nursery couch, startled and wide-eyed. He asks his mother, who is sitting nearby knitting socks for a small boy who will soon go coasting with his father, if she heard soldiers passing by.\n\nMamma denies hearing any drums, suggesting that Jimmieboy imagined the sound. She advises him to lie back down and rest, explaining that he will be tired when his father returns home. She adds a warning: if he is too tired",
+        "refusal": null,
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1792137225,
+  "id": "chatcmpl-ae6b91023ce35836",
+  "model": "p5-gap",
+  "object": "chat.completion",
+  "timings": {
+    "cache_n": 0,
+    "predicted_ms": 3317.729635,
+    "predicted_n": 256,
+    "predicted_per_second": 76.8597890888719,
+    "predicted_per_token_ms": 13.010704450980393,
+    "prompt_ms": 48.309352,
+    "prompt_n": 512,
+    "prompt_per_second": 10598.36199003456,
+    "prompt_per_token_ms": 0.094354203125
+  },
+  "usage": {
+    "completion_tokens": 256,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "prompt_tokens": 512,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 768
+  }
+}

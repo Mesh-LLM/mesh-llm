@@ -1,0 +1,40 @@
+{
+  "choices": [
+    {
+      "finish_reason": "length",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "Here is a detailed, section-by-section summary of the provided text regarding Robert Boulter and Du Fu.\n\n### **Robert Boulter: Overview and Career**\n\n**Introduction**\nRobert Boulter is an English actor working in film, television, and theatre. His career began with a guest role in the TV series *The Bill* in 2000. This was followed by a starring role in Simon Stephens\u2019 play *Herons* at the Royal Court Theatre in 2001. In 2002, he appeared in *Judge John Deed*. By 2004, he landed a role as \"Craig\" in *The Long Firm*, acting alongside Mark Strong and Derek Jacobi. In 2005, he starred in Philip Ridley\u2019s play *Mercury Fur*, directed by John Tiffany, at the Drum Theatre in Plymouth and the Menier Chocolate Factory in London. He shared the stage with Ben Whishaw, Shane Zaza, Harry Kent, Fraser Ayres, Sophie Stanton, and Dominic Hall.\n\n**2000 \u2013 2005: Early Career and Critical Acclaim**\n*   **2000:** Boulter guest-starred in *The Bill* as",
+        "refusal": null,
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1792137371,
+  "id": "chatcmpl-f339bc69278b1af4",
+  "model": "p5-gap",
+  "object": "chat.completion",
+  "timings": {
+    "cache_n": 0,
+    "predicted_ms": 3340.988194,
+    "predicted_n": 256,
+    "predicted_per_second": 76.3247234629408,
+    "predicted_per_token_ms": 13.10191448627451,
+    "prompt_ms": 134.805409,
+    "prompt_n": 2048,
+    "prompt_per_second": 15192.268731590733,
+    "prompt_per_token_ms": 0.06582295361328125
+  },
+  "usage": {
+    "completion_tokens": 256,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "prompt_tokens": 2048,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 2304
+  }
+}

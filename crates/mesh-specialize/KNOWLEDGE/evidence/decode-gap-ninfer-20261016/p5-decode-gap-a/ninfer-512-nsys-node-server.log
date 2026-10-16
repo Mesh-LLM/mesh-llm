@@ -1,0 +1,14 @@
+2026-10-16 04:15:15.489  INFO  starting engine
+2026-10-16 04:15:15.995  INFO  loading weights | 19.0 GiB
+2026-10-16 04:15:19.216  INFO  weights ready | 19.0 GiB | 3.2s | 5.89 GiB/s
+2026-10-16 04:15:19.840  INFO  CUDA graphs ready | 621 ms
+2026-10-16 04:15:19.841  INFO  engine ready | qwen3.8-27b | total 4.4s | weights 19.0 GiB | CUDA sync spin
+2026-10-16 04:15:19.841  INFO  capacity | KV 40,960 tokens, bf16, explicit | pages 640/640 | runtime 2.90 GiB | free 8.62 GiB
+2026-10-16 04:15:19.841  INFO  context cache | root only
+2026-10-16 04:15:19.942  INFO  listening on http://127.0.0.1:18236 | model p5-gap | auth disabled
+2026-10-16 04:15:19.944  INFO  req#1 started | openai-chat non-stream | 1 message | max output 256 | thinking off
+2026-10-16 04:15:23.422  INFO  req#1 done | openai-chat | output limit | prompt 512 | output 256 | cache 0 (0.0%) | TTFT 50.4 ms | total 3.5s | prefill 10.3k tok/s | decode 74.4 tok/s
+2026-10-16 04:15:23.423  INFO  req#2 started | openai-chat non-stream | 1 message | max output 256 | thinking off
+2026-10-16 04:15:24.942  INFO  throughput | 5.0s | prefill 204.8 tok/s (1,024 tok) | decode 72.8 tok/s (364 tok) | running 1 (decode-ready 1) | batch 1.00 | host 2.5% (125 ms)
+2026-10-16 04:15:26.904  INFO  req#2 done | openai-chat | output limit | prompt 512 | output 256 | cache 0 (0.0%) | TTFT 49.5 ms | total 3.5s | prefill 10.5k tok/s | decode 74.3 tok/s
+2026-10-16 04:15:26.904  INFO  server stopped

@@ -1,0 +1,4 @@
+{
+  "error": "AssertionError(4)",
+  "traceback": "Traceback (most recent call last):\n  File \"<stdin>\", line 129, in <module>\nAssertionError: 4\n"
+}

@@ -1,0 +1,2 @@
+/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/xtask: OK
+/home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/bundle/probes.ptx: OK

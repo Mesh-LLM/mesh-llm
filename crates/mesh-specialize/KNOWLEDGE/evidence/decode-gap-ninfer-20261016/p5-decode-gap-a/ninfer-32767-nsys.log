@@ -1,0 +1,7 @@
+REQUEST ninfer-32767-nsys 0
+REQUEST ninfer-32767-nsys 1
+Collecting data...
+Generating '/tmp/nsys-report-ec6d.qdstrm'
+[1/1] [0%                          ] ninfer-32767-nsys.nsys-rep[1/1] [0%                          ] ninfer-32767-nsys.nsys-rep[1/1] [0%                          ] ninfer-32767-nsys.nsys-rep[1/1] [12%                         ] ninfer-32767-nsys.nsys-rep[1/1] [10%                         ] ninfer-32767-nsys.nsys-rep[1/1] [11%                         ] ninfer-32767-nsys.nsys-rep[1/1] [12%                         ] ninfer-32767-nsys.nsys-rep[1/1] [11%                         ] ninfer-32767-nsys.nsys-rep[1/1] [12%                         ] ninfer-32767-nsys.nsys-rep[1/1] [==21%                       ] ninfer-32767-nsys.nsys-rep[1/1] [=====31%                    ] ninfer-32767-nsys.nsys-rep[1/1] [========40%                 ] ninfer-32767-nsys.nsys-rep[1/1] [===========50%              ] ninfer-32767-nsys.nsys-rep[1/1] [=============60%            ] ninfer-32767-nsys.nsys-rep[1/1] [================69%         ] ninfer-32767-nsys.nsys-rep[1/1] [===================79%      ] ninfer-32767-nsys.nsys-rep[1/1] [=====================86%    ] ninfer-32767-nsys.nsys-rep[1/1] [========================100%] ninfer-32767-nsys.nsys-rep[1/1] [========================100%] ninfer-32767-nsys.nsys-rep
+Generated:
+    /home/ndizazzo/dev/mesh/worktrees/decode-v2-default-20261016.ABc3NF/p5-decode-gap-a/ninfer-32767-nsys.nsys-rep
