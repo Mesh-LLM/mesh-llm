@@ -1,4 +1,4 @@
-//! Opt-in NInfer prompt attention (`MESH_SPECIALIZE_PROMPT_ATTENTION=ninfer`) for
+//! Default NInfer prompt attention (`MESH_SPECIALIZE_PROMPT_ATTENTION=ninfer`) for
 //! stream forwards above the split-decode row range. No workspace; one launch.
 use super::{
     layers::Step,
@@ -56,7 +56,7 @@ fn parse_raw(value: Option<&str>) -> Result<bool> {
 }
 
 /// `MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE`: `on` (default) launches
-/// `attention_prompt_bf16_pipelined` (same ABI, grid, block and shared bytes; token-identical,
+/// the pipelined schedule, refined by tiled attention by default (same ABI, grid, block and shared bytes; token-identical,
 /// +1.1% pg19-8k prefill in w30); `off` keeps `attention_prompt_bf16`.
 pub(super) const PIPELINE_ENV: &str = "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE";
 
@@ -68,7 +68,7 @@ fn parse_pipeline(value: Option<&str>) -> Result<bool> {
     }
 }
 
-/// Which BF16 prompt kernel a session launches. `Tiled` is the opt-in candidate and
+/// Which BF16 prompt kernel a session launches. `Tiled` is the default and
 /// refines the pipelined schedule, so it is only admitted with `pipeline` on.
 fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
     match (tiled, pipeline) {
@@ -88,6 +88,7 @@ pub(super) struct PromptAttention<'m, 'ctx> {
     raw: bool,
     pipeline: bool,
     tiled: bool,
+    tiled_choice: tiled_schedule::Schedule,
     kernel: &'static str,
 }
 
@@ -98,15 +99,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         shapes: &Shapes,
         v_format: &SessionVFormat,
     ) -> Result<Option<Self>> {
-        let tiled = tiled_schedule::current()?;
+        let tiled_choice = tiled_schedule::current()?;
         let prompt_schedule = schedule::current()?;
-        ensure!(
-            !tiled || prompt_schedule == Schedule::Ninfer,
-            "{}=on requires {}=ninfer",
-            tiled_schedule::ENV,
-            schedule::ENV
-        );
         if prompt_schedule != Schedule::Ninfer {
+            tiled_choice.resolve(prompt_schedule, false)?;
             return Ok(None);
         }
         ensure!(
@@ -116,6 +112,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         );
         let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
         let pipeline = parse_pipeline(std::env::var(PIPELINE_ENV).ok().as_deref())?;
+        let tiled = tiled_choice.resolve(prompt_schedule, pipeline)?;
         let kernel = v_format.entry(CacheAccess::Read(reader(pipeline, tiled)?))?;
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
@@ -124,6 +121,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             raw,
             pipeline,
             tiled,
+            tiled_choice,
             kernel,
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
@@ -171,8 +169,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
             "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
-            "tiled": self.tiled, "tiled_env": tiled_schedule::ENV,
-            "status": "unqualified opt-in"})
+            "tiled": self.tiled, "tiled_env": self.tiled_choice.env_value(),
+            "status": "default; qualification evidence 15f65bfbe"})
     }
 }
 

@@ -6,6 +6,10 @@ pub mod engine;
 pub mod kernels;
 pub mod packages;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/prompt_attention_tests.rs"]
+mod prompt_attention_tests;
+
 #[path = "../reference/decoder_attention.rs"]
 pub mod decoder_attention_reference;
 #[path = "../reference/decoder_gdn.rs"]

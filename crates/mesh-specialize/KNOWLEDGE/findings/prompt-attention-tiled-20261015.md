@@ -1,6 +1,6 @@
 # Unrolled-staging prompt attention candidate
 
-Status: Opt-in, unmeasured on GPU (`MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=on`; unset or `off` keeps the current path byte-for-byte).
+Original status, 2026-10-15: opt-in, unmeasured on GPU. See the promotion note below for current defaults.
 Target: close the 32K prompt-attention gap vs NInfer d44ab584 (ours `attention_prompt_bf16_pipelined` 6058 us/launch vs
 `bf16_kv_tiled_mma_kernel` 4374 us, 1.385x, 768 launches at 32767 tokens, 2048-row chunks; see
 `evidence/fp16v-gap-20261014/`). FP16 V storage was already measured at about 0% (`prompt-v-operator-20261014.md`).
@@ -43,10 +43,10 @@ checked on Carrack before any timing is believed.
 
 ## Selector and wiring
 
-`MESH_SPECIALIZE_PROMPT_ATTENTION_TILED` = `off` (default when unset) | `on`; empty, unknown and non-Unicode values are
+`MESH_SPECIALIZE_PROMPT_ATTENTION_TILED` = `off` | `on`; empty, unknown and non-Unicode values are
 errors; fixed per process in a `OnceLock`. `on` requires `MESH_SPECIALIZE_PROMPT_ATTENTION=ninfer` (the default) and
 `MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE=on` (the default); other combinations fail at session startup. The prompt-attention
-report gains `tiled` and `tiled_env`; `kernel` shows the resolved entry. KV reader `Reader::PromptTiledBf16` is BF16-only and
+report records resolved `tiled`, requested `tiled_env` (`null` when unset), and the resolved `kernel`. KV reader `Reader::PromptTiledBf16` is BF16-only and
 bound in the continuation inventory, so FP16-V sessions reject it.
 
 ## Operator check (not yet run on a GPU)
@@ -62,3 +62,12 @@ bound in the continuation inventory, so FP16-V sessions reject it.
 Scope: synthetic operator evidence only; never model prefill.
 
 Decision: pending Carrack evidence. kb: asm inventory updated; no default changes.
+
+## Default promotion 2026-10-16
+
+Promoted with user approval based on qualification evidence committed in `15f65bfbe`.
+Unset now defaults to tiled when prompt attention resolves to `ninfer` and pipeline
+resolves to `on`. `MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=off` restores pipelined
+attention under those prerequisites. Unset silently preserves the prior path when
+either prerequisite is incompatible; explicit `on` still rejects incompatibility.
+The selector remains process-fixed. This promotion adds no new GPU measurements.

@@ -458,11 +458,13 @@ Same swizzled bytes as the base kernel's `swizzle_address` loads; the k-step `hi
 and tile-row offsets move into the immediate. See
 [finding](findings/prompt-attention-pipeline-20261012.md).
 
-## NInfer BF16 prompt attention, unrolled-staging variant (opt-in, unmeasured)
+## NInfer BF16 prompt attention, unrolled-staging variant (default 2026-10-16)
 
 Kernel `attention_prompt_bf16_tiled` (`kernels/nvptx/attention_prompt_tiled.rs`); same ABI,
 grid, block and 98,304 B shared as `attention_prompt_bf16_pipelined`, selected by
-`MESH_SPECIALIZE_PROMPT_ATTENTION_TILED=on`. Reuses every pipelined-file helper and every
+unset `MESH_SPECIALIZE_PROMPT_ATTENTION_TILED` when NInfer and pipeline are enabled;
+`off` restores pipelined attention. Qualification evidence: `15f65bfbe`.
+Reuses every pipelined-file helper and every
 `attention_prompt_ops.rs` site. Two new sites, both in the tiled file:
 - `cvta.to.global.u64` once per staged tile (`to_global`), replacing the per-copy conversion.
 - `cp.async.cg.shared.global [{destination} + {dst_off}], [{source} + {src_off}], 16;` with
