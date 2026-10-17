@@ -1,0 +1,10 @@
+Launch command executed through held ssh -tt carrack.patio51.com /bin/zsh -ilc:
+systemd-run --user --unit=same-operand-build-sVj7Be --wait --pipe -p MemoryMax=40G -p PrivateDevices=yes --setenv=CUDA_VISIBLE_DEVICES= /bin/bash /home/ndizazzo/dev/mesh/worktrees/same-operand-recurrence-20261017.sVj7Be/build.sh
+Observed launcher exit: 0
+Observed systemd result: success, code=exited, status=0/SUCCESS
+Observed runtime: 3min 35.737s
+Observed CPU time: 7min 9.286s
+Observed memory peak: 8.6G (swap: 372K)
+The transient unit was unloaded after --wait completed. unit-final.txt default MemoryMax=infinity and PrivateDevices=no are post-unload manager defaults, NOT the running unit's limits. Launch properties above record the requested runtime limits. environment.log records actual private /dev listing, missing /dev/nvidiactl, empty CUDA_VISIBLE_DEVICES, and cgroup identity.
+No GPU/context execution was requested or performed. The bundle remains unauthorized for GPU use pending review.
+Both candidate and clean-HEAD all-target check and strict Clippy exited101. Diagnostic equivalence exit0 is NOT a check or Clippy pass.

@@ -1,0 +1,1342 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+index b1762fc88..0f5d5ff06 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+@@ -236,3 +236,159 @@ B/evidence.sha256 self-entry mismatch remains preserved, not corrected.
+ This establishes neither the earliest differing operation nor root cause or
+ repair. No quality, sanitizer, performance, or admission claim follows.
+ Strict recovery remains unresolved; optimization item24 stays open.
++
++## Same-operand recurrence control, local implementation 2026-10-17
++
++Starting revision supplied by the parent: `cda6001d4`. Local, unstaged diagnostic
++implementation only. GPU NOTRUN. No SSH, service actions, sanitizer runs, Git
++index changes, commits, device-source imports, arithmetic changes, or promotion.
++
++The existing paused B observation now owns full little-endian Q/K FP32,
++convolved QKV BF16 with stride10240 words, beta BF16 and decay FP32 before any
++record or recurrence. It also owns the complete base recurrent S0 and H0, and B's
++live post-preparation persistent history `[old2,p0,p1]`. Raw projected p0/p1 come
++only from that history's rows1/2. No fused-M1 raw-QKV allocation is downloaded.
++All four existing paused endpoint guards and uninterrupted A/A2/B/R observations
++remain intact. Scratch execution starts only after all guards pass.
++
++Private modules own capture, fixture/layout checks, scratch allocations, launches,
++and exact comparisons separately. The existing model/route admission remains
++required; the extra control requires the selected fused FMA record mode. Every
++scratch owner is a separate 256-byte-aligned Buffer. Full range overlap checks
++cover inputs, recurrence states/outputs, record prestate/delta, histories, fold
++destinations, and both tables. Five-row input/record capacities satisfy the fold
++ABI even though only the captured first two rows are used. Padding is initialized
++but never reported as captured model data.
++
++ABI review against the existing device sources confirms twelve recurrence
++arguments: Q, K, conv-QKV, beta, decay, state, BF16 output, FP32 output, rows,
++keyheads, valueheads, width. Recording appends prestate and its own FP32 delta.
++Both use grid `[48,1,8]`, block `[32,4,1]`. Separate S0-initialized owners run
++ordinary M2, M1 row0 then M1 row1 of those identical captured M2 operands, and
++recorded M2. O1 is downloaded before row1, including its full state and both
++output encodings. No A2 preparation or synthetic delta enters this comparison.
++
++Each single-layer fold table has exactly eight addresses in device ABI order:
++K, decay, recorded delta, recorded prestate, destination state, H0, projected
++p0/p1, destination history. `gdn_fold_batched_fma` uses grid `[48,1,1]` and block
++`[128,1,1]`, independently for prefixes1/2. Expected histories are
++`[old1,old2,p0]` and `[old2,p0,p1]`. Each launch drains unconditionally, retains
++every referenced owner through drain, releases ActiveStream before readback,
++and uses existing `complete()` error precedence.
++
++The report retains lossless little-endian hex arrays, byte extents and SHA256 for
++the fixture, O1/M2/partition/record outputs and complete recurrent states,
++recorded prestate/delta, and both fold states/histories. This is bounded to one
++layer and one two-row fixture, not a full-model snapshot facility. Numerical
++comparison uses exact bytes without tolerance. Successful scratch M2 must first
++reproduce both uninterrupted B/R complete recurrent endpoints. Nonfinite values,
++bad extents, admission, guard, launch or drain errors suppress causal comparison.
++Where execution cannot complete, no partial scratch result is claimed.
++
++Expected scoped result is PASS only when full ordinary partition, recording,
++and both fold prefixes close exactly. FAIL lists observed ordinary-partition,
++record-only and/or fold-only failures. INVALID omits those causal booleans on
++bad fixture/endpoints/errors. The causal fixture is `[pending,g1]`, not strict
++accepted0's `[pending,wrong]`. No Session cursor commit or Recorded admission
++marker is fabricated. Original strict cases, `all_passed` and native admission
++remain unchanged and false in the retained failing recovery workload.
++
++### Local validation
++
++Cargo ran serially via `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
++
++- Host mesh-specialize all-feature library tests: exit0, 764 passed. Eight new
++  pure-helper tests exercise row offsets/full conv stride, table order/alignment/
++  extents/aliasing/overflow, malformed fixture and result extents, prefix history,
++  finite validation, incorrect state/BF16/FP32 output and record/fold comparisons,
++  endpoint suppression, and lossless report roundtrip. Existing strict-failure
++  and error-attachment tests remain green. Initial focused suite: exit0,29 passed
++  before the final malformed-extent test was added.
++- Host mesh-specialize/xtask all-target/all-feature check and warning-denying
++  Clippy: exit0 each. xtask `stream_verify` tests: exit0,3 passed.
++- Linux all-feature library type-check: exit0, four retained kv_v_format dead-code
++  warnings. Linux default-feature test type-check: exit0, retained
++  from_environment warning. These are compilation only, not Linux test execution.
++- Linux all-feature tests: exit101, existing validation driver.rs imports
++  crate::kernels absent from that binary. Linux all-target/all-feature strict
++  Clippy: exit101, untouched dead code, manual_contains, explicit_auto_deref,
++  drain_collect, type_complexity, collapsible_if, manual_is_multiple_of,
++  chunks_exact_to_as_chunks, layers::gdn cognitive complexity, and wide_project
++  needless_range_loop. No allowances or baseline repairs were added. An initial
++  new visibility error and needless_question_mark lint were corrected.
++- Normal edition2024 changed-file rustfmt applied without width overrides.
++  `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`: exit0.
++- LSP requested on every changed source: final responses report no diagnostics.
++  Earlier responses marked Linux-only modules unlinked on macOS. Host Cargo
++  excludes CUDA orchestration; Linux cross-checks supply its type evidence.
++- Pure LOC excluding blank lines and lines beginning `//`, `#`, or `--`:
++  layer00_diagnostic211, report149, same_capture74, same_checks111,
++  same_fixture117, same_fixture_tests202, same_launch126, same_scratch148,
++  host registration76. No module exceeds250; the existing diagnostic entry and
++  new helper tests are in the200-250 warning band.
++
++No GPU execution is authorized in this task. Actual recurrence/fold equality,
++GPU errors and resource behavior remain NOTRUN. CUDA FFI cannot run under Miri;
++no Miri or sanitizer correctness is claimed. This control does not establish
++earliest preparation divergence, root cause, recovery, quality, performance,
++full native execution or default admission. Strict recovery remains unresolved.
++
++### Write coverage and operand retention repair, 2026-10-17
++
++Review `bg_9fd63250` blocked the pre-repair source for missing write coverage
++and immutable-operand verification. The preserved Linux bundle at
++`/home/ndizazzo/dev/mesh/worktrees/same-operand-recurrence-20261017.sVj7Be`
++is not the repaired candidate. GPU remains NOTRUN for this repair.
++
++Write-only BF16/FP32 outputs, recorded prestate/delta, fold state and fold
++history destinations now start with all-ones nonfinite poison. Ordinary,
++partition and recorded recurrence read/write states still start with true S0.
++All unused capacity also starts poisoned. Each required written extent must
++be completely finite immediately after its launch drain. Partition row0 must
++leave row1 poisoned; row1 must preserve row0 byte-for-byte. Delta rows2..4
++remain unchanged poison. Fold state is write-only and must overwrite its poison.
++
++Each scratch owner retains the exact complete uploaded bytes. A bounded private
++retention helper reads every scratch allocation after each successful launch
++drain, before the next consumer. Only that launch's declared output ranges may
++change. It compares all other bytes exactly, including full Q/K/conv-QKV/beta/
++decay capacities, tables, prehistory, projected rows and padding. After recording,
++the expected prestate/delta becomes the saved actual record, and both folds must
++leave it unchanged. Previous outputs and the first fold destination are checked
++at subsequent boundaries, so later writes cannot mask earlier corruption.
++Snapshots advance only after every allocation passes its boundary check.
++Readback failures return INVALID through the existing diagnostic attachment;
++they do not continue or manufacture PASS. Existing drain precedence and owner
++lifetimes are unchanged. There are no extra production inference waits.
++
++Seven pure boundary regressions use nonzero finite written values and detect
++fully/partially omitted FP32 writes, omitted BF16 words, operand/table mutation,
++record-source corruption, untouched tail mutation, and previous-row corruption.
++They also accept complete finite writes with preserved padding. The initial four
++tests ran against the old zero-fill/finite-only boundary behavior and all failed,
++exit101; after repair the focused host suite passes37 tests, exit0. These tests
++exercise the same byte initialization/transition helpers used by CUDA launches.
++
++Serial validation through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
++host mesh-specialize/xtask all-target/all-feature check and strict Clippy exit0;
++Linux all-feature library check exit0 with four existing kv_v_format warnings;
++Linux default-feature test check exit0 with the existing from_environment warning.
++Linux all-target strict Clippy exits101 on the retained baseline dead code and
++lint failures listed above, with no new diagnostic lint reported. The known
++all-feature validation-binary import failure remains unresolved, not reclassified.
++`just no-console-print` exits0. Normal edition2024 rustfmt applied. LSP returned
++no diagnostics on all six repaired Rust files. macOS still excludes Linux CUDA
++orchestration; cross-checks type-check it but do not execute it.
++
++Repair pure LOC: diagnostic entry212, same_boundary103, same_fixture118,
++same_launch158, same_retention38, same_scratch158. Every module stays below250;
++the entry and existing fixture tests202 remain in the warning band. Before adding
++entry orchestration, extract paused observation ownership; split future fixture
++test growth by layout versus closure behavior. Boundary byte checks and device
++retention have separate ownership. JSON remains report-only; no new numeric cast,
++allowance, enum fallback, logger, production hook or destructive verification.
++
++Original endpoint guards, strict cases/all_passed/native admission, raw array
++retention and exact equality criteria are unchanged. No SSH, GPU, service,
++sanitizer, Git/index mutation or commit occurred. No recovery, root-cause,
++quality, performance, soundness or admission claim follows from this repair.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+index c578ccc14..aef2483d3 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+@@ -11,6 +11,11 @@ use serde_json::{Value, json};
+ mod admission;
+ mod operands;
+ mod report;
++mod same_capture;
++mod same_fixture;
++mod same_launch;
++mod same_retention;
++mod same_scratch;
+ mod selected_path;
+ use operands::Endpoint as Capture;
+ 
+@@ -172,9 +177,9 @@ fn enqueue<'ctx>(
+ fn observe_paused(
+     stream: &StreamForward<'_, '_, '_>,
+     session: &mut Session<'_>,
+-    input: (&[u32], bool),
++    input: (&[u32], bool, Option<&mut Option<same_fixture::Fixture>>),
+ ) -> Result<(Capture, operands::Operands)> {
+-    let (tokens, recording) = input;
++    let (tokens, recording, fixture) = input;
+     let rows = tokens.len();
+     admission::admit(stream, session, rows)?;
+     let token_bytes: Vec<_> = tokens
+@@ -202,6 +207,9 @@ fn observe_paused(
+     // Synchronous readback is forbidden while an ActiveStream guard is installed.
+     drop(active);
+     let operands = operands::read(stream, rows)?;
++    if let Some(destination) = fixture {
++        *destination = Some(same_capture::read(stream, session)?);
++    }
+     let active = stream.stream.enter()?;
+     // SAFETY: All owners remain borrowed and live through the unconditional continuation drain.
+     let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
+index adcfe2777..e9e907653 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
+@@ -80,6 +80,7 @@ pub(super) fn paused(
+     let mut endpoints = Vec::new();
+     let mut values = Vec::new();
+     let mut second_initial = None;
++    let mut fixture = None;
+     for (index, (ids, recording)) in [
+         (&tokens[..1], false),
+         (&tokens[1..], false),
+@@ -113,7 +114,9 @@ pub(super) fn paused(
+                 "paused A2 carried hidden or initial state mismatch"
+             );
+         }
+-        let (capture, operands) = observe_paused(stream, &mut session, (ids, recording))?;
++        let destination = if index == 2 { Some(&mut fixture) } else { None };
++        let (capture, operands) =
++            observe_paused(stream, &mut session, (ids, recording, destination))?;
+         endpoints.push(capture);
+         values.push(operands);
+         if index == 0 {
+@@ -138,6 +141,9 @@ pub(super) fn paused(
+         .try_into()
+         .map_err(|_| anyhow::anyhow!("operand count"))?;
+     let mut report = operands::observations(controls, endpoints, values)?;
++    let guards = std::array::from_fn(|index| controls[index] == endpoints[index]);
++    report["same_operand_control"] =
++        same_capture::report(stream, fixture, (&initial, controls), guards);
+     report["scheduling_perturbed"] = json!(true);
+     report["pause"] = json!(
+         "preparation drain and synchronous host readbacks before record_layer; continuation drain"
+diff --git a/crates/mesh-specialize/src/kernels/stream_verify_check.rs b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+index 62e69c9c4..d3705e64f 100644
+--- a/crates/mesh-specialize/src/kernels/stream_verify_check.rs
++++ b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+@@ -11,6 +11,10 @@ mod layer00_comparison;
+ #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
+ mod recurrence_operands;
+ 
++#[cfg(all(test, not(target_os = "linux")))]
++#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs"]
++mod same_fixture;
++
+ use super::DecoderConfig;
+ use crate::artifact::{model_source::ModelArtifact, schema::Object};
+ use anyhow::{Result, ensure};
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_boundary.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_boundary.rs
+new file mode 100644
+index 000000000..11e23d277
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_boundary.rs
+@@ -0,0 +1,121 @@
++use super::finite;
++use anyhow::{Result, ensure};
++use std::ops::Range;
++
++pub(in super::super) fn initialized(source: &[u8], capacity: usize) -> Result<Vec<u8>> {
++    ensure!(
++        source.len() <= capacity && capacity.is_multiple_of(2),
++        "invalid allocation extent"
++    );
++    let mut bytes = vec![0xff; capacity];
++    bytes[..source.len()].copy_from_slice(source);
++    Ok(bytes)
++}
++
++pub(in super::super) fn transition(
++    before: &[u8],
++    after: &[u8],
++    write: Option<(Range<usize>, usize)>,
++) -> Result<()> {
++    ensure!(before.len() == after.len(), "boundary extent changed");
++    match write {
++        Some((range, width)) => {
++            ensure!(
++                range.start <= range.end && range.end <= after.len(),
++                "invalid write extent"
++            );
++            ensure!(
++                before[..range.start] == after[..range.start]
++                    && before[range.end..] == after[range.end..],
++                "untouched scratch bytes changed"
++            );
++            finite(&after[range], width)?;
++        }
++        None => ensure!(before == after, "immutable scratch bytes changed"),
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn omitted_writes_are_rejected_when_required_words_remain_poisoned() {
++        let given = initialized(&[], 16).unwrap();
++        let mut partial = given.clone();
++        partial[..4].copy_from_slice(&2.5_f32.to_le_bytes());
++        let when = [
++            transition(&given, &given, Some((0..16, 4))),
++            transition(&given, &partial, Some((0..16, 4))),
++        ];
++        assert!(when.into_iter().all(|result| result.is_err()));
++    }
++
++    #[test]
++    fn mutation_is_rejected_when_operand_record_or_table_is_immutable() {
++        let given = initialized(&[3; 12], 20).unwrap();
++        let mut changed = given.clone();
++        changed[4] ^= 1;
++        let when = transition(&given, &changed, None);
++        assert!(when.is_err());
++    }
++
++    #[test]
++    fn tail_mutation_is_rejected_when_only_first_row_is_writable() {
++        let given = initialized(&[], 16).unwrap();
++        let mut changed = [2.5_f32.to_le_bytes(); 4].concat();
++        changed[8..].copy_from_slice(&given[8..]);
++        changed[12] ^= 1;
++        let when = transition(&given, &changed, Some((0..8, 4)));
++        assert!(when.is_err());
++    }
++
++    #[test]
++    fn prior_output_corruption_is_rejected_when_second_row_is_written() {
++        let given = [2.5_f32.to_le_bytes(); 4].concat();
++        let mut changed = given.clone();
++        changed[..4].copy_from_slice(&7.0_f32.to_le_bytes());
++        let when = transition(&given, &changed, Some((8..16, 4)));
++        assert!(when.is_err());
++    }
++
++    #[test]
++    fn complete_writes_pass_when_both_encodings_replace_poison_and_preserve_padding() {
++        let given = [2, 4].map(|width| (width, initialized(&[], 24).unwrap()));
++        let when = given
++            .into_iter()
++            .map(|(width, before)| {
++                let mut after = before.clone();
++                let word = match width {
++                    2 => 0x4020_u16.to_le_bytes().to_vec(),
++                    4 => 2.5_f32.to_le_bytes().to_vec(),
++                    _ => unreachable!(),
++                };
++                for destination in after[..16].chunks_exact_mut(width) {
++                    destination.copy_from_slice(&word);
++                }
++                transition(&before, &after, Some((0..16, width)))
++            })
++            .collect::<Vec<_>>();
++        assert!(when.into_iter().all(|result| result.is_ok()));
++    }
++
++    #[test]
++    fn record_source_corruption_is_rejected_when_fold_must_only_read_it() {
++        let given = [2.5_f32.to_le_bytes(); 8].concat();
++        let mut changed = given.clone();
++        changed[28..].copy_from_slice(&7.0_f32.to_le_bytes());
++        let when = transition(&given, &changed, None);
++        assert!(when.is_err());
++    }
++
++    #[test]
++    fn omitted_bf16_writes_are_rejected_when_one_word_retains_poison() {
++        let given = initialized(&[], 12).unwrap();
++        let mut partial = [0x4020_u16.to_le_bytes(); 6].concat();
++        partial[6..8].copy_from_slice(&given[6..8]);
++        let when = transition(&given, &partial, Some((0..12, 2)));
++        assert!(when.is_err());
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+new file mode 100644
+index 000000000..65b7a7d5b
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+@@ -0,0 +1,76 @@
++use super::{
++    Capture, StreamForward,
++    same_fixture::{Fixture, INPUT_ROWS, checks},
++};
++use crate::kernels::cuda::resident_model::Session;
++use anyhow::{Context as _, Result};
++use serde_json::{Value, json};
++
++pub(super) fn read(stream: &StreamForward<'_, '_, '_>, session: &Session<'_>) -> Result<Fixture> {
++    let slots = &stream.slots.gdn;
++    let pointers = [
++        slots.q,
++        slots.k,
++        slots.conv[1],
++        slots.gates[0],
++        slots.gates[2],
++    ];
++    let inputs = pointers
++        .into_iter()
++        .zip(INPUT_ROWS)
++        .map(|(pointer, stride)| {
++            let range = super::operands::range(
++                stream.arena.pointer(),
++                stream.arena.len(),
++                pointer,
++                2 * stride,
++            )?;
++            let mut bytes = vec![0; range.len()];
++            stream.arena.download_at(range.start, &mut bytes)?;
++            Ok(bytes)
++        })
++        .collect::<Result<Vec<_>>>()?
++        .try_into()
++        .map_err(|_| anyhow::anyhow!("fixture input count"))?;
++    let prepared = Capture::state(session, super::weights(stream)?)?;
++    Ok(Fixture {
++        inputs,
++        state: prepared.recurrent,
++        history: Vec::new(),
++        prepared_history: prepared.history,
++    })
++}
++
++pub(super) fn report(
++    stream: &StreamForward<'_, '_, '_>,
++    fixture: Option<Fixture>,
++    (base, controls): (&Capture, [&Capture; 4]),
++    guards: [bool; 4],
++) -> Value {
++    if !guards.into_iter().all(|equal| equal) {
++        return checks::guarded(guards, Ok(Value::Null));
++    }
++    let result = (|| {
++        let mut fixture = fixture.context("missing live B fixture")?;
++        anyhow::ensure!(fixture.state == base.recurrent, "B preparation changed S0");
++        fixture.history.clone_from(&base.history);
++        let retained = fixture.report();
++        let execution = super::same_launch::run(stream, &fixture);
++        let mut report = match execution {
++            Ok(results) => {
++                let classification =
++                    results.classify(&fixture, [&controls[2].recurrent, &controls[3].recurrent]);
++                let mut report = checks::guarded(guards, classification);
++                report["raw_results"] = results.report();
++                report
++            }
++            Err(error) => checks::guarded(guards, Err(error)),
++        };
++        report["fixture"] = retained;
++        report["scope"] = json!("same-operand layer00 partition/record/prefix closure only");
++        report["tokens"] = json!("[pending,g1], not strict accepted0 [pending,wrong]");
++        report["native_mtp_admitted"] = json!(false);
++        Ok(report)
++    })();
++    checks::guarded(guards, result)
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_checks.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_checks.rs
+new file mode 100644
+index 000000000..962360643
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_checks.rs
+@@ -0,0 +1,119 @@
++use super::{Fixture, STATE, finite, raw};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++pub(in super::super) struct Recurrence {
++    pub(in super::super) state: Vec<u8>,
++    pub(in super::super) bf16: Vec<u8>,
++    pub(in super::super) fp32: Vec<u8>,
++}
++
++impl Recurrence {
++    pub(in super::super) fn check(&self, rows: usize) -> Result<()> {
++        ensure!(
++            self.state.len() == STATE
++                && self.bf16.len() == rows * 12288
++                && self.fp32.len() == rows * 24576,
++            "recurrence result extent mismatch"
++        );
++        finite(&self.state, 4)?;
++        finite(&self.bf16, 2)?;
++        finite(&self.fp32, 4)
++    }
++
++    pub(in super::super) fn report(&self) -> Value {
++        json!({"state_fp32": raw(&self.state), "output_bf16": raw(&self.bf16),
++            "output_fp32": raw(&self.fp32)})
++    }
++
++    pub(super) fn equal(&self, other: &Self) -> bool {
++        self.state == other.state && self.bf16 == other.bf16 && self.fp32 == other.fp32
++    }
++}
++
++pub(in super::super) struct Results {
++    pub(in super::super) ordinary: Recurrence,
++    pub(in super::super) first: Recurrence,
++    pub(in super::super) partition: Recurrence,
++    pub(in super::super) recorded: Recurrence,
++    pub(in super::super) prestate: Vec<u8>,
++    pub(in super::super) delta: Vec<u8>,
++    pub(in super::super) folds: [(Vec<u8>, Vec<u8>); 2],
++}
++
++impl Results {
++    pub(in super::super) fn report(&self) -> Value {
++        json!({"M2": self.ordinary.report(), "O1": self.first.report(),
++            "M1_then_M1": self.partition.report(), "recorded_M2": self.recorded.report(),
++            "recorded_prestate_fp32": raw(&self.prestate), "recorded_delta_fp32": raw(&self.delta),
++            "fold_prefixes": self.folds.iter().map(|(state, history)|
++                json!({"state_fp32": raw(state), "history_bf16": raw(history)})).collect::<Vec<_>>()})
++    }
++
++    pub(in super::super) fn classify(
++        &self,
++        fixture: &Fixture,
++        endpoints: [&[u8]; 2],
++    ) -> Result<Value> {
++        fixture.check()?;
++        self.ordinary.check(2)?;
++        self.first.check(1)?;
++        self.partition.check(2)?;
++        self.recorded.check(2)?;
++        ensure!(
++            endpoints
++                .into_iter()
++                .all(|state| state == self.ordinary.state),
++            "scratch M2 does not reproduce B/R recurrent endpoint"
++        );
++        ensure!(
++            self.prestate.len() == STATE && self.delta.len() == 2 * 24576,
++            "record extent mismatch"
++        );
++        finite(&self.prestate, 4)?;
++        finite(&self.delta, 4)?;
++        let partition = self.ordinary.equal(&self.partition)
++            && self.first.bf16 == self.ordinary.bf16[..12288]
++            && self.first.fp32 == self.ordinary.fp32[..24576];
++        let record = self.ordinary.equal(&self.recorded) && self.prestate == fixture.state;
++        let mut fold_equal = [false; 2];
++        for (index, (state, history)) in self.folds.iter().enumerate() {
++            ensure!(
++                state.len() == STATE && history.len() == super::HISTORY,
++                "fold extent mismatch"
++            );
++            finite(state, 4)?;
++            finite(history, 2)?;
++            let expected = if index == 0 {
++                &self.first.state
++            } else {
++                &self.ordinary.state
++            };
++            fold_equal[index] =
++                state == expected && *history == fixture.prefix_history(index + 1)?;
++        }
++        let failures: Vec<_> = [
++            (!partition, "ordinary-partition"),
++            (!record, "record-only"),
++            (!fold_equal.into_iter().all(|equal| equal), "fold-only"),
++        ]
++        .into_iter()
++        .filter_map(|(failed, name)| failed.then_some(name))
++        .collect();
++        Ok(
++            json!({"status": if failures.is_empty() { "PASS" } else { "FAIL" },
++            "failures": failures, "ordinary_partition_equal": partition,
++            "record_equal": record, "fold_prefix_equal": fold_equal}),
++        )
++    }
++}
++
++pub(in super::super) fn guarded(guards: [bool; 4], result: Result<Value>) -> Value {
++    if !guards.into_iter().all(|equal| equal) {
++        return json!({"status": "INVALID", "endpoint_guards": guards});
++    }
++    match result {
++        Ok(report) => report,
++        Err(error) => json!({"status": "INVALID", "error": format!("{error:#}")}),
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+new file mode 100644
+index 000000000..13b267876
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+@@ -0,0 +1,133 @@
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++use sha2::{Digest, Sha256};
++
++pub(super) const STATE: usize = 48 * 128 * 128 * 4;
++pub(super) const HISTORY: usize = 3 * 20480;
++pub(super) const INPUT_ROWS: [usize; 5] = [8192, 8192, 20480, 96, 192];
++pub(super) const TABLE_EXTENTS: [usize; 8] = [
++    5 * 8192,
++    5 * 192,
++    5 * 24576,
++    STATE,
++    STATE,
++    HISTORY,
++    5 * 20480,
++    HISTORY,
++];
++
++pub(super) struct Fixture {
++    pub(super) inputs: [Vec<u8>; 5],
++    pub(super) state: Vec<u8>,
++    pub(super) history: Vec<u8>,
++    pub(super) prepared_history: Vec<u8>,
++}
++
++pub(super) fn raw(bytes: &[u8]) -> Value {
++    json!({"bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(bytes)),
++        "little_endian_hex": hex::encode(bytes)})
++}
++
++pub(super) fn finite(bytes: &[u8], width: usize) -> Result<()> {
++    ensure!(
++        matches!(width, 2 | 4) && bytes.len().is_multiple_of(width),
++        "invalid float extent"
++    );
++    for word in bytes.chunks_exact(width) {
++        let bits = match width {
++            2 => u32::from(u16::from_le_bytes([word[0], word[1]])) << 16,
++            4 => u32::from_le_bytes([word[0], word[1], word[2], word[3]]),
++            _ => unreachable!(),
++        };
++        ensure!(
++            f32::from_bits(bits).is_finite(),
++            "nonfinite diagnostic word"
++        );
++    }
++    Ok(())
++}
++
++impl Fixture {
++    pub(super) fn check(&self) -> Result<()> {
++        for (index, (bytes, stride)) in self.inputs.iter().zip(INPUT_ROWS).enumerate() {
++            ensure!(bytes.len() == 2 * stride, "fixture operand extent mismatch");
++            finite(bytes, if matches!(index, 2 | 3) { 2 } else { 4 })?;
++        }
++        ensure!(self.state.len() == STATE, "fixture state extent mismatch");
++        ensure!(
++            self.history.len() == HISTORY && self.prepared_history.len() == HISTORY,
++            "fixture history extent mismatch"
++        );
++        finite(&self.state, 4)?;
++        finite(&self.history, 2)?;
++        finite(&self.prepared_history, 2)?;
++        ensure!(
++            self.history[40960..] == self.prepared_history[..20480],
++            "prepared history lost old2"
++        );
++        Ok(())
++    }
++
++    pub(super) fn report(&self) -> Value {
++        json!({"Q_fp32": raw(&self.inputs[0]), "K_fp32": raw(&self.inputs[1]),
++            "conv_QKV_bf16_stride10240": raw(&self.inputs[2]),
++            "beta_bf16": raw(&self.inputs[3]), "decay_fp32": raw(&self.inputs[4]),
++            "S0_fp32": raw(&self.state), "H0_bf16": raw(&self.history),
++            "B_postprep_history_bf16": raw(&self.prepared_history)})
++    }
++
++    pub(super) fn prefix_history(&self, rows: usize) -> Result<Vec<u8>> {
++        ensure!((1..=2).contains(&rows), "unsupported fixture prefix");
++        ensure!(
++            self.history.len() == HISTORY && self.prepared_history.len() == HISTORY,
++            "prefix history extent mismatch"
++        );
++        let mut result = self.history[rows * 20480..].to_vec();
++        result.extend_from_slice(&self.prepared_history[20480..(rows + 1) * 20480]);
++        Ok(result)
++    }
++}
++
++pub(super) fn row_offsets(row: usize, rows: usize) -> Result<[usize; 5]> {
++    ensure!(
++        (1..=2).contains(&rows) && row.checked_add(rows).is_some_and(|end| end <= 2),
++        "invalid recurrence row range"
++    );
++    Ok(INPUT_ROWS.map(|stride| row * stride))
++}
++
++pub(super) fn table(ranges: &[(u64, usize)]) -> Result<Vec<u8>> {
++    ensure!(ranges.len() == 8, "fold table needs eight addresses");
++    for (index, &(address, length)) in ranges.iter().enumerate() {
++        ensure!(
++            address != 0 && address.is_multiple_of(16),
++            "unaligned scratch address"
++        );
++        ensure!(length == TABLE_EXTENTS[index], "fold table extent mismatch");
++        let end = address
++            .checked_add(u64::try_from(length)?)
++            .ok_or_else(|| anyhow::anyhow!("scratch address overflow"))?;
++        for &(other, size) in &ranges[..index] {
++            let other_end = other
++                .checked_add(u64::try_from(size)?)
++                .ok_or_else(|| anyhow::anyhow!("scratch address overflow"))?;
++            ensure!(
++                end <= other || other_end <= address,
++                "aliased scratch table"
++            );
++        }
++    }
++    Ok(ranges
++        .iter()
++        .flat_map(|(address, _)| address.to_le_bytes())
++        .collect())
++}
++
++#[path = "same_checks.rs"]
++pub(super) mod checks;
++#[cfg(test)]
++#[path = "same_fixture_tests.rs"]
++mod tests;
++
++#[path = "same_boundary.rs"]
++pub(super) mod boundary;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture_tests.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture_tests.rs
+new file mode 100644
+index 000000000..6e48d04e0
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture_tests.rs
+@@ -0,0 +1,221 @@
++use super::{
++    checks::{Recurrence, Results, guarded},
++    *,
++};
++
++fn fixture() -> Fixture {
++    Fixture {
++        inputs: INPUT_ROWS.map(|stride| vec![0; 2 * stride]),
++        state: vec![0; STATE],
++        history: vec![0; HISTORY],
++        prepared_history: vec![0; HISTORY],
++    }
++}
++
++fn recurrence(rows: usize) -> Recurrence {
++    Recurrence {
++        state: vec![0; STATE],
++        bf16: vec![0; rows * 12288],
++        fp32: vec![0; rows * 24576],
++    }
++}
++
++fn results() -> Results {
++    Results {
++        ordinary: recurrence(2),
++        first: recurrence(1),
++        partition: recurrence(2),
++        recorded: recurrence(2),
++        prestate: vec![0; STATE],
++        delta: vec![0; 2 * 24576],
++        folds: [
++            (vec![0; STATE], vec![0; HISTORY]),
++            (vec![0; STATE], vec![0; HISTORY]),
++        ],
++    }
++}
++
++#[test]
++fn row_offsets_preserve_full_conv_stride_when_partitioning() {
++    let when = row_offsets(1, 1).unwrap();
++    assert_eq!(when, [8192, 8192, 20480, 96, 192]);
++    assert_eq!(row_offsets(0, 2).unwrap(), [0; 5]);
++    for (row, rows) in [(2, 1), (1, 2), (0, 0), (0, 3), (usize::MAX, 1)] {
++        assert!(row_offsets(row, rows).is_err());
++    }
++}
++
++#[test]
++fn malformed_fixture_and_results_fail_before_comparison() {
++    for index in 0..8 {
++        let mut given = fixture();
++        match index {
++            0..=4 => {
++                given.inputs[index].pop();
++            }
++            5 => {
++                given.state.pop();
++            }
++            6 => {
++                given.history.pop();
++            }
++            7 => {
++                given.prepared_history.pop();
++            }
++            _ => unreachable!(),
++        }
++        assert!(given.check().is_err());
++    }
++    let given = fixture();
++    let mut changed = results();
++    changed.partition.state.pop();
++    assert!(changed.classify(&given, [&given.state; 2]).is_err());
++    let mut changed = results();
++    changed.folds[0].1.pop();
++    assert!(changed.classify(&given, [&given.state; 2]).is_err());
++}
++
++#[test]
++fn fold_table_rejects_alignment_extents_aliases_and_missing_fields() {
++    let given: Vec<_> = TABLE_EXTENTS
++        .iter()
++        .enumerate()
++        .map(|(index, &extent)| ((u64::try_from(index).unwrap() + 1) * 0x1000000, extent))
++        .collect();
++    let when = table(&given).unwrap();
++    assert_eq!(when.len(), 64);
++    for (word, expected) in when.as_chunks::<8>().0.iter().zip(&given) {
++        assert_eq!(u64::from_le_bytes(*word), expected.0);
++    }
++    for index in 0..8 {
++        let mut changed = given.clone();
++        changed[index].0 += 1;
++        assert!(table(&changed).is_err());
++        changed = given.clone();
++        changed[index].1 -= 1;
++        assert!(table(&changed).is_err());
++    }
++    let mut changed = given.clone();
++    changed[4].0 = changed[3].0;
++    assert!(table(&changed).is_err());
++    changed[4].0 = u64::MAX - 15;
++    assert!(table(&changed).is_err());
++    assert!(table(&given[..7]).is_err());
++}
++
++#[test]
++fn prefix_history_uses_projected_rows_when_conv_values_differ() {
++    let mut given = fixture();
++    for row in 0..3 {
++        given.history[row * 20480..(row + 1) * 20480].fill(u8::try_from(row + 1).unwrap());
++    }
++    given.prepared_history[..20480].fill(3);
++    given.prepared_history[20480..40960].fill(4);
++    given.prepared_history[40960..].fill(5);
++    given.inputs[2].fill(9);
++    let when = given.prefix_history(1).unwrap();
++    assert_eq!(
++        when,
++        [vec![2; 20480], vec![3; 20480], vec![4; 20480]].concat()
++    );
++    assert_eq!(given.prefix_history(2).unwrap(), given.prepared_history);
++    assert!(given.prefix_history(0).is_err());
++    assert!(given.prefix_history(3).is_err());
++}
++
++#[test]
++fn finite_validation_rejects_bad_inputs_state_and_history() {
++    let given = fixture();
++    assert!(given.check().is_ok());
++    for index in 0..5 {
++        let mut changed = fixture();
++        let bits = if matches!(index, 2 | 3) {
++            vec![0x80, 0x7f]
++        } else {
++            f32::NAN.to_le_bytes().to_vec()
++        };
++        changed.inputs[index][..bits.len()].copy_from_slice(&bits);
++        assert!(changed.check().is_err());
++    }
++    for index in 0..3 {
++        let mut changed = fixture();
++        match index {
++            0 => changed.state[..4].copy_from_slice(&f32::INFINITY.to_le_bytes()),
++            1 => changed.history[..2].copy_from_slice(&0x7f80_u16.to_le_bytes()),
++            2 => changed.prepared_history[..2].copy_from_slice(&0x7fc0_u16.to_le_bytes()),
++            _ => unreachable!(),
++        }
++        assert!(changed.check().is_err());
++    }
++    assert!(finite(&[0], 4).is_err());
++    assert!(finite(&[0; 4], 3).is_err());
++}
++
++#[test]
++fn exact_comparison_detects_each_wrong_output_state_record_and_fold() {
++    let given = fixture();
++    for field in 0..10 {
++        let mut changed = results();
++        match field {
++            0 => changed.partition.state[0] = 1,
++            1 => changed.partition.bf16[12288] = 1,
++            2 => changed.partition.fp32[24576] = 1,
++            3 => changed.first.bf16[0] = 1,
++            4 => changed.recorded.state[0] = 1,
++            5 => changed.recorded.bf16[0] = 1,
++            6 => changed.recorded.fp32[0] = 1,
++            7 => changed.prestate[0] = 1,
++            8 => changed.folds[0].0[0] = 1,
++            9 => changed.folds[1].1[0] = 1,
++            _ => unreachable!(),
++        }
++        let when = changed.classify(&given, [&given.state; 2]).unwrap();
++        assert_eq!(when["status"], "FAIL");
++        let expected = if field < 4 {
++            "ordinary-partition"
++        } else if field < 8 {
++            "record-only"
++        } else {
++            "fold-only"
++        };
++        assert_eq!(when["failures"], json!([expected]));
++    }
++}
++
++#[test]
++fn closure_pass_is_scoped_and_raw_arrays_roundtrip_losslessly() {
++    let given = fixture();
++    let outputs = results();
++    let when = outputs.classify(&given, [&given.state; 2]).unwrap();
++    assert_eq!(when["status"], "PASS");
++    assert!(when.get("all_passed").is_none());
++    assert_eq!(outputs.report()["M2"]["state_fp32"]["bytes"], STATE);
++    let retained = given.report();
++    assert_eq!(
++        hex::decode(retained["S0_fp32"]["little_endian_hex"].as_str().unwrap()).unwrap(),
++        given.state
++    );
++    assert_eq!(retained["S0_fp32"]["sha256"], raw(&given.state)["sha256"]);
++}
++
++#[test]
++fn guards_endpoint_mismatch_and_nonfinite_results_suppress_causal_comparisons() {
++    for index in 0..4 {
++        let mut guards = [true; 4];
++        guards[index] = false;
++        let when = guarded(
++            guards,
++            Ok(json!({"status": "PASS", "ordinary_partition_equal": true})),
++        );
++        assert_eq!(when["status"], "INVALID");
++        assert!(when.get("ordinary_partition_equal").is_none());
++    }
++    let given = fixture();
++    let mut changed = results();
++    let endpoint = vec![1; STATE];
++    assert!(changed.classify(&given, [&given.state, &endpoint]).is_err());
++    changed.delta[..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
++    let when = guarded([true; 4], changed.classify(&given, [&given.state; 2]));
++    assert_eq!(when["status"], "INVALID");
++    assert!(when.get("fold_prefix_equal").is_none());
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_launch.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_launch.rs
+new file mode 100644
+index 000000000..c817dcf1d
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_launch.rs
+@@ -0,0 +1,163 @@
++use super::super::super::{
++    gdn_record::Mode,
++    ops::{Args, Enqueue},
++};
++use super::{
++    StreamForward, complete,
++    same_fixture::{self, Fixture, checks::Results},
++    same_retention::{Retention, Writes},
++    same_scratch::{self, Output, Scratch},
++};
++use crate::kernels::cuda::driver::Function;
++use anyhow::{Context as _, Result, ensure};
++
++fn recurrence_args(
++    scratch: &Scratch<'_>,
++    output: &Output<'_>,
++    row: usize,
++    rows: usize,
++) -> Result<Args> {
++    let offsets = same_fixture::row_offsets(row, rows)?;
++    let pointers = scratch
++        .inputs
++        .iter()
++        .zip(offsets)
++        .map(|(owner, offset)| {
++            owner
++                .pointer()
++                .checked_add(u64::try_from(offset)?)
++                .context("row address overflow")
++        })
++        .collect::<Result<Vec<_>>>()?;
++    Ok(Args::new()
++        .ptrs(&pointers)
++        .ptr(output.state.pointer())
++        .ptr(output.bf16.pointer() + u64::try_from(row * 12288)?)
++        .ptr(output.fp32.pointer() + u64::try_from(row * 24576)?)
++        .u32(u32::try_from(rows)?)
++        .u32(16)
++        .u32(48)
++        .u32(128))
++}
++
++fn launch(
++    stream: &StreamForward<'_, '_, '_>,
++    function: &Function<'_, '_>,
++    launch: (Args, bool),
++) -> Result<()> {
++    let active = stream.stream.enter()?;
++    // SAFETY: Callers retain validated disjoint Scratch owners and handles through this unconditional drain.
++    let enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
++    let (args, fold) = launch;
++    let enqueued = if fold {
++        enqueue.launch(function, [48, 1, 1], [128, 1, 1], args)
++    } else {
++        enqueue.launch(function, [48, 1, 8], [32, 4, 1], args)
++    };
++    let drained = active.synchronize();
++    drop(active);
++    complete(enqueued, drained)
++}
++
++pub(super) fn run(stream: &StreamForward<'_, '_, '_>, fixture: &Fixture) -> Result<Results> {
++    ensure!(
++        stream.record.as_ref().context("missing record")?.mode(true) == Mode::Fused,
++        "same-operand control requires selected FMA recording"
++    );
++    let ordinary = stream
++        .kernels
++        .gdn_recurrent_ninfer
++        .as_ref()
++        .context("missing recurrence")?;
++    let recorded = stream.module.function("gdn_recurrent_ninfer_record")?;
++    let fold = stream.module.function("gdn_fold_batched_fma")?;
++    let scratch = Scratch::new(stream.context, fixture)?;
++    scratch.validate_disjoint()?;
++    let mut retention = Retention::new(&scratch);
++    launch(
++        stream,
++        ordinary,
++        (recurrence_args(&scratch, &scratch.ordinary, 0, 2)?, false),
++    )?;
++    retention.check(&scratch, output_writes(&scratch.ordinary, 0..2))?;
++    let ordinary_result = scratch.ordinary.read(2)?;
++    ordinary_result.check(2)?;
++    launch(
++        stream,
++        ordinary,
++        (recurrence_args(&scratch, &scratch.partition, 0, 1)?, false),
++    )?;
++    retention.check(&scratch, output_writes(&scratch.partition, 0..1))?;
++    let first = scratch.partition.read(1)?;
++    first.check(1)?;
++    launch(
++        stream,
++        ordinary,
++        (recurrence_args(&scratch, &scratch.partition, 1, 1)?, false),
++    )?;
++    retention.check(&scratch, output_writes(&scratch.partition, 1..2))?;
++    let partition = scratch.partition.read(2)?;
++    partition.check(2)?;
++    let args = recurrence_args(&scratch, &scratch.recorded, 0, 2)?
++        .ptrs(&[scratch.prestate.pointer(), scratch.delta.pointer()]);
++    launch(stream, &recorded, (args, false))?;
++    let mut writes = output_writes(&scratch.recorded, 0..2);
++    writes.ranges.extend([
++        (&scratch.prestate, 0..same_fixture::STATE, 4),
++        (&scratch.delta, 0..2 * 24576, 4),
++    ]);
++    retention.check(&scratch, writes)?;
++    let recorded = scratch.recorded.read(2)?;
++    recorded.check(2)?;
++    let prestate = same_scratch::read(&scratch.prestate, same_fixture::STATE)?;
++    let delta = same_scratch::read(&scratch.delta, 2 * 24576)?;
++    same_fixture::finite(&prestate, 4)?;
++    same_fixture::finite(&delta, 4)?;
++    for (index, table) in scratch.tables.iter().enumerate() {
++        let args = Args::new()
++            .ptr(table.pointer())
++            .u32(1)
++            .u32(u32::try_from(index + 1)?)
++            .u32(16)
++            .u32(48)
++            .u32(128);
++        launch(stream, &fold, (args, true))?;
++        retention.check(
++            &scratch,
++            Writes {
++                ranges: vec![
++                    (&scratch.folds[index].0, 0..same_fixture::STATE, 4),
++                    (&scratch.folds[index].1, 0..same_fixture::HISTORY, 2),
++                ],
++            },
++        )?;
++    }
++    let read_fold = |index: usize| -> Result<_> {
++        Ok((
++            same_scratch::read(&scratch.folds[index].0, same_fixture::STATE)?,
++            same_scratch::read(&scratch.folds[index].1, same_fixture::HISTORY)?,
++        ))
++    };
++    Ok(Results {
++        ordinary: ordinary_result,
++        first,
++        partition,
++        recorded,
++        prestate,
++        delta,
++        folds: [read_fold(0)?, read_fold(1)?],
++    })
++}
++
++fn output_writes<'a, 'ctx>(
++    output: &'a Output<'ctx>,
++    rows: std::ops::Range<usize>,
++) -> Writes<'a, 'ctx> {
++    Writes {
++        ranges: vec![
++            (&output.state, 0..same_fixture::STATE, 4),
++            (&output.bf16, rows.start * 12288..rows.end * 12288, 2),
++            (&output.fp32, rows.start * 24576..rows.end * 24576, 4),
++        ],
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_retention.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_retention.rs
+new file mode 100644
+index 000000000..273cdd736
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_retention.rs
+@@ -0,0 +1,42 @@
++use super::{
++    same_fixture::boundary,
++    same_scratch::{Owned, Scratch, read},
++};
++use anyhow::Result;
++use std::ops::Range;
++
++pub(super) struct Writes<'a, 'ctx> {
++    pub(super) ranges: Vec<(&'a Owned<'ctx>, Range<usize>, usize)>,
++}
++
++pub(super) struct Retention {
++    expected: Vec<Vec<u8>>,
++}
++
++impl Retention {
++    pub(super) fn new(scratch: &Scratch<'_>) -> Self {
++        Self {
++            expected: scratch
++                .owners()
++                .iter()
++                .map(|owner| owner.expected.clone())
++                .collect(),
++        }
++    }
++
++    pub(super) fn check(&mut self, scratch: &Scratch<'_>, writes: Writes<'_, '_>) -> Result<()> {
++        let mut observed = Vec::new();
++        for (owner, expected) in scratch.owners().iter().zip(&self.expected) {
++            let bytes = read(owner, owner.len())?;
++            let write = writes
++                .ranges
++                .iter()
++                .find(|(destination, _, _)| destination.pointer() == owner.pointer())
++                .map(|(_, range, width)| (range.clone(), *width));
++            boundary::transition(expected, &bytes, write)?;
++            observed.push(bytes);
++        }
++        self.expected = observed;
++        Ok(())
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_scratch.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_scratch.rs
+new file mode 100644
+index 000000000..556225f27
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_scratch.rs
+@@ -0,0 +1,169 @@
++use super::same_fixture::{self, Fixture, HISTORY, INPUT_ROWS, STATE};
++use crate::kernels::cuda::driver::{Buffer, Context};
++use anyhow::{Result, ensure};
++
++pub(super) struct Owned<'ctx> {
++    device: Buffer<'ctx>,
++    pub(super) expected: Vec<u8>,
++}
++
++impl<'ctx> std::ops::Deref for Owned<'ctx> {
++    type Target = Buffer<'ctx>;
++    fn deref(&self) -> &Self::Target {
++        &self.device
++    }
++}
++
++pub(super) struct Output<'ctx> {
++    pub(super) state: Owned<'ctx>,
++    pub(super) bf16: Owned<'ctx>,
++    pub(super) fp32: Owned<'ctx>,
++}
++
++pub(super) fn buffer<'ctx>(
++    context: &'ctx Context,
++    bytes: &[u8],
++    capacity: usize,
++) -> Result<Owned<'ctx>> {
++    ensure!(bytes.len() <= capacity, "scratch capacity too small");
++    let buffer = Buffer::new(context, capacity)?;
++    ensure!(
++        buffer.pointer().is_multiple_of(256),
++        "unaligned scratch owner"
++    );
++    let padded = same_fixture::boundary::initialized(bytes, capacity)?;
++    buffer.upload(&padded)?;
++    Ok(Owned {
++        device: buffer,
++        expected: padded,
++    })
++}
++
++pub(super) fn read(buffer: &Buffer<'_>, bytes: usize) -> Result<Vec<u8>> {
++    let mut result = vec![0; bytes];
++    buffer.download(&mut result)?;
++    Ok(result)
++}
++
++impl<'ctx> Output<'ctx> {
++    pub(super) fn new(context: &'ctx Context, state: &[u8]) -> Result<Self> {
++        Ok(Self {
++            state: buffer(context, state, STATE)?,
++            bf16: buffer(context, &[], 2 * 12288)?,
++            fp32: buffer(context, &[], 2 * 24576)?,
++        })
++    }
++
++    pub(super) fn read(&self, rows: usize) -> Result<same_fixture::checks::Recurrence> {
++        Ok(same_fixture::checks::Recurrence {
++            state: read(&self.state, STATE)?,
++            bf16: read(&self.bf16, rows * 12288)?,
++            fp32: read(&self.fp32, rows * 24576)?,
++        })
++    }
++}
++
++pub(super) struct Scratch<'ctx> {
++    pub(super) inputs: Vec<Owned<'ctx>>,
++    pub(super) ordinary: Output<'ctx>,
++    pub(super) partition: Output<'ctx>,
++    pub(super) recorded: Output<'ctx>,
++    pub(super) prestate: Owned<'ctx>,
++    pub(super) delta: Owned<'ctx>,
++    pub(super) prehistory: Owned<'ctx>,
++    pub(super) projected: Owned<'ctx>,
++    pub(super) folds: [(Owned<'ctx>, Owned<'ctx>); 2],
++    pub(super) tables: [Owned<'ctx>; 2],
++}
++
++impl<'ctx> Scratch<'ctx> {
++    pub(super) fn new(context: &'ctx Context, fixture: &Fixture) -> Result<Self> {
++        fixture.check()?;
++        let inputs = fixture
++            .inputs
++            .iter()
++            .zip(INPUT_ROWS)
++            .map(|(bytes, stride)| buffer(context, bytes, 5 * stride))
++            .collect::<Result<Vec<_>>>()?;
++        let ordinary = Output::new(context, &fixture.state)?;
++        let partition = Output::new(context, &fixture.state)?;
++        let recorded = Output::new(context, &fixture.state)?;
++        let prestate = buffer(context, &[], STATE)?;
++        let delta = buffer(context, &[], 5 * 24576)?;
++        let prehistory = buffer(context, &fixture.history, HISTORY)?;
++        let projected = buffer(context, &fixture.prepared_history[20480..], 5 * 20480)?;
++        let folds = [
++            (buffer(context, &[], STATE)?, buffer(context, &[], HISTORY)?),
++            (buffer(context, &[], STATE)?, buffer(context, &[], HISTORY)?),
++        ];
++        let make_table = |destination: &(Owned<'ctx>, Owned<'ctx>)| -> Result<Owned<'ctx>> {
++            let fields = [
++                &inputs[1],
++                &inputs[4],
++                &delta,
++                &prestate,
++                &destination.0,
++                &prehistory,
++                &projected,
++                &destination.1,
++            ];
++            let ranges: Vec<_> = fields
++                .iter()
++                .map(|owner| (owner.pointer(), owner.len()))
++                .collect();
++            buffer(context, &same_fixture::table(&ranges)?, 64)
++        };
++        let tables = [make_table(&folds[0])?, make_table(&folds[1])?];
++        Ok(Self {
++            inputs,
++            ordinary,
++            partition,
++            recorded,
++            prestate,
++            delta,
++            prehistory,
++            projected,
++            folds,
++            tables,
++        })
++    }
++
++    pub(super) fn validate_disjoint(&self) -> Result<()> {
++        let owners = self.owners();
++        for (index, owner) in owners.iter().enumerate() {
++            let end = owner
++                .pointer()
++                .checked_add(u64::try_from(owner.len())?)
++                .ok_or_else(|| anyhow::anyhow!("owner extent overflow"))?;
++            for other in &owners[..index] {
++                let other_end = other
++                    .pointer()
++                    .checked_add(u64::try_from(other.len())?)
++                    .ok_or_else(|| anyhow::anyhow!("owner extent overflow"))?;
++                ensure!(
++                    end <= other.pointer() || other_end <= owner.pointer(),
++                    "scratch owners alias"
++                );
++            }
++        }
++        Ok(())
++    }
++
++    pub(super) fn owners(&self) -> Vec<&Owned<'ctx>> {
++        let mut owners: Vec<_> = self.inputs.iter().collect();
++        for output in [&self.ordinary, &self.partition, &self.recorded] {
++            owners.extend([&output.state, &output.bf16, &output.fp32]);
++        }
++        owners.extend([
++            &self.prestate,
++            &self.delta,
++            &self.prehistory,
++            &self.projected,
++        ]);
++        for (state, history) in &self.folds {
++            owners.extend([state, history]);
++        }
++        owners.extend(self.tables.iter());
++        owners
++    }
++}

@@ -1,0 +1,1 @@
+diff -u /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/source-before.sha256 /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/source-after.sha256 

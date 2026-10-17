@@ -1,0 +1,184 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.189
+   Compiling stable_deref_trait v1.2.1
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling proc-macro2 v1.0.107
+   Compiling pkg-config v0.3.34
+   Compiling dunce v1.0.5
+   Compiling fs_extra v1.3.0
+   Compiling bytes v1.12.1
+   Compiling quote v1.0.47
+   Compiling zeroize v1.9.0
+   Compiling memchr v2.8.3
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+   Compiling jobserver v0.1.35
+   Compiling rand_core v0.10.1
+   Compiling cc v1.4.4
+   Compiling futures-core v0.3.34
+   Compiling writeable v0.6.4
+   Compiling smallvec v1.16.0
+   Compiling aws-lc-rs v1.18.1
+   Compiling litemap v0.8.3
+   Compiling crypto-common v0.2.2
+   Compiling cmake v0.1.58
+   Compiling aws-lc-sys v0.45.0
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.3
+   Compiling futures-sink v0.3.34
+   Compiling icu_normalizer_data v2.3.0
+   Compiling utf8_iter v1.0.4
+   Compiling icu_properties_data v2.3.0
+   Compiling tokio v1.53.1
+   Compiling synstructure v0.13.2
+   Compiling digest v0.11.3
+   Compiling http v1.5.0
+   Compiling zerofrom-derive v0.1.7
+   Compiling zerofrom v0.1.8
+   Compiling yoke-derive v0.8.2
+   Compiling rustls-pki-types v1.15.1
+   Compiling yoke v0.8.3
+   Compiling subtle v2.6.1
+   Compiling http-body v1.1.0
+   Compiling zerovec v0.11.8
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.3.0
+   Compiling icu_collections v2.3.0
+   Compiling serde_derive v1.0.229
+   Compiling icu_provider v2.3.1
+   Compiling httparse v1.10.1
+   Compiling percent-encoding v2.3.2
+   Compiling rustls v0.23.43
+   Compiling slab v0.4.12
+   Compiling futures-io v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling untrusted v0.9.0
+   Compiling futures-util v0.3.34
+   Compiling icu_properties v2.3.0
+   Compiling serde v1.0.229
+   Compiling icu_normalizer v2.3.0
+   Compiling serde_json v1.0.151
+   Compiling sha2 v0.11.0
+   Compiling tracing-attributes v0.1.31
+   Compiling try-lock v0.2.5
+   Compiling semver v1.0.28
+   Compiling tower-service v0.3.3
+   Compiling tracing v0.1.44
+   Compiling rustc_version v0.4.1
+   Compiling want v0.3.1
+   Compiling idna_adapter v1.2.2
+   Compiling futures-channel v0.3.34
+   Compiling atomic-waker v1.1.2
+   Compiling idna v1.1.0
+   Compiling hyper v1.11.1
+   Compiling curve25519-dalek v5.0.0
+   Compiling getrandom v0.4.3
+   Compiling form_urlencoded v1.2.2
+   Compiling sync_wrapper v1.0.2
+   Compiling base64 v0.22.1
+   Compiling tower-layer v0.3.3
+   Compiling openssl-probe v0.2.1
+   Compiling ipnet v2.12.1
+   Compiling tempfile v3.27.0
+   Compiling rustls-native-certs v0.8.4
+   Compiling hyper-util v0.1.20
+   Compiling tower v0.5.3
+   Compiling url v2.5.8
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/src/crates/mesh-llm-native-runtime)
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling signature v3.0.0
+   Compiling log v0.4.34
+   Compiling getrandom v0.3.4
+   Compiling ed25519 v3.0.0
+   Compiling tower-http v0.6.11
+   Compiling safetensors v0.8.0
+   Compiling http-body-util v0.1.5
+   Compiling ed25519-dalek v3.0.0
+   Compiling mesh-llm-hardware-profile v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/src/crates/mesh-llm-hardware-profile)
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/src/crates/mesh-specialize)
+   Compiling mesh-llm-release-footer v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/src/crates/mesh-llm-release-footer)
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+   Compiling rustls-webpki v0.103.15
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.4
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/src/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask" test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.60s
+     Running unittests src/main.rs (target/debug/deps/xtask-a8557bdb8c6fa190)
+
+running 3 tests
+test specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.00s
+

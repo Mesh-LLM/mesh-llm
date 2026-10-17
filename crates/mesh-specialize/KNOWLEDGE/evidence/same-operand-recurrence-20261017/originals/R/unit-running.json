@@ -1,0 +1,4 @@
+{
+  "show": "MainPID=2372745\nExecStart={ path=/bin/bash ; argv[]=/bin/bash -c exec /usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/same-observation-run.py > /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/orchestrator.log 2>&1 ; ignore_errors=no ; start_time=[Sat 2026-10-17 16:04:12 EDT] ; stop_time=[n/a] ; pid=2372745 ; code=(null) ; status=0/0 }\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/same-operand-observation-2blOQe.service\nMemoryMax=51539607552\nKillMode=control-group\n",
+  "self_cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/same-operand-observation-2blOQe.service\n"
+}

@@ -1,0 +1,12 @@
+{
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs": "dd231b0da27c99f1925f6d5d5c3b8db4c62f207b44580c7c0fcee7ccae9b9875",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/admission.rs": "9ae24c082bafcf9dce7f96d9b6438c5c98871c4f14b2ea1316a6b03377619bf0",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs": "5a3e0a906469c3aa45b86b3c5ea6cbe3af04f2c8ceea7ee14c7499595dae9fdd",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs": "15cb00025f3d629e2d10e566d5d58eda98127c1e876183550bab10d5b0109d97",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs": "51c1c984eae87e2a7f6dbb5a1bca4ad74003e825d25e0b23af98509f5e7b7703",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/tests.rs": "b88e2568d5e86a1c33d88906cf5cea67b43b29b3e7313d7bd102e048822d5b3a",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs": "1ec155e6f06d72dda0344e989191db364755c1230d3b90bc4f6ac041b3329b7a",
+  "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs": "a1866f30379cfc3d61899bc228eb08c5b34001ff2cfb87e59f46bb42581fd161",
+  "crates/mesh-specialize/src/kernels/stream_verify_check.rs": "24cb70c745b414580aa059c0a1f836f562daf0aae32758c9b02c6907a3e7d645",
+  "crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md": "15fe4dfa655386f767e10828acdd055f737d020a6d64e0239d1676c162c0fed0"
+}

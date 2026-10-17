@@ -1,0 +1,1 @@
+diff -u /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/candidate-strict-clippy.diagnostics /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/baseline-strict-clippy.diagnostics 

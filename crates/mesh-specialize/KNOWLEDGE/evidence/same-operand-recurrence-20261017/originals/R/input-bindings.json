@@ -1,0 +1,10 @@
+{
+  "argv_matches_only_allowed_path_changes": true,
+  "environment_exactly_frozen": true,
+  "cwd_exactly_frozen": true,
+  "reported_token_ids_match": true,
+  "token_count": 106,
+  "derived_capacity": 108,
+  "prompt_file_sha256": "6f730b2fca39bb3c2b8676b298f1e4ca92aa2e2f608b5be76787f3f7c457c9e3",
+  "invocation_sha256": "9c459d625be71d5c2c4ebe4fd8c39b4037bddd345f28e42aa123e665845f9d82"
+}

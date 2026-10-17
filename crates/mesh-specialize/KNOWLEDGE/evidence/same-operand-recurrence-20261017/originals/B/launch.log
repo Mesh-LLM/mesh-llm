@@ -1,0 +1,6 @@
+Running as unit: same-operand-repaired-fCj7Wq.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 3min 37.411s
+             CPU time consumed: 7min 11.033s
+                   Memory peak: 5.2G (swap: 172K)

@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 3\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/xtask-stream-verify.log 

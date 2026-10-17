@@ -1,0 +1,29 @@
+rustc 1.99.0 (b940084d7 2026-09-28) (Arch Linux rust 1:1.99.0-1)
+binary: rustc
+commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4
+commit-date: 2026-09-28
+host: x86_64-unknown-linux-gnu
+release: 1.99.0
+LLVM version: 23.1.1
+cargo 1.99.0 (5f94df478 2026-08-27) (Arch Linux rust 1:1.99.0-1)
+just 1.58.0
+total 0
+drwxr-xr-x 2 ndizazzo ndizazzo  180 Oct 17 15:50 char
+lrwxrwxrwx 1 ndizazzo ndizazzo   11 Oct 17 15:50 core -> /proc/kcore
+lrwxrwxrwx 1 ndizazzo ndizazzo   13 Oct 17 15:50 fd -> /proc/self/fd
+crw-rw-rw- 1 nobody   nobody   1, 7 Oct  8 04:17 full
+drwxr-xr-x 2 nobody   nobody      0 Oct  8 04:17 hugepages
+lrwxrwxrwx 1 ndizazzo ndizazzo   28 Oct 17 15:50 log -> /run/systemd/journal/dev-log
+drwxrwxrwt 2 nobody   nobody     40 Oct  8 04:17 mqueue
+crw-rw-rw- 1 nobody   nobody   1, 3 Oct  8 04:17 null
+crw-rw-rw- 1 nobody   nobody   5, 2 Oct 17 14:05 ptmx
+drwxr-xr-x 2 nobody   nobody      0 Oct  8 04:17 pts
+crw-rw-rw- 1 nobody   nobody   1, 8 Oct  8 04:17 random
+drwxrwxrwt 2 nobody   nobody     60 Oct 17 06:51 shm
+lrwxrwxrwx 1 ndizazzo ndizazzo   15 Oct 17 15:50 stderr -> /proc/self/fd/2
+lrwxrwxrwx 1 ndizazzo ndizazzo   15 Oct 17 15:50 stdin -> /proc/self/fd/0
+lrwxrwxrwx 1 ndizazzo ndizazzo   15 Oct 17 15:50 stdout -> /proc/self/fd/1
+crw-rw-rw- 1 nobody   nobody   5, 0 Oct 16 15:42 tty
+crw-rw-rw- 1 nobody   nobody   1, 9 Oct  8 04:17 urandom
+crw-rw-rw- 1 nobody   nobody   1, 5 Oct  8 04:17 zero
+0::/user.slice/user-1000.slice/user@1000.service/app.slice/same-operand-repaired-fCj7Wq.service

@@ -1,0 +1,1 @@
+First snapshot invocation exceeded the tool timeout at 120000 ms while hashing files with one shasum process per file. No source, index, Cargo, or remote build was modified. Partial local-before.sha256 retained as local-before-first-attempt.sha256. Retry uses batched xargs shasum with the same source-path enumeration.

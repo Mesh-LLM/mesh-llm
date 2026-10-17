@@ -1,0 +1,5 @@
+The first local final-hash receipt command failed before SSH or remote modification.
+Cause: using zsh's reserved array name path as a loop variable changed PATH.
+Observed errors: shasum, diff, git, and scp command not found; command exited127.
+The empty attempted local owned-final.sha256, local-source-preserved.diff, and status-final.txt remain preserved in local scratch.
+Retry used /bin/bash, source_file, and absolute utility paths. It succeeded; owned-final-retry.sha256 equals owned-before.sha256, with an empty local-source-preserved-retry.diff. No source repair or Cargo retry occurred.

@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::boundary::tests -- --test-threads=1 

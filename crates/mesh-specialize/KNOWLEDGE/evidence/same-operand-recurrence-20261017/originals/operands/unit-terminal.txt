@@ -1,0 +1,10 @@
+ActiveState=active
+SubState=exited
+TimeoutStopUSec=5min
+RuntimeMaxUSec=25min
+MainPID=0
+Result=success
+ExecMainStatus=0
+ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/run.py ; ignore_errors=no ; start_time=[Sat 2026-10-17 14:25:10 EDT] ; stop_time=[Sat 2026-10-17 14:26:14 EDT] ; pid=1627220 ; code=exited ; status=0 }
+MemoryMax=51539607552
+MemorySwapMax=0

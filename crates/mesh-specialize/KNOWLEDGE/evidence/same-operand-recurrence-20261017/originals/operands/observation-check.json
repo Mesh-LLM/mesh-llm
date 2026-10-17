@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "errors": [],
+  "original_strict_fields_equal": false,
+  "strict_all_passed": false,
+  "report_sha256": "c0b0070f6d6c17723ece6c2f8324945b9d904bc29e8e080ffa7283a406539908",
+  "recurrent_comparisons_are_source_bound_reports_not_independent_raw_readbacks": true
+}

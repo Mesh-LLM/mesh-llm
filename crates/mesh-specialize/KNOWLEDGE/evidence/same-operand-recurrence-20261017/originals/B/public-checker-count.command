@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 2\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/public-checker.log 

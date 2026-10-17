@@ -1,0 +1,8 @@
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_boundary.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_checks.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture_tests.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_launch.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_retention.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_scratch.rs

@@ -1,0 +1,1 @@
+curl --max-time 10 -sS -o /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq/health-end.body -w %\{http_code\}\\n http://127.0.0.1:1235/health 

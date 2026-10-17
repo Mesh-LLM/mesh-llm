@@ -1,0 +1,14 @@
+{
+  "ninfer-qwen38.service": {
+    "ActiveState": "active",
+    "SubState": "running",
+    "MainPID": "2373564",
+    "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service"
+  },
+  "battlecity-comfy.service": {
+    "ActiveState": "inactive",
+    "SubState": "dead",
+    "MainPID": "0",
+    "ControlGroup": ""
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "rc": 7,
+  "http_status": "000",
+  "stderr": "curl: (7) Failed to connect to 127.0.0.1:1235 after 0 ms: Could not connect to server\n"
+}

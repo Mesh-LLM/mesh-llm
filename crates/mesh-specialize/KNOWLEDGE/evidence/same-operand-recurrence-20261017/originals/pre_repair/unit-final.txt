@@ -1,0 +1,8 @@
+ActiveState=inactive
+SubState=dead
+Result=success
+ExecMainCode=0
+ExecMainStatus=0
+MemoryPeak=[not set]
+MemoryMax=infinity
+PrivateDevices=no

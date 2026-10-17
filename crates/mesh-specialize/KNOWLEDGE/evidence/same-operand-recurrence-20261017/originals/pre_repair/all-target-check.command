@@ -1,0 +1,1 @@
+just with-lld cargo check --locked -p mesh-specialize -p xtask --all-targets --all-features 

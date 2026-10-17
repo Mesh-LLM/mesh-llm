@@ -1,0 +1,167 @@
+mod admission;
+mod baseline;
+mod checkpoint;
+mod chunked_bench;
+mod entry;
+mod fixtures;
+mod mlp_workspace;
+mod model;
+mod model_bench;
+mod model_profile;
+mod model_score;
+mod mtp;
+mod native_mtp_activation;
+mod native_mtp_fc_resident;
+mod native_mtp_forward;
+mod native_mtp_q4_resident;
+mod native_mtp_q8_projection_resident;
+mod native_mtp_qualify;
+mod native_mtp_report;
+mod native_mtp_residency;
+mod ninfer_inspect;
+mod nvfp4_a16_down;
+mod nvfp4_prmt;
+mod observations;
+mod probe;
+mod stream_check;
+mod stream_speculation;
+mod stream_verify_check;
+mod target_batch_decode;
+
+use crate::command::DynResult;
+
+pub(crate) fn run(args: &[String]) -> DynResult<()> {
+    match args {
+        [command, rest @ ..] if command == "native-mtp-forward-check" => {
+            native_mtp_forward::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-activation-check" => {
+            native_mtp_activation::run(rest)
+        }
+        [command, rest @ ..] if command == "target-batch-decode-check" => {
+            target_batch_decode::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-residency-check" => {
+            native_mtp_residency::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-resident-check" => {
+            native_mtp_fc_resident::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q4-resident-check" => {
+            native_mtp_q4_resident::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-projection-resident-check" => {
+            native_mtp_q8_projection_resident::run(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-qualify" => {
+            native_mtp_qualify::run(rest)
+        }
+        [command, rest @ ..] if command == "ninfer-inspect" => ninfer_inspect::run(rest),
+        [command, rest @ ..] if command == "qwen-chunked-bench" => chunked_bench::run(rest),
+        [command, rest @ ..] if command == "qwen-model-profile" => model_profile::run(rest),
+        [command, rest @ ..] if command == "qwen-model-score" => model_score::run(rest),
+        [command, rest @ ..] if command == "qwen-stream-check" => stream_check::run(rest),
+        [command, rest @ ..] if command == "qwen-stream-verify-check" => {
+            stream_verify_check::run(rest)
+        }
+        [command, rest @ ..] if command == "qwen-native-mtp-stream-spec" => {
+            stream_speculation::run(rest)
+        }
+        [command, rest @ ..] if command == "qwen-mtp-reference" => mtp::reference(rest),
+        [command, rest @ ..] if command == "qwen-mtp-check" => mtp::run(rest),
+        [command, rest @ ..] if command == "mlp-workspace-check" => mlp_workspace::run(rest),
+        [command, rest @ ..] if command == "qwen-model-bench" => model_bench::run(rest),
+        [command, rest @ ..] if command == "qwen-model-trace" => model::trace(rest),
+        [command, rest @ ..] if command == "qwen-model-reference" => model::reference(rest),
+        [command, rest @ ..] if command == "qwen-model-check" => model::check(rest),
+        [command, rest @ ..] if command == "qwen-resident-gdn-check" => entry::resident_gdn(rest),
+        [command, rest @ ..] if command == "qwen-resident-attention-check" => {
+            entry::resident_attention(rest)
+        }
+        [command, rest @ ..] if command == "qwen-fp8-mlp-check" => entry::fp8_mlp(rest),
+        [command, rest @ ..] if command == "qwen-residency-check" => entry::residency(rest),
+        [command, rest @ ..] if command == "qwen-attention-check" => entry::attention(rest),
+        [command, rest @ ..] if command == "qwen-projection-check" => entry::projections(rest),
+        [command, rest @ ..] if command == "qwen-entry-check" => entry::run(rest),
+        [command, rest @ ..] if command == "checkpoint-import" => checkpoint::run(rest),
+        [command, rest @ ..] if command == "admission-probe" => admission::run(rest),
+        [command, rest @ ..] if command == "baseline" => baseline::run(rest),
+        [command, rest @ ..] if command == "baseline-plan" => fixtures::run(rest),
+        [command, rest @ ..] if command == "nvfp4-probe" => probe::run(rest),
+        [command, rest @ ..] if command == "candidate-fp8-add-check" => {
+            probe::candidate_fp8_add(rest)
+        }
+        [command, rest @ ..] if command == "candidate-prompt-v-fp16-check" => {
+            probe::candidate_prompt_v_fp16(rest)
+        }
+        [command, rest @ ..] if command == "nvfp4-a16-down-check" => nvfp4_a16_down::run(rest),
+        [command, rest @ ..] if command == "nvfp4-prmt-check" => nvfp4_prmt::synthetic(rest),
+        [command, rest @ ..] if command == "nvfp4-prmt-real-check" => nvfp4_prmt::real(rest),
+        [command, rest @ ..] if command == "nvfp4-a16-swiglu-check" => {
+            probe::nvfp4_a16_swiglu(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-gemv-check" => {
+            probe::native_mtp_q8_gemv(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-check" => {
+            probe::native_mtp_q8_fc(rest)
+        }
+        [command, rest @ ..] if command == "native-mtp-q4-head-check" => {
+            probe::native_mtp_q4_head(rest)
+        }
+        [command, rest @ ..] if command == "nvfp4-a16-swiglu-real-check" => {
+            probe::nvfp4_a16_swiglu_real(rest)
+        }
+        [command, rest @ ..] if command == "attention-v2-check" => probe::attention_v2(rest),
+        [command, rest @ ..] if command == "attention-prompt-check" => {
+            probe::attention_prompt(rest)
+        }
+        [command, rest @ ..] if command == "attention-prompt-tiled-check" => {
+            probe::attention_prompt_tiled(rest)
+        }
+        [command, rest @ ..] if command == "verify-attention-mma-check" => {
+            probe::verify_attention_mma(rest)
+        }
+        [command, rest @ ..] if command == "fp8-verify-path-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
+        }
+        [command, rest @ ..] if command == "attention-warp-check" => probe::attention_warp(rest),
+        [command, rest @ ..] if command == "attention-staged-check" => {
+            probe::attention_staged(rest)
+        }
+        [command, rest @ ..] if command == "attention-unrolled-check" => {
+            probe::attention_unrolled(rest)
+        }
+        [command, rest @ ..] if command == "exponential-unrolled-check" => {
+            probe::exponential_unrolled(rest)
+        }
+        [command, rest @ ..] if command == "feature-attention-check" => {
+            probe::feature_attention(rest)
+        }
+        [command, rest @ ..] if command == "feature-gdn-ninfer-check" => {
+            probe::feature_gdn_ninfer(rest)
+        }
+        [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
+        [command, rest @ ..] if command == "feature-gdn-replay-check" => {
+            probe::feature_gdn_replay(rest)
+        }
+        [command, rest @ ..] if command == "feature-graph-check" => probe::feature_graph(rest),
+        [command, rest @ ..] if command == "feature-fusion-check" => probe::feature_fusion(rest),
+        [command, rest @ ..] if command == "greedy-check" => probe::greedy(rest),
+        [command, rest @ ..] if command == "a16-head-check" => probe::a16_head(rest),
+        [command, rest @ ..] if command == "bf16-ab-decode-check" => probe::bf16_ab_decode(rest),
+        [command, rest @ ..] if command == "native-parameter-check" => {
+            probe::native_parameter(rest)
+        }
+        [command, rest @ ..] if command == "nvfp4-pipeline-check" => probe::nvfp4_pipeline(rest),
+        [command, rest @ ..] if command == "feature-projection-check" => {
+            probe::feature_projection(rest)
+        }
+        [command, rest @ ..] if command == "fp8-exact-check" => probe::fp8_exact(rest),
+        [command, rest @ ..] if command == "fp8-quantize-check" => probe::fp8_quantize(rest),
+        [command, rest @ ..] if command == "instruction-probe" => probe::instructions(rest),
+        [command, rest @ ..] if command == "workload-probe" => probe::workloads(rest),
+        [command, rest @ ..] if command == "workload-check" => probe::workload_check(rest),
+        _ => Err("usage: xtask specialize fp8-quantize-check --ptx PATH --device ORDINAL --output NEW_FILE".into()),
+    }
+}

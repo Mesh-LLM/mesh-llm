@@ -1,0 +1,1820 @@
+{
+  "status": "VALID",
+  "passed": true,
+  "errors": [],
+  "nested_diagnostic": {
+    "report": {
+      "A2_B_row1": {
+        "K": {
+          "dimensions": {
+            "left": [
+              1,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.0027331113815307617,
+          "finite_max_relative": 0.6994837263516026,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 3133308399,
+            "right_bits": 3133231907
+          },
+          "left": {
+            "bytes": 8192,
+            "sha256": "fbec7622d7aa43c5d2436a487c454fecec5ba96a72b56e5a8869546d772d5eb3"
+          },
+          "mismatched_bytes": 4743,
+          "mismatched_words": 2048,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 0,
+              "left_bits": 3133308399,
+              "right_bits": 3133231907
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 1,
+              "left_bits": 3147698872,
+              "right_bits": 3147728572
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 2,
+              "left_bits": 3103257909,
+              "right_bits": 3103326358
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "c4e4b25b9aee82c6692f9692d806734c569ec31bce35364efdebb747544162a8"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.25,
+          "finite_max_relative": 1.109775641025641,
+          "first_difference": {
+            "index": 10,
+            "left_bits": 48113,
+            "right_bits": 48112
+          },
+          "left": {
+            "bytes": 12288,
+            "sha256": "a111e3059622c69f01ae268342284fdc016d081027c0d60ab8604f3305362710"
+          },
+          "mismatched_bytes": 1793,
+          "mismatched_words": 1774,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 8,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 8,
+              "left_bits": 15772,
+              "right_bits": 15772
+            },
+            {
+              "coordinates": {
+                "component": 9,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 9,
+              "left_bits": 15779,
+              "right_bits": 15779
+            },
+            {
+              "coordinates": {
+                "component": 10,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 10,
+              "left_bits": 48113,
+              "right_bits": 48112
+            },
+            {
+              "coordinates": {
+                "component": 11,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 11,
+              "left_bits": 48058,
+              "right_bits": 48058
+            },
+            {
+              "coordinates": {
+                "component": 12,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 12,
+              "left_bits": 15776,
+              "right_bits": 15777
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "20d0520101bce353a29807f2fd51b8e72de92b8c25816ece9d43106c592918b5"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00390625,
+          "finite_max_relative": 0.006993006993006993,
+          "first_difference": {
+            "index": 16,
+            "left_bits": 15886,
+            "right_bits": 15887
+          },
+          "left": {
+            "bytes": 96,
+            "sha256": "feb3107d15c63dc17faa905cf777f003ec69935f0ab384067f83e3017302135d"
+          },
+          "mismatched_bytes": 2,
+          "mismatched_words": 2,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 14,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 14,
+              "left_bits": 16129,
+              "right_bits": 16129
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 15,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 15,
+              "left_bits": 15751,
+              "right_bits": 15751
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 16,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 16,
+              "left_bits": 15886,
+              "right_bits": 15887
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 17,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 17,
+              "left_bits": 15954,
+              "right_bits": 15954
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 18,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 18,
+              "left_bits": 16239,
+              "right_bits": 16239
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "fc58cca4081a74984a9c837144116ff640b9e37a0a103691fcff5679f65cb031"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00021266937255859375,
+          "finite_max_relative": 0.0010564379418599595,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1065350462,
+            "right_bits": 1065350461
+          },
+          "left": {
+            "bytes": 192,
+            "sha256": "a2eaa3e5ecb9b64867d26b834115e7312b8ed5675e3323deefb2540a6c24b374"
+          },
+          "mismatched_bytes": 59,
+          "mismatched_words": 39,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 0,
+              "left_bits": 1065350462,
+              "right_bits": 1065350461
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 1,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 1,
+              "left_bits": 1054249224,
+              "right_bits": 1054242147
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 2,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 2,
+              "left_bits": 1063216002,
+              "right_bits": 1063215405
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "0ee241765fc6568df0100edd197861cb4165f5a4f72e639c6645a9c7e17a63db"
+          },
+          "word_bytes": 4
+        }
+      },
+      "A2_R_row1": {
+        "K": {
+          "dimensions": {
+            "left": [
+              1,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.0027331113815307617,
+          "finite_max_relative": 0.6994837263516026,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 3133308399,
+            "right_bits": 3133231907
+          },
+          "left": {
+            "bytes": 8192,
+            "sha256": "fbec7622d7aa43c5d2436a487c454fecec5ba96a72b56e5a8869546d772d5eb3"
+          },
+          "mismatched_bytes": 4743,
+          "mismatched_words": 2048,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 0,
+              "left_bits": 3133308399,
+              "right_bits": 3133231907
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 1,
+              "left_bits": 3147698872,
+              "right_bits": 3147728572
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 2,
+              "left_bits": 3103257909,
+              "right_bits": 3103326358
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "c4e4b25b9aee82c6692f9692d806734c569ec31bce35364efdebb747544162a8"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.25,
+          "finite_max_relative": 1.109775641025641,
+          "first_difference": {
+            "index": 10,
+            "left_bits": 48113,
+            "right_bits": 48112
+          },
+          "left": {
+            "bytes": 12288,
+            "sha256": "a111e3059622c69f01ae268342284fdc016d081027c0d60ab8604f3305362710"
+          },
+          "mismatched_bytes": 1793,
+          "mismatched_words": 1774,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 8,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 8,
+              "left_bits": 15772,
+              "right_bits": 15772
+            },
+            {
+              "coordinates": {
+                "component": 9,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 9,
+              "left_bits": 15779,
+              "right_bits": 15779
+            },
+            {
+              "coordinates": {
+                "component": 10,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 10,
+              "left_bits": 48113,
+              "right_bits": 48112
+            },
+            {
+              "coordinates": {
+                "component": 11,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 11,
+              "left_bits": 48058,
+              "right_bits": 48058
+            },
+            {
+              "coordinates": {
+                "component": 12,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 12,
+              "left_bits": 15776,
+              "right_bits": 15777
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "20d0520101bce353a29807f2fd51b8e72de92b8c25816ece9d43106c592918b5"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00390625,
+          "finite_max_relative": 0.006993006993006993,
+          "first_difference": {
+            "index": 16,
+            "left_bits": 15886,
+            "right_bits": 15887
+          },
+          "left": {
+            "bytes": 96,
+            "sha256": "feb3107d15c63dc17faa905cf777f003ec69935f0ab384067f83e3017302135d"
+          },
+          "mismatched_bytes": 2,
+          "mismatched_words": 2,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 14,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 14,
+              "left_bits": 16129,
+              "right_bits": 16129
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 15,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 15,
+              "left_bits": 15751,
+              "right_bits": 15751
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 16,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 16,
+              "left_bits": 15886,
+              "right_bits": 15887
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 17,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 17,
+              "left_bits": 15954,
+              "right_bits": 15954
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 18,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 18,
+              "left_bits": 16239,
+              "right_bits": 16239
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "fc58cca4081a74984a9c837144116ff640b9e37a0a103691fcff5679f65cb031"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00021266937255859375,
+          "finite_max_relative": 0.0010564379418599595,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1065350462,
+            "right_bits": 1065350461
+          },
+          "left": {
+            "bytes": 192,
+            "sha256": "a2eaa3e5ecb9b64867d26b834115e7312b8ed5675e3323deefb2540a6c24b374"
+          },
+          "mismatched_bytes": 59,
+          "mismatched_words": 39,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 0,
+              "left_bits": 1065350462,
+              "right_bits": 1065350461
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 1,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 1,
+              "left_bits": 1054249224,
+              "right_bits": 1054242147
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 2,
+                "left_row": 0,
+                "right_row": 1
+              },
+              "index": 2,
+              "left_bits": 1063216002,
+              "right_bits": 1063215405
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "0ee241765fc6568df0100edd197861cb4165f5a4f72e639c6645a9c7e17a63db"
+          },
+          "word_bytes": 4
+        }
+      },
+      "A_B_row0": {
+        "K": {
+          "dimensions": {
+            "left": [
+              1,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.003308415412902832,
+          "finite_max_relative": 0.869557491342967,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1020366569,
+            "right_bits": 1020293574
+          },
+          "left": {
+            "bytes": 8192,
+            "sha256": "1d9e9599a5fe0389f0db12d82da1b31e5545e95ce3bb798548100c4e75420b83"
+          },
+          "mismatched_bytes": 4457,
+          "mismatched_words": 2048,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 1020366569,
+              "right_bits": 1020293574
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 1007982729,
+              "right_bits": 1007912823
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 3123160455,
+              "right_bits": 3123214338
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "cffaab97e3fc87d8c3e257abf928f01ff0892fcfaaf44d3885d267d0548aeef4"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.125,
+          "finite_max_relative": 0.24820143884892087,
+          "first_difference": {
+            "index": 1,
+            "left_bits": 15789,
+            "right_bits": 15790
+          },
+          "left": {
+            "bytes": 12288,
+            "sha256": "fceada214d9cb1379f836f3af94e26ca312b893ba47813a2d136e6c89f6368c0"
+          },
+          "mismatched_bytes": 1945,
+          "mismatched_words": 1936,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 48014,
+              "right_bits": 48014
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 15789,
+              "right_bits": 15790
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 15749,
+              "right_bits": 15749
+            },
+            {
+              "coordinates": {
+                "component": 3,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 3,
+              "left_bits": 15837,
+              "right_bits": 15837
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "0107d7b4bf1db17a201697873ca5a4e014ab54e7dc633ecab93cba8a0d04e628"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.001953125,
+          "finite_max_relative": 0.004629629629629629,
+          "first_difference": {
+            "index": 38,
+            "left_bits": 16087,
+            "right_bits": 16088
+          },
+          "left": {
+            "bytes": 96,
+            "sha256": "39abe712b6f2c3e9bfaee9dbb7a293750a65225a0387047ac33b40744b09ee16"
+          },
+          "mismatched_bytes": 1,
+          "mismatched_words": 1,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 36,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 36,
+              "left_bits": 16060,
+              "right_bits": 16060
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 37,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 37,
+              "left_bits": 16073,
+              "right_bits": 16073
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 38,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 38,
+              "left_bits": 16087,
+              "right_bits": 16088
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 39,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 39,
+              "left_bits": 16160,
+              "right_bits": 16160
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 40,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 40,
+              "left_bits": 16177,
+              "right_bits": 16177
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "3d52764807cc191d79c608b40bc5b0676d56b6489ebc553cb919d4fe018491e0"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00019508600234985352,
+          "finite_max_relative": 0.0025213033591479344,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1064795612,
+            "right_bits": 1064795348
+          },
+          "left": {
+            "bytes": 192,
+            "sha256": "0454948c62febbeb8e2f69bb83f58c0d30b314fa056f0d4bfdde75976b36d587"
+          },
+          "mismatched_bytes": 74,
+          "mismatched_words": 46,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 1064795612,
+              "right_bits": 1064795348
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 1,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 1046539433,
+              "right_bits": 1046537407
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 2,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 1059394089,
+              "right_bits": 1059391234
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "23272a9aed78def402febeb4620a5f9cb9d383e1eeac75eb1a6402c80fd48942"
+          },
+          "word_bytes": 4
+        }
+      },
+      "A_R_row0": {
+        "K": {
+          "dimensions": {
+            "left": [
+              1,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.003308415412902832,
+          "finite_max_relative": 0.869557491342967,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1020366569,
+            "right_bits": 1020293574
+          },
+          "left": {
+            "bytes": 8192,
+            "sha256": "1d9e9599a5fe0389f0db12d82da1b31e5545e95ce3bb798548100c4e75420b83"
+          },
+          "mismatched_bytes": 4457,
+          "mismatched_words": 2048,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 1020366569,
+              "right_bits": 1020293574
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 1007982729,
+              "right_bits": 1007912823
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 3123160455,
+              "right_bits": 3123214338
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "cffaab97e3fc87d8c3e257abf928f01ff0892fcfaaf44d3885d267d0548aeef4"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.125,
+          "finite_max_relative": 0.24820143884892087,
+          "first_difference": {
+            "index": 1,
+            "left_bits": 15789,
+            "right_bits": 15790
+          },
+          "left": {
+            "bytes": 12288,
+            "sha256": "fceada214d9cb1379f836f3af94e26ca312b893ba47813a2d136e6c89f6368c0"
+          },
+          "mismatched_bytes": 1945,
+          "mismatched_words": 1936,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 48014,
+              "right_bits": 48014
+            },
+            {
+              "coordinates": {
+                "component": 1,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 15789,
+              "right_bits": 15790
+            },
+            {
+              "coordinates": {
+                "component": 2,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 15749,
+              "right_bits": 15749
+            },
+            {
+              "coordinates": {
+                "component": 3,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 3,
+              "left_bits": 15837,
+              "right_bits": 15837
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "0107d7b4bf1db17a201697873ca5a4e014ab54e7dc633ecab93cba8a0d04e628"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.001953125,
+          "finite_max_relative": 0.004629629629629629,
+          "first_difference": {
+            "index": 38,
+            "left_bits": 16087,
+            "right_bits": 16088
+          },
+          "left": {
+            "bytes": 96,
+            "sha256": "39abe712b6f2c3e9bfaee9dbb7a293750a65225a0387047ac33b40744b09ee16"
+          },
+          "mismatched_bytes": 1,
+          "mismatched_words": 1,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 36,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 36,
+              "left_bits": 16060,
+              "right_bits": 16060
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 37,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 37,
+              "left_bits": 16073,
+              "right_bits": 16073
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 38,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 38,
+              "left_bits": 16087,
+              "right_bits": 16088
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 39,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 39,
+              "left_bits": 16160,
+              "right_bits": 16160
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 40,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 40,
+              "left_bits": 16177,
+              "right_bits": 16177
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "3d52764807cc191d79c608b40bc5b0676d56b6489ebc553cb919d4fe018491e0"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              1,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": false,
+          "finite_max_abs": 0.00019508600234985352,
+          "finite_max_relative": 0.0025213033591479344,
+          "first_difference": {
+            "index": 0,
+            "left_bits": 1064795612,
+            "right_bits": 1064795348
+          },
+          "left": {
+            "bytes": 192,
+            "sha256": "0454948c62febbeb8e2f69bb83f58c0d30b314fa056f0d4bfdde75976b36d587"
+          },
+          "mismatched_bytes": 74,
+          "mismatched_words": 46,
+          "neighborhood": [
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 0,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 0,
+              "left_bits": 1064795612,
+              "right_bits": 1064795348
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 1,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 1,
+              "left_bits": 1046539433,
+              "right_bits": 1046537407
+            },
+            {
+              "coordinates": {
+                "component": 0,
+                "head": 2,
+                "left_row": 0,
+                "right_row": 0
+              },
+              "index": 2,
+              "left_bits": 1059394089,
+              "right_bits": 1059391234
+            }
+          ],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "23272a9aed78def402febeb4620a5f9cb9d383e1eeac75eb1a6402c80fd48942"
+          },
+          "word_bytes": 4
+        }
+      },
+      "B_R_row0": {
+        "K": {
+          "dimensions": {
+            "left": [
+              2,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 8192,
+            "sha256": "cffaab97e3fc87d8c3e257abf928f01ff0892fcfaaf44d3885d267d0548aeef4"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "cffaab97e3fc87d8c3e257abf928f01ff0892fcfaaf44d3885d267d0548aeef4"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 12288,
+            "sha256": "0107d7b4bf1db17a201697873ca5a4e014ab54e7dc633ecab93cba8a0d04e628"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "0107d7b4bf1db17a201697873ca5a4e014ab54e7dc633ecab93cba8a0d04e628"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 96,
+            "sha256": "3d52764807cc191d79c608b40bc5b0676d56b6489ebc553cb919d4fe018491e0"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "3d52764807cc191d79c608b40bc5b0676d56b6489ebc553cb919d4fe018491e0"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 192,
+            "sha256": "23272a9aed78def402febeb4620a5f9cb9d383e1eeac75eb1a6402c80fd48942"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "23272a9aed78def402febeb4620a5f9cb9d383e1eeac75eb1a6402c80fd48942"
+          },
+          "word_bytes": 4
+        }
+      },
+      "B_R_row1": {
+        "K": {
+          "dimensions": {
+            "left": [
+              2,
+              16,
+              128
+            ],
+            "right": [
+              2,
+              16,
+              128
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 8192,
+            "sha256": "c4e4b25b9aee82c6692f9692d806734c569ec31bce35364efdebb747544162a8"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 8192,
+            "sha256": "c4e4b25b9aee82c6692f9692d806734c569ec31bce35364efdebb747544162a8"
+          },
+          "word_bytes": 4
+        },
+        "V": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              128
+            ],
+            "right": [
+              2,
+              48,
+              128
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 12288,
+            "sha256": "20d0520101bce353a29807f2fd51b8e72de92b8c25816ece9d43106c592918b5"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 12288,
+            "sha256": "20d0520101bce353a29807f2fd51b8e72de92b8c25816ece9d43106c592918b5"
+          },
+          "word_bytes": 2
+        },
+        "beta": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 96,
+            "sha256": "fc58cca4081a74984a9c837144116ff640b9e37a0a103691fcff5679f65cb031"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 96,
+            "sha256": "fc58cca4081a74984a9c837144116ff640b9e37a0a103691fcff5679f65cb031"
+          },
+          "word_bytes": 2
+        },
+        "decay": {
+          "dimensions": {
+            "left": [
+              2,
+              48,
+              1
+            ],
+            "right": [
+              2,
+              48,
+              1
+            ]
+          },
+          "equal_bits": true,
+          "finite_max_abs": 0.0,
+          "finite_max_relative": 0.0,
+          "first_difference": null,
+          "left": {
+            "bytes": 192,
+            "sha256": "0ee241765fc6568df0100edd197861cb4165f5a4f72e639c6645a9c7e17a63db"
+          },
+          "mismatched_bytes": 0,
+          "mismatched_words": 0,
+          "neighborhood": [],
+          "nonfinite_pairs": 0,
+          "right": {
+            "bytes": 192,
+            "sha256": "0ee241765fc6568df0100edd197861cb4165f5a4f72e639c6645a9c7e17a63db"
+          },
+          "word_bytes": 4
+        }
+      },
+      "endpoints": [
+        {
+          "cursor": {
+            "equal": true,
+            "left": 106,
+            "right": 106
+          },
+          "equal": true,
+          "hidden": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 10240,
+              "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 10240,
+              "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+            },
+            "word_bytes": 2
+          },
+          "history": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 61440,
+              "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 61440,
+              "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06"
+            },
+            "word_bytes": 2
+          },
+          "poison": {
+            "equal": true,
+            "left": false,
+            "right": false
+          },
+          "recurrent": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 3145728,
+              "sha256": "666f13aad280b63257417cd65ba93000eb92977cf22788d7e6324a533a188ad9"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 3145728,
+              "sha256": "666f13aad280b63257417cd65ba93000eb92977cf22788d7e6324a533a188ad9"
+            },
+            "word_bytes": 4
+          }
+        },
+        {
+          "cursor": {
+            "equal": true,
+            "left": 106,
+            "right": 106
+          },
+          "equal": true,
+          "hidden": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 10240,
+              "sha256": "272dc141d5349cfcc20f4479bf08c5349762e0000a97527c5f105fd3a2aacd5f"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 10240,
+              "sha256": "272dc141d5349cfcc20f4479bf08c5349762e0000a97527c5f105fd3a2aacd5f"
+            },
+            "word_bytes": 2
+          },
+          "history": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 61440,
+              "sha256": "76cc90b56517e424d984087566b2cfefe931b159c52e15ad4eda7ec52086fca9"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 61440,
+              "sha256": "76cc90b56517e424d984087566b2cfefe931b159c52e15ad4eda7ec52086fca9"
+            },
+            "word_bytes": 2
+          },
+          "poison": {
+            "equal": true,
+            "left": false,
+            "right": false
+          },
+          "recurrent": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 3145728,
+              "sha256": "73fee1062f5f04e2af0ad9c3b27343ad35fe191c75f3503ee00fe6ff1e9fb31f"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 3145728,
+              "sha256": "73fee1062f5f04e2af0ad9c3b27343ad35fe191c75f3503ee00fe6ff1e9fb31f"
+            },
+            "word_bytes": 4
+          }
+        },
+        {
+          "cursor": {
+            "equal": true,
+            "left": 106,
+            "right": 106
+          },
+          "equal": true,
+          "hidden": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 20480,
+              "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 20480,
+              "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+            },
+            "word_bytes": 2
+          },
+          "history": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 61440,
+              "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 61440,
+              "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+            },
+            "word_bytes": 2
+          },
+          "poison": {
+            "equal": true,
+            "left": false,
+            "right": false
+          },
+          "recurrent": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 3145728,
+              "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 3145728,
+              "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+            },
+            "word_bytes": 4
+          }
+        },
+        {
+          "cursor": {
+            "equal": true,
+            "left": 106,
+            "right": 106
+          },
+          "equal": true,
+          "hidden": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 20480,
+              "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 20480,
+              "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+            },
+            "word_bytes": 2
+          },
+          "history": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 61440,
+              "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 61440,
+              "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+            },
+            "word_bytes": 2
+          },
+          "poison": {
+            "equal": true,
+            "left": false,
+            "right": false
+          },
+          "recurrent": {
+            "equal_bits": true,
+            "finite_max_abs": 0.0,
+            "finite_max_relative": 0.0,
+            "first_difference": null,
+            "left": {
+              "bytes": 3145728,
+              "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+            },
+            "mismatched_bytes": 0,
+            "mismatched_words": 0,
+            "neighborhood": [],
+            "nonfinite_pairs": 0,
+            "right": {
+              "bytes": 3145728,
+              "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+            },
+            "word_bytes": 4
+          }
+        }
+      ],
+      "pause": "preparation drain and synchronous host readbacks before record_layer; continuation drain",
+      "row1_state_trajectory": "sequential M1 and batched M2 have different recurrence-entry state trajectories",
+      "scheduling_perturbed": true,
+      "status": "valid_observation"
+    },
+    "status": "complete"
+  },
+  "strict_cases_equal": {
+    "layer00-gdn-observation-20261017.CHtelv": true,
+    "target-recovery-eager-20261017.5WSFKJ": true
+  },
+  "row1_limitation": "sequential M1 and batched M2 have different recurrence-entry state trajectories",
+  "independent_recurrent_raw_readback": false
+}

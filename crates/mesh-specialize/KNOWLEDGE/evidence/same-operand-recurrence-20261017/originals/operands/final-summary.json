@@ -1,0 +1,77 @@
+{
+  "root": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB",
+  "invocations": 1,
+  "workload_rc": 1,
+  "strict_checker_rc": 1,
+  "observation_checker_rc": 0,
+  "orchestration_rc": 0,
+  "observation": "VALID",
+  "cases_equal": {
+    "layer00-gdn-observation-20261017.CHtelv": true,
+    "target-recovery-eager-20261017.5WSFKJ": true
+  },
+  "differing_top_fields": {
+    "layer00-gdn-observation-20261017.CHtelv": [
+      "layer00_diagnostic",
+      "model_source",
+      "request"
+    ],
+    "target-recovery-eager-20261017.5WSFKJ": [
+      "model_source",
+      "request"
+    ]
+  },
+  "all_passed": false,
+  "native_mtp_admitted": false,
+  "cleanup": {
+    "owned_groups_reaped_before_restore": true,
+    "restored": {
+      "ninfer-qwen38.service": {
+        "rc": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    "health200": true,
+    "exact_states_restored": true
+  },
+  "services_before": {
+    "ninfer-qwen38.service": {
+      "ActiveState": "active",
+      "SubState": "running",
+      "MainPID": "1156827",
+      "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service"
+    },
+    "battlecity-comfy.service": {
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "MainPID": "0",
+      "ControlGroup": ""
+    }
+  },
+  "services_after": {
+    "ninfer-qwen38.service": {
+      "ActiveState": "active",
+      "SubState": "running",
+      "MainPID": "1627503",
+      "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service"
+    },
+    "battlecity-comfy.service": {
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "MainPID": "0",
+      "ControlGroup": ""
+    }
+  },
+  "preserved_files": 23440,
+  "owned_pgids": [
+    1627410
+  ],
+  "artifacts": {
+    "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle/xtask": "b083db9bd90135d090b0b089e15681462e338bfee8512158f66c77b833671415",
+    "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "report_sha256": "c0b0070f6d6c17723ece6c2f8324945b9d904bc29e8e080ffa7283a406539908",
+  "row1_limitation": "sequential M1 and batched M2 have different recurrence-entry state trajectories"
+}

@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 4\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/same-operand-recurrence-20261017.sVj7Be/cuda-checker.log 

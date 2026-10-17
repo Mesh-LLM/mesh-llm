@@ -1,0 +1,1 @@
+rg \^test\ .\*diagnostic_success_and_error_preserve_failed_strict_cases\ \\.\\.\\.\ ok\$ /home/ndizazzo/dev/mesh/worktrees/same-operand-recurrence-20261017.sVj7Be/comparison.log 

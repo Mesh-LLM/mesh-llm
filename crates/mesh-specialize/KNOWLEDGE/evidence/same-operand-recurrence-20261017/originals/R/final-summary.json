@@ -1,0 +1,84 @@
+{
+  "root": "/home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe",
+  "invocations": 1,
+  "workload": {
+    "rc": 1,
+    "timed_out": false,
+    "status": "FAIL"
+  },
+  "strict_checker": {
+    "rc": 1,
+    "status": "FAIL"
+  },
+  "observation_checker": {
+    "rc": 0,
+    "status": "PASS"
+  },
+  "orchestration": {
+    "rc": 0,
+    "strict_workload_success_not_implied": true
+  },
+  "cleanup": {
+    "owned_groups_reaped_before_restore": true,
+    "restored": {
+      "ninfer-qwen38.service": {
+        "rc": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    "health200": true,
+    "exact_states_restored": true
+  },
+  "services_before": {
+    "ninfer-qwen38.service": {
+      "ActiveState": "active",
+      "SubState": "running",
+      "MainPID": "1627503",
+      "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service"
+    },
+    "battlecity-comfy.service": {
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "MainPID": "0",
+      "ControlGroup": ""
+    }
+  },
+  "services_after": {
+    "ninfer-qwen38.service": {
+      "ActiveState": "active",
+      "SubState": "running",
+      "MainPID": "2373564",
+      "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service"
+    },
+    "battlecity-comfy.service": {
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "MainPID": "0",
+      "ControlGroup": ""
+    }
+  },
+  "preservation": {
+    "passed": true,
+    "files": 532
+  },
+  "health": {
+    "rc": 0,
+    "status": "200",
+    "stderr": ""
+  },
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "report_sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+  "diagnostic": {
+    "status": "PASS",
+    "errors": []
+  },
+  "classification": {
+    "ordinary_partition_equal": true,
+    "record_equal": true,
+    "fold_prefix_equal": [
+      true,
+      true
+    ]
+  }
+}

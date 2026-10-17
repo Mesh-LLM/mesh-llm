@@ -1,0 +1,13 @@
+Build-only final repaired same-operand diagnostic, HEAD cda6001d423d7928491233d75df4bdc3da500504.
+Root /home/ndizazzo/dev/mesh/worktrees/same-operand-repaired-20261017.fCj7Wq.
+build.sh installed, syntax-checked and hashed before first launch.
+Both launches used held ssh -tt carrack.patio51.com /bin/zsh -ilc, systemd-run --user --wait --pipe -p MemoryMax=40G -p PrivateDevices=yes --setenv=CUDA_VISIBLE_DEVICES=.
+Units same-operand-repaired-fCj7Wq and same-operand-repaired-final-fCj7Wq.
+Both scripts hold /tmp/mesh-specialize-build.lock, jobs=4, Cargo serial. No GPU execution, context creation, operator or inference command was run.
+First unit terminal status0/SUCCESS, runtime3min37.411s, memory peak5.2G. Final exact-filter unit status0/SUCCESS, runtime4.117s, memory peak286.6M.
+First boundary filter selected0 and count gate exited1, NOT PASS. Broad same_fixture filter selected15, passed15 including seven boundary tests; expected8 count gate exited1, preserved. Exact boundary retry passed7 and exact fixture retry passed8, count gates0. Other selected counts: operands6, comparison5 including strict-preservation, CUDA checker4, public checker2, xtask stream_verify3. 35 unique selected tests pass, 50 successful test executions counting repeats. All raw logs and first-attempt receipts retained.
+Host tools/PTX build0, all-feature library check0. Candidate and fresh unchanged HEAD all-target check101 and strict Clippy101. Extracted diagnostic blocks compare exactly, exit0 each. Diagnostic equivalence does not make either strict gate green.
+Executable delta versus HEAD contains only layer00 diagnostic/report, eight same_ modules, and non-Linux test registration; finding documentation also differs. head-source-delta.log is complete full-tree comparison before generated outputs.
+Pre-repair root and bundle untouched and not reused as repaired proof. Only its documented pinned-toolchain shim and build-recipe references were copied.
+End service state unchanged: ninfer-qwen38.service active/running PID1627503; battlecity-comfy.service inactive/dead PID0; HTTP health200. No services started or stopped.
+Temporary shell scripts only; no repository source, formatting or Git/index writes. Bash LSP unavailable, installation previously declined; bash syntax checks and actual execution used instead. kb:none, build evidence retained outside repository.

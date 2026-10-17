@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib same_fixture -- --test-threads=1 

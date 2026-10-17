@@ -1,0 +1,45 @@
+{
+  "status": "pending independent general-agent review",
+  "python": "/opt/homebrew/bin/python3",
+  "observed_python_version": "3.15.0",
+  "required_python": ">=3.10",
+  "collection": {"exit": 0, "inventoried_artifacts": 618, "remote_writes": false},
+  "remote_original_seals": {
+    "R": {"entries": 55, "mismatches": []},
+    "operands": {"entries": 56, "mismatches": []}
+  },
+  "initial_verifier": {"exit": 0, "logical_bytes": 1693922, "files": 599},
+  "initial_tamper_copy": {
+    "clean_copy_exit": 0,
+    "same_size_byte_tamper_exit": 1,
+    "truncated_file_exit": 1,
+    "missing_file_exit": 1,
+    "extra_file_exit": 1,
+    "cleanup": "owned TemporaryDirectory context completed"
+  },
+  "final_tamper_copy": {
+    "command": "/opt/homebrew/bin/python3 -B test_verify.py",
+    "exit": 0,
+    "clean_copy_exit": 0,
+    "rejected": [
+      {"case": "same-size-byte-tamper", "exit": 1, "stderr": "FAIL: originals/R/workload-verdict.json"},
+      {"case": "truncated-file", "exit": 1, "stderr": "FAIL: originals/R/workload-verdict.json"},
+      {"case": "missing-file", "exit": 1, "stderr": "FAIL: exact local membership"},
+      {"case": "extra-file", "exit": 1, "stderr": "FAIL: exact local membership"},
+      {"case": "resealed-original-tamper", "exit": 1, "stderr": "FAIL: unchanged original originals/R/final-summary.json"},
+      {"case": "resealed-rebound-strict-exit-tamper", "exit": 1, "stderr": "FAIL: strict vs diagnostic vs orchestration exits"}
+    ],
+    "cleanup": "owned TemporaryDirectory context completed"
+  },
+  "syntax": {
+    "method": "py_compile.compile with doraise=True, explicit four package scripts, bytecode only in owned TemporaryDirectory",
+    "exit": 0,
+    "files": ["collect.py", "verify.py", "test_verify.py", "seal.py"],
+    "pure_lines": {"collect.py": 80, "verify.py": 122, "test_verify.py": 66, "seal.py": 11}
+  },
+  "self_review": "Each new script has one bounded package responsibility; JSON parsing stays at evidence I/O; no new product behavior, fallback, numeric cast or broad exception; tamper tests exercise real verifier subprocesses; remote snippet only reads and hashes. No new logging infrastructure.",
+  "lsp": "basedpyright unavailable; installation previously declined; no installation attempted",
+  "validation_scope": "local package integrity, source/input/artifact bindings and retained receipts, not local raw-array recomputation",
+  "retained_failure_scope": "strict workload1/checker1; original control failures; candidate and baseline all-target check101/Clippy101; first zero-test/wrong-count filter gates1; prior pre-repair failures",
+  "forbidden_operations": "No Cargo, GPU, service operations, Git writes, original writer/analyzer execution, existing source or finding changes"
+}

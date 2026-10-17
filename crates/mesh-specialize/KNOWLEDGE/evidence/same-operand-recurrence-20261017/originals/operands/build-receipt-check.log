@@ -1,0 +1,12 @@
+source.tar: OK
+head.tar: OK
+worktree.diff: OK
+index.diff: OK
+source.sha256: OK
+diagnostic-sources.sha256: OK
+bundle/xtask: OK
+bundle/probes.ptx: OK
+bundle.tar.gz: OK
+recurrence-final-build.sh: OK
+recurrence-final-setup.sh: OK
+recurrence-final-receipt.sh: OK

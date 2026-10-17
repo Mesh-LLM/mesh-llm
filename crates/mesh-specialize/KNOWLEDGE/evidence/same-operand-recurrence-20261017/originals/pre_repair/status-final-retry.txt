@@ -1,0 +1,10 @@
+ M crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
+ M crates/mesh-specialize/src/kernels/stream_verify_check.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_checks.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture_tests.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_launch.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_scratch.rs
