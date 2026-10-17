@@ -87,8 +87,7 @@ def check_ours_prompt(report, args) -> list[str]:
 def check_ninfer_prompt(trial, entry) -> list[str]:
     reasons = []
     # trial JSON archives the actual request submitted by the baseline driver.
-    request = trial.get("request", {})
-    body = request.get("body", request)
+    body = trial.get("request_body")
     if body != entry["request_body"]:
         reasons.append("archived NInfer request differs from bound plan")
     if text_sha(render(entry["user_text"])) != entry["rendered_prompt_sha256"]:

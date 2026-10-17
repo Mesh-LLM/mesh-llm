@@ -20,6 +20,28 @@ HERE = Path(__file__).resolve().parent
 
 
 class ContractTests(unittest.TestCase):
+    def test_request_accepted_when_archived_body_matches_plan(self) -> None:
+        # Given the baseline driver's actual top-level request_body schema.
+        body = {"model": "test", "messages": [{"role": "user", "content": "text"}],
+                "max_tokens": 256, "temperature": 0}
+        entry = {"request_body": body, "user_text": "text",
+                 "rendered_prompt_sha256": text_sha(render("text"))}
+        trial = {"request_body": body, "observation": {}, "error": None}
+        # When validating the archived submitted body, without a request key.
+        reasons = check_ninfer_prompt(trial, entry)
+        # Then a matching request is admitted.
+        self.assertEqual(reasons, [])
+
+    def test_request_rejected_when_archived_body_is_missing(self) -> None:
+        # Given a receipt missing the actual request_body field.
+        body = {"messages": [{"role": "user", "content": "text"}]}
+        entry = {"request_body": body, "user_text": "text",
+                 "rendered_prompt_sha256": text_sha(render("text"))}
+        # When a legacy-looking request field cannot substitute for it.
+        reasons = check_ninfer_prompt({"request": {"body": body}}, entry)
+        # Then the missing body is rejected even when that other field matches.
+        self.assertIn("archived NInfer request differs from bound plan", reasons)
+
     def test_hash_mismatch_when_binding_artifacts(self) -> None:
         # Given files whose actual hashes differ from an operator's expected hash.
         with tempfile.TemporaryDirectory() as temp:
