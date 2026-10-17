@@ -11,6 +11,11 @@ use serde_json::{Value, json};
 mod admission;
 mod operands;
 mod report;
+mod same_capture;
+mod same_fixture;
+mod same_launch;
+mod same_retention;
+mod same_scratch;
 mod selected_path;
 use operands::Endpoint as Capture;
 
@@ -172,9 +177,9 @@ fn enqueue<'ctx>(
 fn observe_paused(
     stream: &StreamForward<'_, '_, '_>,
     session: &mut Session<'_>,
-    input: (&[u32], bool),
+    input: (&[u32], bool, Option<&mut Option<same_fixture::Fixture>>),
 ) -> Result<(Capture, operands::Operands)> {
-    let (tokens, recording) = input;
+    let (tokens, recording, fixture) = input;
     let rows = tokens.len();
     admission::admit(stream, session, rows)?;
     let token_bytes: Vec<_> = tokens
@@ -202,6 +207,9 @@ fn observe_paused(
     // Synchronous readback is forbidden while an ActiveStream guard is installed.
     drop(active);
     let operands = operands::read(stream, rows)?;
+    if let Some(destination) = fixture {
+        *destination = Some(same_capture::read(stream, session)?);
+    }
     let active = stream.stream.enter()?;
     // SAFETY: All owners remain borrowed and live through the unconditional continuation drain.
     let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };

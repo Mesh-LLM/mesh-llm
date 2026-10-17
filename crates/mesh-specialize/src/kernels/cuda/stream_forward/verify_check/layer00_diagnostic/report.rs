@@ -80,6 +80,7 @@ pub(super) fn paused(
     let mut endpoints = Vec::new();
     let mut values = Vec::new();
     let mut second_initial = None;
+    let mut fixture = None;
     for (index, (ids, recording)) in [
         (&tokens[..1], false),
         (&tokens[1..], false),
@@ -113,7 +114,9 @@ pub(super) fn paused(
                 "paused A2 carried hidden or initial state mismatch"
             );
         }
-        let (capture, operands) = observe_paused(stream, &mut session, (ids, recording))?;
+        let destination = if index == 2 { Some(&mut fixture) } else { None };
+        let (capture, operands) =
+            observe_paused(stream, &mut session, (ids, recording, destination))?;
         endpoints.push(capture);
         values.push(operands);
         if index == 0 {
@@ -138,6 +141,9 @@ pub(super) fn paused(
         .try_into()
         .map_err(|_| anyhow::anyhow!("operand count"))?;
     let mut report = operands::observations(controls, endpoints, values)?;
+    let guards = std::array::from_fn(|index| controls[index] == endpoints[index]);
+    report["same_operand_control"] =
+        same_capture::report(stream, fixture, (&initial, controls), guards);
     report["scheduling_perturbed"] = json!(true);
     report["pause"] = json!(
         "preparation drain and synchronous host readbacks before record_layer; continuation drain"

@@ -11,6 +11,10 @@ mod layer00_comparison;
 #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
 mod recurrence_operands;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs"]
+mod same_fixture;
+
 use super::DecoderConfig;
 use crate::artifact::{model_source::ModelArtifact, schema::Object};
 use anyhow::{Result, ensure};

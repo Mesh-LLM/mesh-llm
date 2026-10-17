@@ -236,3 +236,194 @@ B/evidence.sha256 self-entry mismatch remains preserved, not corrected.
 This establishes neither the earliest differing operation nor root cause or
 repair. No quality, sanitizer, performance, or admission claim follows.
 Strict recovery remains unresolved; optimization item24 stays open.
+
+## Same-operand recurrence control, historical local implementation 2026-10-17
+
+Starting revision supplied by the parent: `cda6001d4`. Local, unstaged diagnostic
+implementation only at this historical checkpoint. GPU was NOTRUN. No SSH, service actions, sanitizer runs, Git
+index changes, commits, device-source imports, arithmetic changes, or promotion.
+
+The existing paused B observation now owns full little-endian Q/K FP32,
+convolved QKV BF16 with stride10240 words, beta BF16 and decay FP32 before any
+record or recurrence. It also owns the complete base recurrent S0 and H0, and B's
+live post-preparation persistent history `[old2,p0,p1]`. Raw projected p0/p1 come
+only from that history's rows1/2. No fused-M1 raw-QKV allocation is downloaded.
+All four existing paused endpoint guards and uninterrupted A/A2/B/R observations
+remain intact. Scratch execution starts only after all guards pass.
+
+Private modules own capture, fixture/layout checks, scratch allocations, launches,
+and exact comparisons separately. The existing model/route admission remains
+required; the extra control requires the selected fused FMA record mode. Every
+scratch owner is a separate 256-byte-aligned Buffer. Full range overlap checks
+cover inputs, recurrence states/outputs, record prestate/delta, histories, fold
+destinations, and both tables. Five-row input/record capacities satisfy the fold
+ABI even though only the captured first two rows are used. Padding is initialized
+but never reported as captured model data.
+
+ABI review against the existing device sources confirms twelve recurrence
+arguments: Q, K, conv-QKV, beta, decay, state, BF16 output, FP32 output, rows,
+keyheads, valueheads, width. Recording appends prestate and its own FP32 delta.
+Both use grid `[48,1,8]`, block `[32,4,1]`. Separate S0-initialized owners run
+ordinary M2, M1 row0 then M1 row1 of those identical captured M2 operands, and
+recorded M2. O1 is downloaded before row1, including its full state and both
+output encodings. No A2 preparation or synthetic delta enters this comparison.
+
+Each single-layer fold table has exactly eight addresses in device ABI order:
+K, decay, recorded delta, recorded prestate, destination state, H0, projected
+p0/p1, destination history. `gdn_fold_batched_fma` uses grid `[48,1,1]` and block
+`[128,1,1]`, independently for prefixes1/2. Expected histories are
+`[old1,old2,p0]` and `[old2,p0,p1]`. Each launch drains unconditionally, retains
+every referenced owner through drain, releases ActiveStream before readback,
+and uses existing `complete()` error precedence.
+
+The report retains lossless little-endian hex arrays, byte extents and SHA256 for
+the fixture, O1/M2/partition/record outputs and complete recurrent states,
+recorded prestate/delta, and both fold states/histories. This is bounded to one
+layer and one two-row fixture, not a full-model snapshot facility. Numerical
+comparison uses exact bytes without tolerance. Successful scratch M2 must first
+reproduce both uninterrupted B/R complete recurrent endpoints. Nonfinite values,
+bad extents, admission, guard, launch or drain errors suppress causal comparison.
+Where execution cannot complete, no partial scratch result is claimed.
+
+Expected scoped result is PASS only when full ordinary partition, recording,
+and both fold prefixes close exactly. FAIL lists observed ordinary-partition,
+record-only and/or fold-only failures. INVALID omits those causal booleans on
+bad fixture/endpoints/errors. The causal fixture is `[pending,g1]`, not strict
+accepted0's `[pending,wrong]`. No Session cursor commit or Recorded admission
+marker is fabricated. Original strict cases, `all_passed` and native admission
+remain unchanged and false in the retained failing recovery workload.
+
+### Local validation
+
+Cargo ran serially via `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
+
+- Host mesh-specialize all-feature library tests: exit0, 764 passed. Eight new
+  pure-helper tests exercise row offsets/full conv stride, table order/alignment/
+  extents/aliasing/overflow, malformed fixture and result extents, prefix history,
+  finite validation, incorrect state/BF16/FP32 output and record/fold comparisons,
+  endpoint suppression, and lossless report roundtrip. Existing strict-failure
+  and error-attachment tests remain green. Initial focused suite: exit0,29 passed
+  before the final malformed-extent test was added.
+- Host mesh-specialize/xtask all-target/all-feature check and warning-denying
+  Clippy: exit0 each. xtask `stream_verify` tests: exit0,3 passed.
+- Linux all-feature library type-check: exit0, four retained kv_v_format dead-code
+  warnings. Linux default-feature test type-check: exit0, retained
+  from_environment warning. These are compilation only, not Linux test execution.
+- Linux all-feature tests: exit101, existing validation driver.rs imports
+  crate::kernels absent from that binary. Linux all-target/all-feature strict
+  Clippy: exit101, untouched dead code, manual_contains, explicit_auto_deref,
+  drain_collect, type_complexity, collapsible_if, manual_is_multiple_of,
+  chunks_exact_to_as_chunks, layers::gdn cognitive complexity, and wide_project
+  needless_range_loop. No allowances or baseline repairs were added. An initial
+  new visibility error and needless_question_mark lint were corrected.
+- Normal edition2024 changed-file rustfmt applied without width overrides.
+  `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`: exit0.
+- LSP requested on every changed source: final responses report no diagnostics.
+  Earlier responses marked Linux-only modules unlinked on macOS. Host Cargo
+  excludes CUDA orchestration; Linux cross-checks supply its type evidence.
+- Pure LOC excluding blank lines and lines beginning `//`, `#`, or `--`:
+  layer00_diagnostic211, report149, same_capture74, same_checks111,
+  same_fixture117, same_fixture_tests202, same_launch126, same_scratch148,
+  host registration76. No module exceeds250; the existing diagnostic entry and
+  new helper tests are in the200-250 warning band.
+
+At this historical checkpoint, no GPU execution was authorized. Actual recurrence/fold equality,
+GPU errors and resource behavior were NOTRUN. CUDA FFI cannot run under Miri;
+no Miri or sanitizer correctness is claimed. This control does not establish
+earliest preparation divergence, root cause, recovery, quality, performance,
+full native execution or default admission. Strict recovery remains unresolved.
+
+### Write coverage and operand retention repair, 2026-10-17
+
+Review `bg_9fd63250` blocked the pre-repair source for missing write coverage
+and immutable-operand verification. The preserved Linux bundle at
+`/home/ndizazzo/dev/mesh/worktrees/same-operand-recurrence-20261017.sVj7Be`
+is not the repaired candidate. GPU was NOTRUN at this historical repair checkpoint.
+
+Write-only BF16/FP32 outputs, recorded prestate/delta, fold state and fold
+history destinations now start with all-ones nonfinite poison. Ordinary,
+partition and recorded recurrence read/write states still start with true S0.
+All unused capacity also starts poisoned. Each required written extent must
+be completely finite immediately after its launch drain. Partition row0 must
+leave row1 poisoned; row1 must preserve row0 byte-for-byte. Delta rows2..4
+remain unchanged poison. Fold state is write-only and must overwrite its poison.
+
+Each scratch owner retains the exact complete uploaded bytes. A bounded private
+retention helper reads every scratch allocation after each successful launch
+drain, before the next consumer. Only that launch's declared output ranges may
+change. It compares all other bytes exactly, including full Q/K/conv-QKV/beta/
+decay capacities, tables, prehistory, projected rows and padding. After recording,
+the expected prestate/delta becomes the saved actual record, and both folds must
+leave it unchanged. Previous outputs and the first fold destination are checked
+at subsequent boundaries, so later writes cannot mask earlier corruption.
+Snapshots advance only after every allocation passes its boundary check.
+Readback failures return INVALID through the existing diagnostic attachment;
+they do not continue or manufacture PASS. Existing drain precedence and owner
+lifetimes are unchanged. There are no extra production inference waits.
+
+Seven pure boundary regressions use nonzero finite written values and detect
+fully/partially omitted FP32 writes, omitted BF16 words, operand/table mutation,
+record-source corruption, untouched tail mutation, and previous-row corruption.
+They also accept complete finite writes with preserved padding. The initial four
+tests ran against the old zero-fill/finite-only boundary behavior and all failed,
+exit101; after repair the focused host suite passes37 tests, exit0. These tests
+exercise the same byte initialization/transition helpers used by CUDA launches.
+
+Serial validation through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
+host mesh-specialize/xtask all-target/all-feature check and strict Clippy exit0;
+Linux all-feature library check exit0 with four existing kv_v_format warnings;
+Linux default-feature test check exit0 with the existing from_environment warning.
+Linux all-target strict Clippy exits101 on the retained baseline dead code and
+lint failures listed above, with no new diagnostic lint reported. The known
+all-feature validation-binary import failure remains unresolved, not reclassified.
+`just no-console-print` exits0. Normal edition2024 rustfmt applied. LSP returned
+no diagnostics on all six repaired Rust files. macOS still excludes Linux CUDA
+orchestration; cross-checks type-check it but do not execute it.
+
+Repair pure LOC: diagnostic entry212, same_boundary103, same_fixture118,
+same_launch158, same_retention38, same_scratch158. Every module stays below250;
+the entry and existing fixture tests202 remain in the warning band. Before adding
+entry orchestration, extract paused observation ownership; split future fixture
+test growth by layout versus closure behavior. Boundary byte checks and device
+retention have separate ownership. JSON remains report-only; no new numeric cast,
+allowance, enum fallback, logger, production hook or destructive verification.
+
+Original endpoint guards, strict cases/all_passed/native admission, raw array
+retention and exact equality criteria are unchanged. No SSH, GPU, service,
+sanitizer, Git/index mutation or commit occurred. No recovery, root-cause,
+quality, performance, soundness or admission claim follows from this repair.
+
+### Actual same-operand qualification, 2026-10-17
+
+The [same-operand evidence package](../evidence/same-operand-recurrence-20261017/README.md)
+records one frozen story106/depth1/BF16 eager fixture on Carrack, capacity108.
+Its same-prepared-input control is `[pending760,g1=9662]`, not the original
+strict accepted0 case `[pending,wrong9663]`. All four paused endpoint guards passed.
+
+Ordinary M2, sequential M1+M1, and recorded M2 have exactly equal complete
+recurrent state and BF16/FP32 outputs. Prefix1 fold equals the ordinary first-row
+state; prefix2 fold equals M2. Histories exactly match the expected prefix shifts
+`[old1,old2,p0]` and `[old2,p0,p1]`.
+
+The parent and independent general reviewer each decoded all26 raw arrays,
+25,793,088 bytes, from the full54,350,651-byte report with SHA256
+`fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e`.
+The full report remains at
+`/home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json`.
+Its lossless gzip is28,581,118 bytes, above the lean package limit, so neither
+the full report nor its raw arrays is copied into the local package.
+
+Both original full strict case objects remain unchanged and FAIL. Workload and
+strict checker each exited1; diagnostic checker and orchestration each exited0.
+`all_passed=false` and `native_mtp_admitted=false` remain unchanged. Retained Linux
+receipts contain35 unique passing tests. Baseline and candidate all-target check
+and strict Clippy failures remain retained, not reclassified as passing.
+
+Independent general GPU review `bg_69e3bc13`, session
+`ses_eb48429d1ffdmnXhOSnuipM5jg`, APPROVED this diagnostic-only scope with no
+blockers. Snapshot, immutability, padding, and write-coverage checks remain
+source-bound; intermediate owner arrays were not independently retained.
+This is one fixed fixture, not general recurrence or fold correctness. It does
+not establish root cause, earliest differing operation, sanitizer correctness,
+quality, performance, native admission, or recovery. Strict recovery remains
+unresolved. No implementation or unchanged Cargo validation was rerun for integration.
