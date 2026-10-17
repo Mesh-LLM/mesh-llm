@@ -1,0 +1,11 @@
+ M crates/mesh-specialize/src/kernels.rs
+ M crates/mesh-specialize/src/kernels/cuda/mod.rs
+ M tools/xtask/src/specialize.rs
+?? crates/mesh-specialize/KNOWLEDGE/findings/fp8-verify-path-check-20261017.md
+?? crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check.rs
+?? crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check/buffers.rs
+?? crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check/launch.rs
+?? crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check/timing.rs
+?? crates/mesh-specialize/src/kernels/fp8_verify_path_check.rs
+?? crates/mesh-specialize/src/kernels/fp8_verify_path_fixture.rs
+?? crates/mesh-specialize/src/kernels/fp8_verify_path_fixture_tests.rs

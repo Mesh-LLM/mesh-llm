@@ -1,0 +1,11 @@
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::decoded_check_rejects_live_corruption_before_redecode ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::decoded_check_rejects_missing_live_write_after_rearm ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::decoded_check_rejects_unused_capacity_corruption ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::destination_poison_cannot_pass_as_finite_attention_values ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::fixture_launch_extents_cover_live_prefix_without_decoding_poison ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::independent_decode_ignores_changed_unused_capacity ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::partial_validation_distinguishes_causal_boundaries_and_tile_widths ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::poisoned_active_record_is_rejected ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test kernels::fp8_verify_path_fixture::tests::status_check_rejects_missing_zero_write_after_rearm ... ok
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1316 filtered out; finished in 1.53s
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/xtask-tests.log:test result: ok. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s

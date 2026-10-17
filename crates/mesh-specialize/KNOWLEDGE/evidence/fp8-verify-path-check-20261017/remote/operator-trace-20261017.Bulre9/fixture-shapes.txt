@@ -1,0 +1,1 @@
+rows/past/capacity: 2/15/40960, 5/28/40960, 2/31/40960, 5/63/40960, 5/32767/40960. Qheads24 KVheads4 width256 scale0.0625 slots85. Identical deterministic codes/scales/Q. Timing rows5 past32767.

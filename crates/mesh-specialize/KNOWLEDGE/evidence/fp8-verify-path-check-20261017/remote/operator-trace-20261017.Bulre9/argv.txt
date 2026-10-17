@@ -1,0 +1,1 @@
+/usr/local/cuda-12.8/bin/nsys profile --trace=cuda --cuda-graph-trace=node --sample=none --cpuctxsw=none --force-overwrite=false --export=sqlite --output /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/operator-trace-20261017.Bulre9/trace /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/operator-trace-20261017.Bulre9/target.sh 

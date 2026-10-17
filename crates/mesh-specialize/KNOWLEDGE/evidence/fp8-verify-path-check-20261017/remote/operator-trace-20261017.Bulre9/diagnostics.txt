@@ -1,0 +1,10 @@
+0|1|3|1|Profiling has started.|-144115188075855872
+6788001|1|2|1|Process was launched by the profiler, see /tmp/nvidia/nsight_systems/quadd_session_103629468/streams/pid_3629485_stdout.log and stderr.log for program output|342367630524416
+21736877|2|3|1|Number of CUDA events collected: 	9628.|342367882182656
+28109464|1|1|1|Common injection library initialized successfully.|342367882182656
+28159827|1|1|1|Buffers holding CUDA trace data will be flushed on CudaProfilerStop() call. See --flush-on-cudaprofilerstop to control this behavior.|342367882182656
+32467582|1|1|1|Loaded CUPTI library: /opt/cuda-12.8/nsight-systems-2024.6.2/target-linux-x64/libcupti.so.12.8|342367882182656
+32469063|1|1|2|Installed CUDA driver version (13.4) is not supported by this build of Nsight Systems. CUDA trace will be collected using libraries for driver version 12.8|342367882182656
+68551233|1|1|1|CUDA injection initialized successfully.|342367882182656
+41042994690|1|1|1|Number of CUPTI events produced: 	11162, CUPTI buffers: 50.|342367882182656
+41240853327|1|3|1|Profiling has stopped.|-144115188075855872

@@ -1,0 +1,60 @@
+START installed-check: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/installed-before-launch.sha256 
+END installed-check exit=0
+START old-receipt-before: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/old-evidence.sha256 
+END old-receipt-before exit=0
+START source-check: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/filetree.sha256 
+END source-check exit=0
+START device-input-equivalence: diff -r crates/mesh-specialize/kernels/nvptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-20261017.Wj0GmA/src/crates/mesh-specialize/kernels/nvptx 
+END device-input-equivalence exit=0
+START launch-equivalence: cmp crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check/launch.rs /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-20261017.Wj0GmA/src/crates/mesh-specialize/src/kernels/cuda/fp8_verify_path_check/launch.rs 
+END launch-equivalence exit=0
+START host-build: just specialize-tools-build 
+END host-build exit=0
+START ptx-build: just specialize-ptx 
+END ptx-build exit=0
+START ptx-identical: cmp /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-20261017.Wj0GmA/bundle/probes.ptx 
+END ptx-identical exit=0
+START ptx-pinned: bash -c \[\[\ \$\(sha256sum\ \"\$1\"\ \|\ cut\ -d\ \"\ \"\ -f1\)\ ==\ 0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e\ \]\] _ /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx 
+END ptx-pinned exit=0
+START fixture-tests: just with-lld cargo test -p mesh-specialize --lib fp8_verify_path -- --test-threads=1 
+END fixture-tests exit=0
+START fixture-selection: rg \^test\ result:\ ok\\.\ 9\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/fixture-tests.log 
+END fixture-selection exit=0
+START xtask-tests: just with-lld cargo test -p xtask 
+END xtask-tests exit=0
+START xtask-selection: rg \^test\ result:\ ok\\.\ 137\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/xtask-tests.log 
+END xtask-selection exit=0
+START linux-check: just with-lld cargo check -p mesh-specialize -p xtask 
+END linux-check exit=0
+START broader-validation-check: just with-lld cargo check -p mesh-specialize -p xtask --all-targets --all-features 
+END broader-validation-check exit=101
+START clippy: just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings 
+END clippy exit=101
+START clippy-baseline-equivalence: diff -u /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-20261017.Wj0GmA/clippy-diagnostics.txt /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/clippy-diagnostics.txt 
+END clippy-baseline-equivalence exit=0
+START broader-baseline-equivalence: diff -u /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/prior-broader-diagnostics.txt /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/broader-diagnostics.txt 
+END broader-baseline-equivalence exit=0
+START cli-help: /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask --help 
+END cli-help exit=1
+START help-control: cmp /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/cli-help.log /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-20261017.Wj0GmA/cli-help.log 
+END help-control exit=0
+START cli-reordered: /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask specialize fp8-verify-path-check --device 0 --ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx --output /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/must-not-exist.json 
+END cli-reordered exit=1
+START cli-existing: /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask specialize fp8-verify-path-check --ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx --device 0 --output /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/existing-output.json 
+END cli-existing exit=1
+START cli-existing-preserved: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/existing-output.before.sha256 
+END cli-existing-preserved exit=0
+START cli-invalid-device: /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask specialize fp8-verify-path-check --ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx --device invalid --output /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/invalid-device-output.json 
+END cli-invalid-device exit=1
+START reordered-rejection: rg expected\ --ptx\,\ --device\,\ and\ --output\ in\ that\ order /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/cli-reordered.log 
+END reordered-rejection exit=0
+START existing-rejection: rg File\ exists /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/cli-existing.log 
+END existing-rejection exit=0
+START device-rejection: rg invalid\ digit\ found\ in\ string /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/cli-invalid-device.log 
+END device-rejection exit=0
+START source-postcheck: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/filetree.sha256 
+END source-postcheck exit=0
+START old-receipt-after: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/old-evidence.sha256 
+END old-receipt-after exit=0
+START services-preserved: cmp /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/services-before.txt /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/services-after.txt 
+END services-preserved exit=0

@@ -1,0 +1,6 @@
+Result=success
+ExecMainCode=0
+ExecMainStatus=0
+MemoryHigh=infinity
+MemoryMax=infinity
+MemorySwapMax=infinity

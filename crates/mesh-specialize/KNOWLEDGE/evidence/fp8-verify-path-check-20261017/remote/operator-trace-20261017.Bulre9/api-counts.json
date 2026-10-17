@@ -1,0 +1,16 @@
+{
+  "cuCtxCreate_v2": 1,
+  "cuModuleLoadDataEx": 1,
+  "cuMemAlloc_v2": 38,
+  "cuMemcpyHtoD_v2": 307,
+  "cuLaunchKernel": 1342,
+  "cuCtxSynchronize": 68,
+  "cuMemcpyDtoH_v2": 2369,
+  "cuMemFree_v2": 38,
+  "cuEventCreate": 2,
+  "cuEventRecord": 960,
+  "cuEventSynchronize": 480,
+  "cuEventDestroy_v2": 2,
+  "cuModuleUnload": 1,
+  "cuCtxDestroy_v2": 1
+}

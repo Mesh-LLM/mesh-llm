@@ -1,0 +1,38 @@
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 5bcce3bd8..49dd5f886 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -899,6 +899,9 @@ pub mod attention_prompt_check;
+ pub mod attention_staged_plan;
+ pub mod attention_v2_plan;
+ pub mod attention_warp_plan;
++pub mod fp8_verify_path_check;
++#[cfg(any(test, target_os = "linux"))]
++mod fp8_verify_path_fixture;
+ pub mod stream_verify_check;
+ pub mod verify_attention_mma_check;
+ 
+diff --git a/crates/mesh-specialize/src/kernels/cuda/mod.rs b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+index fb59b1ce8..af9150f0d 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+@@ -331,4 +331,5 @@ mod resident_attention_split;
+ mod resident_attention_staged;
+ 
+ pub(super) mod attention_prompt_trial;
++pub(super) mod fp8_verify_path_check;
+ pub(super) mod verify_attention_mma_trial;
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index cf59e1259..9c3bed29b 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -122,6 +122,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "verify-attention-mma-check" => {
+             probe::verify_attention_mma(rest)
+         }
++        [command, rest @ ..] if command == "fp8-verify-path-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
++        }
+         [command, rest @ ..] if command == "attention-warp-check" => probe::attention_warp(rest),
+         [command, rest @ ..] if command == "attention-staged-check" => {
+             probe::attention_staged(rest)

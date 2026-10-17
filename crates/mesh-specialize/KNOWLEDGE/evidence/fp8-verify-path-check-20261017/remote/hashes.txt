@@ -1,0 +1,7 @@
+a56051e545b50a588b07bc6737ec22aa127e2e9de667db9f58acfca5a809d701  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask
+0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx
+2857c4afa25dd6bec18ce7c7cac94b40015b9ae1f3b77db9d620d8b4a79cc46f  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/source.tar
+efd56169f57247f0e3df87868cb5e42dc097165c754ab1921bad336ae6db0b2b  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/worktree.diff
+3c6269c3d970f63945f5e637154542cff743d6273e010a151ebeec394a2e0223  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/paths.nul
+1c9e085c15b5aa7e5586a4dc89c01e6c4069b9e04bfb74cfd608c2820057f6a6  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/filetree.sha256
+a1027b89c78594db5cb9eb7a68eb60b0e6bcbb00931b74822f478428a2246f79  /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/build.sh

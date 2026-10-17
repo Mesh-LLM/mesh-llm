@@ -1,0 +1,1 @@
+Only GPU0. No clocks/settings/permissions changed. Host MemAvailable must exceed 16GiB after stop, preserving at least 8GiB above an 8GiB MemoryHigh soft throttle. MemoryMax48G MemorySwapMax8G. Synthetic fixture expected under 4GiB.

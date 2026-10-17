@@ -1,0 +1,31 @@
+{
+  "verdict": "PASS",
+  "correctness_cases": 5,
+  "medians": [
+    {
+      "scope": "decode_k_v_with_status_writes",
+      "ab_recomputed_us": 5728.352069854736,
+      "ba_recomputed_us": 5707.072019577026,
+      "pooled_recomputed_us": 5715.60001373291
+    },
+    {
+      "scope": "decode_k_v_with_status_writes_bf16_v2_partial_reduce",
+      "ab_recomputed_us": 4730.975866317749,
+      "ba_recomputed_us": 4711.616039276123,
+      "pooled_recomputed_us": 4720.720052719116
+    },
+    {
+      "scope": "direct_fp8_v1_partial_reduce",
+      "ab_recomputed_us": 3473.9359617233276,
+      "ba_recomputed_us": 3413.632035255432,
+      "pooled_recomputed_us": 3451.5039920806885
+    },
+    {
+      "scope": "predecoded_bf16_v2_partial_reduce",
+      "ab_recomputed_us": 3132.480025291443,
+      "ba_recomputed_us": 3112.4320030212402,
+      "pooled_recomputed_us": 3125.5520582199097
+    }
+  ],
+  "individual_timed_sample_write_coverage": false
+}

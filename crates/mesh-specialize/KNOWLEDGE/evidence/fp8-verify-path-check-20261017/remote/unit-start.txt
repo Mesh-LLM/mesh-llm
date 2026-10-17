@@ -1,0 +1,4 @@
+ActiveState=active
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/build.sh ; ignore_errors=no ; start_time=[Sat 2026-10-17 06:30:41 EDT] ; stop_time=[n/a] ; pid=3595768 ; code=(null) ; status=0/0 }
+MemoryMax=42949672960
+PrivateDevices=yes

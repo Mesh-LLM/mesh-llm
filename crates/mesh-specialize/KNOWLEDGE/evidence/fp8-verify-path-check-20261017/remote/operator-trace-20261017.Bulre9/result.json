@@ -1,0 +1,270 @@
+{
+  "trace_invocations": 1,
+  "target_exit": 0,
+  "profiler_exit": 0,
+  "correctness_check_exit": 0,
+  "cleanup": {
+    "restored": true,
+    "owned_groups_reaped": true,
+    "health_http": "200",
+    "run_rc": 1,
+    "command_rc": 0,
+    "stage": "result_check"
+  },
+  "initial_runner_exit": {
+    "exited": true,
+    "exit_code": 1,
+    "command_rc": 0,
+    "stage": "result_check"
+  },
+  "offline_analysis_recovery": "v1 failed on timestamp-free event table; v2/classify succeeded without reprofile",
+  "unchanged_fixtures_and_correctness": true,
+  "api_visibility": {
+    "cuCtxCreate_v2": 1,
+    "cuModuleLoadDataEx": 1,
+    "cuMemAlloc_v2": 38,
+    "cuMemcpyHtoD_v2": 307,
+    "cuLaunchKernel": 1342,
+    "cuCtxSynchronize": 68,
+    "cuMemcpyDtoH_v2": 2369,
+    "cuMemFree_v2": 38,
+    "cuEventCreate": 2,
+    "cuEventRecord": 960,
+    "cuEventSynchronize": 480,
+    "cuEventDestroy_v2": 2,
+    "cuModuleUnload": 1,
+    "cuCtxDestroy_v2": 1
+  },
+  "missing_apis": [
+    "cuEventElapsedTime",
+    "cuCtxPushCurrent",
+    "cuCtxPopCurrent"
+  ],
+  "event_attribution": "480 host-record pairs and launch groups resolved; exact GPU event-pair timestamp attribution INCOMPLETE",
+  "timestamp_limit": "CUDA_EVENT table has IDs and correlation IDs but no start/end timestamps; elapsed API absent",
+  "sample_mapping": "960 ordered records bracket exactly expected 2/2/2/4 launches in all 24 blocks; excludes all correctness/warmup kernels",
+  "selected_kernels": 1200,
+  "excluded_kernels": 142,
+  "summary": {
+    "direct_fp8_v1_partial_reduce": {
+      "kernel_sum_us": {
+        "min": 2170.577,
+        "median": 2200.7844999999998,
+        "max": 2309.523
+      },
+      "kernel_span_us": {
+        "min": 2170.833,
+        "median": 2201.0405,
+        "max": 2309.779
+      },
+      "interkernel_idle_us": {
+        "min": 0.2559999999998581,
+        "median": 0.25600000000031287,
+        "max": 0.2880000000000109
+      },
+      "event_envelope_us": {
+        "min": 2187.6161098480225,
+        "median": 2212.7519845962524,
+        "max": 2326.94411277771
+      },
+      "event_sync_api_us": {
+        "min": 2178.733,
+        "median": 2202.9584999999997,
+        "max": 2319.003
+      },
+      "envelope_minus_kernel_sum_us": {
+        "min": 9.677957611083912,
+        "median": 11.471029327392671,
+        "max": 87.53495373535134
+      }
+    },
+    "predecoded_bf16_v2_partial_reduce": {
+      "kernel_sum_us": {
+        "min": 169.761,
+        "median": 224.7855,
+        "max": 1272.938
+      },
+      "kernel_span_us": {
+        "min": 170.017,
+        "median": 225.04149999999998,
+        "max": 1273.194
+      },
+      "interkernel_idle_us": {
+        "min": 0.2559999999998581,
+        "median": 0.2560000000000002,
+        "max": 0.2880000000000109
+      },
+      "event_envelope_us": {
+        "min": 191.0720020532608,
+        "median": 236.94399744272232,
+        "max": 1288.0959510803223
+      },
+      "event_sync_api_us": {
+        "min": 181.459,
+        "median": 226.738,
+        "max": 1280.968
+      },
+      "envelope_minus_kernel_sum_us": {
+        "min": 9.82200738143922,
+        "median": 11.3580047287941,
+        "max": 88.73498646163941
+      }
+    },
+    "decode_k_v_with_status_writes": {
+      "kernel_sum_us": {
+        "min": 323.235,
+        "median": 417.5395,
+        "max": 2450.836
+      },
+      "kernel_span_us": {
+        "min": 323.491,
+        "median": 417.7955,
+        "max": 2451.092
+      },
+      "interkernel_idle_us": {
+        "min": 0.22399999999998954,
+        "median": 0.2559999999999718,
+        "max": 0.2880000000000109
+      },
+      "event_envelope_us": {
+        "min": 333.15199613571167,
+        "median": 428.6240041255951,
+        "max": 2610.975980758667
+      },
+      "event_sync_api_us": {
+        "min": 324.335,
+        "median": 419.524,
+        "max": 2593.729
+      },
+      "envelope_minus_kernel_sum_us": {
+        "min": 9.213985620498647,
+        "median": 11.197003005027767,
+        "max": 160.1399807586672
+      }
+    },
+    "decode_k_v_with_status_writes_bf16_v2_partial_reduce": {
+      "kernel_sum_us": {
+        "min": 489.828,
+        "median": 499.268,
+        "max": 3884.767
+      },
+      "kernel_span_us": {
+        "min": 490.596,
+        "median": 500.004,
+        "max": 3885.567
+      },
+      "interkernel_idle_us": {
+        "min": 0.7040000000000077,
+        "median": 0.7679999999999723,
+        "max": 0.83199999999988
+      },
+      "event_envelope_us": {
+        "min": 501.5680193901062,
+        "median": 510.3999972343445,
+        "max": 3899.967908859253
+      },
+      "event_sync_api_us": {
+        "min": 488.488,
+        "median": 496.64700000000005,
+        "max": 3890.473
+      },
+      "envelope_minus_kernel_sum_us": {
+        "min": 9.147993026733388,
+        "median": 11.243995744705217,
+        "max": 21.947998161315923
+      }
+    }
+  },
+  "kernel_durations": {
+    "attention_split_fine_bf16_v2": {
+      "count": 240,
+      "min_us": 149.377,
+      "median_us": 188.1295,
+      "max_us": 1798.318
+    },
+    "attention_split_fine_fp8": {
+      "count": 120,
+      "min_us": 2151.377,
+      "median_us": 2181.7925,
+      "max_us": 2288.562
+    },
+    "attention_split_reduce_bf16": {
+      "count": 360,
+      "min_us": 18.816,
+      "median_us": 19.2,
+      "max_us": 22.528
+    },
+    "kv_fp8_decode_bf16_width256": {
+      "count": 480,
+      "min_us": 156.546,
+      "median_us": 171.857,
+      "max_us": 1389.611
+    }
+  },
+  "envelopes": {
+    "original": {
+      "decode_k_v_with_status_writes": {
+        "samples": 120,
+        "min_us": 322.9120075702667,
+        "median_us": 5715.60001373291,
+        "max_us": 8022.848129272461
+      },
+      "decode_k_v_with_status_writes_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 487.16801404953003,
+        "median_us": 4720.720052719116,
+        "max_us": 11000.639915466309
+      },
+      "direct_fp8_v1_partial_reduce": {
+        "samples": 120,
+        "min_us": 2190.3040409088135,
+        "median_us": 3451.5039920806885,
+        "max_us": 5787.10412979126
+      },
+      "predecoded_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 223.90399873256683,
+        "median_us": 3125.5520582199097,
+        "max_us": 6234.496116638184
+      }
+    },
+    "profiled": {
+      "decode_k_v_with_status_writes": {
+        "samples": 120,
+        "min_us": 333.15199613571167,
+        "median_us": 428.6240041255951,
+        "max_us": 2610.975980758667
+      },
+      "decode_k_v_with_status_writes_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 501.5680193901062,
+        "median_us": 510.3999972343445,
+        "max_us": 3899.967908859253
+      },
+      "direct_fp8_v1_partial_reduce": {
+        "samples": 120,
+        "min_us": 2187.6161098480225,
+        "median_us": 2212.7519845962524,
+        "max_us": 2326.94411277771
+      },
+      "predecoded_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 191.0720020532608,
+        "median_us": 236.94399744272232,
+        "max_us": 1288.0959510803223
+      }
+    }
+  },
+  "late_submission_gaps_over_100us": [],
+  "warnings": [
+    {
+      "timestamp": 32469063,
+      "timestampType": 1,
+      "source": 1,
+      "severity": 2,
+      "text": "Installed CUDA driver version (13.4) is not supported by this build of Nsight Systems. CUDA trace will be collected using libraries for driver version 12.8",
+      "globalPid": 342367882182656
+    }
+  ],
+  "qualification": "bounded synthetic correctness only; no confidence interval, model gain, race/sanitizer or model qualification"
+}

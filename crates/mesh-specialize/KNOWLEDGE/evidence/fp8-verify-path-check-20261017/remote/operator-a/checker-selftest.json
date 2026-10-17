@@ -1,0 +1,7 @@
+{
+  "verdict": "FAIL",
+  "error": "checker selftest only",
+  "completed_correctness_cases": 0,
+  "timing_absent": true,
+  "correctness": null
+}

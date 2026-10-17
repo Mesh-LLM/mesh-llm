@@ -1,0 +1,4 @@
+2857c4afa25dd6bec18ce7c7cac94b40015b9ae1f3b77db9d620d8b4a79cc46f  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/fp8-repaired-build.rvv0qk/source.tar
+efd56169f57247f0e3df87868cb5e42dc097165c754ab1921bad336ae6db0b2b  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/fp8-repaired-build.rvv0qk/worktree.diff
+3c6269c3d970f63945f5e637154542cff743d6273e010a151ebeec394a2e0223  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/fp8-repaired-build.rvv0qk/paths.nul
+1c9e085c15b5aa7e5586a4dc89c01e6c4069b9e04bfb74cfd608c2820057f6a6  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/fp8-repaired-build.rvv0qk/filetree.sha256

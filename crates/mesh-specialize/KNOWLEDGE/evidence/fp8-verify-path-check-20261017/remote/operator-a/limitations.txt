@@ -1,0 +1,1 @@
+Full per-sample decoded K/V readbacks, about 160MiB, run outside events and may perturb cache/thermal conditions. No CI, model gain, fallback, inference, or sanitizer qualification follows.

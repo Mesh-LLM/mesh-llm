@@ -1,0 +1,6 @@
+Running as unit: fp8-verify-operator-1792233622.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 1min 1.929s
+             CPU time consumed: 52.857s
+                   Memory peak: 601.4M (swap: 0B)

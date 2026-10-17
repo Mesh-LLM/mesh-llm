@@ -1,0 +1,143 @@
+{
+  "five_correctness_objects_identical": true,
+  "timing_fixture_identical": true,
+  "envelopes": {
+    "original": {
+      "decode_k_v_with_status_writes": {
+        "samples": 120,
+        "min_us": 322.9120075702667,
+        "median_us": 5715.60001373291,
+        "max_us": 8022.848129272461
+      },
+      "decode_k_v_with_status_writes_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 487.16801404953003,
+        "median_us": 4720.720052719116,
+        "max_us": 11000.639915466309
+      },
+      "direct_fp8_v1_partial_reduce": {
+        "samples": 120,
+        "min_us": 2190.3040409088135,
+        "median_us": 3451.5039920806885,
+        "max_us": 5787.10412979126
+      },
+      "predecoded_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 223.90399873256683,
+        "median_us": 3125.5520582199097,
+        "max_us": 6234.496116638184
+      }
+    },
+    "profiled": {
+      "decode_k_v_with_status_writes": {
+        "samples": 120,
+        "min_us": 333.15199613571167,
+        "median_us": 428.6240041255951,
+        "max_us": 2610.975980758667
+      },
+      "decode_k_v_with_status_writes_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 501.5680193901062,
+        "median_us": 510.3999972343445,
+        "max_us": 3899.967908859253
+      },
+      "direct_fp8_v1_partial_reduce": {
+        "samples": 120,
+        "min_us": 2187.6161098480225,
+        "median_us": 2212.7519845962524,
+        "max_us": 2326.94411277771
+      },
+      "predecoded_bf16_v2_partial_reduce": {
+        "samples": 120,
+        "min_us": 191.0720020532608,
+        "median_us": 236.94399744272232,
+        "max_us": 1288.0959510803223
+      }
+    }
+  },
+  "table_counts": {
+    "ENUM_NSYS_GENERIC_EVENT_FIELD_TYPE": 4,
+    "ENUM_CUDA_DEV_MEM_EVENT_OPER": 2,
+    "TARGET_INFO_GPU": 2,
+    "ENUM_D3D12_CMD_LIST_TYPE": 7,
+    "ENUM_ETW_MEMORY_TRANSFER_TYPE": 8,
+    "ENUM_VIDEO_ENGINE_CODEC": 8,
+    "ENUM_GPU_CTX_SWITCH": 13,
+    "ENUM_OPENMP_SYNC_REGION": 7,
+    "PROFILER_OVERHEAD": 22,
+    "ENUM_PMU_UNIT_TYPE": 3,
+    "ENUM_OPENMP_THREAD": 4,
+    "ENUM_OPENMP_MUTEX": 7,
+    "ENUM_NSYS_GENERIC_EVENT_SOURCE": 4,
+    "ENUM_NET_VENDOR_ID": 1,
+    "ENUM_OPENMP_WORK": 7,
+    "ThreadNames": 1053,
+    "ENUM_CUPTI_STREAM_TYPE": 4,
+    "ENUM_WDDM_PACKET_TYPE": 8,
+    "CUPTI_ACTIVITY_KIND_MEMCPY": 2676,
+    "ENUM_D3D12_HEAP_TYPE": 4,
+    "ENUM_CUDA_MEMPOOL_OPER": 4,
+    "ENUM_NSYS_GENERIC_EVENT_FIELD_ETW_PROPERTY": 8,
+    "ENUM_CUDA_SHARED_MEM_LIMIT_CONFIG": 2,
+    "ENUM_SCHEDULING_THREAD_BLOCK": 53,
+    "ENUM_DIAGNOSTIC_SOURCE_TYPE": 4,
+    "CUPTI_ACTIVITY_KIND_RUNTIME": 5610,
+    "ENUM_WDDM_PAGING_QUEUE_TYPE": 4,
+    "ENUM_OPENGL_DEBUG_SEVERITY": 4,
+    "ENUM_D3D12_PAGE_PROPERTY": 4,
+    "ENUM_OPENMP_EVENT_KIND": 37,
+    "ENUM_OPENMP_DISPATCH": 2,
+    "ENUM_OPENACC_EVENT_KIND": 17,
+    "TARGET_INFO_CUDA_STREAM": 7,
+    "ENUM_NSYS_EVENT_CLASS": 89,
+    "PROCESSES": 589,
+    "ENUM_CUDA_MEMCPY_OPER": 14,
+    "CUPTI_ACTIVITY_KIND_CUDA_EVENT": 960,
+    "ENUM_NET_DEVICE_ID": 45,
+    "TARGET_INFO_SESSION_START_TIME": 1,
+    "ENUM_OPENGL_DEBUG_SOURCE": 6,
+    "ENUM_CUDA_FUNC_CACHE_CONFIG": 4,
+    "ENUM_DIAGNOSTIC_TIMESTAMP_SOURCE": 3,
+    "ENUM_WDDM_ENGINE_TYPE": 9,
+    "TARGET_INFO_SYSTEM_ENV": 85,
+    "ENUM_NSYS_GENERIC_EVENT_FIELD_ETW_TYPE": 22,
+    "ENUM_NSYS_GENERIC_EVENT_FIELD_ETW_FLAGS": 7,
+    "ENUM_VULKAN_PIPELINE_CREATION_FLAGS": 3,
+    "ENUM_WDDM_INTERRUPT_TYPE": 17,
+    "META_DATA_EXPORT": 29,
+    "ENUM_OPENMP_TASK_FLAG": 9,
+    "ENUM_CUDA_MEM_KIND": 8,
+    "ProcessStreams": 2,
+    "ENUM_WDDM_VIDMM_OP_TYPE": 32,
+    "ENUM_VIDEO_ENGINE_TYPE": 4,
+    "ENUM_CUDA_UNIF_MEM_MIGRATION": 6,
+    "ENUM_OPENACC_DEVICE": 10,
+    "ENUM_SAMPLING_THREAD_STATE": 11,
+    "DIAGNOSTIC_EVENT": 10,
+    "ENUM_NET_LINK_TYPE": 3,
+    "ENUM_NSYS_GENERIC_EVENT_GROUP": 5,
+    "TARGET_INFO_CUDA_CONTEXT_INFO": 1,
+    "ENUM_CUDA_MEMPOOL_TYPE": 3,
+    "ANALYSIS_DETAILS": 1,
+    "ENUM_NVDRIVER_EVENT_ID": 4,
+    "ENUM_NSYS_EVENT_TYPE": 147,
+    "ENUM_CUDA_UNIF_MEM_ACCESS_TYPE": 5,
+    "ENUM_OPENMP_TASK_STATUS": 7,
+    "ENUM_D3D12_HEAP_FLAGS": 7,
+    "ENUM_STACK_UNWIND_METHOD": 10,
+    "ENUM_DIAGNOSTIC_SEVERITY_LEVEL": 5,
+    "ENUM_DXGI_FORMAT": 121,
+    "ENUM_CUDA_KERNEL_LAUNCH_TYPE": 4,
+    "StringIds": 739,
+    "ENUM_NET_IB_DEVICE_TYPE": 2,
+    "ENUM_PMU_EVENT_SOURCE": 4,
+    "ENUM_OPENGL_DEBUG_TYPE": 9,
+    "CUPTI_ACTIVITY_KIND_KERNEL": 1342,
+    "ENUM_CUPTI_SYNC_TYPE": 5,
+    "ENUM_SLI_TRANSER": 6,
+    "CUPTI_ACTIVITY_KIND_SYNCHRONIZATION": 548,
+    "META_DATA_CAPTURE": 104,
+    "ANALYSIS_FILE": 2
+  },
+  "exact_event_pair_attribution": "INCOMPLETE pending API/timestamp inspection"
+}

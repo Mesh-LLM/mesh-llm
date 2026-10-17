@@ -1,0 +1,4 @@
+Oct 17 06:51:08 carrack systemd[1374]: Started [systemd-run] /bin/bash /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/operator-trace-20261017.Bulre9/run.sh.
+Oct 17 06:52:02 carrack systemd[1374]: fp8-verify-trace-1792234268.service: Main process exited, code=exited, status=1/FAILURE
+Oct 17 06:52:02 carrack systemd[1374]: fp8-verify-trace-1792234268.service: Failed with result 'exit-code'.
+Oct 17 06:52:02 carrack systemd[1374]: fp8-verify-trace-1792234268.service: Consumed 43.610s CPU time over 53.790s wall clock time, 1.1G memory peak.

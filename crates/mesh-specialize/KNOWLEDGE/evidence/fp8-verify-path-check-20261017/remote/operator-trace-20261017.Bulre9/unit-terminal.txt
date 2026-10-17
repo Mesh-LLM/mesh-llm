@@ -1,0 +1,6 @@
+Result=exit-code
+ExecMainCode=1
+ExecMainStatus=1
+MemoryHigh=8589934592
+MemoryMax=51539607552
+MemorySwapMax=8589934592

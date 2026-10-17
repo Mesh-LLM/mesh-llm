@@ -1,0 +1,6 @@
+Running as unit: fp8-verify-trace-1792234268.service
+          Finished with result: exit-code
+Main processes terminated with: code=exited, status=1/FAILURE
+               Service runtime: 53.790s
+             CPU time consumed: 43.610s
+                   Memory peak: 1.1G (swap: 0B)

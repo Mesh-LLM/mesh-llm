@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/operator-trace-20261017.Bulre9/analyze.py", line 37, in <module>
+    rows = [dict(zip(columns, row)) for row in db.execute(f'SELECT * FROM "{table}" ORDER BY start')]
+                                               ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: no such column: start

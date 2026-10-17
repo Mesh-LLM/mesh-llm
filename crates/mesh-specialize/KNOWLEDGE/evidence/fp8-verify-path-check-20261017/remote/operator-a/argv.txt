@@ -1,0 +1,1 @@
+/home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/xtask specialize fp8-verify-path-check --ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx --device 0 --output /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/operator-a/device-result.json 
