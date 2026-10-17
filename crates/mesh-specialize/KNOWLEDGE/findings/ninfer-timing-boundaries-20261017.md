@@ -179,6 +179,44 @@ quality, peak memory, and source-to-executable build provenance remain unresolve
 Durable rule: preserve phase sums and wall clocks as separate measurements.
 Do not close item 25 or qualify item 26 by moving work between phase labels.
 
+## Additive local committed-output measurement
+
+The local implementation adds `repetitions[].committed_output_timing` with
+contract `accepted-output-commit-wall-v1`. A stack-only clock retains the first
+and last nonempty host commit timestamps, output-token count, and group count.
+Wall seconds are null without commits and zero for one commit. Rate is
+`(output_tokens - 1) / wall_seconds` only for at least two tokens and positive
+wall duration; otherwise it is null. Report assembly never advances the endpoint.
+
+Plain decode stamps immediately before each output push, after the prefill
+checkpoint and output-vector allocation for the first token, and after each
+successful timed decode thereafter. This continuous interval includes decode
+setup, intervening memory sampling, and timestamp overhead. The final post-commit
+memory checkpoint is outside its endpoint. Historical clocks still pause for
+memory checkpoints, and all historical fields and formulas remain unchanged.
+
+MTP stamps the first singleton after draft initialization/drain and device-round
+enablement, immediately before creating the output vector. Each completed round
+adds one group immediately before extending the output with the retained IDs,
+including EOS but excluding discarded IDs. Terminal seed validation, final drain,
+cursor checks, and destruction never advance the endpoint. Successful plain
+groups equal output tokens; successful MTP groups equal rounds plus one.
+Pending EOS has one output, one group, zero wall seconds, and null rate.
+
+This is host commitment of GPU-resolved IDs, not an all-GPU-complete boundary.
+Local fold/teacher work may remain queued at commitment; NInfer commits after
+its synchronized commit tail. Completion policies and CUDA calls are unchanged.
+The new field is neither TTFT nor an aligned full-request metric. It supplies no
+cross-engine speedup claim and changes no collector or historical receipt.
+
+Completed Carrack GPU QA has [106 invocation receipts](../evidence/committed-output-timing-20261017/README.md):
+52 successful control/instrumented pairs produced 104 successful reports, and one
+invalid-output=1 pair produced two expected invalid-request failures. The bounded
+comparisons preserve tokens, cursors, acceptance counters, and PTX. They do not
+prove instrumentation overhead, speed, or cross-engine timing alignment. Linux
+warning-denied Clippy failed with 13 errors matching the untouched baseline;
+the original failure logs and receipts remain intact.
+
 ## Read-only reproduction
 Run from the NInfer checkout on Carrack; substitute each path in the hash table.
 ```bash

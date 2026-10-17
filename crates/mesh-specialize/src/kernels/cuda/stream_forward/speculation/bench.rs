@@ -4,6 +4,7 @@
 use super::{accounting::Totals, decode::Engines};
 use crate::kernels::{
     DecoderConfig,
+    committed_output_timing::CommittedOutputTimingReport,
     cuda::{
         resident_native_mtp_forward::Model as NativeModel, resident_speculation::Draft,
         stream_forward::StreamForward,
@@ -23,6 +24,7 @@ pub(in crate::kernels::cuda) struct Speculator<'a, 'm, 'w, 'dw, 'ctx> {
 
 /// One prefill plus speculative decode from fresh target and draft sessions.
 pub(in crate::kernels::cuda) struct SpeculativeDecode {
+    pub(in crate::kernels::cuda) committed_output_timing: CommittedOutputTimingReport,
     /// `output_tokens` IDs, fewer only when the stop set ended the decode; the
     /// first is the prefill selection.
     pub(in crate::kernels::cuda) tokens: Vec<u32>,
@@ -89,6 +91,7 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "discarded_after_stop": speculated.discarded_after_stop,
         });
         Ok(SpeculativeDecode {
+            committed_output_timing: speculated.committed_output_timing,
             tokens: speculated.tokens,
             prefill_seconds,
             draft_prefill_seconds: speculated.draft_prefill_seconds,

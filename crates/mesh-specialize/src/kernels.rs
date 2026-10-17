@@ -4,6 +4,8 @@ pub mod ab_schedule;
 pub mod attention_profile;
 pub mod candidate_checks;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod committed_output_timing;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod decode_attention_plan;
 pub mod decode_codegen;
 pub mod decode_load_schedule;

@@ -145,6 +145,7 @@ fn repetition_report(
     let with_draft_prefill = decoded.decode_seconds + decoded.draft_prefill_seconds;
     json!({
         "repetition": repetition,
+        "committed_output_timing": decoded.committed_output_timing,
         "prefill_input_tokens": request.tokens.len(),
         "prefill_seconds": decoded.prefill_seconds,
         "prefill_input_tokens_per_second": rate(request.tokens.len(), decoded.prefill_seconds),
@@ -182,5 +183,49 @@ mod tests {
         for execution in [Execution::Legacy, Execution::Stream, Execution::Graph] {
             assert!(admit(Mode::Off, execution).is_ok());
         }
+    }
+
+    #[test]
+    fn repetition_report_preserves_commit_interval_independently_of_legacy_phases() {
+        use super::{SpeculativeDecode, repetition_report};
+        use crate::kernels::{ModelBenchRequest, committed_output_timing::CommittedOutputTiming};
+        use serde_json::json;
+        use std::time::{Duration, Instant};
+        let request = ModelBenchRequest {
+            tokens: &[10, 11],
+            output_tokens: 5,
+            repetitions: 1,
+            capacity: None,
+        };
+        let mut timing = CommittedOutputTiming::default();
+        let at = Instant::now();
+        timing.record_commit(1, at);
+        timing.record_commit(3, at + Duration::from_millis(10));
+        timing.record_commit(1, at + Duration::from_millis(30));
+        let decoded = SpeculativeDecode {
+            committed_output_timing: timing.report(),
+            tokens: vec![1, 2, 3, 4, 5],
+            prefill_seconds: 2.0,
+            draft_prefill_seconds: 3.0,
+            decode_seconds: 4.0,
+            final_cursor_past: 6,
+            speculation: json!({"rounds": 2}),
+        };
+
+        let report = repetition_report(1, &request, &decoded, 11.0);
+
+        assert_eq!(
+            report["committed_output_timing"],
+            json!({
+                "contract": "accepted-output-commit-wall-v1",
+                "wall_seconds": 0.030,
+                "output_tokens": 5,
+                "commit_groups": 3,
+                "tokens_per_second": 4.0 / 0.030,
+            })
+        );
+        assert_eq!(report["decode_tokens_per_second"], 1.0);
+        assert_eq!(report["decode_including_draft_prefill_seconds"], 7.0);
+        assert_eq!(report["sequence_output_tokens_per_second"], 5.0 / 11.0);
     }
 }

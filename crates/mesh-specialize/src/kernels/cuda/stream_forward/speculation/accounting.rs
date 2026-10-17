@@ -239,4 +239,77 @@ mod tests {
         assert_eq!(per_second(10, 2.0), Some(5.0));
         assert_eq!(per_second(10, 0.0), None);
     }
+
+    #[test]
+    fn committed_tails_count_retained_teacher_tokens_for_each_acceptance() {
+        use crate::kernels::{
+            committed_output_timing::CommittedOutputTiming,
+            cuda::resident_speculation::teacher_tokens,
+        };
+        use std::time::{Duration, Instant};
+
+        for limit in 2..=6 {
+            let count = proposal_count(4, limit - 1);
+            for accepted in 0..=count {
+                let proposals = [4, 5, 6, 7];
+                let emitted = teacher_tokens(&proposals[..accepted], 99);
+                let mut completed = round(&proposals[..count], accepted, 0);
+                completed.emitted = emitted;
+                let mut totals = Totals::default();
+                let mut timing = CommittedOutputTiming::default();
+                let at = Instant::now();
+                timing.record_commit(1, at);
+
+                totals.record(&completed).unwrap();
+                let (kept, discarded) = kept_until_stop(&completed.emitted, &[]);
+                timing.record_commit(kept.len(), at + Duration::from_millis(30));
+                let report = timing.report();
+
+                assert_eq!(count, (limit - 2).min(4));
+                assert_eq!(report.output_tokens, accepted + 2);
+                assert!(report.output_tokens <= limit);
+                assert_eq!(report.commit_groups, totals.rounds + 1);
+                assert_eq!(discarded, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn committed_group_keeps_mid_group_eos_but_not_discarded_tokens() {
+        use crate::kernels::{
+            committed_output_timing::CommittedOutputTiming,
+            cuda::resident_speculation::teacher_tokens,
+        };
+        use std::time::{Duration, Instant};
+        let emitted = teacher_tokens(&[4, 9, 6], 99);
+        let mut timing = CommittedOutputTiming::default();
+        let at = Instant::now();
+        timing.record_commit(1, at);
+
+        let (kept, discarded) = kept_until_stop(&emitted, &[9]);
+        timing.record_commit(kept.len(), at + Duration::from_millis(10));
+        let report = timing.report();
+
+        assert_eq!(kept, [4, 9]);
+        assert_eq!(discarded, 2);
+        assert_eq!((report.output_tokens, report.commit_groups), (3, 2));
+    }
+
+    #[test]
+    fn pending_eos_commits_one_token_without_a_round() {
+        use crate::kernels::committed_output_timing::CommittedOutputTiming;
+        use std::time::Instant;
+        let pending = 9;
+        let stop = [9];
+        let mut timing = CommittedOutputTiming::default();
+        timing.record_commit(1, Instant::now());
+
+        let stopped = stop.contains(&pending);
+        let report = timing.report();
+
+        assert!(stopped);
+        assert_eq!((report.output_tokens, report.commit_groups), (1, 1));
+        assert_eq!(report.wall_seconds, Some(0.0));
+        assert_eq!(report.tokens_per_second, None);
+    }
 }

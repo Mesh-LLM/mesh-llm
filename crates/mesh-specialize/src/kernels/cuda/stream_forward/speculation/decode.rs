@@ -26,6 +26,7 @@ mod suffix;
 use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::{
     DecoderConfig,
+    committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
     cuda::{
         driver::{Buffer, Context, Module},
         resident_model::Session,
@@ -67,6 +68,7 @@ pub(super) struct Decoded {
 }
 
 pub(super) struct Speculated {
+    pub(super) committed_output_timing: CommittedOutputTimingReport,
     pub(super) tokens: Vec<u32>,
     pub(super) rounds: Vec<Round>,
     pub(super) totals: Totals,
@@ -306,6 +308,8 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
         // timed intervals. Do not drop it before the decode timer stops.
         self.stream.enable_device_round(stop)?;
+        let mut committed_output_timing = CommittedOutputTiming::default();
+        committed_output_timing.record_commit(1, Instant::now());
         let mut tokens = vec![base.pending];
         let mut stopped = stop.contains(&base.pending);
         let mut discarded_after_stop = 0;
@@ -323,6 +327,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 };
                 totals.record(&round)?;
                 let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
+                committed_output_timing.record_commit(kept.len(), Instant::now());
                 tokens.extend_from_slice(kept);
                 stopped = kept.last().is_some_and(|token| stop.contains(token));
                 discarded_after_stop = discarded;
@@ -347,6 +352,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         super::super::complete(looped, completed)?;
         let seconds = seconds_since(start);
         Ok(Speculated {
+            committed_output_timing: committed_output_timing.report(),
             tokens,
             rounds,
             totals,

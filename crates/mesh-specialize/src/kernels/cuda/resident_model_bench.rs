@@ -457,6 +457,9 @@ fn run_repetition<'ctx>(
     sequence_start += memory_start.elapsed();
     let mut generated = Vec::with_capacity(request.output_tokens);
     let mut previous_token = prefill.token;
+    let mut committed_output_timing =
+        crate::kernels::committed_output_timing::CommittedOutputTiming::default();
+    committed_output_timing.record_commit(1, Instant::now());
     generated.push(previous_token);
     let prefill_past = prefill.past;
 
@@ -469,6 +472,7 @@ fn run_repetition<'ctx>(
     for step in 1..request.output_tokens {
         let (output, seconds) = timed_decode(context, module, &mut decoder, previous_token)?;
         previous_token = output.token;
+        committed_output_timing.record_commit(1, Instant::now());
         generated.push(previous_token);
         decode_interval_seconds.push(seconds);
 
@@ -502,6 +506,7 @@ fn run_repetition<'ctx>(
     let decode_seconds = decode_interval_seconds.iter().sum::<f64>();
     let report = json!({
         "repetition": repetition,
+        "committed_output_timing": committed_output_timing.report(),
         "prefill_input_tokens": request.tokens.len(),
         "prefill_seconds": prefill_seconds,
         "prefill_input_tokens_per_second": rate(request.tokens.len(), prefill_seconds),
