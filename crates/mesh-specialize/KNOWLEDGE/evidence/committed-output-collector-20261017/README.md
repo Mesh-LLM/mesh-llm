@@ -159,3 +159,39 @@ recorded before/after manifests. Neither original QA tree was changed.
 TTFT, full-request metrics, and warmup qualification remain OPEN. Supplied joins
 remain distinct from proved identity, completion policies still differ, and
 `cross_engine_qualified` remains false. No speed or gain claim follows.
+
+## Native-request companion
+
+`native_request.py` adds a separate diagnostic output without changing
+`collect.py`, its schema, its modules, or its tests:
+
+```bash
+python3 native_request.py ours --report PATH --expect PATH
+python3 native_request.py ninfer --trial PATH --map PATH --request-log PATH --expect PATH
+```
+
+It first runs the existing source-specific admission, preserving count checks
+and supplied joins. Ours then requires the exact repetition field
+`native_request_wall_seconds`, finite and positive, with no legacy fallback.
+NInfer uses the selected `request_done.timings_seconds.total - prepare`, with
+finite nonnegative inputs and `total > prepare`. No TTFT, predicted timing,
+accumulated decode, or client wall duration supplies this observation.
+
+The result schema is `native-request-observation-v1`. It records engine,
+mode/KV/capacity, prompt/requested/actual output counts, the source-specific
+`timing_source_boundary`, primary `native_request_wall_seconds`, supplied binding,
+and exact source path/SHA-256 pairs including the expectation. It emits no rate.
+Any later request-rate calculation must use actual output N divided by these
+seconds, not the accepted-output collector's N-1 numerator.
+`cross_engine_qualified` is always false.
+
+Plain local timing includes session creation/release, the existing context drain,
+intermediate memory sampling, and legacy report construction. MTP aliases its
+existing outer decode wall, including allocation and cleanup. NInfer measures
+engine submission through total, before final sequence/lane/budget reset;
+persistent arena/program/runtime preparation happens at startup. Mandatory hi4
+server warmup and local warmup remain unequal. Supplied source/log binding does
+not prove server token IDs or binary-source correspondence. These observations
+do not establish aligned TTFT/HTTP latency, identical GPU completion/work policy,
+allocation cost, or end-to-end qualification. Predicate labels do not establish
+equivalence. See [the implementation record](../../findings/native-request-observation-20261017.md).
