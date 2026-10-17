@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib kernels::stream_verify_check::tests -- --test-threads=1 

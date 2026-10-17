@@ -1,0 +1,3 @@
+Read-only template lookup for normalization-boundary-20261017.UmGwP9/build.sh failed: no such file. The actual template is normalization-build.sh, read from the retained evidence copy and remote root listing.
+Initial apply_patch to copied temporary setup.sh failed PermissionDenied because cp retained its read-only mode. chmod u+w applied only to the new temporary copies; the patch then succeeded. No prior roots or product source changed.
+Finalization attempt1 exited1 because the supported linker probe creates baseline/.deps. Original script/log/exit preserved as finalize-attempt1.* and baseline-content-attempt1.log. Corrected content comparison excludes only generated .deps; build/test receipts and source remain unchanged.

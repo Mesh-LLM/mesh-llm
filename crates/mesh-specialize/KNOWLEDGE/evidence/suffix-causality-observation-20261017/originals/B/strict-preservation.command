@@ -1,0 +1,1 @@
+rg \^test\ .\*diagnostic_success_and_error_preserve_failed_strict_cases\ \\.\\.\\.\ ok\$ /home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/comparison.log 

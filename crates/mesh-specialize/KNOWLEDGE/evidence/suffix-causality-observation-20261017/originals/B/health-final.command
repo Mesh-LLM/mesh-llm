@@ -1,0 +1,1 @@
+curl --max-time 10 -sS -o /home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/health-final.body -w %\{http_code\}\\n http://127.0.0.1:1235/health 

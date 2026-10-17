@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 2\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/public-checker.log 

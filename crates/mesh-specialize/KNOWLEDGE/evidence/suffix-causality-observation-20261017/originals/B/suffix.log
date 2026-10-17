@@ -1,0 +1,35 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-293f8396ebe829da)
+
+running 7 tests
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_admission_rejects_wrong_geometry_and_unchanged_suffix ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_downstream_mismatches_identify_each_comparison ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_endpoint_checks_reject_each_field_of_either_control ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_invalid_endpoint_suppresses_causal_fields ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_nonfinite_result_invalidates_before_comparisons ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_prepared_prefix_mismatches_identify_stage ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::suffix::tests::suffix_row1_differences_preserve_prefix_invariance ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1362 filtered out; finished in 5.37s
+

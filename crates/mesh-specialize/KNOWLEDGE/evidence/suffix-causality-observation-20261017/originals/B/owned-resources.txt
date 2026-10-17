@@ -1,0 +1,5 @@
+Owned build unit: suffix-9Y5sJp.service, transient systemd user unit, observed to terminal exit over held SSH TTY. No tmux session or background polling observer created.
+Launch: systemd-run --user --wait --unit=suffix-9Y5sJp --property=MemoryMax=40G --property=PrivateDevices=yes --property=WorkingDirectory=/home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp /bin/bash /home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/build.sh
+Build script holds flock /tmp/mesh-specialize-build.lock, clears CUDA_VISIBLE_DEVICES, sets CARGO_BUILD_JOBS=4, and runs every Cargo invocation serially. No GPU or model command executed.
+Finished transient unit properties reverted to manager defaults after garbage collection. environment.log captures actual device namespace and empty CUDA during execution. launch.log retains 9.5G peak and terminal success.
+Prior normalization root and existing services are read-only. No service pause, stop, start, host-wide toolchain/configuration edit, or external NInfer modification.

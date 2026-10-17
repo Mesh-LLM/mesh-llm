@@ -1,0 +1,5 @@
+{
+  "pid": 3221096,
+  "pgid": 3221096,
+  "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/suffix-observation-MwlMc8.service\n"
+}

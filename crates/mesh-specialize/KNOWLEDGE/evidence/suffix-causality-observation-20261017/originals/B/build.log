@@ -1,0 +1,81 @@
+START source-before
+END source-before rc=0
+START environment
+END environment rc=0
+START host-build
+END host-build rc=0
+START ptx-build
+END ptx-build rc=0
+START bundle-copy
+END bundle-copy rc=0
+START ptx-pinned
+END ptx-pinned rc=0
+START normalization
+END normalization rc=0
+START normalization-count
+END normalization-count rc=0
+START suffix
+END suffix rc=0
+START suffix-count
+END suffix-count rc=0
+START suffix-attachment
+END suffix-attachment rc=0
+START suffix-attachment-count
+END suffix-attachment-count rc=1
+START same-boundary
+END same-boundary rc=0
+START same-boundary-count
+END same-boundary-count rc=0
+START same-fixture
+END same-fixture rc=0
+START same-fixture-count
+END same-fixture-count rc=0
+START operands
+END operands rc=0
+START operands-count
+END operands-count rc=0
+START comparison
+END comparison rc=0
+START comparison-count
+END comparison-count rc=0
+START strict-preservation
+END strict-preservation rc=0
+START cuda-checker
+END cuda-checker rc=0
+START cuda-checker-count
+END cuda-checker-count rc=0
+START public-checker
+END public-checker rc=0
+START public-checker-count
+END public-checker-count rc=0
+START xtask-stream-verify
+END xtask-stream-verify rc=0
+START xtask-stream-verify-count
+END xtask-stream-verify-count rc=0
+START changed-rustfmt
+END changed-rustfmt rc=0
+START no-console-print
+END no-console-print rc=0
+START linux-library
+END linux-library rc=0
+START all-target-check
+END all-target-check rc=101
+START strict-clippy
+END strict-clippy rc=101
+START baseline-all-target-check
+END baseline-all-target-check rc=101
+START baseline-strict-clippy
+END baseline-strict-clippy rc=101
+START all-target-check-equivalence
+END all-target-check-equivalence rc=0
+START strict-clippy-equivalence
+END strict-clippy-equivalence rc=0
+START source-after
+END source-after rc=0
+START source-equivalence
+END source-equivalence rc=0
+START services-preserved
+END services-preserved rc=0
+START health-final
+END health-final rc=0
+BUILD_ONLY_COMPLETE; STRICT FAILURES REMAIN FAILURES

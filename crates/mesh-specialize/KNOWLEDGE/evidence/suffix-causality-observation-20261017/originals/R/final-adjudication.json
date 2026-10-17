@@ -1,0 +1,67 @@
+{
+  "status": "PASS",
+  "observation_exit": 0,
+  "initial_checker_exit": 2,
+  "initial_checker_status": "INVALID",
+  "initial_checker_reason": "overbroad full report comparison included allowed artifact path and nondeterministic startup duration metadata",
+  "exact_differences": [
+    {
+      "path": "/model_source/startup_verification_seconds",
+      "prior": 30.449519949,
+      "current": 29.408352455
+    },
+    {
+      "path": "/request/ptx_path",
+      "prior": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle/probes.ptx",
+      "current": "/home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/bundle/probes.ptx"
+    }
+  ],
+  "strict_cases_and_all_prior_diagnostic_fields_unchanged": true,
+  "prefix_status": "PASS",
+  "stage": "fixed-fixture-prefix-invariance",
+  "G_closure": {
+    "status": "PASS",
+    "failures": [],
+    "ordinary_partition_equal": true,
+    "record_equal": true,
+    "fold_prefix_equal": [
+      true,
+      true
+    ]
+  },
+  "W_closure": {
+    "status": "PASS",
+    "failures": [],
+    "ordinary_partition_equal": true,
+    "record_equal": true,
+    "fold_prefix_equal": [
+      true,
+      true
+    ]
+  },
+  "raw_report": {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/suffix-causality-observation-20261017.MwlMc8/depth1-off.json",
+    "sha256": "91228d5d9dcd3c9ed6ff97bb18bb8721775ffccad2314c5fcafbe08338b8ea8b",
+    "bytes": 109867547
+  },
+  "decoded_arrays": 52,
+  "comparisons": 32,
+  "workload_exit": {
+    "rc": 1,
+    "timed_out": false,
+    "status": "FAIL"
+  },
+  "strict_checker_exit": {
+    "rc": 1,
+    "status": "FAIL"
+  },
+  "cleanup_exit": 0,
+  "preservation_exit": 0,
+  "gpu_invocations": 1,
+  "native_mtp_admitted": false,
+  "timing_claim": false,
+  "performance_claim": false,
+  "quality_claim": false,
+  "sanitizer_claim": false,
+  "earliest_arithmetic_cause_claim": false
+}

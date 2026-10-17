@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib suffix_attachment_preserves_strict_failure_and_native_admission -- --test-threads=1 

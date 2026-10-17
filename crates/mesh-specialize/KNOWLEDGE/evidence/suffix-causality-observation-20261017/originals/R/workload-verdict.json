@@ -1,0 +1,6 @@
+{
+  "status": "FAIL",
+  "workload_rc": 1,
+  "strict_checker_rc": 1,
+  "observation_checker_rc": 2
+}

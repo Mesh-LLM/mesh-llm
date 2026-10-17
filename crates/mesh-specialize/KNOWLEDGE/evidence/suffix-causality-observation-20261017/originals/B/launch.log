@@ -1,0 +1,6 @@
+Running as unit: suffix-9Y5sJp.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 3min 54.829s
+             CPU time consumed: 7min 29.473s
+                   Memory peak: 9.5G (swap: 0B)

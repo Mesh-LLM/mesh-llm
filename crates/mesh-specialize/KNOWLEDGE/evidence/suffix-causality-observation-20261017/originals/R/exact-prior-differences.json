@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/model_source/startup_verification_seconds",
+    "prior": 30.449519949,
+    "current": 29.408352455
+  },
+  {
+    "path": "/request/ptx_path",
+    "prior": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle/probes.ptx",
+    "current": "/home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/bundle/probes.ptx"
+  }
+]

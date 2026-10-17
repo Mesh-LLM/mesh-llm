@@ -1,0 +1,30 @@
+/usr/bin/bash
+917e986de64e7d36e42bef7aff5db73b7ecef5b58477bdb990e595e8dfc930b2  /usr/bin/bash
+/usr/bin/just
+6e323d946c95b6be47fb9963dec708bc72be9d5ac901754c9862b447b41003e0  /usr/bin/just
+/usr/bin/cargo
+a57b07be556afcb19c7a00104b14bbe7463592ea49a023cc16e25f6eb446079b  /usr/bin/cargo
+/usr/bin/rustc
+7e5fa574a03908c4930a8920214339a0d5a6a0ae6699f160672716f148500cbe  /usr/bin/rustc
+/usr/bin/rustfmt
+71358c5d4e4a7d84afb0d8c8d6d7909b3780b086b1f5e91946ef6953bad4883a  /usr/bin/rustfmt
+/usr/bin/cargo-clippy
+40126a85575d78a0c982f7f4a13a5a8c69b6af189af80c10b364d575302cdf54  /usr/bin/cargo-clippy
+/usr/bin/sccache
+9b260ac32c93aef9f6f8ca88bb6d4acd29cb3ff277834f4442d4badbc7cdf308  /usr/bin/sccache
+/usr/bin/perl
+b0656f08bd251fadfcee47e0090f899a93521b06be96f4c1fff671f68195db05  /usr/bin/perl
+/usr/bin/tar
+8bd961dfeee3543f158f550566a66e78c713a9ad5b88432bab93b63f2bb9347c  /usr/bin/tar
+7033431126d84f3dfbedf1c28518cd043887aefaac0db2dec211ef331a95471b  /home/ndizazzo/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/bin/rustc
+c64b770e3da94247eb299385d55455c22443ba0f150b87f1417f090f7c25245b  /home/ndizazzo/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/bin/cargo
+2c4150b6ad90ea03b101c222da29e8e540fff00312a9da40ca6483b58ceb2376  /usr/bin/clippy-driver
+1e4bcd99d440177d14880fbaeabaf31ba25e2fdf2c25805a18c6ce007c94b016  /usr/bin/ld.lld
+a5f680ca8b01b1e7a98d531cac90f258875a301d841fab28a8b56d513470f988  /usr/bin/cc
+7bd5014a8b3184c41943da0529ab0451592a5581750a73a9f4a77e4f4e26aa0a  /usr/bin/ld
+6f70b9fc3793b39d52bc0769033eaaea91a5c1fecda71c1dde1c754fbd34f8d7  /usr/bin/flock
+e276fc2d01511e7468c0c8b344cf1085d7e60692dddcf21306c52466d86a458b  /usr/bin/sha256sum
+71889652ff5002e58501491801c143610ec954c25aa5d67d1e9ddab646438826  /usr/bin/rg
+31fba4f8f0289402ed6929dfe9836852a47c9ac177fb2579b7a71f75af0b7e24  /usr/bin/sort
+2f84869b4b835fad165511189bc61af3d9c8c79801dcb04e8fb5703a1519e6d1  /usr/bin/xargs
+f1f637702fbab8ddf0fb985d5dae9a540b5fba256a8bec1ad09a4170d4a7f6e2  /usr/bin/cp

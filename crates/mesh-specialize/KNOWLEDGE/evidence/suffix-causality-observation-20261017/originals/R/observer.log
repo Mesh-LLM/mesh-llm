@@ -1,0 +1,6 @@
+Running as unit: suffix-observation-MwlMc8.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 1min 27.927s
+             CPU time consumed: 1min 18.888s
+                   Memory peak: 22.3G (swap: 0B)

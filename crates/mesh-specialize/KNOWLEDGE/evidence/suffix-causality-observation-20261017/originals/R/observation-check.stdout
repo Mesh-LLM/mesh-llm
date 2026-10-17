@@ -1,0 +1,37 @@
+{
+  "status": "INVALID",
+  "errors": [
+    "entire prior strict/layer00/normalization/recurrence/same-operand report unchanged"
+  ],
+  "prefix_status": "PASS",
+  "stage": "fixed-fixture-prefix-invariance",
+  "prepared_failures": [],
+  "downstream_failures": [],
+  "G_closure": {
+    "status": "PASS",
+    "failures": [],
+    "ordinary_partition_equal": true,
+    "record_equal": true,
+    "fold_prefix_equal": [
+      true,
+      true
+    ]
+  },
+  "W_closure": {
+    "status": "PASS",
+    "failures": [],
+    "ordinary_partition_equal": true,
+    "record_equal": true,
+    "fold_prefix_equal": [
+      true,
+      true
+    ]
+  },
+  "full_prior_report_preserved": false,
+  "native_mtp_admitted": false,
+  "timing_claim": false,
+  "performance_claim": false,
+  "quality_claim": false,
+  "sanitizer_claim": false,
+  "earliest_arithmetic_cause_claim": false
+}

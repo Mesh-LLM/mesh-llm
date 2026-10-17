@@ -1,0 +1,35 @@
+{
+  "independent_review": "PENDING",
+  "collection": {
+    "remote_operations": "SSH Python stdlib read/hash and scp reads only",
+    "remote_snapshots_equal": true,
+    "archived_writers_executed": false,
+    "cargo_gpu_service_control_git_writes": false,
+    "failed_attempt": "ssh carrack failed DNS resolution; used documented carrack.patio51.com successfully"
+  },
+  "local_checks": {
+    "syntax": "collect.py, verify.py, test_verify.py compiled in memory, PASS",
+    "lsp": "basedpyright unavailable; user previously declined installation",
+    "first_verifier_attempt": "System python lacked hashlib.file_digest. Exit1 AttributeError retained here; replaced local verifier digest with streaming SHA256. No archived originals changed.",
+    "homebrew_verifier_before_portability_fix": "PASS exit0",
+    "system_python_verifier_after_fix": "PASS exit0",
+    "tamper_copy_tests": {
+      "intact": 0,
+      "changed_original": 1,
+      "missing_original": 1,
+      "extra_member": 1,
+      "symlink_member": 1,
+      "manifest_path_mutation": 1
+    },
+    "temporary_resources": "TemporaryDirectory context removed all owned test copies",
+    "script_pure_lines_before_digest_fix": {"collect.py": 89, "verify.py": 100, "test_verify.py": 35}
+  },
+  "limits": [
+    "Local verification checks retained receipts and byte bindings, not remote raw-array arithmetic",
+    "Original initial INVALID2 remains distinct from later CPU adjudication0",
+    "Original workload/checker FAIL1 and baseline/candidate check/Clippy101 remain failures",
+    "No Cargo, GPU, profiler, sanitizer, service control, or archived analysis reruns",
+    "Generated nested build/source trees are bound by archives, not exhaustively inventoried per member",
+    "MANIFEST.tsv excludes itself; externally retain its SHA256 to detect resealing"
+  ]
+}

@@ -1,0 +1,625 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+index 644b9ce48..d29de621d 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+@@ -564,3 +564,87 @@ blockers. Equality at this boundary does not exclude fused gating, projection,
+ or convolution differences. It establishes no earliest differing operation,
+ repair, safety, quality, performance, or native admission. All final-qualification
+ blockers remain open. This does not complete item24 or item25.
++
++## G/W suffix-causality control, local implementation 2026-10-17
++
++Starting HEAD `3864c75e1`, clean worktree. This is an unstaged diagnostic-only
++extension. No GPU, SSH, network, production hook, arithmetic, tolerance, oracle,
++selector, cursor-commit, or native-admission change was made.
++
++The attachment calls the existing `Case { accepted: 0, depth: 1, pending }`
++`verify_input` method with the actual reference tokens and vocabulary. Even a
++depth-four strict invocation supplies a separate depth-one two-row W input.
++Admission requires equal pending tokens and distinct suffix tokens. No token
++IDs or duplicate wrong-token arithmetic enter the diagnostic.
++
++The existing four G paused endpoint guards and old reports remain unchanged.
++G's already computed Fixture/Results are retained without another scratch run.
++Two independent base forks execute uninterrupted W M2, unrecorded and recorded.
++A third base fork uses the existing live paused preparation/readback/continuation
++path. Whole active hidden, history, recurrent, cursor, and poison must match
++both uninterrupted endpoints. Cursor and poison must also remain at base.
++All G and W endpoint arrays must be finite. Admission, readback, drain, scratch
++ownership/write-coverage/retention, or endpoint errors return INVALID without
++prefix comparisons. W reuses `same_launch::run` and `Results::classify`.
++
++The causal comparison checks initial S0/H0, row-zero Q/K/full conv-QKV/beta/decay,
++and projected p0 from prepared-history row1. Downstream checks include each
++recorded prestate against its own S0, recorded delta row0, O1 state, ordinary
++and recorded BF16/FP32 row-zero readouts, O1 readout closure, and prefix1 state
++and history across fixtures and against each O1 and `[H0.row1,H0.row2,p0]`.
++O1 consumes M2-prepared operands. It is not compared to production M1 state.
++Row1 operands/delta/readouts, full M2 state, H2, and prefix2 are not cross-fixture
++prefix-invariance criteria. The separate W same-operand closure report still
++records its existing full partition/record/fold checks.
++
++PASS means fixed-fixture prefix invariance only. FAIL identifies prepared-prefix
++or downstream-prefix and lists exact failed checks. Both groups remain visible
++when both differ. W retains complete lossless Fixture/Results arrays with byte
++counts and SHA256; G's unchanged arrays remain under same_operand_control.
++No result changes original strict cases, all_passed, or native_mtp_admitted.
++
++Local serial commands used `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld cargo`
++and `--offline`:
++
++- `test -p mesh-specialize --all-features --lib stream_verify_check`: exit0,
++  50 passed. Eight new actual-helper tests are suffix_row1_differences_preserve_prefix_invariance,
++  suffix_prepared_prefix_mismatches_identify_stage,
++  suffix_downstream_mismatches_identify_each_comparison,
++  suffix_invalid_endpoint_suppresses_causal_fields,
++  suffix_endpoint_checks_reject_each_field_of_either_control,
++  suffix_admission_rejects_wrong_geometry_and_unchanged_suffix,
++  suffix_nonfinite_result_invalidates_before_comparisons, and
++  suffix_attachment_preserves_strict_failure_and_native_admission.
++  Fixtures use distinct nonzero values. Existing tests are preserved.
++- `test -p xtask stream_verify -- --quiet`: exit0, 3 passed.
++- `test -p mesh-specialize --all-features --lib -- --quiet`: exit0, 784 passed;
++  existing fatal-child tests emit expected panic output.
++- `check -p mesh-specialize -p xtask --all-targets --all-features`: exit0.
++- `clippy -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings`:
++  exit0. Host cfg excludes CUDA orchestration.
++- Linux `check -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --lib`:
++  exit0 with the same four existing kv_v_format warnings.
++- Linux `check -p mesh-specialize --target x86_64-unknown-linux-gnu --tests`:
++  exit0 with existing from_environment dead-code warning. Compilation only.
++- Linux all-feature tests check: exit101, existing validation-binary driver.rs
++  imports of crate::kernels. Linux all-target/all-feature warning-denying Clippy:
++  exit101 on existing dead code and lint failures documented above, with no
++  changed diagnostic lint. Neither failed gate is green.
++- Targeted default edition2024 rustfmt and git diff --check pass.
++  `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`: exit0.
++  LSP requested on every changed source. Initial requests returned no diagnostics;
++  final report/suffix_capture requests are unlinked under macOS cfg. suffix_checks
++  reports spurious E0608 on ordinary slice/array indexing despite passing host
++  tests/check/Clippy and Linux compilation; suffix_tests is clean. This is not
++  clean Linux IDE or GPU validation.
++
++Pure LOC excluding blanks and lines beginning `//`, `#`, or `--`: verify_check455,
++diagnostic218, report161, same_capture78, same_fixture119, suffix_capture60,
++suffix_checks119, suffix_tests187. The preexisting strict checker remains
++oversized; only its minimal diagnostic attachment changed. The diagnostic entry
++is in the200-250 warning band. New modules each own W execution, prefix comparison,
++or helper tests. No generic capture framework, numeric casts, allowances, logger,
++or new unsafe block was added. JSON remains diagnostic reporting only.
++
++No recovery correctness, earliest-cause, fix, quality, performance, sanitizer,
++Miri, or native admission claim follows. Actual G/W values remain NOTRUN on GPU.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs
+index 837fc7020..3d1b5b473 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs
+@@ -106,7 +106,15 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
+     });
+     layer00_comparison::attach(
+         &mut result,
+-        layer00_diagnostic::run(&stream, &base, [pending, decoded.tokens[0]]),
++        (|| {
++            let wrong = Case {
++                accepted: 0,
++                depth: 1,
++                pending,
++            }
++            .verify_input(&decoded.tokens, harness.vocabulary)?;
++            layer00_diagnostic::run(&stream, &base, ([pending, decoded.tokens[0]], &wrong))
++        })(),
+     );
+     Ok(result)
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+index 51441df12..045613c2d 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+@@ -19,6 +19,7 @@ mod same_launch;
+ mod same_retention;
+ mod same_scratch;
+ mod selected_path;
++mod suffix_capture;
+ use operands::Endpoint as Capture;
+ 
+ impl Capture {
+@@ -61,7 +62,7 @@ fn weights<'a>(stream: &'a StreamForward<'_, '_, '_>) -> Result<&'a GdnWeights>
+ pub(super) fn run(
+     stream: &StreamForward<'_, '_, '_>,
+     base: &Session<'_>,
+-    tokens: [u32; 2],
++    (tokens, wrong): ([u32; 2], &[u32]),
+ ) -> Result<Value> {
+     stream
+         .stream
+@@ -97,7 +98,7 @@ pub(super) fn run(
+     let captures = [&one, &two_sequential, &two, &two_recorded];
+     let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
+     result["recurrence_operands"] =
+-        super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
++        super::layer00_comparison::outcome(report::paused(stream, base, (tokens, wrong), captures));
+     result["normalization_observation"] = super::layer00_comparison::outcome(
+         normalization_capture::run(stream, base, tokens, captures),
+     );
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
+index e9e907653..3ddf05d34 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs
+@@ -69,7 +69,7 @@ pub(super) fn build_report(
+ pub(super) fn paused(
+     stream: &StreamForward<'_, '_, '_>,
+     base: &Session<'_>,
+-    tokens: [u32; 2],
++    (tokens, wrong): ([u32; 2], &[u32]),
+     controls: [&Capture; 4],
+ ) -> Result<Value> {
+     let weights = weights(stream)?;
+@@ -142,8 +142,20 @@ pub(super) fn paused(
+         .map_err(|_| anyhow::anyhow!("operand count"))?;
+     let mut report = operands::observations(controls, endpoints, values)?;
+     let guards = std::array::from_fn(|index| controls[index] == endpoints[index]);
++    let mut retained = None;
+     report["same_operand_control"] =
+-        same_capture::report(stream, fixture, (&initial, controls), guards);
++        same_capture::report(stream, fixture, (&initial, controls), guards, &mut retained);
++    report["suffix_causality_control"] = same_fixture::checks::guarded(
++        guards,
++        (|| {
++            for control in controls {
++                same_fixture::finite(&control.hidden, 2)?;
++                same_fixture::finite(&control.history, 2)?;
++                same_fixture::finite(&control.recurrent, 4)?;
++            }
++            suffix_capture::run(stream, base, (tokens, wrong, retained))
++        })(),
++    );
+     report["scheduling_perturbed"] = json!(true);
+     report["pause"] = json!(
+         "preparation drain and synchronous host readbacks before record_layer; continuation drain"
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+index 65b7a7d5b..48d7ff6d7 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_capture.rs
+@@ -46,6 +46,7 @@ pub(super) fn report(
+     fixture: Option<Fixture>,
+     (base, controls): (&Capture, [&Capture; 4]),
+     guards: [bool; 4],
++    retained_result: &mut Option<(Fixture, checks::Results)>,
+ ) -> Value {
+     if !guards.into_iter().all(|equal| equal) {
+         return checks::guarded(guards, Ok(Value::Null));
+@@ -62,6 +63,9 @@ pub(super) fn report(
+                     results.classify(&fixture, [&controls[2].recurrent, &controls[3].recurrent]);
+                 let mut report = checks::guarded(guards, classification);
+                 report["raw_results"] = results.report();
++                if report["status"] != "INVALID" {
++                    *retained_result = Some((fixture, results));
++                }
+                 report
+             }
+             Err(error) => checks::guarded(guards, Err(error)),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+index 13b267876..6b69576f0 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs
+@@ -131,3 +131,6 @@ mod tests;
+ 
+ #[path = "same_boundary.rs"]
+ pub(super) mod boundary;
++
++#[path = "suffix_checks.rs"]
++pub(super) mod suffix;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_capture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_capture.rs
+new file mode 100644
+index 000000000..f437fb008
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_capture.rs
+@@ -0,0 +1,61 @@
++use super::{
++    same_fixture::{Fixture, checks::Results, suffix},
++    *,
++};
++
++pub(super) fn run(
++    stream: &StreamForward<'_, '_, '_>,
++    base: &Session<'_>,
++    (tokens, wrong, retained): ([u32; 2], &[u32], Option<(Fixture, Results)>),
++) -> Result<Value> {
++    suffix::admit(tokens, wrong)?;
++    let (given, results) = retained.context("G controls or scratch execution invalid")?;
++    admission::admit(stream, base, 2)?;
++    let initial = Capture::state(base, weights(stream)?)?;
++    let mut controls = Vec::new();
++    for recording in [false, true] {
++        let mut session = base.fork(stream.context)?;
++        stream.context.synchronize()?;
++        ensure!(
++            Capture::state(&session, weights(stream)?)? == initial,
++            "W initial fork mismatch"
++        );
++        controls.push(observe(stream, &mut session, (wrong, recording))?);
++    }
++    let mut session = base.fork(stream.context)?;
++    stream.context.synchronize()?;
++    ensure!(
++        Capture::state(&session, weights(stream)?)? == initial,
++        "W paused fork mismatch"
++    );
++    let mut fixture = None;
++    let (endpoint, _) = observe_paused(stream, &mut session, (wrong, false, Some(&mut fixture)))?;
++    suffix::endpoints([&controls[0], &controls[1]], &endpoint)?;
++    ensure!(
++        endpoint.past == initial.past && endpoint.poisoned == initial.poisoned,
++        "W cursor or poison changed"
++    );
++    let mut fixture = fixture.context("missing live W fixture")?;
++    ensure!(
++        fixture.state == initial.recurrent,
++        "W preparation changed S0"
++    );
++    fixture.history = initial.history;
++    let outputs = same_launch::run(stream, &fixture)?;
++    let closure = outputs.classify(&fixture, [&controls[0].recurrent, &controls[1].recurrent])?;
++    let mut report = suffix::compare([(&given, &results), (&fixture, &outputs)], true)?;
++    report["G_tokens"] = json!(tokens);
++    report["W_verify_input_depth1_accepted0"] = json!(wrong);
++    report["W_endpoint_guards"] = json!([true, true]);
++    report["W_unrecorded_endpoint"] = controls[0].report(wrong)?;
++    report["W_recorded_endpoint"] = controls[1].report(wrong)?;
++    report["W_paused_endpoint"] = endpoint.report(wrong)?;
++    report["W_same_operand_control"] = closure;
++    report["W_fixture"] = fixture.report();
++    report["W_raw_results"] = outputs.report();
++    report["G_retention"] =
++        json!("same_operand_control.fixture and raw_results, unchanged lossless arrays");
++    report["O1_operands"] = json!("M2-prepared operands, not production M1 preparation");
++    report["native_mtp_admitted"] = json!(false);
++    Ok(report)
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_checks.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_checks.rs
+new file mode 100644
+index 000000000..353cace3d
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_checks.rs
+@@ -0,0 +1,127 @@
++#[cfg(target_os = "linux")]
++use super::super::operands::Endpoint;
++#[cfg(not(target_os = "linux"))]
++use super::super::recurrence_operands::Endpoint;
++use super::{Fixture, INPUT_ROWS, checks::Results};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++pub(in super::super) fn endpoints(controls: [&Endpoint; 2], paused: &Endpoint) -> Result<()> {
++    ensure!(
++        controls.into_iter().all(|control| control == paused),
++        "W paused endpoint differs from independent uninterrupted controls"
++    );
++    super::finite(&paused.hidden, 2)?;
++    super::finite(&paused.history, 2)?;
++    super::finite(&paused.recurrent, 4)
++}
++
++pub(in super::super) fn admit(given: [u32; 2], wrong: &[u32]) -> Result<()> {
++    ensure!(
++        wrong.len() == 2 && wrong[0] == given[0] && wrong[1] != given[1],
++        "suffix control requires equal pending and distinct suffix in exactly two rows"
++    );
++    Ok(())
++}
++
++pub(in super::super) fn compare(
++    pair: [(&Fixture, &Results); 2],
++    endpoints_valid: bool,
++) -> Result<Value> {
++    ensure!(endpoints_valid, "suffix endpoint controls invalid");
++    for (fixture, result) in pair {
++        result.classify(fixture, [&result.ordinary.state; 2])?;
++    }
++    let [(given, left), (wrong, right)] = pair;
++    let mut prepared = Vec::new();
++    for (name, equal) in [
++        ("S0", given.state == wrong.state),
++        ("H0", given.history == wrong.history),
++        (
++            "projected_p0",
++            given.prepared_history[20480..40960] == wrong.prepared_history[20480..40960],
++        ),
++    ] {
++        if !equal {
++            prepared.push(name);
++        }
++    }
++    for (index, name) in ["Q", "K", "conv_QKV", "beta", "decay"]
++        .into_iter()
++        .enumerate()
++    {
++        if given.inputs[index][..INPUT_ROWS[index]] != wrong.inputs[index][..INPUT_ROWS[index]] {
++            prepared.push(name);
++        }
++    }
++    let mut downstream = Vec::new();
++    for (name, equal) in [
++        (
++            "recorded_prestate",
++            left.prestate == given.state && right.prestate == wrong.state,
++        ),
++        (
++            "recorded_delta_row0",
++            left.delta[..24576] == right.delta[..24576],
++        ),
++        ("O1_state", left.first.state == right.first.state),
++        (
++            "ordinary_bf16_row0",
++            left.ordinary.bf16[..12288] == right.ordinary.bf16[..12288],
++        ),
++        (
++            "ordinary_fp32_row0",
++            left.ordinary.fp32[..24576] == right.ordinary.fp32[..24576],
++        ),
++        (
++            "recorded_bf16_row0",
++            left.recorded.bf16[..12288] == right.recorded.bf16[..12288],
++        ),
++        (
++            "recorded_fp32_row0",
++            left.recorded.fp32[..24576] == right.recorded.fp32[..24576],
++        ),
++        (
++            "O1_readouts",
++            left.first.bf16 == right.first.bf16
++                && left.first.fp32 == right.first.fp32
++                && pair.into_iter().all(|(_, result)| {
++                    result.first.bf16 == result.ordinary.bf16[..12288]
++                        && result.first.fp32 == result.ordinary.fp32[..24576]
++                        && result.first.bf16 == result.recorded.bf16[..12288]
++                        && result.first.fp32 == result.recorded.fp32[..24576]
++                }),
++        ),
++        (
++            "prefix1_state",
++            left.folds[0].0 == right.folds[0].0
++                && left.folds[0].0 == left.first.state
++                && right.folds[0].0 == right.first.state,
++        ),
++        (
++            "prefix1_history",
++            left.folds[0].1 == right.folds[0].1
++                && left.folds[0].1 == given.prefix_history(1)?
++                && right.folds[0].1 == wrong.prefix_history(1)?,
++        ),
++    ] {
++        if !equal {
++            downstream.push(name);
++        }
++    }
++    let stage = if !prepared.is_empty() {
++        "prepared-prefix"
++    } else if !downstream.is_empty() {
++        "downstream-prefix"
++    } else {
++        "fixed-fixture-prefix-invariance"
++    };
++    Ok(
++        json!({"status": if prepared.is_empty() && downstream.is_empty() { "PASS" } else { "FAIL" },
++        "stage": stage, "prepared_prefix_failures": prepared, "downstream_prefix_failures": downstream}),
++    )
++}
++
++#[cfg(test)]
++#[path = "suffix_tests.rs"]
++mod tests;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_tests.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_tests.rs
+new file mode 100644
+index 000000000..b97f35900
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/suffix_tests.rs
+@@ -0,0 +1,208 @@
++use super::super::{
++    HISTORY, STATE,
++    checks::{Recurrence, guarded},
++};
++use super::*;
++
++fn bytes(length: usize, value: u8) -> Vec<u8> {
++    vec![value; length]
++}
++
++fn fixture() -> Fixture {
++    Fixture {
++        inputs: INPUT_ROWS.map(|stride| [bytes(stride, 1), bytes(stride, 2)].concat()),
++        state: bytes(STATE, 3),
++        history: [bytes(20480, 4), bytes(20480, 5), bytes(20480, 6)].concat(),
++        prepared_history: [bytes(20480, 6), bytes(20480, 7), bytes(20480, 8)].concat(),
++    }
++}
++
++fn recurrence(rows: usize) -> Recurrence {
++    Recurrence {
++        state: bytes(STATE, 9),
++        bf16: bytes(rows * 12288, 10),
++        fp32: bytes(rows * 24576, 11),
++    }
++}
++
++fn results(fixture: &Fixture) -> Results {
++    Results {
++        ordinary: recurrence(2),
++        first: recurrence(1),
++        partition: recurrence(2),
++        recorded: recurrence(2),
++        prestate: fixture.state.clone(),
++        delta: bytes(2 * 24576, 12),
++        folds: [
++            (bytes(STATE, 9), fixture.prefix_history(1).unwrap()),
++            (bytes(STATE, 9), fixture.prefix_history(2).unwrap()),
++        ],
++    }
++}
++
++#[test]
++fn suffix_row1_differences_preserve_prefix_invariance() {
++    let given = fixture();
++    let left = results(&given);
++    let mut wrong = fixture();
++    let mut right = results(&wrong);
++    for (input, stride) in wrong.inputs.iter_mut().zip(INPUT_ROWS) {
++        input[stride..].fill(13);
++    }
++    wrong.prepared_history[40960..].fill(14);
++    right.delta[24576..].fill(15);
++    right.ordinary.state.fill(16);
++    right.recorded.state.fill(16);
++    right.partition.state.fill(16);
++    right.ordinary.bf16[12288..].fill(17);
++    right.recorded.fp32[24576..].fill(18);
++    right.folds[1] = (bytes(STATE, 16), bytes(HISTORY, 19));
++    let when = compare([(&given, &left), (&wrong, &right)], true).unwrap();
++    assert_eq!(when["status"], "PASS");
++}
++
++#[test]
++fn suffix_prepared_prefix_mismatches_identify_stage() {
++    for field in 0..8 {
++        let given = fixture();
++        let left = results(&given);
++        let mut wrong = fixture();
++        match field {
++            0..=4 => wrong.inputs[field][0] ^= 1,
++            5 => wrong.state[0] ^= 1,
++            6 => wrong.history[0] ^= 1,
++            7 => wrong.prepared_history[20480] ^= 1,
++            _ => unreachable!(),
++        }
++        let right = results(&wrong);
++        let when = compare([(&given, &left), (&wrong, &right)], true).unwrap();
++        assert_eq!(when["status"], "FAIL");
++        assert_eq!(when["stage"], "prepared-prefix");
++    }
++}
++
++#[test]
++fn suffix_downstream_mismatches_identify_each_comparison() {
++    for (field, expected) in [
++        "recorded_prestate",
++        "recorded_delta_row0",
++        "O1_state",
++        "ordinary_bf16_row0",
++        "ordinary_fp32_row0",
++        "recorded_bf16_row0",
++        "recorded_fp32_row0",
++        "O1_readouts",
++        "prefix1_state",
++        "prefix1_history",
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let given = fixture();
++        let left = results(&given);
++        let mut right = results(&given);
++        match field {
++            0 => right.prestate[0] ^= 1,
++            1 => right.delta[0] ^= 1,
++            2 => right.first.state[0] ^= 1,
++            3 => right.ordinary.bf16[0] ^= 1,
++            4 => right.ordinary.fp32[0] ^= 1,
++            5 => right.recorded.bf16[0] ^= 1,
++            6 => right.recorded.fp32[0] ^= 1,
++            7 => right.first.bf16[0] ^= 1,
++            8 => right.folds[0].0[0] ^= 1,
++            9 => right.folds[0].1[0] ^= 1,
++            _ => unreachable!(),
++        }
++        let when = compare([(&given, &left), (&given, &right)], true).unwrap();
++        assert_eq!(when["stage"], "downstream-prefix");
++        assert!(
++            when["downstream_prefix_failures"]
++                .as_array()
++                .unwrap()
++                .contains(&json!(expected))
++        );
++    }
++}
++
++#[test]
++fn suffix_invalid_endpoint_suppresses_causal_fields() {
++    let given = fixture();
++    let outputs = results(&given);
++    let when = guarded([true; 4], compare([(&given, &outputs); 2], false));
++    assert_eq!(when["status"], "INVALID");
++    assert!(when.get("stage").is_none());
++}
++
++#[test]
++fn suffix_endpoint_checks_reject_each_field_of_either_control() {
++    for control in 0..2 {
++        for field in 0..5 {
++            let endpoint = || Endpoint {
++                hidden: bytes(8, 1),
++                history: bytes(HISTORY, 2),
++                recurrent: bytes(STATE, 3),
++                past: 106,
++                poisoned: false,
++            };
++            let mut controls = [endpoint(), endpoint()];
++            match field {
++                0 => controls[control].hidden[0] ^= 1,
++                1 => controls[control].history[0] ^= 1,
++                2 => controls[control].recurrent[0] ^= 1,
++                3 => controls[control].past += 1,
++                4 => controls[control].poisoned = true,
++                _ => unreachable!(),
++            }
++            let when = guarded(
++                [true; 4],
++                endpoints([&controls[0], &controls[1]], &endpoint())
++                    .map(|()| json!({"status": "PASS"})),
++            );
++            assert_eq!(when["status"], "INVALID");
++            assert!(when.get("stage").is_none());
++        }
++    }
++}
++
++#[test]
++fn suffix_admission_rejects_wrong_geometry_and_unchanged_suffix() {
++    assert!(admit([20, 21], &[20, 22]).is_ok());
++    for wrong in [
++        vec![20, 21],
++        vec![19, 22],
++        vec![20],
++        vec![20, 22, 23, 24, 25],
++    ] {
++        assert!(admit([20, 21], &wrong).is_err());
++    }
++}
++
++#[test]
++fn suffix_nonfinite_result_invalidates_before_comparisons() {
++    let given = fixture();
++    let mut outputs = results(&given);
++    outputs.delta[..4].copy_from_slice(&f32::NAN.to_le_bytes());
++    let when = guarded([true; 4], compare([(&given, &outputs); 2], true));
++    assert_eq!(when["status"], "INVALID");
++    assert!(when.get("prepared_prefix_failures").is_none());
++}
++
++#[cfg(not(target_os = "linux"))]
++#[test]
++fn suffix_attachment_preserves_strict_failure_and_native_admission() {
++    use crate::kernels::stream_verify_check::layer00_comparison::attach;
++    let given = fixture();
++    let outputs = results(&given);
++    let strict = json!({"all_passed": false, "native_mtp_admitted": false,
++        "cases": [{"accepted": 0, "passed": false, "verify_input": [20, 22]}]});
++    let mut report = strict.clone();
++    let diagnostic = compare([(&given, &outputs); 2], true).unwrap();
++    attach(
++        &mut report,
++        Ok(json!({"suffix_causality_control": diagnostic})),
++    );
++    for field in ["all_passed", "native_mtp_admitted", "cases"] {
++        assert_eq!(report[field], strict[field]);
++    }
++}
