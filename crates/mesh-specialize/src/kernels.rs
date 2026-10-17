@@ -899,6 +899,9 @@ pub mod attention_prompt_check;
 pub mod attention_staged_plan;
 pub mod attention_v2_plan;
 pub mod attention_warp_plan;
+pub mod fp8_verify_path_check;
+#[cfg(any(test, target_os = "linux"))]
+mod fp8_verify_path_fixture;
 pub mod stream_verify_check;
 pub mod verify_attention_mma_check;
 
