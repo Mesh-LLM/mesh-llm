@@ -7,6 +7,10 @@ pub mod speculation;
 #[path = "cuda/stream_forward/verify_check/layer00_comparison.rs"]
 mod layer00_comparison;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
+mod recurrence_operands;
+
 use super::DecoderConfig;
 use crate::artifact::{model_source::ModelArtifact, schema::Object};
 use anyhow::{Result, ensure};

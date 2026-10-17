@@ -108,3 +108,131 @@ No native admission, sanitizer, quality, or performance claim follows.
 
 Durable rule: inspect only allocations live at the observation boundary, preserve
 the strict oracle, and label sequential versus batched arithmetic as observations.
+
+## Recurrence operand extension, historical local implementation
+
+Parent-supplied starting revision: `7393ebeb3`. Historical sources and GPU receipts
+above remain unchanged. At this local checkpoint, no GPU, SSH, sanitizer, or Miri
+execution had occurred for this extension. The actual qualification below
+supersedes the GPU-pending status, not the historical validation record.
+This is a diagnostic implementation, not a recovery fix.
+
+The private selected path pauses after QK normalization and gating, immediately
+before `layers::gdn` calls `record_layer`. Continuation records where requested,
+runs the selected live recurrence, gated norm, output projection, residual, and
+postnorm, and stops before MLP. Production layers, enqueue methods, device code,
+selectors, defaults, CLI, strict cases, and `all_passed` are unchanged.
+
+Admission requires hidden5120/keyheads16/valueheads48/width128, rows1/2, BF16
+session storage, matching contexts and cursor capacity, FP8 bound projections,
+FP32 gate parameters, selected live ninfer recurrence and its resolved handle,
+ninfer fused M1 preparation, separate M2 projection/convolution plus ninfer
+gating, and the selected gated norm. Alignment and operand arena ranges are
+checked. Boolean operation admission is checked explicitly; another route
+returns an error rather than falling back. `verify_rows(2)` is queried directly,
+so the actual absent VERIFY_FUSED_GDN=false behavior is preserved. Explicit
+verify fusion on is unsupported by this diagnostic extension.
+
+Readback captures K FP32 `[rows,16,128]`, beta BF16 `[rows,48]`, decay FP32
+`[rows,48]`, and only the V BF16 slice `[rows,48,128]`. Device source
+`gdn_prepare.rs` and `gdn_recurrent_ninfer.rs` corroborate the QKV row ABI.
+Each 20480-byte convolved row supplies V bytes8192..20480. Q remains live on
+device and is not downloaded. Fused M1 raw QKV is never downloaded.
+
+Uninterrupted A/A2/B/R remain independent controls. Paused A2 starts from a
+separately drained uninterrupted first step whose full endpoint must equal A;
+its fork's persistent bytes, cursor, poison, and carried hidden are checked.
+Every paused final endpoint must byte-match its corresponding uninterrupted
+history, recurrence, and carried hidden, with identical cursor and poison.
+Any mismatch publishes `invalid_observation` plus bounded endpoint evidence and
+suppresses all operand comparisons. A valid observation pairs A with B/R row0,
+A2 with B/R row1, and B/R at both rows. Row1 explicitly has different
+recurrence-entry state trajectories. Operand neighborhoods include raw bits and
+row/head/component coordinates; no full recurrent arrays are emitted.
+
+Preparation drains and synchronous host readbacks perturb scheduling. Readback
+failure aborts continuation, without retry. All borrowed owners and token bytes
+remain live through the unconditional drains using existing complete precedence.
+No cursor commit or full Recorded marker is manufactured.
+
+### Historical local validation
+
+Cargo ran serially through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`.
+
+- Host all-feature library suite: exit0,756 tests passed. Six new actual-helper
+  tests cover admission classes, exact V row/channel bits and stride ranges,
+  malformed/overflow extents, exact FP32/BF16 comparisons, row pairing,
+  nonfinite statistics, and suppression for each field of each paused endpoint.
+- Final host `stream_verify_check` filter: exit0,22 executed tests, including
+  the existing strict-failure attachment tests. These are not zero-selected
+  Linux-only tests.
+- Host mesh-specialize and xtask all-target/all-feature check: exit0.
+- Host mesh-specialize and xtask all-target/all-feature strict Clippy: exit0.
+  An initial new chunks_exact lint was corrected before the final pass.
+- xtask `stream_verify` tests: exit0,3 passed.
+- Linux all-feature library cross-check: exit0 with existing kv_v_format
+  dead-code warnings. Linux default-feature test cross-check: exit0 with the
+  existing from_environment warning. These compile tests, not execute them.
+- Linux all-feature test cross-check: exit101, unchanged validation binary
+  driver.rs imports crate::kernels, absent in that binary crate.
+- Linux all-target/all-feature strict Clippy: exit101 on retained dead code,
+  manual_contains, explicit_auto_deref, drain_collect, type_complexity,
+  collapsible_if, manual_is_multiple_of, chunks_exact_to_as_chunks,
+  layers::gdn cognitive complexity, and wide_project needless_range_loop.
+  No unrelated warnings were silenced or repaired.
+- Mechanical formatting repair extracts the existing `admit` responsibility
+  into sibling `admission.rs`; both callers use `admission::admit`. Preparation,
+  continuation, drains, endpoint suppression, and the strict oracle are unchanged.
+  Default-width `rustfmt --edition 2024 --check --config skip_children=true`
+  passes all seven owned Rust files, exit0. No width override or skip attribute.
+  Pure lines, excluding blanks and lines starting with `//`, `#`, or `--`:
+  diagnostic204, admission109, selected_path161, operands192, report143,
+  tests146, host registration75. Counting Rust attributes as code instead gives
+  diagnostic204, admission109, selected_path161, operands198, report143,
+  tests152, host registration87; every diagnostic module remains below250.
+  Repair validation through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
+  `cargo test -p mesh-specialize --all-features --lib stream_verify_check`
+  exit0,22 passed including all six operand tests;
+  `cargo check -p mesh-specialize -p xtask --all-targets --all-features` exit0;
+  corresponding strict `cargo clippy ... -- -D warnings` exit0;
+  `just no-console-print` exit0. Linux cross checks and known baseline failures
+  were not rerun for this mechanical extraction; no SSH or GPU run was made.
+- Final LSP diagnostics: no diagnostics returned on all six changed Rust files.
+  Earlier Linux-only files were reported unlinked by the macOS analyzer;
+  cross-target compiler results remain the Linux evidence.
+
+At this checkpoint, pending acceptance was exactly one independently reviewed/built
+frozen story106/depth1/BF16/eager capacity108 GPU run. It required every paused endpoint
+equal, B/R neutrality retained, original strict cases unchanged and failing,
+`all_passed=false`, and native admission false. Local tests do not establish
+operand values on GPU, earliest divergence, root cause, recovery, quality,
+performance, or sanitizer correctness.
+
+### Actual recurrence operand qualification, 2026-10-17
+
+The [immutable observation package](../evidence/recurrence-operands-observation-20261017/README.md)
+retains one frozen story106/depth1/BF16/eager capacity108 run on GPU0 RTX5090.
+Run directory R is
+`/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB`.
+All four paused endpoints A/A2/B/R equal their uninterrupted controls in complete
+history, recurrent, and carried-hidden bytes, cursor106, and poison=false.
+The report contains 24 operand comparisons with zero nonfinite pairs. B/R K, V,
+beta, and decay are bit-exact at both rows. A/B and A/R row0 differ by
+K2048/V1936/beta1/decay46 words; A2/B and A2/R row1 differ by
+K2048/V1774/beta2/decay39 words. Row1 has different recurrence-entry state
+trajectories, not an isolated-operation comparison.
+
+Workload and strict checker each exited1; observation checker and orchestration
+each exited0. Both original strict case objects remain unchanged and FAIL,
+`all_passed=false`, and `native_mtp_admitted=false`. Linux logs retain29 actual
+passing tests. Candidate and baseline all-target check and strict Clippy each
+exited101; diagnostic-equivalence exits0 do not make those failures green.
+
+Independent general review `bg_54dbb5a0`, session
+`ses_eb4de0b26ffes6wkj5C4HqpJXD`, approved bounded diagnostic evidence only, with
+no blockers. Full operand and recurrent arrays were not retained; numerical
+summaries remain report/source-bound, not independently recomputed. The historical
+B/evidence.sha256 self-entry mismatch remains preserved, not corrected.
+This establishes neither the earliest differing operation nor root cause or
+repair. No quality, sanitizer, performance, or admission claim follows.
+Strict recovery remains unresolved; optimization item24 stays open.
