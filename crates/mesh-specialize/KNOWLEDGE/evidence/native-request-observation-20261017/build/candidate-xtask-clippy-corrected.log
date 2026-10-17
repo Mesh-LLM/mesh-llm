@@ -1,0 +1,180 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+    Checking itoa v1.0.18
+    Checking pin-project-lite v0.2.17
+    Checking cfg-if v1.0.4
+    Checking typenum v1.20.1
+    Checking once_cell v1.21.4
+   Compiling serde_core v1.0.229
+   Compiling aws-lc-rs v1.18.1
+    Checking const-oid v0.10.2
+   Compiling zmij v1.0.23
+    Checking hybrid-array v0.4.14
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+    Checking digest v0.11.3
+    Checking tokio v1.53.1
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+    Checking aws-lc-sys v0.45.0
+   Compiling zerovec-derive v0.11.6
+   Compiling synstructure v0.13.2
+   Compiling displaydoc v0.2.7
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+    Checking http v1.5.0
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+    Checking zerofrom v0.1.8
+    Checking cpufeatures v0.3.1
+    Checking http-body v1.1.0
+   Compiling serde_derive v1.0.229
+    Checking yoke v0.8.3
+    Checking zerovec v0.11.8
+    Checking zerotrie v0.2.5
+    Checking bitflags v2.13.1
+    Checking tinystr v0.8.4
+    Checking potential_utf v0.1.6
+    Checking icu_locale_core v2.3.0
+    Checking icu_collections v2.3.0
+    Checking futures-util v0.3.34
+    Checking icu_provider v2.3.1
+    Checking icu_properties v2.3.0
+    Checking icu_normalizer v2.3.0
+   Compiling rustls v0.23.43
+    Checking sha2 v0.11.0
+   Compiling tracing-attributes v0.1.31
+    Checking rustls-webpki v0.103.15
+    Checking tracing-core v0.1.36
+   Compiling getrandom v0.4.3
+   Compiling anyhow v1.0.104
+   Compiling rustix v1.1.4
+    Checking tracing v0.1.44
+    Checking idna_adapter v1.2.2
+    Checking hex v0.4.3
+    Checking linux-raw-sys v0.12.1
+    Checking hyper v1.11.1
+    Checking idna v1.1.0
+    Checking allocator-api2 v0.2.21
+    Checking foldhash v0.2.0
+    Checking equivalent v1.0.2
+    Checking fastrand v2.5.0
+    Checking hyper-util v0.1.20
+    Checking hashbrown v0.16.1
+    Checking tempfile v3.27.0
+    Checking tower v0.5.3
+    Checking mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-llm-native-runtime)
+    Checking url v2.5.8
+   Compiling curve25519-dalek-derive v0.1.1
+    Checking tower-http v0.6.11
+    Checking safetensors v0.8.0
+    Checking http-body-util v0.1.5
+    Checking libloading v0.9.0
+    Checking curve25519-dalek v5.0.0
+    Checking getrandom v0.3.4
+    Checking mesh-llm-release-footer v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-llm-release-footer)
+    Checking ed25519-dalek v3.0.0
+    Checking mesh-llm-hardware-profile v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-llm-hardware-profile)
+    Checking mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-specialize)
+    Checking tokio-rustls v0.26.4
+    Checking rustls-platform-verifier v0.7.0
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.13.4
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+    Checking xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/tools/xtask)
+error: the borrowed expression implements the required traits
+   --> tools/xtask/src/specialize/observations.rs:153:37
+    |
+153 |     if call.get("name").is_some_and(&has_piece) || call.get("arguments").is_some_and(&has_piece) {
+    |                                     ^^^^^^^^^^ help: change this to: `has_piece`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
+    = note: `-D clippy::needless-borrows-for-generic-args` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_borrows_for_generic_args)]`
+
+error: the borrowed expression implements the required traits
+   --> tools/xtask/src/specialize/observations.rs:153:86
+    |
+153 |     if call.get("name").is_some_and(&has_piece) || call.get("arguments").is_some_and(&has_piece) {
+    |                                                                                      ^^^^^^^^^^ help: change this to: `has_piece`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
+
+error: the borrowed expression implements the required traits
+   --> tools/xtask/src/specialize/observations.rs:158:42
+    |
+158 |         function.get("name").is_some_and(&has_piece)
+    |                                          ^^^^^^^^^^ help: change this to: `has_piece`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
+
+error: the borrowed expression implements the required traits
+   --> tools/xtask/src/specialize/observations.rs:159:54
+    |
+159 |             || function.get("arguments").is_some_and(&has_piece)
+    |                                                      ^^^^^^^^^^ help: change this to: `has_piece`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
+
+error: could not compile `xtask` (bin "xtask") due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `xtask` (bin "xtask" test) due to 4 previous errors
+error: recipe `with-lld` failed with exit code 101

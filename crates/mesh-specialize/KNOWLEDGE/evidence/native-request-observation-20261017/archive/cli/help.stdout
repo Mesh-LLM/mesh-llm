@@ -1,0 +1,9 @@
+usage: native_request.py [-h] {ours,ninfer} ...
+
+Extract one admitted native-request wall observation, not a qualification.
+
+positional arguments:
+  {ours,ninfer}
+
+options:
+  -h, --help     show this help message and exit

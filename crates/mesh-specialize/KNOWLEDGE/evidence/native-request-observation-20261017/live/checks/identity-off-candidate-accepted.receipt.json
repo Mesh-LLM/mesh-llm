@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/identity-off-candidate.json",
+    "--expect",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-off.json"
+  ],
+  "rc": 0,
+  "stdout_sha256": "e036a24c6946a82069f6883d05ba22ec3cbfb2b57d2c0395b0167635e72be826",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

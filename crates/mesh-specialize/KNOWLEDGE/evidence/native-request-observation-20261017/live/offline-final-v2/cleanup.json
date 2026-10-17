@@ -1,0 +1,9 @@
+{
+  "restored": true,
+  "health_http": "200",
+  "states": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "workload_cleanup_receipt": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/cleanup-final.json"
+}

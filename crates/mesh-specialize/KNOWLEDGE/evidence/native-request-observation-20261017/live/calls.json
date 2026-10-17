@@ -1,0 +1,14 @@
+[
+  "identity-off-control",
+  "identity-off-candidate",
+  "identity-mtp4-control",
+  "identity-mtp4-candidate",
+  "cross-off-AB-candidate",
+  "ninfer-off-r1",
+  "ninfer-off-r2",
+  "cross-off-BA-candidate",
+  "cross-mtp4-AB-candidate",
+  "ninfer-mtp4-r1",
+  "ninfer-mtp4-r2",
+  "cross-mtp4-BA-candidate"
+]

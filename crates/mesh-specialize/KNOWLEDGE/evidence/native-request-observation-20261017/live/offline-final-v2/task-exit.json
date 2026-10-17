@@ -1,0 +1,17 @@
+{
+  "rc": 0,
+  "completed": true,
+  "measured_calls": 12,
+  "identity_pairs": 2,
+  "cross_engine_pairs_per_mode": 2,
+  "orders_per_mode": [
+    "AB",
+    "BA"
+  ],
+  "native_admitted": 10,
+  "controls_native_rejected": 2,
+  "accepted_output_admitted": 12,
+  "health_http": "200",
+  "workload_task_exits_remain_failed": true,
+  "cross_engine_qualified": false
+}

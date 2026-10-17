@@ -1,0 +1,304 @@
+[
+  {
+    "tag": "identity-off-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "off",
+      "native_request_wall_seconds": 3.509621022,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/identity-off-candidate.json",
+          "sha256": "496ee372d0984355b4aa34ea154a81eb9a305c98a179bc5b967c50b9ed7bac85"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-off.json",
+          "sha256": "5268b3661c77e602f2528481150bac4be217de277bc8deec19fcdb7816b94e2b"
+        }
+      ],
+      "timing_source_boundary": "ours-session-new-through-session-release-and-context-drain"
+    }
+  },
+  {
+    "tag": "identity-mtp4-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "native_request_wall_seconds": 1.490791268,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/identity-mtp4-candidate.json",
+          "sha256": "792b476262bac4011805a89c502d2554baa147339876a9393dc0887ae5c3f672"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-mtp4.json",
+          "sha256": "0683c3399b734b4a023a4b38cf95eeda39a235b1d57a7bac5a1af61409e41928"
+        }
+      ],
+      "timing_source_boundary": "ours-mtp-outer-decode-call-including-allocation-and-cleanup"
+    }
+  },
+  {
+    "tag": "cross-off-AB-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "off",
+      "native_request_wall_seconds": 3.513864932,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/cross-off-AB-candidate.json",
+          "sha256": "5cba55f9a5c0c2982e9c8aca9f9f02b584f30302448b2b66fc3e285984e8d9b8"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-off.json",
+          "sha256": "5268b3661c77e602f2528481150bac4be217de277bc8deec19fcdb7816b94e2b"
+        }
+      ],
+      "timing_source_boundary": "ours-session-new-through-session-release-and-context-drain"
+    }
+  },
+  {
+    "tag": "ninfer-off-r1",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-trial-to-server-request-binding",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ninfer",
+      "kv": "bf16",
+      "mode": "off",
+      "native_request_wall_seconds": 3.367725103,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r1/trial-pg19-512-rep1.json",
+          "sha256": "9bd472b83c786c95eda6850862b13333572fc494c72ad4e4e282a5ebf0c8c98a"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/ninfer-off-r1.map.json",
+          "sha256": "fe952f36d5cd0f8b4305d3330254b589e91e3e636520aa038d19a2c8599914cf"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r1.requests.jsonl",
+          "sha256": "3bb923aca6df23404f384931bbaedd54ad3b86322a5a0bddc3a94ba429a74f09"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/checks/ninfer-off-r1.expect.json",
+          "sha256": "8b2d2d977df8b643556291bc1565efff6de287feda659f6b43e59721408cd825"
+        }
+      ],
+      "timing_source_boundary": "ninfer-d44ab584-engine-submitted-through-total-before-final-resets"
+    }
+  },
+  {
+    "tag": "ninfer-off-r2",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-trial-to-server-request-binding",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ninfer",
+      "kv": "bf16",
+      "mode": "off",
+      "native_request_wall_seconds": 3.368042297,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r2/trial-pg19-512-rep2.json",
+          "sha256": "5a1c30d85727dc3d0b1abfbad7572d4d7752fe649c58e1a0ebe35059987b690d"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/ninfer-off-r2.map.json",
+          "sha256": "9dbfc3fb636c53f4f34641df904bf4c16285b05574c4be586f8f3f78c68ac2eb"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r2.requests.jsonl",
+          "sha256": "837400e966560c2f9f3dab1b63c2d756a1712fe58d5ad80a6c03639c5693db1b"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/checks/ninfer-off-r2.expect.json",
+          "sha256": "e96fc4b0cf0aafb8dc30277d7c15aa422755e87718eab5858c0876d39b87853c"
+        }
+      ],
+      "timing_source_boundary": "ninfer-d44ab584-engine-submitted-through-total-before-final-resets"
+    }
+  },
+  {
+    "tag": "cross-off-BA-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "off",
+      "native_request_wall_seconds": 3.512463636,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/cross-off-BA-candidate.json",
+          "sha256": "6a9db40c1467e207ff6da1c8e673ed72ccf78e368ce80431ec0532881f4ca73f"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-off.json",
+          "sha256": "5268b3661c77e602f2528481150bac4be217de277bc8deec19fcdb7816b94e2b"
+        }
+      ],
+      "timing_source_boundary": "ours-session-new-through-session-release-and-context-drain"
+    }
+  },
+  {
+    "tag": "cross-mtp4-AB-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "native_request_wall_seconds": 1.4907828859999999,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/cross-mtp4-AB-candidate.json",
+          "sha256": "2fc58ffd94e55c315c1fd2bab94476027a281d010ed9b48a3a07cf6883faf0b9"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-mtp4.json",
+          "sha256": "0683c3399b734b4a023a4b38cf95eeda39a235b1d57a7bac5a1af61409e41928"
+        }
+      ],
+      "timing_source_boundary": "ours-mtp-outer-decode-call-including-allocation-and-cleanup"
+    }
+  },
+  {
+    "tag": "ninfer-mtp4-r1",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-trial-to-server-request-binding",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ninfer",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "native_request_wall_seconds": 1.358135982,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-mtp4-r1/trial-pg19-512-rep1.json",
+          "sha256": "e4e3b36f882e47a8b1533b66118760f45af97197531f47d912b8309b27e9f877"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/ninfer-mtp4-r1.map.json",
+          "sha256": "49fa1d5fd92a439295912339595d136d4d25727cfa31fb9453ac076ff5ae3068"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-mtp4-r1.requests.jsonl",
+          "sha256": "7c5e007917526385e4143f779b8fc147c97bfeb414aa19edcdf8a39eacdce5a5"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/checks/ninfer-mtp4-r1.expect.json",
+          "sha256": "7824d8dbfbbae85f4f34df2243a99ae5bc15d6fcea1808233600223bda9fb0ec"
+        }
+      ],
+      "timing_source_boundary": "ninfer-d44ab584-engine-submitted-through-total-before-final-resets"
+    }
+  },
+  {
+    "tag": "ninfer-mtp4-r2",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-trial-to-server-request-binding",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ninfer",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "native_request_wall_seconds": 1.397700039,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-mtp4-r2/trial-pg19-512-rep2.json",
+          "sha256": "05dadb5598b5f22e33ff2d8f473321392967aacfc3d90d12ce99696cc5d6795b"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/ninfer-mtp4-r2.map.json",
+          "sha256": "cd793eeea2119a11d6c8fa531bade203e8f2d090c677f81133d301b48996739c"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-mtp4-r2.requests.jsonl",
+          "sha256": "6d9383a21a0202c8d1c9ec26e9cf4481d09063b7697a8845487ce1df1033d61e"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/checks/ninfer-mtp4-r2.expect.json",
+          "sha256": "4207e896e53b3b0d8d66b15536ffc77c54d3419b6a86067a6e4c9e38becf3452"
+        }
+      ],
+      "timing_source_boundary": "ninfer-d44ab584-engine-submitted-through-total-before-final-resets"
+    }
+  },
+  {
+    "tag": "cross-mtp4-BA-candidate",
+    "observation": {
+      "actual_output_tokens": 256,
+      "binding": "supplied-artifact-and-prompt-bindings",
+      "capacity": 40960,
+      "cross_engine_qualified": false,
+      "engine": "ours",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "native_request_wall_seconds": 1.491520625,
+      "prompt_tokens": 512,
+      "requested_output_tokens": 256,
+      "schema": "native-request-observation-v1",
+      "sources": [
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/cross-mtp4-BA-candidate.json",
+          "sha256": "0924be1a2d3e82153ec9faae95f53594a7f413e92b7f3a0e911ad49dbf987db7"
+        },
+        {
+          "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-mtp4.json",
+          "sha256": "0683c3399b734b4a023a4b38cf95eeda39a235b1d57a7bac5a1af61409e41928"
+        }
+      ],
+      "timing_source_boundary": "ours-mtp-outer-decode-call-including-allocation-and-cleanup"
+    }
+  }
+]

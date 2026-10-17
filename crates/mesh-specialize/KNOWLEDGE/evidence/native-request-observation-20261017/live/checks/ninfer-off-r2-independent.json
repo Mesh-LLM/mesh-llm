@@ -1,0 +1,8 @@
+{
+  "total": 3.3685229320000003,
+  "prepare": 0.000480635,
+  "independent_native_seconds": 3.368042297,
+  "mandatory_hi4": "pinned startup source and retained server log",
+  "matching_full_prompt_warmup": true,
+  "supplied_join_not_token_id_proof": true
+}

@@ -1,0 +1,8 @@
+cargo 1.99.0 (5f94df478 2026-08-27) (Arch Linux rust 1:1.99.0-1)
+rustc 1.99.0 (b940084d7 2026-09-28) (Arch Linux rust 1:1.99.0-1)
+just 1.58.0
+rustc 1.100.0-nightly (f7575a9da 2026-09-24)
+45d86879145956c5a9d6211f0b1f4538a27373fb874947f622545c13c36af017  /home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/tooling/rustup
+6e323d946c95b6be47fb9963dec708bc72be9d5ac901754c9862b447b41003e0  /usr/bin/just
+a57b07be556afcb19c7a00104b14bbe7463592ea49a023cc16e25f6eb446079b  /usr/bin/cargo
+7e5fa574a03908c4930a8920214339a0d5a6a0ae6699f160672716f148500cbe  /usr/bin/rustc

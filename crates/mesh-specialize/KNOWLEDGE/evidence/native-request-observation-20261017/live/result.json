@@ -1,0 +1,16 @@
+{
+  "passed": true,
+  "measured_calls": 12,
+  "identity_calls": 4,
+  "diagnostic_samples": 8,
+  "candidate_cross_engine_samples": 4,
+  "ninfer_samples": 4,
+  "pairs_per_mode": 2,
+  "orders": [
+    "AB",
+    "BA"
+  ],
+  "actual_output_tokens_each": 256,
+  "cross_engine_qualified": false,
+  "observations_only": true
+}

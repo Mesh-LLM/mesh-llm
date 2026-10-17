@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "curl",
+    "--silent",
+    "--show-error",
+    "--include",
+    "--max-time",
+    "5",
+    "http://127.0.0.1:1235/health"
+  ],
+  "label": "health-before",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nKeep-Alive: timeout=5, max=100\r\n\r\n{\"status\":\"ok\"}"
+}

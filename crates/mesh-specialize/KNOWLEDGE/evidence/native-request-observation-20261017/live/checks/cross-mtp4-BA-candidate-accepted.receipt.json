@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/cross-mtp4-BA-candidate.json",
+    "--expect",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/expect-ours-mtp4.json"
+  ],
+  "rc": 0,
+  "stdout_sha256": "29b41a729643a326340ea84a4422fd383922b3af2ce341e131e8f0b317d7ba22",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

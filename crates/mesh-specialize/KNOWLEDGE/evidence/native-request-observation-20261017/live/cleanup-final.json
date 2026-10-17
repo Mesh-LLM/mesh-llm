@@ -1,0 +1,13 @@
+{
+  "restored": true,
+  "health_http": "200",
+  "initial": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "final": {
+    "ninfer-qwen38.service": "active",
+    "battlecity-comfy.service": "inactive"
+  },
+  "run_rc": 1
+}

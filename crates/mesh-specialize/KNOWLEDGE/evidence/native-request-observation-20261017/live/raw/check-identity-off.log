@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-check.py", line 121, in <module>
+    identity(sys.argv[3])
+    ~~~~~~~~^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-check.py", line 76, in identity
+    assert structural(selected[0]) == structural(selected[1]), 'non-timing identity mismatch'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: non-timing identity mismatch

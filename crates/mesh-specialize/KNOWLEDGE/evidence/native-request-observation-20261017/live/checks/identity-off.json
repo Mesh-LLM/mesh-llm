@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "compared": [
+    "prompt_token_ids",
+    "all non-timing repetitions and warmup fields"
+  ],
+  "ignored_only": [
+    "native_request_wall_seconds",
+    "decode_intervals",
+    "*second*",
+    "*_ms"
+  ],
+  "control_sha256": "134d0c9754ee6a97970de06e84363b10ef5aca27db3605b2c9ec0f1e8a27b2b8",
+  "candidate_sha256": "134d0c9754ee6a97970de06e84363b10ef5aca27db3605b2c9ec0f1e8a27b2b8"
+}

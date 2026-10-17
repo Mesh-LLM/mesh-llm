@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "systemctl",
+    "--user",
+    "show",
+    "mesh-native-request-qa-a-resume.service",
+    "-p",
+    "ActiveState",
+    "-p",
+    "SubState",
+    "-p",
+    "ExecMainStatus",
+    "-p",
+    "ExecMainStartTimestamp",
+    "-p",
+    "ExecMainExitTimestamp"
+  ],
+  "rc": 0
+}

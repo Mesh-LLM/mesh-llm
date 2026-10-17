@@ -1,0 +1,191 @@
+{
+  "id": "warmup",
+  "request_body": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "frequency_penalty": 0.0,
+    "max_tokens": 6,
+    "messages": [
+      {
+        "content": "\n\n\n\nProduced by Suzanne Shell and the Online Distributed\nProofreading Team at http://www.pgdp.net (This file was\nproduced from images generously made available by The\nInternet Archive/American Libraries.)\n\n\n\n\n\n\n\n\n\nIN CAMP WITH A TIN SOLDIER.\n\n\n\n\n    IN CAMP WITH A TIN SOLDIER\n\n    BY\n    JOHN KENDRICK BANGS\n\n    ILLUSTRATED BY\n    E. M. ASHE\n\n    [Illustration]\n\n    NEW YORK\n    R. H. RUSSELL & SON\n    MDCCCXCII\n\n\n    COPYRIGHT, 1892.\n    BY JOHN KENDRICK BANGS.\n\n\n\n\n    TO\n    RUSSELL.\n\n\n\n\nCHAPTER I.\n\nTHE START.\n\n\n\"Br-r-r-rub-a-dub-dub! Br-r-r-rub-a-dub-a-dub-dub!\nBr-r-r-rub-adub-dub-a-dub-dub-a-dub-dub!\"\n\n\"What's that?\" cried Jimmieboy, rising from his pillow on the nursery\ncouch, and looking about him, his eyes wide open with astonishment.\n\n\"What's what?\" asked mamma, who was sitting near at hand, knitting a\npair of socks for a small boy she knew who would shortly want them to\nkeep his feet warm when he went off coasting with his papa.\n\n\"I thought I heard soldiers going by,\" returned Jimmieboy, climbing up\non the window-sill and gazing anxiously up and down the street. \"There\nwere drums playing.\"\n\n\"I didn't hear them,\" said mamma. \"I guess you imagined it. Better lie\ndown again, Jimmieboy, and rest. You will be very tired when papa gets\nhome, and you know if you are tired you'll have to go to bed instead of\ntaking supper with him, and that would be too bad on his birthday.\"\n\n\"Is papa really going to have a birthday to-day?\" queried the little\nfellow. \"And a cake with candles in it?\"\n\n\"Yes,\" answered mamma. \"Two cakes with candles on them, I think,\" she\nadded.\n\n\"What's he to have two cakes for? I had only one,\" said Jimmieboy.\n\n\"One cake wouldn't be big enough to hold all the candles,\" mamma\nanswered.\n\nSummarize the passage above in detail, then list every named character.",
+        "role": "user"
+      }
+    ],
+    "model": "qwen3.8-27b",
+    "presence_penalty": 0.0,
+    "seed": 1393,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "temperature": 0
+  },
+  "start_unix_ms": 1792250032755,
+  "elapsed_ms": 99.74079800000001,
+  "observation": {
+    "first_visible_ms": 63.184934,
+    "total_ms": 99.733722,
+    "usage": {
+      "completion_tokens": 6,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 512,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 518
+    },
+    "timings": {
+      "cache_n": 0,
+      "draft_n": 5,
+      "draft_n_accepted": 3,
+      "predicted_ms": 36.232069,
+      "predicted_n": 6,
+      "predicted_per_second": 137.99929559639557,
+      "predicted_per_token_ms": 7.246413799999999,
+      "prompt_ms": 59.510358,
+      "prompt_n": 512,
+      "prompt_per_second": 8603.54427711559,
+      "prompt_per_token_ms": 0.11623116796875
+    },
+    "finish_reason": "length",
+    "records": [
+      {
+        "elapsed_ms": 3.737043,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "",
+                "role": "assistant"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 63.184934,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "###"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 81.44393699999999,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": " Detailed Summary\n\n"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 99.420731,
+        "data": {
+          "choices": [
+            {
+              "delta": {
+                "content": "The passage"
+              },
+              "finish_reason": null,
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 99.53362,
+        "data": {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "length",
+              "index": 0,
+              "logprobs": null
+            }
+          ],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "usage": null
+        }
+      },
+      {
+        "elapsed_ms": 99.632945,
+        "data": {
+          "choices": [],
+          "created": 1792250032,
+          "id": "chatcmpl-c93a22714db0246d",
+          "model": "qwen3.8-27b",
+          "object": "chat.completion.chunk",
+          "timings": {
+            "cache_n": 0,
+            "draft_n": 5,
+            "draft_n_accepted": 3,
+            "predicted_ms": 36.232069,
+            "predicted_n": 6,
+            "predicted_per_second": 137.99929559639557,
+            "predicted_per_token_ms": 7.246413799999999,
+            "prompt_ms": 59.510358,
+            "prompt_n": 512,
+            "prompt_per_second": 8603.54427711559,
+            "prompt_per_token_ms": 0.11623116796875
+          },
+          "usage": {
+            "completion_tokens": 6,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_tokens": 512,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 518
+          }
+        }
+      }
+    ]
+  },
+  "error": null
+}

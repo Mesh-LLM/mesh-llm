@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/native-request-archive-20261017.cE4eTm/collector/native_request.py",
+    "--help"
+  ],
+  "label": "help",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "usage: native_request.py [-h] {ours,ninfer} ...\n\nExtract one admitted native-request wall observation, not a qualification.\n\npositional arguments:\n  {ours,ninfer}\n\noptions:\n  -h, --help     show this help message and exit\n"
+}

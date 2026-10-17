@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/native-request-archive-20261017.cE4eTm/collector/native_request.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-off-2-bf16-instrumented.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-off-2-bf16.json"
+  ],
+  "input_hashes_match_prior": true,
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-off-2-bf16-instrumented.json": "dee1b90a13b1b256fd6fc5dccb64d161150af37dc650eecd819c1dbf0f349eb6",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-off-2-bf16.json": "23640def53a78be6345943a760a2ccb42b517d60eade31d209b8c0ef2999a385"
+  },
+  "label": "ours-story-128-auto-off-2-bf16-instrumented",
+  "prior_argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-off-2-bf16-instrumented.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-off-2-bf16.json"
+  ],
+  "rc": 1,
+  "stderr": "native_request: invalid or inconsistent native_request_wall_seconds\n",
+  "stdout": ""
+}

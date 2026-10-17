@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-check-v2.py",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a",
+    "bindings"
+  ],
+  "rc": 0
+}

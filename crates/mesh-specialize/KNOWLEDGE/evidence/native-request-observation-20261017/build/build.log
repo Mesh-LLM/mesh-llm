@@ -1,0 +1,31 @@
+START health-before curl -fsS --max-time 10 http://127.0.0.1:1235/health 
+END health-before rc=0
+START cleanHEAD-host just specialize-tools-build 
+END cleanHEAD-host rc=0
+START cleanHEAD-ptx just specialize-ptx 
+END cleanHEAD-ptx rc=0
+START candidate-host just specialize-tools-build 
+END candidate-host rc=0
+START candidate-ptx just specialize-ptx 
+END candidate-ptx rc=0
+/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-bundle/probes.ptx: OK
+START candidate-test-resident_model_bench::speculation just with-lld cargo test -p mesh-specialize --all-features --lib resident_model_bench::speculation -- --test-threads=1 
+END candidate-test-resident_model_bench::speculation rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1329 filtered out; finished in 0.00s
+START candidate-test-committed_output_timing just with-lld cargo test -p mesh-specialize --all-features --lib committed_output_timing -- --test-threads=1 
+END candidate-test-committed_output_timing rc=0
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1324 filtered out; finished in 0.00s
+START candidate-test-speculation::accounting just with-lld cargo test -p mesh-specialize --all-features --lib speculation::accounting -- --test-threads=1 
+END candidate-test-speculation::accounting rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1321 filtered out; finished in 0.00s
+START candidate-xtask-tests just with-lld cargo test -p xtask -- --test-threads=1 
+END candidate-xtask-tests rc=0
+test result: ok. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+START candidate-broad-initial just with-lld cargo check -p mesh-specialize --all-features --tests 
+END candidate-broad-initial rc=101
+START candidate-clippy-initial just with-lld cargo clippy -p mesh-specialize --all-features --lib -- -D warnings 
+END candidate-clippy-initial rc=101
+START candidate-lib-corrected just with-lld cargo check -p mesh-specialize --all-features --lib 
+END candidate-lib-corrected rc=0
+START candidate-xtask-clippy just with-lld cargo clippy -p xtask --all-targets -- -D warnings 
+END candidate-xtask-clippy rc=101

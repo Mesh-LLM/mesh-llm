@@ -1,0 +1,73 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.4
+   Compiling zmij v1.0.23
+   Compiling libc v0.2.189
+   Compiling once_cell v1.21.4
+   Compiling serde_json v1.0.151
+   Compiling hybrid-array v0.4.14
+   Compiling getrandom v0.4.3
+   Compiling syn v3.0.4
+   Compiling rustix v1.1.4
+   Compiling serde v1.0.229
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling itoa v1.0.18
+   Compiling const-oid v0.10.2
+   Compiling anyhow v1.0.104
+   Compiling memchr v2.8.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling serde_derive v1.0.229
+   Compiling bitflags v2.13.1
+   Compiling digest v0.11.3
+   Compiling syn v2.0.119
+   Compiling foldhash v0.2.0
+   Compiling fastrand v2.5.0
+   Compiling equivalent v1.0.2
+   Compiling allocator-api2 v0.2.21
+   Compiling cpufeatures v0.3.1
+   Compiling sha2 v0.11.0
+   Compiling tempfile v3.27.0
+   Compiling hashbrown v0.16.1
+   Compiling tracing-core v0.1.36
+   Compiling hex v0.4.3
+   Compiling pin-project-lite v0.2.17
+   Compiling safetensors v0.8.0
+   Compiling libloading v0.9.0
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-llm-native-runtime)
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing v0.1.44
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate/crates/mesh-specialize)
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.81s
+     Running unittests src/lib.rs (/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/target/debug/deps/mesh_specialize-f0befd87913a6f0c)
+
+running 2 tests
+test kernels::cuda::resident_model_bench::speculation::tests::repetition_report_preserves_commit_interval_independently_of_legacy_phases ... ok
+test kernels::cuda::resident_model_bench::speculation::tests::speculation_requires_stream_execution ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1329 filtered out; finished in 0.00s
+

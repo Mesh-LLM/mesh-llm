@@ -1,0 +1,17 @@
+{
+  "ninfer_verified": 245,
+  "ours_missing_native_rejections": 52,
+  "excluded_warmup_trials": 245,
+  "failures": 0,
+  "unchanged_files": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a": 696,
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw": 2695,
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ": 1453,
+    "/tmp/accepted-output-qa-20261017.HurMRI": 1461
+  },
+  "collector_files_unchanged": 8,
+  "association": "supplied/corroborated only; no proved trial/server or token identity",
+  "cross_engine_qualified": false,
+  "new_inference_runs": 0,
+  "performance_claim": false
+}

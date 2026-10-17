@@ -1,0 +1,4 @@
+Oct 17 11:04:46 carrack systemd[1374]: Started [systemd-run] /usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-run.py /home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a.
+Oct 17 11:06:34 carrack systemd[1374]: mesh-native-request-qa-a.service: Main process exited, code=exited, status=1/FAILURE
+Oct 17 11:06:34 carrack systemd[1374]: mesh-native-request-qa-a.service: Failed with result 'exit-code'.
+Oct 17 11:06:34 carrack systemd[1374]: mesh-native-request-qa-a.service: Consumed 1min 39.544s CPU time over 1min 47.405s wall clock time, 4.2G memory peak.

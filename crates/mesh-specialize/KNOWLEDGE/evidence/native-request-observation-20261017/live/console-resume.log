@@ -1,0 +1,27 @@
+START 3/12 identity-mtp4-control
+START 4/12 identity-mtp4-candidate
+START 5/12 cross-off-AB-candidate
+START 6/12 ninfer-off-r1
+START 7/12 ninfer-off-r2
+START 8/12 cross-off-BA-candidate
+START 9/12 cross-mtp4-AB-candidate
+START 10/12 ninfer-mtp4-r1
+START 11/12 ninfer-mtp4-r2
+START 12/12 cross-mtp4-BA-candidate
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-resume-v2.py", line 182, in <module>
+    check(['bindings'])
+    ~~~~~^^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-resume-v2.py", line 78, in check
+    run(f'check-resumed-{tag}', [sys.executable, '-B', str(out / 'scripts/native-qa-check-v2.py'), str(out), *arguments])
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-resume-v2.py", line 67, in run
+    process = launch(tag, command, extra)
+  File "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/scripts/native-qa-resume-v2.py", line 35, in launch
+    with (out / 'raw' / f'{tag}.log').open('xb') as stream:
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileExistsError: [Errno 17] File exists: '/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/check-resumed-bindings.log'
+EXIT rc=1 measured_calls=12 restored=True health200=True

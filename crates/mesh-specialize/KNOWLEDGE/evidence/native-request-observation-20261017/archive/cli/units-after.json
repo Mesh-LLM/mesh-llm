@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "systemctl",
+    "--user",
+    "show",
+    "ninfer-qwen38.service",
+    "battlecity-comfy.service",
+    "-p",
+    "Id",
+    "-p",
+    "ActiveState",
+    "-p",
+    "SubState",
+    "-p",
+    "MainPID"
+  ],
+  "label": "units-after",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "Id=ninfer-qwen38.service\nActiveState=active\nSubState=running\nMainPID=194032\n\nId=battlecity-comfy.service\nActiveState=inactive\nSubState=dead\nMainPID=0\n"
+}

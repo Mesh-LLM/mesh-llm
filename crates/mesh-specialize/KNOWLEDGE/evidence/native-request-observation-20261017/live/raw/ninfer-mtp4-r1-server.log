@@ -1,0 +1,13 @@
+2026-10-17 11:13:46.729  INFO  starting engine
+2026-10-17 11:13:47.172  INFO  loading weights | 19.4 GiB
+2026-10-17 11:13:50.504  INFO  weights ready | 19.4 GiB | 3.3s | 5.82 GiB/s
+2026-10-17 11:13:51.077  INFO  CUDA graphs ready | 569 ms
+2026-10-17 11:13:51.078  INFO  engine ready | qwen3.8-27b | total 4.3s | weights 19.4 GiB | CUDA sync spin
+2026-10-17 11:13:51.078  INFO  capacity | KV 40,960 tokens, bf16, explicit | pages 640/640 | runtime 3.13 GiB | free 8.04 GiB
+2026-10-17 11:13:51.078  INFO  context cache | root only
+2026-10-17 11:13:51.168  INFO  listening on http://127.0.0.1:18235 | model qwen3.8-27b | auth bearer
+2026-10-17 11:13:52.758  INFO  req#1 started | openai-chat stream | 1 message | max output 6 | thinking off
+2026-10-17 11:13:52.854  INFO  req#1 done | openai-chat | output limit | prompt 512 | output 6 | cache 0 (0.0%) | TTFT 62.0 ms | total 98.3 ms | prefill 8.59k tok/s | decode 138.0 tok/s | mtp accepted 3/5 (60.0%)
+2026-10-17 11:13:52.861  INFO  req#2 started | openai-chat stream | 1 message | max output 256 | thinking off
+2026-10-17 11:13:54.219  INFO  req#2 done | openai-chat | output limit | prompt 512 | output 256 | cache 0 (0.0%) | TTFT 53.6 ms | total 1.4s | prefill 9.66k tok/s | decode 195.4 tok/s | mtp accepted 183/287 (63.8%)
+2026-10-17 11:13:54.328  INFO  server stopped

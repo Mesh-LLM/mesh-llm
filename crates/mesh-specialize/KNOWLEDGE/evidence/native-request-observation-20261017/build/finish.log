@@ -1,0 +1,28 @@
+START cleanHEAD-broad-baseline just with-lld cargo check -p mesh-specialize --all-features --tests 
+END cleanHEAD-broad-baseline rc=101
+START cleanHEAD-clippy-baseline just with-lld cargo clippy -p mesh-specialize --all-features --lib -- -D warnings 
+END cleanHEAD-clippy-baseline rc=101
+START cleanHEAD-test-resident_model_bench::speculation just with-lld cargo test -p mesh-specialize --all-features --lib resident_model_bench::speculation -- --test-threads=1 
+END cleanHEAD-test-resident_model_bench::speculation rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1329 filtered out; finished in 0.00s
+START cleanHEAD-test-committed_output_timing just with-lld cargo test -p mesh-specialize --all-features --lib committed_output_timing -- --test-threads=1 
+END cleanHEAD-test-committed_output_timing rc=0
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1324 filtered out; finished in 0.00s
+START cleanHEAD-test-speculation::accounting just with-lld cargo test -p mesh-specialize --all-features --lib speculation::accounting -- --test-threads=1 
+END cleanHEAD-test-speculation::accounting rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1321 filtered out; finished in 0.00s
+START candidate-xtask-clippy-corrected just with-lld cargo clippy -p xtask --all-targets --no-deps -- -D warnings 
+END candidate-xtask-clippy-corrected rc=101
+START candidate-help /home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-bundle/xtask --help 
+END candidate-help rc=1
+START control-help /home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/cleanHEAD-bundle/xtask --help 
+END control-help rc=1
+START candidate-python-tests python3 -m unittest discover -v 
+END candidate-python-tests rc=0
+START candidate-python-help python3 native_request.py --help 
+END candidate-python-help rc=0
+START health-after curl -fsS --max-time 10 http://127.0.0.1:1235/health 
+END health-after rc=0
+START service-states-unchanged cmp services-before.txt services-after.txt 
+END service-states-unchanged rc=0
+FINISH_PASS_WITH_BASELINE_DIAGNOSTICS

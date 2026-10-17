@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 15
+Keep-Alive: timeout=5, max=100
+
+{"status":"ok"}

@@ -1,0 +1,26 @@
+{
+  "crates/mesh-specialize/KNOWLEDGE/evidence/committed-output-collector-20261017/README.md": {
+    "cleanHEAD": "8691b3da89d5ce9d234e489a45ac0399e5b6e75d1f9e9025486f609e98bcabba",
+    "candidate": "83ecdbbb271329d8d6ccc5046413023caa3fccd826df6a82ebbeab7773a3c70f"
+  },
+  "crates/mesh-specialize/KNOWLEDGE/evidence/committed-output-collector-20261017/native_request.py": {
+    "cleanHEAD": null,
+    "candidate": "189114ab6993543651a3deb1c98107b71365317fdc6f79c4e9385f80896e8dfa"
+  },
+  "crates/mesh-specialize/KNOWLEDGE/evidence/committed-output-collector-20261017/test_native_request.py": {
+    "cleanHEAD": null,
+    "candidate": "b645225664d40f01c0c733afd3fba2679bcd5010112a3ace5010cb1abbaaa77b"
+  },
+  "crates/mesh-specialize/KNOWLEDGE/findings/native-request-observation-20261017.md": {
+    "cleanHEAD": null,
+    "candidate": "4a79ba77088092be6b5297be9f726dcb8e8e6914b475ea46da1603dda3e4b443"
+  },
+  "crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs": {
+    "cleanHEAD": "6cef7ee0b1106926b963aa84c028170096326ab0fc324708b9d9c3e7110febc3",
+    "candidate": "844ee1732f4d9b1fa3d1af448397cf972ed8db2ea115d334f5c24ed8fd351b84"
+  },
+  "crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs": {
+    "cleanHEAD": "768d92003109b4cd88e2b8bca01311a65a7ef792c3ab04eea1c77e2ea0de9367",
+    "candidate": "6020e11cfa5304de2c00f4f918a7e1a22acca4d79fb7369a01a578b9dc584a8d"
+  }
+}

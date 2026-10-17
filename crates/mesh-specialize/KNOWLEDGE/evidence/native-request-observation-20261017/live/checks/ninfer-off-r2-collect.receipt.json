@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/collector/collect.py",
+    "ninfer",
+    "--trial",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r2/trial-pg19-512-rep2.json",
+    "--map",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/frozen/ninfer-off-r2.map.json",
+    "--request-log",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/raw/ninfer-off-r2.requests.jsonl",
+    "--expect",
+    "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/native-qa-a/checks/ninfer-off-r2.expect.json"
+  ],
+  "rc": 0,
+  "stdout_sha256": "ad572fa7ec4465634e0b9b6188402eb1c2011d0f82e55da3d5952bd65e4bbc25",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

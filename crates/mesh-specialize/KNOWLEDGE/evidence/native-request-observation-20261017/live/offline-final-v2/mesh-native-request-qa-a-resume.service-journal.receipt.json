@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "journalctl",
+    "--user",
+    "-u",
+    "mesh-native-request-qa-a-resume.service",
+    "--no-pager"
+  ],
+  "rc": 0
+}

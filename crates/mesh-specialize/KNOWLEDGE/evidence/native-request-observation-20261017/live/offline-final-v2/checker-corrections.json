@@ -1,0 +1,13 @@
+{
+  "attempt1": "rc1 after 2 measured calls: timing rates named tokens_per_second were not excluded; fixed offline and raw receipts reused",
+  "attempt2": "rc1 after all 12 calls and admissions: final binding log collided with initial log; offline checks below are distinct, no workload rerun",
+  "failed_receipts_preserved": [
+    "task-exit.json",
+    "task-exit-final.json",
+    "console.log",
+    "console-resume.log"
+  ],
+  "offline_finalizer_failure": "offline-final preserved; mandatory internal hi4 is source-backed but absent from INFO server log. Listening and full-prompt warmup are observed; binary-source correspondence remains unverified.",
+  "product_changes": false,
+  "workload_retries": 0
+}

@@ -1,0 +1,10 @@
+{
+  "mode": "off",
+  "kv": "bf16",
+  "capacity": 40960,
+  "prompt_tokens": 512,
+  "requested_output_tokens": 256,
+  "trial_id": "pg19-512-rep1",
+  "request_id": 2,
+  "server_instance_id": "serve-672713-1792249900280387"
+}

@@ -1,0 +1,10 @@
+{
+  "mode": "off",
+  "kv": "bf16",
+  "capacity": 40960,
+  "prompt_tokens": 512,
+  "requested_output_tokens": 256,
+  "prompt_token_ids_sha256_le_u32": "a5fb828071ebbe3d5b6b191e29f05922126ba165f2affd4648b575d516ddd2d3",
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "ptx_sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e"
+}
