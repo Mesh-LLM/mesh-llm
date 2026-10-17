@@ -12,6 +12,10 @@ mod layer00_comparison;
 mod recurrence_operands;
 
 #[cfg(all(test, not(target_os = "linux")))]
+#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs"]
+mod normalization_values;
+
+#[cfg(all(test, not(target_os = "linux")))]
 #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs"]
 mod same_fixture;
 

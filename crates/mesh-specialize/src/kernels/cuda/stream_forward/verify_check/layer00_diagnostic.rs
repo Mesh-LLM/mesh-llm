@@ -9,6 +9,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 
 mod admission;
+mod normalization_capture;
+mod normalization_values;
 mod operands;
 mod report;
 mod same_capture;
@@ -96,6 +98,9 @@ pub(super) fn run(
     let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
     result["recurrence_operands"] =
         super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
+    result["normalization_observation"] = super::layer00_comparison::outcome(
+        normalization_capture::run(stream, base, tokens, captures),
+    );
     Ok(result)
 }
 

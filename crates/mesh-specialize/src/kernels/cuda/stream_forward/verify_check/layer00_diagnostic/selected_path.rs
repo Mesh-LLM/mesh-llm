@@ -13,6 +13,16 @@ pub(super) fn prepare(
     session: &Session<'_>,
     rows: usize,
 ) -> Result<()> {
+    let first = normalization(e, stream, session, rows)?;
+    after_normalization(e, stream, session, (rows, first))
+}
+
+pub(super) fn normalization(
+    e: &Enqueue<'_, '_, '_, '_>,
+    stream: &StreamForward<'_, '_, '_>,
+    session: &Session<'_>,
+    rows: usize,
+) -> Result<Option<[u64; 2]>> {
     let w = super::weights(stream)?;
     let s = &stream.slots;
     let g = &s.gdn;
@@ -26,10 +36,7 @@ pub(super) fn prepare(
             e.gdn_norm_gating(w, s, &stream.shapes, rows)?,
             "unsupported fused norm/gating admission"
         );
-        ensure!(
-            e.gdn_conv_projection(w, g, history)?,
-            "unsupported fused convolution admission"
-        );
+        Ok(None)
     } else {
         let first = e.norm_projection_input(
             [s.hidden, s.row_ids, w.norm],
@@ -38,6 +45,26 @@ pub(super) fn prepare(
             (&w.qkv, &g.qkv),
         )?;
         ensure!(first.is_none(), "unsupported quantized preparation");
+        Ok(first)
+    }
+}
+
+pub(super) fn after_normalization(
+    e: &Enqueue<'_, '_, '_, '_>,
+    stream: &StreamForward<'_, '_, '_>,
+    session: &Session<'_>,
+    (rows, first): (usize, Option<[u64; 2]>),
+) -> Result<()> {
+    let w = super::weights(stream)?;
+    let s = &stream.slots;
+    let g = &s.gdn;
+    let history = session.state.pointer(&w.history, 61440)?;
+    if rows == 1 {
+        ensure!(
+            e.gdn_conv_projection(w, g, history)?,
+            "unsupported fused convolution admission"
+        );
+    } else {
         ensure!(
             !e.verify_fp8_pair([(&w.qkv, &g.qkv), (&w.z, &g.z)], g.norm.out, rows)?,
             "unsupported paired verify projection admission"

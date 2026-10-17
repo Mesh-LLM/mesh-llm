@@ -427,3 +427,140 @@ This is one fixed fixture, not general recurrence or fold correctness. It does
 not establish root cause, earliest differing operation, sanitizer correctness,
 quality, performance, native admission, or recovery. Strict recovery remains
 unresolved. No implementation or unchanged Cargo validation was rerun for integration.
+
+## Live normalization boundary, implementation 2026-10-17
+
+Starting revision supplied by parent: `3fe949ec7`. At source handoff, GPU was
+NOTRUN. These edits add one diagnostic observation, not a repair or an optimization candidate.
+No SSH, GPU, service action, device/PTX edit, selector/default/CLI change, Git
+index write, or commit occurred during that source-only phase. Original strict cases, `all_passed`, native
+admission, recurrence observations, and same-operand controls remain unchanged.
+
+The report adds `normalization_observation` beside `recurrence_operands`, using
+the existing complete/error attachment encoding. Private `selected_path::prepare`
+remains an uninterrupted wrapper. Its normalization and remaining preparation
+now have separate private functions. The existing M1 fused norm/gating and M2
+`norm_projection_input` calls retain their arguments, predicates and order.
+The returned projection-input option passes unchanged into remaining preparation.
+Production `layers.rs`, `gdn_fusion.rs`, enqueue operations and records are untouched.
+
+Independent disposable A/A2/B/R sessions use the original pending/g1 IDs. A2
+starts from a separately reproduced uninterrupted A endpoint, checked exactly
+against A before forking. Each initial fork checks history, recurrent, cursor and
+poison; A2 also checks carried hidden. Entry initializes the entire active hidden
+extent. After selected normalization, an unconditional stream drain and guard
+drop precede readback of only hidden and live BF16 `g.norm.out`, each
+`[rows,5120]`, rows1/2. Admission and arena ranges precede execution. No fused-M1
+raw QKV or expired normalization slot is read. All input storage and borrowed
+owners outlive drains, including enqueue-error paths. Readback error returns an
+explicit error without continuation or published operands.
+
+Remaining preparation and the existing continuation run without arithmetic
+changes and stop before MLP. No cursor commit or Recorded marker is created.
+Every final history/recurrent/whole-active-hidden byte, cursor and poison must
+equal its corresponding uninterrupted A/A2/B/R control. Incorrect endpoint or
+trajectory extents return an error. Endpoint mismatch returns
+`invalid_observation`, endpoint evidence only, suppressing all captures and
+comparisons. Only complete equality publishes lossless BF16 words, little-endian
+hex bytes, SHA256 and byte counts for both arrays. Existing numeric comparison
+handles nonfinite representations without serializing nonfinite JSON numbers.
+Pairs are A/B row0, B/R rows0/1, and A2/B row1. The last is explicitly a different
+state trajectory, not an isolated arithmetic comparison. No earliest cause is
+inferred from equality or difference, and pauses make no timing claim.
+
+Changed source paths relative to `crates/mesh-specialize/`:
+
+- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs`
+- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs`
+- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs`
+- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs`
+- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs`
+- `src/kernels/stream_verify_check.rs`, actual non-Linux host-test registration.
+
+### Local validation for this source change
+
+Cargo commands ran serially with prefix
+`MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`, without network dependency fetches:
+
+- `cargo test --offline -p mesh-specialize --all-features --lib stream_verify_check`:
+  exit0, 42 passed. Five new actual-helper tests cover capture extents, distinct
+  input/norm row pairing, all five fields at each of four endpoint mismatches,
+  malformed endpoint/trajectory suppression, and lossless infinity/NaN bits.
+  Existing strict-failure attachment, recurrence and same-operand tests passed.
+- `cargo test --offline -p mesh-specialize --all-features --lib -- --quiet`:
+  exit0, 776 passed. Existing fatal-child tests emit expected panic output.
+- `cargo test --offline -p xtask stream_verify -- --quiet`: exit0, 3 passed.
+- `cargo check --offline -p mesh-specialize -p xtask --all-targets --all-features`:
+  exit0.
+- `cargo clippy --offline -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings`:
+  exit0.
+- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --lib`:
+  exit0, four retained kv_v_format dead-code warnings.
+- `cargo check --offline -p mesh-specialize --target x86_64-unknown-linux-gnu --tests`:
+  exit0, retained from_environment warning. Cross-checks compile, not execute Linux.
+- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --tests`:
+  exit101, retained validator driver.rs `crate::kernels` imports absent in that binary.
+- `cargo clippy --offline -p mesh-specialize --all-features --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`:
+  exit101, retained dead code, manual_contains, explicit_auto_deref, drain_collect,
+  type_complexity, collapsible_if, manual_is_multiple_of, chunks_exact_to_as_chunks,
+  production layers::gdn cognitive complexity and wide_project needless_range_loop.
+  No new normalization diagnostic lint was reported; no baseline repairs or allowances.
+- Targeted `rustfmt --edition 2024 --check` on all six changed source files:
+  exit0, repository defaults, no width override or skips. Formatting also applied
+  with the same targeted paths. `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`:
+  exit0.
+- LSP requested on all changed Rust sources. Four returned no diagnostics;
+  normalization_capture is unlinked under macOS cfg, and normalization_values
+  reports spurious ordinary array-index E0608 errors despite successful host
+  tests/check/Clippy and Linux typechecks. No clean Linux IDE claim is made.
+
+Pure LOC excluding blanks and lines beginning `//`, `#`, or `--`: diagnostic217,
+selected_path186, normalization_capture131, normalization_values90,
+normalization_tests127, host registration77. Each owns one existing diagnostic,
+selected arithmetic, normalization execution, capture reporting, tests or host
+registration responsibility. The diagnostic entry is in the200-250 warning band;
+future orchestration growth should move into its owning private module. No new
+untyped runtime inputs, numeric casts, enum fallbacks, allowances, logger or generic
+observer framework were added. Existing private multi-argument signatures remain
+unchanged where required by this mechanical split.
+
+CUDA FFI cannot execute under Miri; Miri and sanitizer validation remain NOTRUN.
+GPU was NOTRUN at source handoff; the later frozen observation is recorded below.
+Original strict recovery remains OPEN: accepted0 keep1 differs127 regions;
+accepted1 two-row replay differs128 regions against sequential M1. One prior
+same-M2-operand fixture closes only that fixture. Source-only validation established
+no normalization equality/difference on GPU, earliest cause, corruption, repair,
+quality, performance, or native admission.
+
+### Bounded frozen GPU observation, 2026-10-17
+
+The parent collected one frozen story106/depth1/BF16/eager/capacity108 observation
+on Carrack GPU0. The sealed local package is
+`../evidence/normalization-observation-20261017/`. All eight carried-input and
+normalized BF16 arrays are finite. All four row pairs, A/B row0, B/R row0,
+B/R row1, and A2/B row1, have bit-equal input and normalization values.
+The A2/B row1 comparison uses different state trajectories and does not isolate
+an arithmetic operation.
+
+All four paused/uninterrupted endpoint comparisons report complete history,
+recurrent state, and whole-active-hidden equality, cursor106, and poison=false.
+Full endpoint bytes are not retained locally; equality is source/report-bound.
+The complete remote report is 56,152,668 bytes, SHA256
+`6cbd2e11084f8b6ccedc5ccff4f99946e6db55935e5bfbd752a4ff642b7b29cf`.
+Its location and exclusions remain in the package inventory. Integration did not
+access the remote report or execute inference or archived collection scripts.
+
+Original strict case objects and prior recurrence diagnostics remain unchanged.
+Strict recovery remains FAIL, `all_passed=false`, workload exit1, and strict
+checker exit1. Observation exit0 and orchestration exit0 mean evidence collection,
+not recovery success. The package retains 40 actual selected Linux tests passing,
+candidate and baseline all-target check/strict Clippy exit101, and all failed
+prelaunch and finalization receipts. Those failures are not strict green.
+Historical source validation above was not rerun for integration.
+
+Independent general review `bg_3a9e44b4`, session
+`ses_eb440c0c2ffePTDlwRm0gG6zuu`, APPROVED this narrow diagnostic scope with no
+blockers. Equality at this boundary does not exclude fused gating, projection,
+or convolution differences. It establishes no earliest differing operation,
+repair, safety, quality, performance, or native admission. All final-qualification
+blockers remain open. This does not complete item24 or item25.
