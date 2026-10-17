@@ -1,0 +1,157 @@
+{
+  "root": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a",
+  "hashes": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/bundle/xtask": "0bd7c3494e0e53db83e4cef889b6f32f6634428a29763dc22016336caa43a980",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/bundle/xtask": "e480510f5197c7349d32246f38246307850bbc11bfdc3d59abc41594864cdff1",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/source.tar": "5ee0c876865d306633ef6725a3161518a9728db6d76aa3bd9da3cffd9c09081d",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/manifest.json": "f53dbadea4d649207a7ff8ef6797d0095eab2384c8a31084962760cf0ef82368",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/result.json": "d95adc3d0e9bd7247d830a9739527887f8ae1cf531f14e7cd37d725d9b1da6ca"
+  },
+  "fixtures": {
+    "story-128": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/fixtures/story-128.txt",
+      "count": 106,
+      "sha256": "1569ea1dd465386a4c29e9367cd60695669abd76d50d9b16118db8cd3c3a1344"
+    },
+    "pg19-8k": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/fixtures/pg19-8k.txt",
+      "count": 8192,
+      "sha256": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de"
+    },
+    "tokens-eos-pending": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/fixtures/tokens-eos-pending.txt",
+      "count": 26,
+      "sha256": "fb44dd4aa97c80000d57d72fa57afaffdb46ffcd2535c51c7558f52240baebb1"
+    },
+    "tokens-eos-short": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/fixtures/tokens-eos-short.txt",
+      "count": 25,
+      "sha256": "82914f80d53fc262e5e9ac0ccc45a5c86165d39d893d26af17eda8732de6e1a9"
+    }
+  },
+  "planned_invocations": 106,
+  "planned_success_pairs": 52,
+  "capacity": 40960,
+  "gpu": 0,
+  "control_source_correspondence": {
+    "head": "b7e2bf04d042a79d02533d2f5f6710372b5fbb1a",
+    "source_archive_sha256": "ffe52b15279366a17189845aa27f5569d0c769f6e789e0f96c3eadbd1a2afe24",
+    "diff_sha256": "694cf62107f1d28773c4300a691990f6288fd8b668cbf25c1df39b07fe549b50",
+    "snapshot_paths": 21023,
+    "untracked_included": [
+      "crates/mesh-specialize/src/kernels/committed_output_timing.rs"
+    ],
+    "control_root": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ",
+    "control_hashes_verified": {
+      "source.tar": "5ee0c876865d306633ef6725a3161518a9728db6d76aa3bd9da3cffd9c09081d",
+      "bundle/xtask": "e480510f5197c7349d32246f38246307850bbc11bfdc3d59abc41594864cdff1",
+      "bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e"
+    },
+    "control_source_revision": "ebedf30c9be4f45641a02c71aa7606d1d584eef9",
+    "control_revision_evidence": "item26-b/manifest.json source_archive plus complete archive byte comparison to local git archive",
+    "baseline_archive_file_count": 21007,
+    "baseline_archive_vs_git_differences": [],
+    "all_rust_ptx_differences": [
+      "crates/mesh-specialize/src/kernels.rs",
+      "crates/mesh-specialize/src/kernels/committed_output_timing.rs",
+      "crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs",
+      "crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs",
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs",
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs",
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs"
+    ],
+    "device_source_differences": [],
+    "build_input_differences": [],
+    "committed_rust_diff_empty": true,
+    "source_hashes": {
+      "crates/mesh-specialize/src/kernels.rs": {
+        "control": "bd3b63c6c29defc2761fc158527f181b8a86998f6eba51d92b004eb23e9b4a12",
+        "instrumented": "b2bc09cb51ee25cd7e9890eec8f4f336ef6b4b7452eac78a15806ead499a8ccf"
+      },
+      "crates/mesh-specialize/src/kernels/committed_output_timing.rs": {
+        "control": null,
+        "instrumented": "76e009719cb450ef4cd4186ca008c555cfdb869898e691599d89a85ce8e95b7b"
+      },
+      "crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs": {
+        "control": "3f536d973d72875a0cbc72e2bd05ec952f6322ce0264e43b45f19bfad57945da",
+        "instrumented": "6cef7ee0b1106926b963aa84c028170096326ab0fc324708b9d9c3e7110febc3"
+      },
+      "crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs": {
+        "control": "2b4a0725a2e88573f30b02f275b90501342fe9c3f8105f178e49b6845e34736b",
+        "instrumented": "768d92003109b4cd88e2b8bca01311a65a7ef792c3ab04eea1c77e2ea0de9367"
+      },
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs": {
+        "control": "76384b2bdd003caa4c9d0f1ec8259193640522b7b410dbb0e9c4fd9e3d5791b4",
+        "instrumented": "c7cbb409467629c70f4a362f3f8a7b938e3214bbb3ca5792aaf9f99158764ac8"
+      },
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs": {
+        "control": "474f690e17397936e6eff92ded496d699a41ebecb903e8c793328000e3971283",
+        "instrumented": "3442f5956d97c1cd9ffcb5d86d19cbd2a466855431606026fb81f0b97e33638b"
+      },
+      "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs": {
+        "control": "f71da2fe3078b2c86e427f981fbe133c243d2f22497deb64dfcbf925ab7ca688",
+        "instrumented": "4a76575ca050e0dc70e2494b5444631b81d16da5305917d22c9e7cb6744758d9"
+      }
+    },
+    "prompts": [
+      {
+        "name": "story-128",
+        "input_tokens": 106,
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/story-128.txt",
+        "csv_sha256": "1569ea1dd465386a4c29e9367cd60695669abd76d50d9b16118db8cd3c3a1344"
+      },
+      {
+        "name": "pg19-512",
+        "input_tokens": 512,
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/pg19-512.txt",
+        "csv_sha256": "f7748c9e0ec43ca4a7f1d64e4ab17e65000f92179d5e81ec3e940592d34458e8"
+      },
+      {
+        "name": "wiki-2k",
+        "input_tokens": 2048,
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/wiki-2k.txt",
+        "csv_sha256": "9196c8bde2c64bd1082f9bb70bb9ea15a299d9878878f1a273f5d5ecc74097cb"
+      },
+      {
+        "name": "pg19-8k",
+        "input_tokens": 8192,
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/pg19-8k.txt",
+        "csv_sha256": "f41b5a5bb3c584dcc646c564a2d9bb4074db24277e30d540c988dcfb6bff39de"
+      },
+      {
+        "name": "wiki-32k",
+        "input_tokens": 32767,
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/wiki-32k.txt",
+        "csv_sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b"
+      }
+    ],
+    "eos_fixtures": [
+      {
+        "name": "pending",
+        "input_tokens": 26,
+        "original": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/src/crates/mesh-specialize/KNOWLEDGE/evidence/stream-eos-20261006/tokens-eos-pending.txt",
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/tokens-eos-pending.txt",
+        "sha256": "fb44dd4aa97c80000d57d72fa57afaffdb46ffcd2535c51c7558f52240baebb1"
+      },
+      {
+        "name": "short",
+        "input_tokens": 25,
+        "original": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/src/crates/mesh-specialize/KNOWLEDGE/evidence/stream-eos-20261006/tokens-eos-short.txt",
+        "csv_path": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/fixtures/tokens-eos-short.txt",
+        "sha256": "82914f80d53fc262e5e9ac0ccc45a5c86165d39d893d26af17eda8732de6e1a9"
+      }
+    ],
+    "frozen_prompts_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+    "ptx_recipe_adapter": "tooling/rustup is a bounded dispatcher to installed nightly-2026-09-25 binaries; recipe unchanged; no toolchain installation",
+    "gpu_workloads_run": false
+  },
+  "linux_clippy": {
+    "status": "baselineFAIL",
+    "matches_baseline": true
+  },
+  "scope": "same-engine control-vs-instrumented accepted-output timer QA only; not aligned cross-engine qualification, TTFT, full-request latency, or an overhead measurement",
+  "fp8_decode": "default v1; all inherited MESH_SPECIALIZE_* cleared"
+}

@@ -1,0 +1,1 @@
+error: usage: xtask specialize qwen-model-bench --artifact PATH --tokens COMMA_IDS|@FILE --output-tokens 2..512 --repetitions 1..3 --ptx PATH --device ORDINAL --output NEW_FILE [--capacity N]

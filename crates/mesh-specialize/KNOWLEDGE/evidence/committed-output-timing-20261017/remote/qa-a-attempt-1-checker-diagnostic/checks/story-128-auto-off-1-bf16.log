@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/checker.py", line 157, in <module>
+    pair(Path(directory), rest[0])
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/checker.py", line 70, in pair
+    assert "output length must be in 2..=512" in str(raw["error"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

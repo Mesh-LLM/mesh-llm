@@ -1,0 +1,3 @@
+0bd7c3494e0e53db83e4cef889b6f32f6634428a29763dc22016336caa43a980  /home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/bundle/xtask
+0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e  /home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/bundle/probes.ptx
+ffe52b15279366a17189845aa27f5569d0c769f6e789e0f96c3eadbd1a2afe24  /home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/source.tar

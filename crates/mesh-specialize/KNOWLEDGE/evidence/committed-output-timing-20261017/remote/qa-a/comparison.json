@@ -1,0 +1,539 @@
+{
+  "cases": [
+    {
+      "case": "story-128-auto-off-1-bf16-control",
+      "status": "PASS",
+      "rc": 1
+    },
+    {
+      "case": "story-128-auto-off-1-bf16-instrumented",
+      "status": "PASS",
+      "rc": 1
+    },
+    {
+      "case": "story-128-auto-off-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-off-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-off-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-off-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp1-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp1-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp1-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-auto-mtp4-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp4-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp4-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-auto-mtp1-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-auto-mtp1-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-auto-mtp1-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-auto-mtp1-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-auto-mtp4-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-auto-mtp4-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-auto-mtp4-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-auto-mtp4-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp4-256-fp8-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-auto-mtp4-256-fp8-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-off-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-off-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-off-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp1-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp1-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp1-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-2-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-2-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-3-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-3-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-4-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-4-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-5-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-5-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-6-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-6-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "story-128-off-mtp4-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp4-256-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp4-256-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-off-mtp1-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-off-mtp1-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-off-mtp1-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-off-mtp1-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-off-mtp4-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-pending-off-mtp4-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-off-mtp4-16-bf16-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "tokens-eos-short-off-mtp4-16-bf16-instrumented",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp4-256-fp8-control",
+      "status": "PASS",
+      "rc": 0
+    },
+    {
+      "case": "pg19-8k-off-mtp4-256-fp8-instrumented",
+      "status": "PASS",
+      "rc": 0
+    }
+  ],
+  "counts": {
+    "PASS": 106,
+    "FAIL": 0,
+    "NOTRUN": 0
+  }
+}

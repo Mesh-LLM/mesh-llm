@@ -1,0 +1,8 @@
+{
+  "tag": "pg19-8k-auto-mtp4-256-fp8",
+  "status": "PASS",
+  "invalid_probe": false,
+  "structural_comparison": "all repetition fields except numeric timing fields and additive timing object",
+  "graph": "auto",
+  "kv": "fp8"
+}

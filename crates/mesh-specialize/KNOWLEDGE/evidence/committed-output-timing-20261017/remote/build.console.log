@@ -1,0 +1,16 @@
+START host-build: just specialize-tools-build 
+END host-build exit=0
+START ptx-build: just specialize-ptx 
+END ptx-build exit=0
+START timing-tests: just with-lld cargo test -p mesh-specialize --lib committed_output_timing -- --test-threads=1 
+END timing-tests exit=0
+START accounting-tests: just with-lld cargo test -p mesh-specialize --lib kernels::cuda::stream_forward::speculation::accounting::tests -- --test-threads=1 
+END accounting-tests exit=0
+START report-tests: just with-lld cargo test -p mesh-specialize --lib repetition_report_preserves_commit_interval_independently_of_legacy_phases -- --test-threads=1 
+END report-tests exit=0
+START check: just with-lld cargo check -p mesh-specialize -p xtask 
+END check exit=0
+START clippy: just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets -- -D warnings 
+END clippy exit=101
+START xtask-tests: just with-lld cargo test -p xtask specialize::model_bench::tests -- --test-threads=1 
+END xtask-tests exit=0

@@ -1,0 +1,121 @@
+{
+  "verdict": "FAIL",
+  "build_and_deterministic_tests": "PASS",
+  "provenance": "PASS",
+  "ptx_identity": "PASS",
+  "warning_denied_clippy": "FAIL",
+  "clippy_matches_untouched_baseline": true,
+  "clippy_diagnostics": {
+    "clippy": [
+      "variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed",
+      "associated items `from_environment` and `storage` are never used",
+      "variant `AppendFp16` is never constructed",
+      "variant `PromptFp16` is never constructed",
+      "using `contains()` instead of `iter().any()` is more efficient",
+      "deref which would be done by auto-deref",
+      "draining all elements of a collection into a new collection of the same type",
+      "very complex type used. Consider factoring parts into `type` definitions",
+      "this `if` statement can be collapsed",
+      "manual implementation of `.is_multiple_of()`",
+      "using `chunks_exact_mut` with a constant chunk size",
+      "very complex type used. Consider factoring parts into `type` definitions",
+      "the function has a cognitive complexity of (21/20)",
+      "could not compile `mesh-specialize` (lib) due to 13 previous errors",
+      "associated function `from_environment` is never used",
+      "the loop variable `row` is only used to index `kept`",
+      "using `chunks_exact_mut` with a constant chunk size",
+      "using `chunks_exact` with a constant chunk size",
+      "could not compile `mesh-specialize` (lib test) due to 13 previous errors",
+      "recipe `with-lld` failed with exit code 101"
+    ],
+    "baseline-clippy": [
+      "variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed",
+      "associated items `from_environment` and `storage` are never used",
+      "variant `AppendFp16` is never constructed",
+      "variant `PromptFp16` is never constructed",
+      "using `contains()` instead of `iter().any()` is more efficient",
+      "deref which would be done by auto-deref",
+      "draining all elements of a collection into a new collection of the same type",
+      "very complex type used. Consider factoring parts into `type` definitions",
+      "this `if` statement can be collapsed",
+      "manual implementation of `.is_multiple_of()`",
+      "using `chunks_exact_mut` with a constant chunk size",
+      "very complex type used. Consider factoring parts into `type` definitions",
+      "the function has a cognitive complexity of (21/20)",
+      "could not compile `mesh-specialize` (lib) due to 13 previous errors",
+      "associated function `from_environment` is never used",
+      "the loop variable `row` is only used to index `kept`",
+      "using `chunks_exact_mut` with a constant chunk size",
+      "using `chunks_exact` with a constant chunk size",
+      "could not compile `mesh-specialize` (lib test) due to 13 previous errors",
+      "recipe `with-lld` failed with exit code 101"
+    ]
+  },
+  "exit_codes": {
+    "host-build": 0,
+    "ptx-build": 0,
+    "timing-tests": 0,
+    "accounting-tests": 0,
+    "report-tests": 0,
+    "check": 0,
+    "clippy": 101,
+    "xtask-tests": 0,
+    "baseline-clippy": 101,
+    "baseline-accounting-tests": 0
+  },
+  "tests": {
+    "timing-tests": {
+      "passed": 7,
+      "failed": 0
+    },
+    "accounting-tests": {
+      "passed": 10,
+      "failed": 0
+    },
+    "report-tests": {
+      "passed": 1,
+      "failed": 0
+    },
+    "xtask-tests": {
+      "passed": 5,
+      "failed": 0
+    },
+    "baseline-accounting-tests": {
+      "passed": 7,
+      "failed": 0
+    }
+  },
+  "hashes": {
+    "bundle/xtask": "0bd7c3494e0e53db83e4cef889b6f32f6634428a29763dc22016336caa43a980",
+    "bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "source.tar": "ffe52b15279366a17189845aa27f5569d0c769f6e789e0f96c3eadbd1a2afe24",
+    "worktree.diff": "694cf62107f1d28773c4300a691990f6288fd8b668cbf25c1df39b07fe549b50",
+    "build.sh": "393b0a5321c3a445f283735c41de26b6dd121140615765652c0855b32509848d",
+    "provenance.py": "832fe14fc3e8a97e6732d7c879780038e8668f8e51476ce5dcda893cf5d60791",
+    "gpu-followup.sh": "7cab9499650110476266d8a17f0d89276c4a967eaa3c663926475495f010b4a8",
+    "tooling/rustup": "45d86879145956c5a9d6211f0b1f4538a27373fb874947f622545c13c36af017"
+  },
+  "head": "b7e2bf04d042a79d02533d2f5f6710372b5fbb1a",
+  "root": "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3",
+  "health_http_status": "200",
+  "services": {
+    "ninfer-qwen38": "active",
+    "battlecity-comfy": "inactive"
+  },
+  "other_active_cargo_jobs_after_our_completion": "    PID    PPID COMMAND         COMMAND\n1781662 1781660 cargo           /home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo build --locked -p xtask --bin xtask\n1782929 1782928 cargo           /home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo xtool automation smoke-observation sdk-source --kind root\n1800132 1800106 rustc           /home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name xtask --edition=2024 tools/xtask/src/main.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --check-cfg cfg(docsrs,test) --check-cfg cfg(feature, values(\"automation-contracts\")) -C metadata=a5d6c4d13fd6b594 -C extra-filename=-680352cfcfddbfeb --out-dir /home/runner/_work/mesh-llm/mesh-llm/target/debug/deps -C linker=/home/runner/_work/mesh-llm/mesh-llm/scripts/cargo-linker-linux-x86_64 -L dependency=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps --extern caseless=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libcaseless-3bcb80ccad336fff.rlib --extern ed25519_dalek=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libed25519_dalek-4ec3bdd25dac6fd7.rlib --extern flate2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libflate2-7daabbb7b154353a.rlib --extern getrandom=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libgetrandom-4099f1e47dd44e35.rlib --extern glob=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libglob-b3c546d968fa51fa.rlib --extern hex=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhex-507f14d4361566c7.rlib --extern http_body_util=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhttp_body_util-89708133881aa3f0.rlib --extern hyper=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhyper-8d80f853e49116af.rlib --extern hyper_util=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhyper_util-ce969ad80ac88ef1.rlib --extern libc=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/liblibc-010731c869a51028.rlib --extern mesh_llm_release_footer=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libmesh_llm_release_footer-77fcc37ddcafa2ea.rlib --extern num_bigint=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libnum_bigint-de2f54e864f48cb0.rlib --extern plist=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libplist-a94157276ee92771.rlib --extern proc_macro2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libproc_macro2-2c94b4f757e0bcdc.rlib --extern serde=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libserde-e3197bddc2c6e0d4.rlib --extern serde_json=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libserde_json-7357fb60d930a187.rlib --extern sha2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libsha2-38efc89cda3857fb.rlib --extern syn=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libsyn-ae4ece81f974642c.rlib --extern tar=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtar-ea062f1cbb59c256.rlib --extern tempfile=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtempfile-e15aa33262248cac.rlib --extern thiserror=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libthiserror-5c8bc61ce686000f.rlib --extern tokio=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtokio-82f78e90270e5f6b.rlib --extern toml=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtoml-494235024c8f8a33.rlib --extern trajectory_reader=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtrajectory_reader-a837b8c480cab85b.rlib --extern unicode_normalization=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libunicode_normalization-cc7e64b3e1e0724e.rlib --extern url=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/liburl-0f2e7d4555c0e982.rlib --extern uuid=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libuuid-5892f48dc7740d05.rlib\n1800399 1800373 rustc           /home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name xtask --edition=2024 tools/xtask/src/main.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --check-cfg cfg(docsrs,test) --check-cfg cfg(feature, values(\"automation-contracts\")) -C metadata=a5d6c4d13fd6b594 -C extra-filename=-680352cfcfddbfeb --out-dir /home/runner/_work/mesh-llm/mesh-llm/target/debug/deps -C linker=/home/runner/_work/mesh-llm/mesh-llm/scripts/cargo-linker-linux-x86_64 -L dependency=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps --extern caseless=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libcaseless-3bcb80ccad336fff.rlib --extern ed25519_dalek=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libed25519_dalek-4ec3bdd25dac6fd7.rlib --extern flate2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libflate2-7daabbb7b154353a.rlib --extern getrandom=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libgetrandom-4099f1e47dd44e35.rlib --extern glob=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libglob-b3c546d968fa51fa.rlib --extern hex=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhex-507f14d4361566c7.rlib --extern http_body_util=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhttp_body_util-89708133881aa3f0.rlib --extern hyper=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhyper-8d80f853e49116af.rlib --extern hyper_util=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libhyper_util-ce969ad80ac88ef1.rlib --extern libc=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/liblibc-010731c869a51028.rlib --extern mesh_llm_release_footer=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libmesh_llm_release_footer-77fcc37ddcafa2ea.rlib --extern num_bigint=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libnum_bigint-de2f54e864f48cb0.rlib --extern plist=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libplist-a94157276ee92771.rlib --extern proc_macro2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libproc_macro2-2c94b4f757e0bcdc.rlib --extern serde=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libserde-e3197bddc2c6e0d4.rlib --extern serde_json=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libserde_json-7357fb60d930a187.rlib --extern sha2=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libsha2-38efc89cda3857fb.rlib --extern syn=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libsyn-ae4ece81f974642c.rlib --extern tar=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtar-ea062f1cbb59c256.rlib --extern tempfile=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtempfile-e15aa33262248cac.rlib --extern thiserror=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libthiserror-5c8bc61ce686000f.rlib --extern tokio=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtokio-82f78e90270e5f6b.rlib --extern toml=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtoml-494235024c8f8a33.rlib --extern trajectory_reader=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libtrajectory_reader-a837b8c480cab85b.rlib --extern unicode_normalization=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libunicode_normalization-cc7e64b3e1e0724e.rlib --extern url=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/liburl-0f2e7d4555c0e982.rlib --extern uuid=/home/runner/_work/mesh-llm/mesh-llm/target/debug/deps/libuuid-5892f48dc7740d05.rlib\n",
+  "gpu_lock": "/tmp/mesh-specialize-gpu0.lock",
+  "gpu_workloads_run": false,
+  "gpu_lock_held": false,
+  "gpu_qa_status": "NOT RUN; parent assignment required",
+  "followup": "GPU_QA_APPROVED=yes bash /home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/gpu-followup.sh",
+  "followup_scope": "control/instrumented; story-128 and automatic-chunked pg19-8k; plain/mtp1/mtp4; explicit graph on/eager off; tails 2..6 and 256; both EOS fixtures",
+  "limits": [
+    "Overall FAIL is pre-existing baseline Clippy debt; no source fixes attempted.",
+    "Host deterministic tests cannot prove GPU output identity or instrumentation overhead.",
+    "Plain benchmark does not honor speculative EOS stop; compare per-build/mode semantics, not plain-vs-MTP output lengths.",
+    "Service capacity approval required before GPU QA; this task left inference untouched.",
+    "Combined Clippy fails in mesh-specialize before checking xtask; xtask check/build and five model-bench tests pass.",
+    "LSP bash/basedpyright unavailable; shell syntax and executable Python provenance validation used.",
+    "Source snapshot tar carries macOS provenance xattr PAX metadata ignored by GNU tar; only git-listed file bodies and the named untracked helper are archived."
+  ]
+}

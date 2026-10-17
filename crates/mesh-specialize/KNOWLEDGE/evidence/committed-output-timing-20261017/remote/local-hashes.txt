@@ -1,0 +1,3 @@
+ffe52b15279366a17189845aa27f5569d0c769f6e789e0f96c3eadbd1a2afe24  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/commit-wall-20261017.Ta4Jqp/source.tar
+694cf62107f1d28773c4300a691990f6288fd8b668cbf25c1df39b07fe549b50  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/commit-wall-20261017.Ta4Jqp/worktree.diff
+5ee0c876865d306633ef6725a3161518a9728db6d76aa3bd9da3cffd9c09081d  /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/commit-wall-20261017.Ta4Jqp/baseline-git.tar

@@ -1,0 +1,8 @@
+{
+  "tag": "story-128-auto-off-3-bf16",
+  "status": "PASS",
+  "invalid_probe": false,
+  "structural_comparison": "all repetition fields except numeric timing fields and additive timing object",
+  "graph": "auto",
+  "kv": "bf16"
+}

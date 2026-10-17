@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+N="$HOME/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/bin"
+case "$*" in
+    'which --toolchain nightly-2026-09-25 rustc') printf '%s/rustc\n' "$N" ;;
+    'run nightly-2026-09-25 '*) shift 2; tool=$1; shift; exec "$N/$tool" "$@" ;;
+    *) printf 'Unsupported pinned-toolchain shim invocation\n' >&2; exit 2 ;;
+esac

@@ -1,0 +1,9 @@
+START story-128-auto-off-1-bf16 control
+DONE story-128-auto-off-1-bf16 control rc=1
+START story-128-auto-off-1-bf16 instrumented
+DONE story-128-auto-off-1-bf16 instrumented rc=1
+START story-128-auto-off-2-bf16 control
+DONE story-128-auto-off-2-bf16 control rc=0
+START story-128-auto-off-2-bf16 instrumented
+DONE story-128-auto-off-2-bf16 instrumented rc=0
+EXIT rc=1 health=200 restored=true

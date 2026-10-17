@@ -1,0 +1,213 @@
+START story-128-auto-off-1-bf16 control
+DONE story-128-auto-off-1-bf16 control rc=1
+START story-128-auto-off-1-bf16 instrumented
+DONE story-128-auto-off-1-bf16 instrumented rc=1
+START story-128-auto-off-2-bf16 control
+DONE story-128-auto-off-2-bf16 control rc=0
+START story-128-auto-off-2-bf16 instrumented
+DONE story-128-auto-off-2-bf16 instrumented rc=0
+START story-128-auto-off-3-bf16 control
+DONE story-128-auto-off-3-bf16 control rc=0
+START story-128-auto-off-3-bf16 instrumented
+DONE story-128-auto-off-3-bf16 instrumented rc=0
+START story-128-auto-off-4-bf16 control
+DONE story-128-auto-off-4-bf16 control rc=0
+START story-128-auto-off-4-bf16 instrumented
+DONE story-128-auto-off-4-bf16 instrumented rc=0
+START story-128-auto-off-5-bf16 control
+DONE story-128-auto-off-5-bf16 control rc=0
+START story-128-auto-off-5-bf16 instrumented
+DONE story-128-auto-off-5-bf16 instrumented rc=0
+START story-128-auto-off-6-bf16 control
+DONE story-128-auto-off-6-bf16 control rc=0
+START story-128-auto-off-6-bf16 instrumented
+DONE story-128-auto-off-6-bf16 instrumented rc=0
+START story-128-auto-off-256-bf16 control
+DONE story-128-auto-off-256-bf16 control rc=0
+START story-128-auto-off-256-bf16 instrumented
+DONE story-128-auto-off-256-bf16 instrumented rc=0
+START pg19-8k-auto-off-256-bf16 control
+DONE pg19-8k-auto-off-256-bf16 control rc=0
+START pg19-8k-auto-off-256-bf16 instrumented
+DONE pg19-8k-auto-off-256-bf16 instrumented rc=0
+START story-128-auto-mtp1-2-bf16 control
+DONE story-128-auto-mtp1-2-bf16 control rc=0
+START story-128-auto-mtp1-2-bf16 instrumented
+DONE story-128-auto-mtp1-2-bf16 instrumented rc=0
+START story-128-auto-mtp1-3-bf16 control
+DONE story-128-auto-mtp1-3-bf16 control rc=0
+START story-128-auto-mtp1-3-bf16 instrumented
+DONE story-128-auto-mtp1-3-bf16 instrumented rc=0
+START story-128-auto-mtp1-4-bf16 control
+DONE story-128-auto-mtp1-4-bf16 control rc=0
+START story-128-auto-mtp1-4-bf16 instrumented
+DONE story-128-auto-mtp1-4-bf16 instrumented rc=0
+START story-128-auto-mtp1-5-bf16 control
+DONE story-128-auto-mtp1-5-bf16 control rc=0
+START story-128-auto-mtp1-5-bf16 instrumented
+DONE story-128-auto-mtp1-5-bf16 instrumented rc=0
+START story-128-auto-mtp1-6-bf16 control
+DONE story-128-auto-mtp1-6-bf16 control rc=0
+START story-128-auto-mtp1-6-bf16 instrumented
+DONE story-128-auto-mtp1-6-bf16 instrumented rc=0
+START story-128-auto-mtp1-256-bf16 control
+DONE story-128-auto-mtp1-256-bf16 control rc=0
+START story-128-auto-mtp1-256-bf16 instrumented
+DONE story-128-auto-mtp1-256-bf16 instrumented rc=0
+START pg19-8k-auto-mtp1-256-bf16 control
+DONE pg19-8k-auto-mtp1-256-bf16 control rc=0
+START pg19-8k-auto-mtp1-256-bf16 instrumented
+DONE pg19-8k-auto-mtp1-256-bf16 instrumented rc=0
+START story-128-auto-mtp4-2-bf16 control
+DONE story-128-auto-mtp4-2-bf16 control rc=0
+START story-128-auto-mtp4-2-bf16 instrumented
+DONE story-128-auto-mtp4-2-bf16 instrumented rc=0
+START story-128-auto-mtp4-3-bf16 control
+DONE story-128-auto-mtp4-3-bf16 control rc=0
+START story-128-auto-mtp4-3-bf16 instrumented
+DONE story-128-auto-mtp4-3-bf16 instrumented rc=0
+START story-128-auto-mtp4-4-bf16 control
+DONE story-128-auto-mtp4-4-bf16 control rc=0
+START story-128-auto-mtp4-4-bf16 instrumented
+DONE story-128-auto-mtp4-4-bf16 instrumented rc=0
+START story-128-auto-mtp4-5-bf16 control
+DONE story-128-auto-mtp4-5-bf16 control rc=0
+START story-128-auto-mtp4-5-bf16 instrumented
+DONE story-128-auto-mtp4-5-bf16 instrumented rc=0
+START story-128-auto-mtp4-6-bf16 control
+DONE story-128-auto-mtp4-6-bf16 control rc=0
+START story-128-auto-mtp4-6-bf16 instrumented
+DONE story-128-auto-mtp4-6-bf16 instrumented rc=0
+START story-128-auto-mtp4-256-bf16 control
+DONE story-128-auto-mtp4-256-bf16 control rc=0
+START story-128-auto-mtp4-256-bf16 instrumented
+DONE story-128-auto-mtp4-256-bf16 instrumented rc=0
+START pg19-8k-auto-mtp4-256-bf16 control
+DONE pg19-8k-auto-mtp4-256-bf16 control rc=0
+START pg19-8k-auto-mtp4-256-bf16 instrumented
+DONE pg19-8k-auto-mtp4-256-bf16 instrumented rc=0
+START tokens-eos-pending-auto-mtp1-16-bf16 control
+DONE tokens-eos-pending-auto-mtp1-16-bf16 control rc=0
+START tokens-eos-pending-auto-mtp1-16-bf16 instrumented
+DONE tokens-eos-pending-auto-mtp1-16-bf16 instrumented rc=0
+START tokens-eos-short-auto-mtp1-16-bf16 control
+DONE tokens-eos-short-auto-mtp1-16-bf16 control rc=0
+START tokens-eos-short-auto-mtp1-16-bf16 instrumented
+DONE tokens-eos-short-auto-mtp1-16-bf16 instrumented rc=0
+START tokens-eos-pending-auto-mtp4-16-bf16 control
+DONE tokens-eos-pending-auto-mtp4-16-bf16 control rc=0
+START tokens-eos-pending-auto-mtp4-16-bf16 instrumented
+DONE tokens-eos-pending-auto-mtp4-16-bf16 instrumented rc=0
+START tokens-eos-short-auto-mtp4-16-bf16 control
+DONE tokens-eos-short-auto-mtp4-16-bf16 control rc=0
+START tokens-eos-short-auto-mtp4-16-bf16 instrumented
+DONE tokens-eos-short-auto-mtp4-16-bf16 instrumented rc=0
+START pg19-8k-auto-mtp4-256-fp8 control
+DONE pg19-8k-auto-mtp4-256-fp8 control rc=0
+START pg19-8k-auto-mtp4-256-fp8 instrumented
+DONE pg19-8k-auto-mtp4-256-fp8 instrumented rc=0
+START story-128-off-off-2-bf16 control
+DONE story-128-off-off-2-bf16 control rc=0
+START story-128-off-off-2-bf16 instrumented
+DONE story-128-off-off-2-bf16 instrumented rc=0
+START story-128-off-off-3-bf16 control
+DONE story-128-off-off-3-bf16 control rc=0
+START story-128-off-off-3-bf16 instrumented
+DONE story-128-off-off-3-bf16 instrumented rc=0
+START story-128-off-off-4-bf16 control
+DONE story-128-off-off-4-bf16 control rc=0
+START story-128-off-off-4-bf16 instrumented
+DONE story-128-off-off-4-bf16 instrumented rc=0
+START story-128-off-off-5-bf16 control
+DONE story-128-off-off-5-bf16 control rc=0
+START story-128-off-off-5-bf16 instrumented
+DONE story-128-off-off-5-bf16 instrumented rc=0
+START story-128-off-off-6-bf16 control
+DONE story-128-off-off-6-bf16 control rc=0
+START story-128-off-off-6-bf16 instrumented
+DONE story-128-off-off-6-bf16 instrumented rc=0
+START story-128-off-off-256-bf16 control
+DONE story-128-off-off-256-bf16 control rc=0
+START story-128-off-off-256-bf16 instrumented
+DONE story-128-off-off-256-bf16 instrumented rc=0
+START pg19-8k-off-off-256-bf16 control
+DONE pg19-8k-off-off-256-bf16 control rc=0
+START pg19-8k-off-off-256-bf16 instrumented
+DONE pg19-8k-off-off-256-bf16 instrumented rc=0
+START story-128-off-mtp1-2-bf16 control
+DONE story-128-off-mtp1-2-bf16 control rc=0
+START story-128-off-mtp1-2-bf16 instrumented
+DONE story-128-off-mtp1-2-bf16 instrumented rc=0
+START story-128-off-mtp1-3-bf16 control
+DONE story-128-off-mtp1-3-bf16 control rc=0
+START story-128-off-mtp1-3-bf16 instrumented
+DONE story-128-off-mtp1-3-bf16 instrumented rc=0
+START story-128-off-mtp1-4-bf16 control
+DONE story-128-off-mtp1-4-bf16 control rc=0
+START story-128-off-mtp1-4-bf16 instrumented
+DONE story-128-off-mtp1-4-bf16 instrumented rc=0
+START story-128-off-mtp1-5-bf16 control
+DONE story-128-off-mtp1-5-bf16 control rc=0
+START story-128-off-mtp1-5-bf16 instrumented
+DONE story-128-off-mtp1-5-bf16 instrumented rc=0
+START story-128-off-mtp1-6-bf16 control
+DONE story-128-off-mtp1-6-bf16 control rc=0
+START story-128-off-mtp1-6-bf16 instrumented
+DONE story-128-off-mtp1-6-bf16 instrumented rc=0
+START story-128-off-mtp1-256-bf16 control
+DONE story-128-off-mtp1-256-bf16 control rc=0
+START story-128-off-mtp1-256-bf16 instrumented
+DONE story-128-off-mtp1-256-bf16 instrumented rc=0
+START pg19-8k-off-mtp1-256-bf16 control
+DONE pg19-8k-off-mtp1-256-bf16 control rc=0
+START pg19-8k-off-mtp1-256-bf16 instrumented
+DONE pg19-8k-off-mtp1-256-bf16 instrumented rc=0
+START story-128-off-mtp4-2-bf16 control
+DONE story-128-off-mtp4-2-bf16 control rc=0
+START story-128-off-mtp4-2-bf16 instrumented
+DONE story-128-off-mtp4-2-bf16 instrumented rc=0
+START story-128-off-mtp4-3-bf16 control
+DONE story-128-off-mtp4-3-bf16 control rc=0
+START story-128-off-mtp4-3-bf16 instrumented
+DONE story-128-off-mtp4-3-bf16 instrumented rc=0
+START story-128-off-mtp4-4-bf16 control
+DONE story-128-off-mtp4-4-bf16 control rc=0
+START story-128-off-mtp4-4-bf16 instrumented
+DONE story-128-off-mtp4-4-bf16 instrumented rc=0
+START story-128-off-mtp4-5-bf16 control
+DONE story-128-off-mtp4-5-bf16 control rc=0
+START story-128-off-mtp4-5-bf16 instrumented
+DONE story-128-off-mtp4-5-bf16 instrumented rc=0
+START story-128-off-mtp4-6-bf16 control
+DONE story-128-off-mtp4-6-bf16 control rc=0
+START story-128-off-mtp4-6-bf16 instrumented
+DONE story-128-off-mtp4-6-bf16 instrumented rc=0
+START story-128-off-mtp4-256-bf16 control
+DONE story-128-off-mtp4-256-bf16 control rc=0
+START story-128-off-mtp4-256-bf16 instrumented
+DONE story-128-off-mtp4-256-bf16 instrumented rc=0
+START pg19-8k-off-mtp4-256-bf16 control
+DONE pg19-8k-off-mtp4-256-bf16 control rc=0
+START pg19-8k-off-mtp4-256-bf16 instrumented
+DONE pg19-8k-off-mtp4-256-bf16 instrumented rc=0
+START tokens-eos-pending-off-mtp1-16-bf16 control
+DONE tokens-eos-pending-off-mtp1-16-bf16 control rc=0
+START tokens-eos-pending-off-mtp1-16-bf16 instrumented
+DONE tokens-eos-pending-off-mtp1-16-bf16 instrumented rc=0
+START tokens-eos-short-off-mtp1-16-bf16 control
+DONE tokens-eos-short-off-mtp1-16-bf16 control rc=0
+START tokens-eos-short-off-mtp1-16-bf16 instrumented
+DONE tokens-eos-short-off-mtp1-16-bf16 instrumented rc=0
+START tokens-eos-pending-off-mtp4-16-bf16 control
+DONE tokens-eos-pending-off-mtp4-16-bf16 control rc=0
+START tokens-eos-pending-off-mtp4-16-bf16 instrumented
+DONE tokens-eos-pending-off-mtp4-16-bf16 instrumented rc=0
+START tokens-eos-short-off-mtp4-16-bf16 control
+DONE tokens-eos-short-off-mtp4-16-bf16 control rc=0
+START tokens-eos-short-off-mtp4-16-bf16 instrumented
+DONE tokens-eos-short-off-mtp4-16-bf16 instrumented rc=0
+START pg19-8k-off-mtp4-256-fp8 control
+DONE pg19-8k-off-mtp4-256-fp8 control rc=0
+START pg19-8k-off-mtp4-256-fp8 instrumented
+DONE pg19-8k-off-mtp4-256-fp8 instrumented rc=0
+EXIT rc=0 health=200 restored=true

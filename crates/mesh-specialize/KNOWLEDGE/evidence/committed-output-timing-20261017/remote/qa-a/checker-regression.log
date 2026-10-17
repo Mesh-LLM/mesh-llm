@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/checker.py", line 157, in <module>
+    pair(Path(directory), rest[0])
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/checker.py", line 123, in pair
+    (out / "checks" / f"{tag}.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 809, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a-attempt-2-rate-filter/checks/story-128-auto-off-2-bf16.json'

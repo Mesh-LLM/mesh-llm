@@ -1,0 +1,304 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/ninfer-timing-boundaries-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/ninfer-timing-boundaries-20261017.md
+index 6532a05b6..bb7d74d35 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/ninfer-timing-boundaries-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/ninfer-timing-boundaries-20261017.md
+@@ -179,6 +179,40 @@ quality, peak memory, and source-to-executable build provenance remain unresolve
+ Durable rule: preserve phase sums and wall clocks as separate measurements.
+ Do not close item 25 or qualify item 26 by moving work between phase labels.
+ 
++## Additive local committed-output measurement
++
++The local implementation adds `repetitions[].committed_output_timing` with
++contract `accepted-output-commit-wall-v1`. A stack-only clock retains the first
++and last nonempty host commit timestamps, output-token count, and group count.
++Wall seconds are null without commits and zero for one commit. Rate is
++`(output_tokens - 1) / wall_seconds` only for at least two tokens and positive
++wall duration; otherwise it is null. Report assembly never advances the endpoint.
++
++Plain decode stamps immediately before each output push, after the prefill
++checkpoint and output-vector allocation for the first token, and after each
++successful timed decode thereafter. This continuous interval includes decode
++setup, intervening memory sampling, and timestamp overhead. The final post-commit
++memory checkpoint is outside its endpoint. Historical clocks still pause for
++memory checkpoints, and all historical fields and formulas remain unchanged.
++
++MTP stamps the first singleton after draft initialization/drain and device-round
++enablement, immediately before creating the output vector. Each completed round
++adds one group immediately before extending the output with the retained IDs,
++including EOS but excluding discarded IDs. Terminal seed validation, final drain,
++cursor checks, and destruction never advance the endpoint. Successful plain
++groups equal output tokens; successful MTP groups equal rounds plus one.
++Pending EOS has one output, one group, zero wall seconds, and null rate.
++
++This is host commitment of GPU-resolved IDs, not an all-GPU-complete boundary.
++Local fold/teacher work may remain queued at commitment; NInfer commits after
++its synchronized commit tail. Completion policies and CUDA calls are unchanged.
++The new field is neither TTFT nor an aligned full-request metric. It supplies no
++cross-engine speedup claim and changes no collector or historical receipt.
++
++GPU QA PENDING. Parent-reviewed Carrack control/instrumented real runs remain
++required before commit or qualification. Host fixtures and Linux compile checks
++cannot establish unchanged GPU behavior or measurement overhead in real runs.
++
+ ## Read-only reproduction
+ Run from the NInfer checkout on Carrack; substitute each path in the hash table.
+ ```bash
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 423775e79..5bcce3bd8 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -4,6 +4,8 @@ pub mod ab_schedule;
+ pub mod attention_profile;
+ pub mod candidate_checks;
+ #[cfg(any(test, target_os = "linux"))]
++pub(crate) mod committed_output_timing;
++#[cfg(any(test, target_os = "linux"))]
+ pub(crate) mod decode_attention_plan;
+ pub mod decode_codegen;
+ pub mod decode_load_schedule;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs b/crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs
+index 2406881b9..415519c36 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs
+@@ -457,6 +457,9 @@ fn run_repetition<'ctx>(
+     sequence_start += memory_start.elapsed();
+     let mut generated = Vec::with_capacity(request.output_tokens);
+     let mut previous_token = prefill.token;
++    let mut committed_output_timing =
++        crate::kernels::committed_output_timing::CommittedOutputTiming::default();
++    committed_output_timing.record_commit(1, Instant::now());
+     generated.push(previous_token);
+     let prefill_past = prefill.past;
+ 
+@@ -469,6 +472,7 @@ fn run_repetition<'ctx>(
+     for step in 1..request.output_tokens {
+         let (output, seconds) = timed_decode(context, module, &mut decoder, previous_token)?;
+         previous_token = output.token;
++        committed_output_timing.record_commit(1, Instant::now());
+         generated.push(previous_token);
+         decode_interval_seconds.push(seconds);
+ 
+@@ -502,6 +506,7 @@ fn run_repetition<'ctx>(
+     let decode_seconds = decode_interval_seconds.iter().sum::<f64>();
+     let report = json!({
+         "repetition": repetition,
++        "committed_output_timing": committed_output_timing.report(),
+         "prefill_input_tokens": request.tokens.len(),
+         "prefill_seconds": prefill_seconds,
+         "prefill_input_tokens_per_second": rate(request.tokens.len(), prefill_seconds),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs b/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs
+index 1379f24c2..bd0d3133e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs
+@@ -145,6 +145,7 @@ fn repetition_report(
+     let with_draft_prefill = decoded.decode_seconds + decoded.draft_prefill_seconds;
+     json!({
+         "repetition": repetition,
++        "committed_output_timing": decoded.committed_output_timing,
+         "prefill_input_tokens": request.tokens.len(),
+         "prefill_seconds": decoded.prefill_seconds,
+         "prefill_input_tokens_per_second": rate(request.tokens.len(), decoded.prefill_seconds),
+@@ -183,4 +184,48 @@ mod tests {
+             assert!(admit(Mode::Off, execution).is_ok());
+         }
+     }
++
++    #[test]
++    fn repetition_report_preserves_commit_interval_independently_of_legacy_phases() {
++        use super::{SpeculativeDecode, repetition_report};
++        use crate::kernels::{ModelBenchRequest, committed_output_timing::CommittedOutputTiming};
++        use serde_json::json;
++        use std::time::{Duration, Instant};
++        let request = ModelBenchRequest {
++            tokens: &[10, 11],
++            output_tokens: 5,
++            repetitions: 1,
++            capacity: None,
++        };
++        let mut timing = CommittedOutputTiming::default();
++        let at = Instant::now();
++        timing.record_commit(1, at);
++        timing.record_commit(3, at + Duration::from_millis(10));
++        timing.record_commit(1, at + Duration::from_millis(30));
++        let decoded = SpeculativeDecode {
++            committed_output_timing: timing.report(),
++            tokens: vec![1, 2, 3, 4, 5],
++            prefill_seconds: 2.0,
++            draft_prefill_seconds: 3.0,
++            decode_seconds: 4.0,
++            final_cursor_past: 6,
++            speculation: json!({"rounds": 2}),
++        };
++
++        let report = repetition_report(1, &request, &decoded, 11.0);
++
++        assert_eq!(
++            report["committed_output_timing"],
++            json!({
++                "contract": "accepted-output-commit-wall-v1",
++                "wall_seconds": 0.030,
++                "output_tokens": 5,
++                "commit_groups": 3,
++                "tokens_per_second": 4.0 / 0.030,
++            })
++        );
++        assert_eq!(report["decode_tokens_per_second"], 1.0);
++        assert_eq!(report["decode_including_draft_prefill_seconds"], 7.0);
++        assert_eq!(report["sequence_output_tokens_per_second"], 5.0 / 11.0);
++    }
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs
+index 3a6f43714..8d3d6ddb5 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs
+@@ -239,4 +239,77 @@ mod tests {
+         assert_eq!(per_second(10, 2.0), Some(5.0));
+         assert_eq!(per_second(10, 0.0), None);
+     }
++
++    #[test]
++    fn committed_tails_count_retained_teacher_tokens_for_each_acceptance() {
++        use crate::kernels::{
++            committed_output_timing::CommittedOutputTiming,
++            cuda::resident_speculation::teacher_tokens,
++        };
++        use std::time::{Duration, Instant};
++
++        for limit in 2..=6 {
++            let count = proposal_count(4, limit - 1);
++            for accepted in 0..=count {
++                let proposals = [4, 5, 6, 7];
++                let emitted = teacher_tokens(&proposals[..accepted], 99);
++                let mut completed = round(&proposals[..count], accepted, 0);
++                completed.emitted = emitted;
++                let mut totals = Totals::default();
++                let mut timing = CommittedOutputTiming::default();
++                let at = Instant::now();
++                timing.record_commit(1, at);
++
++                totals.record(&completed).unwrap();
++                let (kept, discarded) = kept_until_stop(&completed.emitted, &[]);
++                timing.record_commit(kept.len(), at + Duration::from_millis(30));
++                let report = timing.report();
++
++                assert_eq!(count, (limit - 2).min(4));
++                assert_eq!(report.output_tokens, accepted + 2);
++                assert!(report.output_tokens <= limit);
++                assert_eq!(report.commit_groups, totals.rounds + 1);
++                assert_eq!(discarded, 0);
++            }
++        }
++    }
++
++    #[test]
++    fn committed_group_keeps_mid_group_eos_but_not_discarded_tokens() {
++        use crate::kernels::{
++            committed_output_timing::CommittedOutputTiming,
++            cuda::resident_speculation::teacher_tokens,
++        };
++        use std::time::{Duration, Instant};
++        let emitted = teacher_tokens(&[4, 9, 6], 99);
++        let mut timing = CommittedOutputTiming::default();
++        let at = Instant::now();
++        timing.record_commit(1, at);
++
++        let (kept, discarded) = kept_until_stop(&emitted, &[9]);
++        timing.record_commit(kept.len(), at + Duration::from_millis(10));
++        let report = timing.report();
++
++        assert_eq!(kept, [4, 9]);
++        assert_eq!(discarded, 2);
++        assert_eq!((report.output_tokens, report.commit_groups), (3, 2));
++    }
++
++    #[test]
++    fn pending_eos_commits_one_token_without_a_round() {
++        use crate::kernels::committed_output_timing::CommittedOutputTiming;
++        use std::time::Instant;
++        let pending = 9;
++        let stop = [9];
++        let mut timing = CommittedOutputTiming::default();
++        timing.record_commit(1, Instant::now());
++
++        let stopped = stop.contains(&pending);
++        let report = timing.report();
++
++        assert!(stopped);
++        assert_eq!((report.output_tokens, report.commit_groups), (1, 1));
++        assert_eq!(report.wall_seconds, Some(0.0));
++        assert_eq!(report.tokens_per_second, None);
++    }
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index fa2873c18..75a6917be 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -4,6 +4,7 @@
+ use super::{accounting::Totals, decode::Engines};
+ use crate::kernels::{
+     DecoderConfig,
++    committed_output_timing::CommittedOutputTimingReport,
+     cuda::{
+         resident_native_mtp_forward::Model as NativeModel, resident_speculation::Draft,
+         stream_forward::StreamForward,
+@@ -23,6 +24,7 @@ pub(in crate::kernels::cuda) struct Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+ 
+ /// One prefill plus speculative decode from fresh target and draft sessions.
+ pub(in crate::kernels::cuda) struct SpeculativeDecode {
++    pub(in crate::kernels::cuda) committed_output_timing: CommittedOutputTimingReport,
+     /// `output_tokens` IDs, fewer only when the stop set ended the decode; the
+     /// first is the prefill selection.
+     pub(in crate::kernels::cuda) tokens: Vec<u32>,
+@@ -89,6 +91,7 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+             "discarded_after_stop": speculated.discarded_after_stop,
+         });
+         Ok(SpeculativeDecode {
++            committed_output_timing: speculated.committed_output_timing,
+             tokens: speculated.tokens,
+             prefill_seconds,
+             draft_prefill_seconds: speculated.draft_prefill_seconds,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+index c1b6a879a..79286f0bf 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+@@ -26,6 +26,7 @@ mod suffix;
+ use super::accounting::{self, PhaseSeconds, Round, Totals};
+ use crate::kernels::{
+     DecoderConfig,
++    committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
+     cuda::{
+         driver::{Buffer, Context, Module},
+         resident_model::Session,
+@@ -67,6 +68,7 @@ pub(super) struct Decoded {
+ }
+ 
+ pub(super) struct Speculated {
++    pub(super) committed_output_timing: CommittedOutputTimingReport,
+     pub(super) tokens: Vec<u32>,
+     pub(super) rounds: Vec<Round>,
+     pub(super) totals: Totals,
+@@ -306,6 +308,8 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+         // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
+         // timed intervals. Do not drop it before the decode timer stops.
+         self.stream.enable_device_round(stop)?;
++        let mut committed_output_timing = CommittedOutputTiming::default();
++        committed_output_timing.record_commit(1, Instant::now());
+         let mut tokens = vec![base.pending];
+         let mut stopped = stop.contains(&base.pending);
+         let mut discarded_after_stop = 0;
+@@ -323,6 +327,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+                 };
+                 totals.record(&round)?;
+                 let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
++                committed_output_timing.record_commit(kept.len(), Instant::now());
+                 tokens.extend_from_slice(kept);
+                 stopped = kept.last().is_some_and(|token| stop.contains(token));
+                 discarded_after_stop = discarded;
+@@ -347,6 +352,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+         super::super::complete(looped, completed)?;
+         let seconds = seconds_since(start);
+         Ok(Speculated {
++            committed_output_timing: committed_output_timing.report(),
+             tokens,
+             rounds,
+             totals,

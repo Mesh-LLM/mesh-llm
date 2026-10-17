@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a-verify.py", line 78, in <module>
+    main()
+    ~~~~^^
+  File "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a-verify.py", line 40, in main
+    assert stream["verify_graph"]["launches"] > 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

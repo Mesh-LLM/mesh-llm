@@ -1,0 +1,8 @@
+{
+  "tag": "pg19-8k-off-off-256-bf16",
+  "status": "PASS",
+  "invalid_probe": false,
+  "structural_comparison": "all repetition fields except numeric timing fields and additive timing object",
+  "graph": "off",
+  "kv": "bf16"
+}

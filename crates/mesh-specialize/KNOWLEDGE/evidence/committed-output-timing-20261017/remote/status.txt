@@ -1,0 +1,8 @@
+ M crates/mesh-specialize/KNOWLEDGE/findings/ninfer-timing-boundaries-20261017.md
+ M crates/mesh-specialize/src/kernels.rs
+ M crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs
+ M crates/mesh-specialize/src/kernels/cuda/resident_model_bench/speculation.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/accounting.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+?? crates/mesh-specialize/src/kernels/committed_output_timing.rs
