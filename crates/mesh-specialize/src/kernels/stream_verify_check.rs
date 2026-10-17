@@ -3,6 +3,10 @@
 
 pub mod speculation;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "cuda/stream_forward/verify_check/layer00_comparison.rs"]
+mod layer00_comparison;
+
 use super::DecoderConfig;
 use crate::artifact::{model_source::ModelArtifact, schema::Object};
 use anyhow::{Result, ensure};

@@ -23,6 +23,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod layer00_comparison;
+mod layer00_diagnostic;
+
 const PROFILE_ENV_PREFIX: &str = "MESH_SPECIALIZE_";
 
 pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Value> {
@@ -90,7 +93,7 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
         };
         cases.push(harness.case(&case, &fixed, &mut snapshot)?);
     }
-    Ok(report(Summary {
+    let mut result = report(Summary {
         info: serde_json::to_value(info)?,
         stream: stream.report(),
         record_bytes: stream.gdn_record_bytes(),
@@ -100,7 +103,12 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
         pending,
         decoded: &decoded,
         cases,
-    }))
+    });
+    layer00_comparison::attach(
+        &mut result,
+        layer00_diagnostic::run(&stream, &base, [pending, decoded.tokens[0]]),
+    );
+    Ok(result)
 }
 
 /// Reference M=1 decodes: greedy token and top-2 BF16 logit margin per step.
