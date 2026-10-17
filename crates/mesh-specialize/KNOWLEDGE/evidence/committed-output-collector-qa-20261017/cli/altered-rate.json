@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/altered-rate.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json"
+  ],
+  "input_sha256": {
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json": "61485044919b6a31851149db81d16636d2c88b11ff2eb0f99967d0586ce0ab56",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/altered-rate.json": "c6b7fefbc2e61d3e53e7fc188abceef042c5a0df06cfca3e6f56fd1647b71683"
+  },
+  "label": "altered-rate",
+  "rc": 1,
+  "stderr": "collect: invalid or inconsistent rate\n",
+  "stdout": ""
+}

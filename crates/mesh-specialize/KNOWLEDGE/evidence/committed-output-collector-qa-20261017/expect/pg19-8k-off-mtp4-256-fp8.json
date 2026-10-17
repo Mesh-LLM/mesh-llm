@@ -1,0 +1,10 @@
+{
+  "capacity": 40960,
+  "kv": "fp8",
+  "mode": "mtp4",
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "prompt_token_ids_sha256_le_u32": "e24406cc3d18b85df09a36201d877344d0448511744d7ef0e18da20e3d13236b",
+  "prompt_tokens": 8192,
+  "ptx_sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+  "requested_output_tokens": 256
+}

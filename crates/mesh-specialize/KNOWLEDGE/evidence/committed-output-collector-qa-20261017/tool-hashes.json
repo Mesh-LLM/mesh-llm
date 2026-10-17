@@ -1,0 +1,14 @@
+{
+  "curl": {
+    "path": "/usr/bin/curl",
+    "sha256": "1527d475f5c0683866c9a855af3eee0e6b8ea8ecd61b2dedd394c80ebf2cd7d2"
+  },
+  "python3": {
+    "path": "/usr/bin/python3.14",
+    "sha256": "dd65a07e8f535525443d63e2bd6dd10efbf22bf22e0b6d65e634266acc7ac976"
+  },
+  "systemctl": {
+    "path": "/usr/bin/systemctl",
+    "sha256": "9d32d998c8833c9f0342124bc16c3732af89de9a647254240311f7b11d43351d"
+  }
+}

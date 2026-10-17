@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "--help"
+  ],
+  "input_sha256": {},
+  "label": "help",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "usage: collect.py [-h] {ours,ninfer} ...\n\nValidate one archived accepted-output observation without writing files.\n\npositional arguments:\n  {ours,ninfer}\n\noptions:\n  -h, --help     show this help message and exit\n"
+}

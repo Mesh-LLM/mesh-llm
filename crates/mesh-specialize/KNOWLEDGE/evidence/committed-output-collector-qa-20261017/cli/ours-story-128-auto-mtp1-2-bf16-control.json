@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-mtp1-2-bf16-control.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-mtp1-2-bf16-control.json": "abce2297b34e21e5d4b533d820321edb20b41a9b029f4a189c9b4933ef66f7c4",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json": "61485044919b6a31851149db81d16636d2c88b11ff2eb0f99967d0586ce0ab56"
+  },
+  "label": "ours-story-128-auto-mtp1-2-bf16-control",
+  "rc": 1,
+  "stderr": "collect: invalid or inconsistent committed_output_timing\n",
+  "stdout": ""
+}

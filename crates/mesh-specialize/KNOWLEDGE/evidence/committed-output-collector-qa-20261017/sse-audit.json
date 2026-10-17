@@ -1,0 +1,1962 @@
+[
+  {
+    "label": "ninfer-fastest-pg19-512-rep1",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep2",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep3",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep4",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep5",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep6",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep7",
+    "timing_position": 79,
+    "finish_positions": [
+      78
+    ],
+    "record_count": 80
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep1",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep2",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep3",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep4",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep5",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep6",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep7",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep1",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep2",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep3",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep4",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep5",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep6",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep7",
+    "timing_position": 109,
+    "finish_positions": [
+      108
+    ],
+    "record_count": 110
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep1",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep2",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep3",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep4",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep5",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep6",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep7",
+    "timing_position": 71,
+    "finish_positions": [
+      70
+    ],
+    "record_count": 72
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep1",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep2",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep3",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep4",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep5",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep6",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep7",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep1",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep2",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep3",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep4",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep5",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep6",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep7",
+    "timing_position": 258,
+    "finish_positions": [
+      257
+    ],
+    "record_count": 259
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep1",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep2",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep3",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep4",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep5",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep6",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep7",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep1",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep2",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep3",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep4",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep5",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep6",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep7",
+    "timing_position": 144,
+    "finish_positions": [
+      143
+    ],
+    "record_count": 145
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep1",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep2",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep3",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep4",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep5",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep6",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep7",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep1",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep2",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep3",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep4",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep5",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep6",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep7",
+    "timing_position": 138,
+    "finish_positions": [
+      137
+    ],
+    "record_count": 139
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep1",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep2",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep3",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep4",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep5",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep6",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep7",
+    "timing_position": 132,
+    "finish_positions": [
+      131
+    ],
+    "record_count": 133
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep1",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep2",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep3",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep4",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep5",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep6",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep7",
+    "timing_position": 141,
+    "finish_positions": [
+      140
+    ],
+    "record_count": 142
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep1",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep2",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep3",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep4",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep5",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep6",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep7",
+    "timing_position": 148,
+    "finish_positions": [
+      147
+    ],
+    "record_count": 149
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep1",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep2",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep3",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep4",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep5",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep6",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep7",
+    "timing_position": 151,
+    "finish_positions": [
+      150
+    ],
+    "record_count": 152
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep1",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep2",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep3",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep4",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep5",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep6",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep7",
+    "timing_position": 136,
+    "finish_positions": [
+      135
+    ],
+    "record_count": 137
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep1",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep2",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep3",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep4",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep5",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep6",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep7",
+    "timing_position": 133,
+    "finish_positions": [
+      132
+    ],
+    "record_count": 134
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep1",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep2",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep3",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep4",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep5",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep6",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep7",
+    "timing_position": 75,
+    "finish_positions": [
+      74
+    ],
+    "record_count": 76
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep1",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep2",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep3",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep4",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep5",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep6",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep7",
+    "timing_position": 84,
+    "finish_positions": [
+      83
+    ],
+    "record_count": 85
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep1",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep2",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep3",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep4",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep5",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep6",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep7",
+    "timing_position": 120,
+    "finish_positions": [
+      119
+    ],
+    "record_count": 121
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep1",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep2",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep3",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep4",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep5",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep6",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep7",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep1",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep2",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep3",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep4",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep5",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep6",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep7",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep1",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep2",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep3",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep4",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep5",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep6",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep7",
+    "timing_position": 80,
+    "finish_positions": [
+      79
+    ],
+    "record_count": 81
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep1",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep2",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep3",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep4",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep5",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep6",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep7",
+    "timing_position": 89,
+    "finish_positions": [
+      88
+    ],
+    "record_count": 90
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep1",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep2",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep3",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep4",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep5",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep6",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep7",
+    "timing_position": 112,
+    "finish_positions": [
+      111
+    ],
+    "record_count": 113
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep1",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep2",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep3",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep4",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep5",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep6",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep7",
+    "timing_position": 70,
+    "finish_positions": [
+      69
+    ],
+    "record_count": 71
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep1",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep2",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep3",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep4",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep5",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep6",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep7",
+    "timing_position": 66,
+    "finish_positions": [
+      65
+    ],
+    "record_count": 67
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/tokens-eos-pending-auto-mtp4-16-bf16-instrumented.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/tokens-eos-pending-auto-mtp4-16-bf16.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/tokens-eos-pending-auto-mtp4-16-bf16-instrumented.json": "94028f9a17da9fd1c7a8706029adfb0750b0122c0a9245ab8a3f916cecf430fd",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/tokens-eos-pending-auto-mtp4-16-bf16.json": "a99d90d560e4daef843a6d62a6411a6b2a2e2a3b3d1fe9965fff20216d62032f"
+  },
+  "label": "ours-tokens-eos-pending-auto-mtp4-16-bf16-instrumented",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "{\"actual_output_tokens\": 1, \"binding\": \"supplied-artifact-and-prompt-bindings\", \"capacity\": 40960, \"commit_groups\": 1, \"completion_policy\": \"host-commit-with-possibly-queued-maintenance\", \"cross_engine_qualified\": false, \"engine\": \"ours\", \"kv\": \"bf16\", \"mode\": \"mtp4\", \"prompt_tokens\": 26, \"recomputed_tokens_per_second\": null, \"requested_output_tokens\": 16, \"schema\": \"accepted-output-observation-v1\", \"sources\": [{\"path\": \"/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/tokens-eos-pending-auto-mtp4-16-bf16-instrumented.json\", \"sha256\": \"94028f9a17da9fd1c7a8706029adfb0750b0122c0a9245ab8a3f916cecf430fd\"}, {\"path\": \"/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/tokens-eos-pending-auto-mtp4-16-bf16.json\", \"sha256\": \"a99d90d560e4daef843a6d62a6411a6b2a2e2a3b3d1fe9965fff20216d62032f\"}], \"throughput_eligible\": false, \"timing_source_contract\": \"accepted-output-commit-wall-v1\", \"wall_seconds\": 0.0}\n"
+}

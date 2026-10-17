@@ -1,0 +1,10 @@
+{
+  "capacity": 40960,
+  "kv": "fp8",
+  "mode": "mtp4",
+  "prompt_tokens": 8192,
+  "request_id": 2,
+  "requested_output_tokens": 256,
+  "server_instance_id": "serve-3888829-1792189672198715",
+  "trial_id": "pg19-8k-rep1"
+}

@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ninfer",
+    "--trial",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/terminal-late-content.json",
+    "--map",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-mtp1-bf16-story-128-rep3-map.json",
+    "--request-log",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-mtp1-bf16-story-128-rep3-requests.jsonl",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/ninfer-mtp1-bf16-story-128-rep3.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-mtp1-bf16-story-128-rep3-map.json": "8cf574186a2cce133a25aee2b1d55d2cf3712c459a950b472fd319334b0c7b14",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-mtp1-bf16-story-128-rep3-requests.jsonl": "d155f1fd8d2641425ea53ee8ad0c44d4adf7390ffec7c0a8384fb94838d8a4b1",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/ninfer-mtp1-bf16-story-128-rep3.json": "3121a149052b0c33325eba1c9196990546af73413911bb6322b50321fcdad4eb",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/terminal-late-content.json": "a5abdf9130f40b49544ee1bb15af104c69878a8fd67fd550674d32b18f664202"
+  },
+  "label": "terminal-late-content",
+  "rc": 1,
+  "stderr": "collect: invalid or inconsistent output after terminal SSE timing\n",
+  "stdout": ""
+}

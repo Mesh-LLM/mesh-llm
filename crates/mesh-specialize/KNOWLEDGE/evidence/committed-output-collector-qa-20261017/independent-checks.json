@@ -1,0 +1,1190 @@
+[
+  {
+    "label": "ours-story-128-auto-off-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-off-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-off-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-off-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-off-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-off-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-auto-off-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp1-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-auto-mtp1-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-auto-mtp4-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-auto-mtp4-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-pending-auto-mtp1-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-short-auto-mtp1-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-pending-auto-mtp4-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-short-auto-mtp4-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-auto-mtp4-256-fp8-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-off-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-off-off-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp1-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-off-mtp1-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-2-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-3-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-4-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-5-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-6-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-story-128-off-mtp4-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-off-mtp4-256-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-pending-off-mtp1-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-short-off-mtp1-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-pending-off-mtp4-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-tokens-eos-short-off-mtp4-16-bf16-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ours-pg19-8k-off-mtp4-256-fp8-instrumented",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-fastest-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-bf16-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp0-fp8-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-bf16-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp1-fp8-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-bf16-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-512-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-pg19-8k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-story-128-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-2k-rep7",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep1",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep2",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep3",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep4",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep5",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep6",
+    "normalized_counts_rate_sources": true
+  },
+  {
+    "label": "ninfer-mtp4-fp8-wiki-32k-rep7",
+    "normalized_counts_rate_sources": true
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-off-1-bf16-instrumented.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-off-1-bf16.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-off-1-bf16-instrumented.json": "a9782d3e9f6c46b00881b72080bd2f63124e0a34b70dd665a588b86f5db1d192",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-off-1-bf16.json": "948dc2b7631830c50924fbf580e0fbe8a2b241baf3cf5deaa9d80265fc82b719"
+  },
+  "label": "ours-story-128-auto-off-1-bf16-instrumented",
+  "rc": 1,
+  "stderr": "collect: invalid or inconsistent ours requested output >=2\n",
+  "stdout": ""
+}

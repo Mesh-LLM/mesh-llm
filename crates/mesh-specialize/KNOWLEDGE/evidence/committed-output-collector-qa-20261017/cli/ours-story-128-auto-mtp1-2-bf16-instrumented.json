@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-mtp1-2-bf16-instrumented.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-mtp1-2-bf16-instrumented.json": "60b0beca8b034578c91f0355462dc324780b4f2300806dd3a8dfc6613b12d84a",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json": "61485044919b6a31851149db81d16636d2c88b11ff2eb0f99967d0586ce0ab56"
+  },
+  "label": "ours-story-128-auto-mtp1-2-bf16-instrumented",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "{\"actual_output_tokens\": 2, \"binding\": \"supplied-artifact-and-prompt-bindings\", \"capacity\": 40960, \"commit_groups\": 2, \"completion_policy\": \"host-commit-with-possibly-queued-maintenance\", \"cross_engine_qualified\": false, \"engine\": \"ours\", \"kv\": \"bf16\", \"mode\": \"mtp1\", \"prompt_tokens\": 106, \"recomputed_tokens_per_second\": 76.65316932110204, \"requested_output_tokens\": 2, \"schema\": \"accepted-output-observation-v1\", \"sources\": [{\"path\": \"/home/ndizazzo/dev/mesh/worktrees/commit-wall-20261017.q1iXz3/qa-a/raw/story-128-auto-mtp1-2-bf16-instrumented.json\", \"sha256\": \"60b0beca8b034578c91f0355462dc324780b4f2300806dd3a8dfc6613b12d84a\"}, {\"path\": \"/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json\", \"sha256\": \"61485044919b6a31851149db81d16636d2c88b11ff2eb0f99967d0586ce0ab56\"}], \"throughput_eligible\": true, \"timing_source_contract\": \"accepted-output-commit-wall-v1\", \"wall_seconds\": 0.013045775}\n"
+}

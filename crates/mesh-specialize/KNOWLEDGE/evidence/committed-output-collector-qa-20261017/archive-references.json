@@ -1,0 +1,42 @@
+{
+  "failed_local_root": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-qa-20261017.HurMRI",
+  "failed_remote_root": "/tmp/accepted-output-qa-20261017.HurMRI",
+  "manifests": [
+    {
+      "bytes": 644877,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/originals-before.json",
+      "sha256": "2cf4c2deb2f9340df5c7397138cc95a27b8f21a65c423314f062fd304f6d9b51"
+    },
+    {
+      "bytes": 644877,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/originals-after.json",
+      "sha256": "2cf4c2deb2f9340df5c7397138cc95a27b8f21a65c423314f062fd304f6d9b51"
+    },
+    {
+      "bytes": 227522,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/historical-before.json",
+      "sha256": "649d2e405ef7fdc2281a2a76f54039b80f41e340740cdb7861500c65073789d7"
+    },
+    {
+      "bytes": 227522,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/historical-after.json",
+      "sha256": "649d2e405ef7fdc2281a2a76f54039b80f41e340740cdb7861500c65073789d7"
+    },
+    {
+      "bytes": 2330937,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/bindings.json",
+      "sha256": "ea586eb7fa9793ae59d72027cc142f5ada9b2dbd41ce5ad2d411da882d160813"
+    },
+    {
+      "bytes": 929620,
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ/results.json",
+      "sha256": "c9b7ae18a76da1c669122520c7e91ec77d9486fc89a64a922b8aa3ba5f396ee1"
+    }
+  ],
+  "recorded_unchanged": {
+    "historical": 1461,
+    "originals": 3391
+  },
+  "successful_local_root": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/accepted-output-repaired-qa-20261017.AVsOIQ",
+  "successful_remote_root": "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ"
+}

@@ -1,0 +1,10 @@
+{
+  "capacity": 40960,
+  "kv": "bf16",
+  "mode": "mtp1",
+  "prompt_tokens": 106,
+  "request_id": 2,
+  "requested_output_tokens": 256,
+  "server_instance_id": "serve-17238-1792192726466521",
+  "trial_id": "story-128-rep3"
+}

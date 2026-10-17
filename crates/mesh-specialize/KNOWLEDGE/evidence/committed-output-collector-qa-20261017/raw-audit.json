@@ -1,0 +1,133 @@
+{
+  "raw_timing_checks": 297,
+  "normalized_wall_and_commit_checks": 297,
+  "singleton_null_rate_checks": 4,
+  "ours_mode_graph_kv_rc": {
+    "('off', 'auto', 'bf16', 0)": 7,
+    "('mtp1', 'auto', 'bf16', 0)": 9,
+    "('mtp4', 'auto', 'bf16', 0)": 9,
+    "('mtp4', 'auto', 'fp8', 0)": 1,
+    "('off', 'off', 'bf16', 0)": 7,
+    "('mtp1', 'off', 'bf16', 0)": 9,
+    "('mtp4', 'off', 'bf16', 0)": 9,
+    "('mtp4', 'off', 'fp8', 0)": 1
+  },
+  "observed_graph_modes": {
+    "on": 26,
+    "off": 26
+  },
+  "short_eos": [
+    {
+      "actual": 2,
+      "decode_graph": {
+        "captures": 0,
+        "instantiations": 0,
+        "launches": 0,
+        "mode": "on",
+        "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+        "replays": 0,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+        "update_fallback_instantiations": 0,
+        "updates": 0
+      },
+      "fixture": "tokens-eos-short",
+      "graph_requested": "auto",
+      "kv": "bf16",
+      "max_rows": 25,
+      "mode": "mtp1",
+      "rc": 0,
+      "tag": "tokens-eos-short-auto-mtp1-16-bf16"
+    },
+    {
+      "actual": 2,
+      "decode_graph": {
+        "captures": 0,
+        "instantiations": 0,
+        "launches": 0,
+        "mode": "on",
+        "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+        "replays": 0,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+        "update_fallback_instantiations": 0,
+        "updates": 0
+      },
+      "fixture": "tokens-eos-short",
+      "graph_requested": "auto",
+      "kv": "bf16",
+      "max_rows": 25,
+      "mode": "mtp4",
+      "rc": 0,
+      "tag": "tokens-eos-short-auto-mtp4-16-bf16"
+    },
+    {
+      "actual": 2,
+      "decode_graph": {
+        "mode": "off"
+      },
+      "fixture": "tokens-eos-short",
+      "graph_requested": "off",
+      "kv": "bf16",
+      "max_rows": 25,
+      "mode": "mtp1",
+      "rc": 0,
+      "tag": "tokens-eos-short-off-mtp1-16-bf16"
+    },
+    {
+      "actual": 2,
+      "decode_graph": {
+        "mode": "off"
+      },
+      "fixture": "tokens-eos-short",
+      "graph_requested": "off",
+      "kv": "bf16",
+      "max_rows": 25,
+      "mode": "mtp4",
+      "rc": 0,
+      "tag": "tokens-eos-short-off-mtp4-16-bf16"
+    }
+  ],
+  "chunked_prompts": [
+    {
+      "tag": "pg19-8k-auto-off-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-auto-mtp1-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-auto-mtp4-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-auto-mtp4-256-fp8",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-off-off-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-off-mtp1-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-off-mtp4-256-bf16",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    },
+    {
+      "tag": "pg19-8k-off-mtp4-256-fp8",
+      "prompt_tokens": 8192,
+      "max_rows": 2048
+    }
+  ]
+}

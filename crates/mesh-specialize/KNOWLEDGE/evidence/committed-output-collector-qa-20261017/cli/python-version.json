@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "--version"
+  ],
+  "input_sha256": {},
+  "label": "python-version",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "Python 3.14.7\n"
+}

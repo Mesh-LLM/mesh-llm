@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ninfer",
+    "--trial",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1/trial-pg19-8k-rep1.json",
+    "--map",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-map.json",
+    "--request-log",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-requests.jsonl",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/ninfer-fastest-pg19-8k-rep1.json"
+  ],
+  "input_sha256": {
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-map.json": "8e2df410333f983d378960da4d45f509b898c51945747fbbbeb7ace8f899ad82",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-requests.jsonl": "25925083d8088edff822aa23790dde1ddb21a1784c3490de8af8657f1d467750",
+    "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1/trial-pg19-8k-rep1.json": "8fa2aec28f6941b91ded07ab7f4de1744e67ca12a384f2b56abcc9b8120b1e29",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/ninfer-fastest-pg19-8k-rep1.json": "af2c2cef155f7102d690694d22f9f8d715309f99dc14f60b584eb6a31c3ed643"
+  },
+  "label": "ninfer-fastest-pg19-8k-rep1",
+  "rc": 0,
+  "stderr": "",
+  "stdout": "{\"actual_output_tokens\": 256, \"binding\": \"supplied-trial-to-server-request-binding\", \"capacity\": 40960, \"commit_groups\": null, \"completion_policy\": \"synchronized-commit-tail\", \"cross_engine_qualified\": false, \"engine\": \"ninfer\", \"kv\": \"fp8\", \"mode\": \"mtp4\", \"prompt_tokens\": 8192, \"recomputed_tokens_per_second\": 182.7420935293126, \"requested_output_tokens\": 256, \"schema\": \"accepted-output-observation-v1\", \"sources\": [{\"path\": \"/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1/trial-pg19-8k-rep1.json\", \"sha256\": \"8fa2aec28f6941b91ded07ab7f4de1744e67ca12a384f2b56abcc9b8120b1e29\"}, {\"path\": \"/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-map.json\", \"sha256\": \"8e2df410333f983d378960da4d45f509b898c51945747fbbbeb7ace8f899ad82\"}, {\"path\": \"/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ninfer-fastest-pg19-8k-rep1-requests.jsonl\", \"sha256\": \"25925083d8088edff822aa23790dde1ddb21a1784c3490de8af8657f1d467750\"}, {\"path\": \"/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/ninfer-fastest-pg19-8k-rep1.json\", \"sha256\": \"af2c2cef155f7102d690694d22f9f8d715309f99dc14f60b584eb6a31c3ed643\"}], \"throughput_eligible\": true, \"timing_source_contract\": \"ninfer-d44ab584-chat-predicted-first-to-last-commit\", \"wall_seconds\": 1.395409208}\n"
+}

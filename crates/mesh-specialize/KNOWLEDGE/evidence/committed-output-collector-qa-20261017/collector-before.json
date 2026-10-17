@@ -1,0 +1,21 @@
+{
+  "README.md": "c5334319cecff6501ddea36988cad95ad1ad743693f439528281adba5f33231f",
+  "TEST_RECORD.md": "f750af7a9de0b501719c7e848851ec73818b769753b635ac349ffc33a251a4af",
+  "VALIDATION.md": "1a4d3b442dba5fc67935f5cd3966f5296bc243dc635ed6317c32034bae8c12da",
+  "__pycache__/boundary.cpython-315.pyc": "1013b36ef197f12d3e22e890f462a63083f72860523eb23704fecae0fc3ad44d",
+  "__pycache__/collect.cpython-315.pyc": "f9dd20f7c38121e996a767c2a045218a86bd8834b8eb69ae0ca49d4059a15dd9",
+  "__pycache__/fixtures.cpython-315.pyc": "91293a06d38ed672005aaa19e0f7cf27538490bd4eb2377abae2843961b5327f",
+  "__pycache__/ninfer.cpython-315.pyc": "bcb9683c033d9e352293f00fd0485effb38e24e1b9a2b9da1b80fd90d37d60a0",
+  "__pycache__/ours.cpython-315.pyc": "bf6c88f97df0fc0a24a6ea6580dd35cf63d2948cf5f72310972897a1954a7174",
+  "__pycache__/test_admission.cpython-315.pyc": "1fae2a91d915124193e266062fa098156833b166d9095234df0cfb0884abba8c",
+  "__pycache__/test_collector.cpython-315.pyc": "02290b1b6a35aeee4a56277a7ef45a56a3e7a5a75eadc0e350071b17ed93a610",
+  "boundary.py": "7fbaa160a4fb5ec9182cb6151e3d59b62c89982981e20f55707a9803e876b3f5",
+  "collect.py": "277c7dd8900c0337e46155dfee2c154d0302d034cce8fc4442181947eeb5beb0",
+  "expect-ninfer-mtp1.json": "df2f77d12c70bc980a0beb30fdd45f3eb83e339a4077b399a778834a00d8d1f8",
+  "expect-ours-mtp1.json": "429f7481c92b7cdebf3b3f7a1fb34639df72b0323313abcb9bb24975cfe7f93e",
+  "fixtures.py": "c2212cfbf43c12d9652b915dc44bf3d3f5ba6e6025d3f6ac384dc057d76a4bfc",
+  "ninfer.py": "5b99162e83f0d60732bce784a59099a4609ea79b80290aab1683ecd8261648b6",
+  "ours.py": "d3edad66465005fd1485f9f0bb73909d794f6093ca3eb65757e858a721e56923",
+  "test_admission.py": "254d8588601be0ac3efeba1b44f29161c9b2357b2b866dace6f8a37c8f02ca0b",
+  "test_collector.py": "c42dcc33ac919020df579a62e4d2ad21801bdef01bfa18ac70af1ce93cad48f7"
+}

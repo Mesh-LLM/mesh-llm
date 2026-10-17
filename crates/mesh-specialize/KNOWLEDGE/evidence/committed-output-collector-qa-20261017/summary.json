@@ -1,0 +1,12 @@
+{
+  "collector_unchanged": true,
+  "ninfer_rc": {
+    "0": 245
+  },
+  "normalized_checks": 297,
+  "originals_unchanged": 3391,
+  "ours_rc": {
+    "0": 52
+  },
+  "owned_running_processes": 0
+}

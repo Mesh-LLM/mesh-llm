@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/collector/collect.py",
+    "ours",
+    "--report",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/missing-clock.json",
+    "--expect",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json"
+  ],
+  "input_sha256": {
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/expect/story-128-auto-mtp1-2-bf16.json": "61485044919b6a31851149db81d16636d2c88b11ff2eb0f99967d0586ce0ab56",
+    "/tmp/accepted-output-repaired-qa-20261017.AVsOIQ/mutations/missing-clock.json": "e4b1146cabeb87345fab92716959b9be144607e8ba970f30eb8f6fd41390b594"
+  },
+  "label": "missing-clock",
+  "rc": 1,
+  "stderr": "collect: invalid or inconsistent wall_seconds\n",
+  "stdout": ""
+}
