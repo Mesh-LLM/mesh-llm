@@ -1,0 +1,1 @@
+Source /home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/frozen/matched-prompts.json; select name wiki-32k exactly once; assert 32767 integer IDs; jq map(tostring)|join comma; no retokenization.

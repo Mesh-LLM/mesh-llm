@@ -1,0 +1,1 @@
+Help permits per-class nanosecond thresholds: memory:0,sync:0. CPU sampling process-tree, backtrace default lbr. No permission changes.

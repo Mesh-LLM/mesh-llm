@@ -1,0 +1,522 @@
+[
+  {
+    "correlationId": 987164,
+    "launch_ns": 67997534502,
+    "sync_start_ns": 67998225155,
+    "sync_end_ns": 68015782526,
+    "selection_end_ns": 68015796951,
+    "launch_through_selection_ms": 18.262449
+  },
+  {
+    "correlationId": 987306,
+    "launch_ns": 68019280695,
+    "sync_start_ns": 68019762811,
+    "sync_end_ns": 68037330369,
+    "selection_end_ns": 68037341631,
+    "launch_through_selection_ms": 18.060936
+  },
+  {
+    "correlationId": 987475,
+    "launch_ns": 68040701768,
+    "sync_start_ns": 68041142554,
+    "sync_end_ns": 68058696930,
+    "selection_end_ns": 68058708822,
+    "launch_through_selection_ms": 18.007054
+  },
+  {
+    "correlationId": 987614,
+    "launch_ns": 68062053742,
+    "sync_start_ns": 68062491640,
+    "sync_end_ns": 68080021910,
+    "selection_end_ns": 68080037532,
+    "launch_through_selection_ms": 17.98379
+  },
+  {
+    "correlationId": 987756,
+    "launch_ns": 68083475949,
+    "sync_start_ns": 68083921174,
+    "sync_end_ns": 68101433232,
+    "selection_end_ns": 68101443090,
+    "launch_through_selection_ms": 17.967141
+  },
+  {
+    "correlationId": 987895,
+    "launch_ns": 68104764541,
+    "sync_start_ns": 68105195586,
+    "sync_end_ns": 68122702711,
+    "selection_end_ns": 68122713365,
+    "launch_through_selection_ms": 17.948824
+  },
+  {
+    "correlationId": 988037,
+    "launch_ns": 68126179417,
+    "sync_start_ns": 68126607845,
+    "sync_end_ns": 68144115023,
+    "selection_end_ns": 68144124749,
+    "launch_through_selection_ms": 17.945332
+  },
+  {
+    "correlationId": 988176,
+    "launch_ns": 68147444751,
+    "sync_start_ns": 68147933110,
+    "sync_end_ns": 68165427793,
+    "selection_end_ns": 68165438454,
+    "launch_through_selection_ms": 17.993703
+  },
+  {
+    "correlationId": 988348,
+    "launch_ns": 68168951347,
+    "sync_start_ns": 68169389313,
+    "sync_end_ns": 68186870808,
+    "selection_end_ns": 68186881171,
+    "launch_through_selection_ms": 17.929824
+  },
+  {
+    "correlationId": 988490,
+    "launch_ns": 68190296249,
+    "sync_start_ns": 68190724897,
+    "sync_end_ns": 68208187146,
+    "selection_end_ns": 68208197940,
+    "launch_through_selection_ms": 17.901691
+  },
+  {
+    "correlationId": 988629,
+    "launch_ns": 68211518752,
+    "sync_start_ns": 68211946041,
+    "sync_end_ns": 68229423072,
+    "selection_end_ns": 68229432931,
+    "launch_through_selection_ms": 17.914179
+  },
+  {
+    "correlationId": 988771,
+    "launch_ns": 68232850747,
+    "sync_start_ns": 68233277416,
+    "sync_end_ns": 68250670641,
+    "selection_end_ns": 68250681292,
+    "launch_through_selection_ms": 17.830545
+  },
+  {
+    "correlationId": 988913,
+    "launch_ns": 68254131589,
+    "sync_start_ns": 68254599282,
+    "sync_end_ns": 68272074980,
+    "selection_end_ns": 68272084751,
+    "launch_through_selection_ms": 17.953162
+  },
+  {
+    "correlationId": 989055,
+    "launch_ns": 68275537330,
+    "sync_start_ns": 68275963138,
+    "sync_end_ns": 68293445976,
+    "selection_end_ns": 68293456787,
+    "launch_through_selection_ms": 17.919457
+  },
+  {
+    "correlationId": 989194,
+    "launch_ns": 68296784700,
+    "sync_start_ns": 68297229802,
+    "sync_end_ns": 68314710482,
+    "selection_end_ns": 68314721346,
+    "launch_through_selection_ms": 17.936646
+  },
+  {
+    "correlationId": 989333,
+    "launch_ns": 68318046575,
+    "sync_start_ns": 68318498623,
+    "sync_end_ns": 68335974347,
+    "selection_end_ns": 68335985174,
+    "launch_through_selection_ms": 17.938599
+  },
+  {
+    "correlationId": 989472,
+    "launch_ns": 68339305480,
+    "sync_start_ns": 68339745341,
+    "sync_end_ns": 68357218459,
+    "selection_end_ns": 68357228382,
+    "launch_through_selection_ms": 17.922902
+  },
+  {
+    "correlationId": 989611,
+    "launch_ns": 68360548595,
+    "sync_start_ns": 68361017380,
+    "sync_end_ns": 68378498227,
+    "selection_end_ns": 68378508940,
+    "launch_through_selection_ms": 17.960345
+  },
+  {
+    "correlationId": 989753,
+    "launch_ns": 68381971081,
+    "sync_start_ns": 68382407264,
+    "sync_end_ns": 68399892152,
+    "selection_end_ns": 68399901789,
+    "launch_through_selection_ms": 17.930708
+  },
+  {
+    "correlationId": 989892,
+    "launch_ns": 68403217674,
+    "sync_start_ns": 68403674452,
+    "sync_end_ns": 68421163680,
+    "selection_end_ns": 68421174037,
+    "launch_through_selection_ms": 17.956363
+  },
+  {
+    "correlationId": 990031,
+    "launch_ns": 68424492324,
+    "sync_start_ns": 68424921951,
+    "sync_end_ns": 68442397313,
+    "selection_end_ns": 68442407017,
+    "launch_through_selection_ms": 17.914693
+  },
+  {
+    "correlationId": 990173,
+    "launch_ns": 68445817046,
+    "sync_start_ns": 68446244563,
+    "sync_end_ns": 68463726585,
+    "selection_end_ns": 68463736595,
+    "launch_through_selection_ms": 17.919549
+  },
+  {
+    "correlationId": 990312,
+    "launch_ns": 68467053793,
+    "sync_start_ns": 68467522206,
+    "sync_end_ns": 68484801978,
+    "selection_end_ns": 68484811890,
+    "launch_through_selection_ms": 17.758097
+  },
+  {
+    "correlationId": 990451,
+    "launch_ns": 68488132743,
+    "sync_start_ns": 68488562790,
+    "sync_end_ns": 68505920318,
+    "selection_end_ns": 68505930507,
+    "launch_through_selection_ms": 17.797764
+  },
+  {
+    "correlationId": 990590,
+    "launch_ns": 68509251866,
+    "sync_start_ns": 68509705493,
+    "sync_end_ns": 68527210473,
+    "selection_end_ns": 68527220105,
+    "launch_through_selection_ms": 17.968239
+  },
+  {
+    "correlationId": 990729,
+    "launch_ns": 68530550998,
+    "sync_start_ns": 68530979193,
+    "sync_end_ns": 68548494854,
+    "selection_end_ns": 68548504946,
+    "launch_through_selection_ms": 17.953948
+  },
+  {
+    "correlationId": 990871,
+    "launch_ns": 68551970126,
+    "sync_start_ns": 68552399453,
+    "sync_end_ns": 68569922350,
+    "selection_end_ns": 68569932842,
+    "launch_through_selection_ms": 17.962716
+  },
+  {
+    "correlationId": 991010,
+    "launch_ns": 68573255020,
+    "sync_start_ns": 68573689426,
+    "sync_end_ns": 68591200104,
+    "selection_end_ns": 68591210117,
+    "launch_through_selection_ms": 17.955097
+  },
+  {
+    "correlationId": 991149,
+    "launch_ns": 68594529492,
+    "sync_start_ns": 68594976164,
+    "sync_end_ns": 68612485282,
+    "selection_end_ns": 68612494942,
+    "launch_through_selection_ms": 17.96545
+  },
+  {
+    "correlationId": 991288,
+    "launch_ns": 68615814417,
+    "sync_start_ns": 68616267272,
+    "sync_end_ns": 68633774404,
+    "selection_end_ns": 68633784872,
+    "launch_through_selection_ms": 17.970455
+  },
+  {
+    "correlationId": 991430,
+    "launch_ns": 68637260165,
+    "sync_start_ns": 68637741288,
+    "sync_end_ns": 68655268322,
+    "selection_end_ns": 68655278144,
+    "launch_through_selection_ms": 18.017979
+  },
+  {
+    "correlationId": 991572,
+    "launch_ns": 68658745617,
+    "sync_start_ns": 68659196328,
+    "sync_end_ns": 68676712157,
+    "selection_end_ns": 68676726762,
+    "launch_through_selection_ms": 17.981145
+  },
+  {
+    "correlationId": 991714,
+    "launch_ns": 68680172244,
+    "sync_start_ns": 68680631707,
+    "sync_end_ns": 68698147469,
+    "selection_end_ns": 68698158179,
+    "launch_through_selection_ms": 17.985935
+  },
+  {
+    "correlationId": 991856,
+    "launch_ns": 68701581668,
+    "sync_start_ns": 68702051676,
+    "sync_end_ns": 68719340204,
+    "selection_end_ns": 68719350918,
+    "launch_through_selection_ms": 17.76925
+  },
+  {
+    "correlationId": 991998,
+    "launch_ns": 68722794789,
+    "sync_start_ns": 68723269770,
+    "sync_end_ns": 68740784989,
+    "selection_end_ns": 68740795499,
+    "launch_through_selection_ms": 18.00071
+  },
+  {
+    "correlationId": 992137,
+    "launch_ns": 68744122451,
+    "sync_start_ns": 68744598160,
+    "sync_end_ns": 68761844715,
+    "selection_end_ns": 68761856130,
+    "launch_through_selection_ms": 17.733679
+  },
+  {
+    "correlationId": 992279,
+    "launch_ns": 68765298109,
+    "sync_start_ns": 68765947548,
+    "sync_end_ns": 68783469070,
+    "selection_end_ns": 68783479363,
+    "launch_through_selection_ms": 18.181254
+  },
+  {
+    "correlationId": 992420,
+    "launch_ns": 68787000688,
+    "sync_start_ns": 68787510227,
+    "sync_end_ns": 68805023349,
+    "selection_end_ns": 68805034114,
+    "launch_through_selection_ms": 18.033426
+  },
+  {
+    "correlationId": 992559,
+    "launch_ns": 68808348058,
+    "sync_start_ns": 68808994137,
+    "sync_end_ns": 68826514984,
+    "selection_end_ns": 68826537698,
+    "launch_through_selection_ms": 18.18964
+  },
+  {
+    "correlationId": 992698,
+    "launch_ns": 68829898929,
+    "sync_start_ns": 68830518171,
+    "sync_end_ns": 68848017798,
+    "selection_end_ns": 68848037534,
+    "launch_through_selection_ms": 18.138605
+  },
+  {
+    "correlationId": 992837,
+    "launch_ns": 68851363131,
+    "sync_start_ns": 68852019980,
+    "sync_end_ns": 68869509273,
+    "selection_end_ns": 68869520459,
+    "launch_through_selection_ms": 18.157328
+  },
+  {
+    "correlationId": 992979,
+    "launch_ns": 68872942150,
+    "sync_start_ns": 68873429475,
+    "sync_end_ns": 68890925014,
+    "selection_end_ns": 68890942499,
+    "launch_through_selection_ms": 18.000349
+  },
+  {
+    "correlationId": 993117,
+    "launch_ns": 68894462532,
+    "sync_start_ns": 68894927626,
+    "sync_end_ns": 68912428600,
+    "selection_end_ns": 68912438631,
+    "launch_through_selection_ms": 17.976099
+  },
+  {
+    "correlationId": 993256,
+    "launch_ns": 68915764847,
+    "sync_start_ns": 68916193030,
+    "sync_end_ns": 68933691200,
+    "selection_end_ns": 68933701847,
+    "launch_through_selection_ms": 17.937
+  },
+  {
+    "correlationId": 993398,
+    "launch_ns": 68937136324,
+    "sync_start_ns": 68937593377,
+    "sync_end_ns": 68954860801,
+    "selection_end_ns": 68954870137,
+    "launch_through_selection_ms": 17.733813
+  },
+  {
+    "correlationId": 993537,
+    "launch_ns": 68958187927,
+    "sync_start_ns": 68958646060,
+    "sync_end_ns": 68976128330,
+    "selection_end_ns": 68976138598,
+    "launch_through_selection_ms": 17.950671
+  },
+  {
+    "correlationId": 993679,
+    "launch_ns": 68979612077,
+    "sync_start_ns": 68980071846,
+    "sync_end_ns": 68997572237,
+    "selection_end_ns": 68997582485,
+    "launch_through_selection_ms": 17.970408
+  },
+  {
+    "correlationId": 993818,
+    "launch_ns": 69000908183,
+    "sync_start_ns": 69001335513,
+    "sync_end_ns": 69018837450,
+    "selection_end_ns": 69018849758,
+    "launch_through_selection_ms": 17.941575
+  },
+  {
+    "correlationId": 993960,
+    "launch_ns": 69022259851,
+    "sync_start_ns": 69022691035,
+    "sync_end_ns": 69040195141,
+    "selection_end_ns": 69040204916,
+    "launch_through_selection_ms": 17.945065
+  },
+  {
+    "correlationId": 994102,
+    "launch_ns": 69043629513,
+    "sync_start_ns": 69044056137,
+    "sync_end_ns": 69061567827,
+    "selection_end_ns": 69061578649,
+    "launch_through_selection_ms": 17.949136
+  },
+  {
+    "correlationId": 994241,
+    "launch_ns": 69064894500,
+    "sync_start_ns": 69065325269,
+    "sync_end_ns": 69082809017,
+    "selection_end_ns": 69082819213,
+    "launch_through_selection_ms": 17.924713
+  },
+  {
+    "correlationId": 994380,
+    "launch_ns": 69086139149,
+    "sync_start_ns": 69086607350,
+    "sync_end_ns": 69104125227,
+    "selection_end_ns": 69104136234,
+    "launch_through_selection_ms": 17.997085
+  },
+  {
+    "correlationId": 994522,
+    "launch_ns": 69107578426,
+    "sync_start_ns": 69108013360,
+    "sync_end_ns": 69125522291,
+    "selection_end_ns": 69125532302,
+    "launch_through_selection_ms": 17.953876
+  },
+  {
+    "correlationId": 994661,
+    "launch_ns": 69128863196,
+    "sync_start_ns": 69129293690,
+    "sync_end_ns": 69146808509,
+    "selection_end_ns": 69146818794,
+    "launch_through_selection_ms": 17.955598
+  },
+  {
+    "correlationId": 994800,
+    "launch_ns": 69150149161,
+    "sync_start_ns": 69150602256,
+    "sync_end_ns": 69168104530,
+    "selection_end_ns": 69168114115,
+    "launch_through_selection_ms": 17.964954
+  },
+  {
+    "correlationId": 994942,
+    "launch_ns": 69171552789,
+    "sync_start_ns": 69171988362,
+    "sync_end_ns": 69189486978,
+    "selection_end_ns": 69189498178,
+    "launch_through_selection_ms": 17.945389
+  },
+  {
+    "correlationId": 995080,
+    "launch_ns": 69193005817,
+    "sync_start_ns": 69193442096,
+    "sync_end_ns": 69210957043,
+    "selection_end_ns": 69210968071,
+    "launch_through_selection_ms": 17.962254
+  },
+  {
+    "correlationId": 995222,
+    "launch_ns": 69214389190,
+    "sync_start_ns": 69214927639,
+    "sync_end_ns": 69232425285,
+    "selection_end_ns": 69232436276,
+    "launch_through_selection_ms": 18.047086
+  },
+  {
+    "correlationId": 995361,
+    "launch_ns": 69235767801,
+    "sync_start_ns": 69236199218,
+    "sync_end_ns": 69253606916,
+    "selection_end_ns": 69253616773,
+    "launch_through_selection_ms": 17.848972
+  },
+  {
+    "correlationId": 995503,
+    "launch_ns": 69257056801,
+    "sync_start_ns": 69257488696,
+    "sync_end_ns": 69274977774,
+    "selection_end_ns": 69274988130,
+    "launch_through_selection_ms": 17.931329
+  },
+  {
+    "correlationId": 995645,
+    "launch_ns": 69278421625,
+    "sync_start_ns": 69278848867,
+    "sync_end_ns": 69296345061,
+    "selection_end_ns": 69296355393,
+    "launch_through_selection_ms": 17.933768
+  },
+  {
+    "correlationId": 995784,
+    "launch_ns": 69299684725,
+    "sync_start_ns": 69300154898,
+    "sync_end_ns": 69317656670,
+    "selection_end_ns": 69317667932,
+    "launch_through_selection_ms": 17.983207
+  },
+  {
+    "correlationId": 995923,
+    "launch_ns": 69321003766,
+    "sync_start_ns": 69321491706,
+    "sync_end_ns": 69338996907,
+    "selection_end_ns": 69339007263,
+    "launch_through_selection_ms": 18.003497
+  },
+  {
+    "correlationId": 996062,
+    "launch_ns": 69342327364,
+    "sync_start_ns": 69342769123,
+    "sync_end_ns": 69360254023,
+    "selection_end_ns": 69360264421,
+    "launch_through_selection_ms": 17.937057
+  },
+  {
+    "correlationId": 996201,
+    "launch_ns": 69363595169,
+    "sync_start_ns": 69364046710,
+    "sync_end_ns": 69381533239,
+    "selection_end_ns": 69381542866,
+    "launch_through_selection_ms": 17.947697
+  }
+]

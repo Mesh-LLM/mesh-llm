@@ -1,0 +1,1898 @@
+{
+  "bf16": {
+    "raw_report": "/home/ndizazzo/dev/mesh/worktrees/fp8-verify-trace-20261017.JGftTh/bf16.json",
+    "sqlite": "/home/ndizazzo/dev/mesh/worktrees/fp8-verify-trace-20261017.JGftTh/bf16.sqlite",
+    "completed_output_tokens": 256,
+    "cursors": {
+      "target": 33022,
+      "draft": 33022
+    },
+    "rounds": 65,
+    "accepted": 190,
+    "acceptance_rate": 0.7307692307692307,
+    "phase_seconds": {
+      "draft": 0.16187718199999998,
+      "fold": 8.6916e-05,
+      "teacher": 0.05788067499999998,
+      "verify": 1.1674876480000005
+    },
+    "decode_seconds": 1.387356283,
+    "prefill_seconds": 3.392704263,
+    "draft_prefill_seconds": 0.112950392,
+    "verify_graph_report": {
+      "captures": 1,
+      "instantiations": 1,
+      "keys": "one executable per verify row count (2..=5) and recording flag",
+      "launches": 66,
+      "launches_by_rows": {
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 66
+      },
+      "mode": "on",
+      "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+      "replays": 65,
+      "replays_are": "launches that reused the executable without capture",
+      "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+      "update_fallback_instantiations": 0,
+      "updates": 0
+    },
+    "kv_direct": null,
+    "window_proof": {
+      "all_graphs": 67,
+      "excluded_warmup_graphs": [
+        {
+          "start": 64320524079,
+          "end": 64321108182,
+          "correlationId": 958674
+        },
+        {
+          "start": 64341720022,
+          "end": 64342065762,
+          "correlationId": 959425
+        }
+      ],
+      "measured_graphs": 65,
+      "graph_kernel_counts": [
+        {
+          "correlationId": 958674,
+          "kernels": 870,
+          "first_ns": 64321112398,
+          "last_ns": 64338705170
+        },
+        {
+          "correlationId": 959425,
+          "kernels": 654,
+          "first_ns": 64342070450,
+          "last_ns": 64356659445
+        },
+        {
+          "correlationId": 987164,
+          "kernels": 870,
+          "first_ns": 67998228088,
+          "last_ns": 68015774109
+        },
+        {
+          "correlationId": 987306,
+          "kernels": 870,
+          "first_ns": 68019765406,
+          "last_ns": 68037322052
+        },
+        {
+          "correlationId": 987475,
+          "kernels": 870,
+          "first_ns": 68041147077,
+          "last_ns": 68058688360
+        },
+        {
+          "correlationId": 987614,
+          "kernels": 870,
+          "first_ns": 68062496074,
+          "last_ns": 68080013328
+        },
+        {
+          "correlationId": 987756,
+          "kernels": 870,
+          "first_ns": 68083926417,
+          "last_ns": 68101424919
+        },
+        {
+          "correlationId": 987895,
+          "kernels": 870,
+          "first_ns": 68105200857,
+          "last_ns": 68122694623
+        },
+        {
+          "correlationId": 988037,
+          "kernels": 870,
+          "first_ns": 68126613056,
+          "last_ns": 68144106950
+        },
+        {
+          "correlationId": 988176,
+          "kernels": 870,
+          "first_ns": 68147938152,
+          "last_ns": 68165419822
+        },
+        {
+          "correlationId": 988348,
+          "kernels": 870,
+          "first_ns": 68169394447,
+          "last_ns": 68186862549
+        },
+        {
+          "correlationId": 988490,
+          "kernels": 870,
+          "first_ns": 68190730134,
+          "last_ns": 68208179005
+        },
+        {
+          "correlationId": 988629,
+          "kernels": 870,
+          "first_ns": 68211951102,
+          "last_ns": 68229414916
+        },
+        {
+          "correlationId": 988771,
+          "kernels": 870,
+          "first_ns": 68233204581,
+          "last_ns": 68250662699
+        },
+        {
+          "correlationId": 988913,
+          "kernels": 870,
+          "first_ns": 68254604813,
+          "last_ns": 68272066803
+        },
+        {
+          "correlationId": 989055,
+          "kernels": 870,
+          "first_ns": 68275968372,
+          "last_ns": 68293437722
+        },
+        {
+          "correlationId": 989194,
+          "kernels": 870,
+          "first_ns": 68297234716,
+          "last_ns": 68314702178
+        },
+        {
+          "correlationId": 989333,
+          "kernels": 870,
+          "first_ns": 68318502819,
+          "last_ns": 68335966121
+        },
+        {
+          "correlationId": 989472,
+          "kernels": 870,
+          "first_ns": 68339750634,
+          "last_ns": 68357210448
+        },
+        {
+          "correlationId": 989611,
+          "kernels": 870,
+          "first_ns": 68361022770,
+          "last_ns": 68378490328
+        },
+        {
+          "correlationId": 989753,
+          "kernels": 870,
+          "first_ns": 68382412569,
+          "last_ns": 68399883967
+        },
+        {
+          "correlationId": 989892,
+          "kernels": 870,
+          "first_ns": 68403679937,
+          "last_ns": 68421155783
+        },
+        {
+          "correlationId": 990031,
+          "kernels": 870,
+          "first_ns": 68424927176,
+          "last_ns": 68442389198
+        },
+        {
+          "correlationId": 990173,
+          "kernels": 870,
+          "first_ns": 68446248528,
+          "last_ns": 68463718454
+        },
+        {
+          "correlationId": 990312,
+          "kernels": 870,
+          "first_ns": 68467330231,
+          "last_ns": 68484793853
+        },
+        {
+          "correlationId": 990451,
+          "kernels": 870,
+          "first_ns": 68488415422,
+          "last_ns": 68505912228
+        },
+        {
+          "correlationId": 990590,
+          "kernels": 870,
+          "first_ns": 68509713542,
+          "last_ns": 68527202636
+        },
+        {
+          "correlationId": 990729,
+          "kernels": 870,
+          "first_ns": 68530984557,
+          "last_ns": 68548486675
+        },
+        {
+          "correlationId": 990871,
+          "kernels": 870,
+          "first_ns": 68552405045,
+          "last_ns": 68569913979
+        },
+        {
+          "correlationId": 991010,
+          "kernels": 870,
+          "first_ns": 68573694716,
+          "last_ns": 68591192066
+        },
+        {
+          "correlationId": 991149,
+          "kernels": 870,
+          "first_ns": 68594981603,
+          "last_ns": 68612477321
+        },
+        {
+          "correlationId": 991288,
+          "kernels": 870,
+          "first_ns": 68616272491,
+          "last_ns": 68633766257
+        },
+        {
+          "correlationId": 991430,
+          "kernels": 870,
+          "first_ns": 68637746546,
+          "last_ns": 68655259960
+        },
+        {
+          "correlationId": 991572,
+          "kernels": 870,
+          "first_ns": 68659201466,
+          "last_ns": 68676703872
+        },
+        {
+          "correlationId": 991714,
+          "kernels": 870,
+          "first_ns": 68680636833,
+          "last_ns": 68698139239
+        },
+        {
+          "correlationId": 991856,
+          "kernels": 870,
+          "first_ns": 68701833257,
+          "last_ns": 68719332175
+        },
+        {
+          "correlationId": 991998,
+          "kernels": 870,
+          "first_ns": 68723274960,
+          "last_ns": 68740776662
+        },
+        {
+          "correlationId": 992137,
+          "kernels": 870,
+          "first_ns": 68744339383,
+          "last_ns": 68761836350
+        },
+        {
+          "correlationId": 992279,
+          "kernels": 870,
+          "first_ns": 68765951487,
+          "last_ns": 68783460933
+        },
+        {
+          "correlationId": 992420,
+          "kernels": 870,
+          "first_ns": 68787515526,
+          "last_ns": 68805015213
+        },
+        {
+          "correlationId": 992559,
+          "kernels": 870,
+          "first_ns": 68808998734,
+          "last_ns": 68826504372
+        },
+        {
+          "correlationId": 992698,
+          "kernels": 870,
+          "first_ns": 68830521365,
+          "last_ns": 68848008988
+        },
+        {
+          "correlationId": 992837,
+          "kernels": 870,
+          "first_ns": 68852022589,
+          "last_ns": 68869501091
+        },
+        {
+          "correlationId": 992979,
+          "kernels": 870,
+          "first_ns": 68873434564,
+          "last_ns": 68890916299
+        },
+        {
+          "correlationId": 993117,
+          "kernels": 870,
+          "first_ns": 68894932716,
+          "last_ns": 68912420530
+        },
+        {
+          "correlationId": 993256,
+          "kernels": 870,
+          "first_ns": 68916198099,
+          "last_ns": 68933683289
+        },
+        {
+          "correlationId": 993398,
+          "kernels": 870,
+          "first_ns": 68937377819,
+          "last_ns": 68954852353
+        },
+        {
+          "correlationId": 993537,
+          "kernels": 870,
+          "first_ns": 68958651298,
+          "last_ns": 68976120200
+        },
+        {
+          "correlationId": 993679,
+          "kernels": 870,
+          "first_ns": 68980077546,
+          "last_ns": 68997564240
+        },
+        {
+          "correlationId": 993818,
+          "kernels": 870,
+          "first_ns": 69001340721,
+          "last_ns": 69018829559
+        },
+        {
+          "correlationId": 993960,
+          "kernels": 870,
+          "first_ns": 69022696312,
+          "last_ns": 69040187231
+        },
+        {
+          "correlationId": 994102,
+          "kernels": 870,
+          "first_ns": 69044061728,
+          "last_ns": 69061559846
+        },
+        {
+          "correlationId": 994241,
+          "kernels": 870,
+          "first_ns": 69065330343,
+          "last_ns": 69082800781
+        },
+        {
+          "correlationId": 994380,
+          "kernels": 870,
+          "first_ns": 69086611759,
+          "last_ns": 69104117077
+        },
+        {
+          "correlationId": 994522,
+          "kernels": 870,
+          "first_ns": 69108018358,
+          "last_ns": 69125514268
+        },
+        {
+          "correlationId": 994661,
+          "kernels": 870,
+          "first_ns": 69129298782,
+          "last_ns": 69146800196
+        },
+        {
+          "correlationId": 994800,
+          "kernels": 870,
+          "first_ns": 69150607525,
+          "last_ns": 69168096491
+        },
+        {
+          "correlationId": 994942,
+          "kernels": 870,
+          "first_ns": 69171993677,
+          "last_ns": 69189478323
+        },
+        {
+          "correlationId": 995080,
+          "kernels": 870,
+          "first_ns": 69193447444,
+          "last_ns": 69210947930
+        },
+        {
+          "correlationId": 995222,
+          "kernels": 870,
+          "first_ns": 69214931931,
+          "last_ns": 69232416834
+        },
+        {
+          "correlationId": 995361,
+          "kernels": 870,
+          "first_ns": 69236123427,
+          "last_ns": 69253598409
+        },
+        {
+          "correlationId": 995503,
+          "kernels": 870,
+          "first_ns": 69257494058,
+          "last_ns": 69274969712
+        },
+        {
+          "correlationId": 995645,
+          "kernels": 870,
+          "first_ns": 69278854322,
+          "last_ns": 69296336792
+        },
+        {
+          "correlationId": 995784,
+          "kernels": 870,
+          "first_ns": 69300160057,
+          "last_ns": 69317648223
+        },
+        {
+          "correlationId": 995923,
+          "kernels": 870,
+          "first_ns": 69321496001,
+          "last_ns": 69338988551
+        },
+        {
+          "correlationId": 996062,
+          "kernels": 870,
+          "first_ns": 69342774184,
+          "last_ns": 69360245934
+        },
+        {
+          "correlationId": 996201,
+          "kernels": 870,
+          "first_ns": 69364051663,
+          "last_ns": 69381525302
+        }
+      ],
+      "method": "Full prompt plus 6-output warmup has 2 rounds: one 5-row verify graph and one ordinary final-step graph. Exactly N remaining 5-row verify launches match N measured rounds; counters include warmup, not just measurement. Selected kernels use actual launch correlation IDs; capture enqueue is excluded. API intervals run graph launch through the first subsequent 80-byte selection DtoH return. They omit ingress, capture, acceptance CPU work, initial draft, and teacher work. Not exact full decode or host verify timer windows."
+    },
+    "graph_kernel_sum_ms": 1114.612959,
+    "graph_envelope_sum_ms": 1136.734762,
+    "launch_through_selection_ms": 1167.359207,
+    "top_kernels": [
+      {
+        "kernel": "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
+        "occurrences": 3640,
+        "gpu_ms": 239.405009,
+        "first_ns": 67998346264,
+        "last_ns": 69378137300
+      },
+      {
+        "kernel": "fp8_a16_small_t_w16s1_pair",
+        "occurrences": 4680,
+        "gpu_ms": 235.311147,
+        "first_ns": 67998242904,
+        "last_ns": 69380676213
+      },
+      {
+        "kernel": "attention_split_fine_bf16_v2_position",
+        "occurrences": 1040,
+        "gpu_ms": 181.413129,
+        "first_ns": 67998928856,
+        "last_ns": 69380520757
+      },
+      {
+        "kernel": "nvfp4_a16_small_t_w4s2",
+        "occurrences": 3640,
+        "gpu_ms": 145.909297,
+        "first_ns": 67998412408,
+        "last_ns": 69378178804
+      },
+      {
+        "kernel": "fp8_a16_small_t_w8s2",
+        "occurrences": 4680,
+        "gpu_ms": 114.926728,
+        "first_ns": 67998321528,
+        "last_ns": 69380739957
+      },
+      {
+        "kernel": "fp8_a16_head_mma_rows",
+        "occurrences": 65,
+        "gpu_ms": 49.263413,
+        "first_ns": 68014990781,
+        "last_ns": 69381499830
+      },
+      {
+        "kernel": "fp8_a16_small_t_w16s1",
+        "occurrences": 1040,
+        "gpu_ms": 41.134412,
+        "first_ns": 67998875640,
+        "last_ns": 69380331829
+      },
+      {
+        "kernel": "gdn_recurrent_ninfer_record",
+        "occurrences": 3120,
+        "gpu_ms": 25.171465,
+        "first_ns": 67998311256,
+        "last_ns": 69380090101
+      },
+      {
+        "kernel": "attention_split_reduce_bf16",
+        "occurrences": 1040,
+        "gpu_ms": 19.787175,
+        "first_ns": 67999101304,
+        "last_ns": 69380539701
+      },
+      {
+        "kernel": "residual_norm_bf16_v2",
+        "occurrences": 4160,
+        "gpu_ms": 11.705602,
+        "first_ns": 67998343256,
+        "last_ns": 69380564309
+      },
+      {
+        "kernel": "gdn_gating_small_t_partial",
+        "occurrences": 3120,
+        "gpu_ms": 8.210145,
+        "first_ns": 67998302072,
+        "last_ns": 69380076533
+      },
+      {
+        "kernel": "embedding_norm_bf16_v2",
+        "occurrences": 4290,
+        "gpu_ms": 7.451073,
+        "first_ns": 67998237848,
+        "last_ns": 69380742869
+      },
+      {
+        "kernel": "gdn_gating_ninfer_finish",
+        "occurrences": 3120,
+        "gpu_ms": 5.54736,
+        "first_ns": 67998305048,
+        "last_ns": 69380078325
+      },
+      {
+        "kernel": "causal_conv4_bf16_ninfer_silu",
+        "occurrences": 3120,
+        "gpu_ms": 5.307234,
+        "first_ns": 67998297496,
+        "last_ns": 69380071157
+      },
+      {
+        "kernel": "residual_add_bf16",
+        "occurrences": 4160,
+        "gpu_ms": 4.52029,
+        "first_ns": 67998452248,
+        "last_ns": 69380741205
+      },
+      {
+        "kernel": "attention_qk_prepare_position",
+        "occurrences": 2080,
+        "gpu_ms": 4.042754,
+        "first_ns": 67998923800,
+        "last_ns": 69380344661
+      },
+      {
+        "kernel": "gdn_qk_norm",
+        "occurrences": 3120,
+        "gpu_ms": 3.946497,
+        "first_ns": 67998300568,
+        "last_ns": 69380073685
+      },
+      {
+        "kernel": "mlp_silu_product",
+        "occurrences": 520,
+        "gpu_ms": 3.595619,
+        "first_ns": 68012635260,
+        "last_ns": 69380683093
+      },
+      {
+        "kernel": "gdn_gated_rms_norm_ninfer",
+        "occurrences": 3120,
+        "gpu_ms": 3.527137,
+        "first_ns": 67998320312,
+        "last_ns": 69380091285
+      },
+      {
+        "kernel": "greedy_bf16_tiles",
+        "occurrences": 325,
+        "gpu_ms": 1.291584,
+        "first_ns": 68015748861,
+        "last_ns": 69381524214
+      }
+    ],
+    "attention_kernels": [
+      {
+        "kernel": "attention_split_fine_bf16_v2_position",
+        "occurrences": 1040,
+        "gpu_ms": 181.413129,
+        "first_ns": 67998928856,
+        "last_ns": 69380520757
+      },
+      {
+        "kernel": "attention_split_reduce_bf16",
+        "occurrences": 1040,
+        "gpu_ms": 19.787175,
+        "first_ns": 67999101304,
+        "last_ns": 69380539701
+      }
+    ],
+    "api_table": [
+      {
+        "api": "cuStreamSynchronize",
+        "count": 65,
+        "inclusive_host_ms": 1136.378859,
+        "callchains": 65,
+        "gpu_copy_events": 0,
+        "bytes": 0,
+        "gpu_copy_ms": 0.0
+      },
+      {
+        "api": "cuGraphLaunch",
+        "count": 65,
+        "inclusive_host_ms": 30.234173,
+        "callchains": 0,
+        "gpu_copy_events": 15990,
+        "bytes": 840321560,
+        "gpu_copy_ms": 12.1289
+      },
+      {
+        "api": "cuMemcpyDtoH_v2",
+        "count": 65,
+        "inclusive_host_ms": 0.440009,
+        "callchains": 0,
+        "gpu_copy_events": 65,
+        "bytes": 5200,
+        "gpu_copy_ms": 0.035456
+      }
+    ],
+    "callchain_top": [
+      {
+        "symbol": "0x7f68d60fa814",
+        "unresolved": 1,
+        "frames": 148
+      },
+      {
+        "symbol": "0x7f68da227d0e",
+        "unresolved": 1,
+        "frames": 148
+      },
+      {
+        "symbol": "_RINvNtNtCsbP993e4BeEM_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECslLrb0fEEKwC_5xtask",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNCINvNtCsbP993e4BeEM_3std2rt10lang_startuE0CslLrb0fEEKwC_5xtask",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvCslLrb0fEEKwC_5xtask4main",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvNtCsbP993e4BeEM_3std2rt19lang_start_internal",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvNtNtCslLrb0fEEKwC_5xtask10specialize11model_bench3run",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench3run",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize8packages11qwen3_8_27b15model_benchmark3run",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "__libc_start_main",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_start",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "main",
+        "unresolved": null,
+        "frames": 148
+      },
+      {
+        "symbol": "_RNvNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench11speculation3run",
+        "unresolved": null,
+        "frames": 147
+      },
+      {
+        "symbol": "_RNvMNtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation5benchNtB2_10Speculator6decode",
+        "unresolved": null,
+        "frames": 145
+      },
+      {
+        "symbol": "0x7f68bd807328",
+        "unresolved": 1,
+        "frames": 104
+      },
+      {
+        "symbol": "cuStreamSynchronize",
+        "unresolved": null,
+        "frames": 104
+      },
+      {
+        "symbol": "_RNvMs9_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driver5graphNtB5_12ActiveStream11synchronize",
+        "unresolved": null,
+        "frames": 101
+      },
+      {
+        "symbol": "_RNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB5_7Engines9speculate",
+        "unresolved": null,
+        "frames": 77
+      },
+      {
+        "symbol": "_RNCNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB7_7Engines9speculates_0Bh_",
+        "unresolved": null,
+        "frames": 71
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward17verify_graph_execNtB6_13StreamForward20forward_verify_graph",
+        "unresolved": null,
+        "frames": 67
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward6verifyNtB6_13StreamForward14forward_verify",
+        "unresolved": null,
+        "frames": 67
+      },
+      {
+        "symbol": "_RNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB5_7Engines7prefill",
+        "unresolved": null,
+        "frames": 66
+      },
+      {
+        "symbol": "0x7f68bd77a270",
+        "unresolved": 1,
+        "frames": 44
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driverNtB4_7Context11synchronize",
+        "unresolved": null,
+        "frames": 44
+      },
+      {
+        "symbol": "cuCtxSynchronize",
+        "unresolved": null,
+        "frames": 44
+      },
+      {
+        "symbol": "_RNvMNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forwardNtB2_13StreamForward7forward",
+        "unresolved": null,
+        "frames": 34
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driver5graphNtB4_6Stream11synchronize",
+        "unresolved": null,
+        "frames": 3
+      },
+      {
+        "symbol": "_RNvMs1_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward10gdn_recordNtB7_13StreamForward13fold_gdn_with",
+        "unresolved": null,
+        "frames": 2
+      },
+      {
+        "symbol": "_RNvNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation15recorded_stream",
+        "unresolved": null,
+        "frames": 2
+      },
+      {
+        "symbol": "_RNvMNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forwardNtB2_13StreamForward3new",
+        "unresolved": null,
+        "frames": 1
+      },
+      {
+        "symbol": "_RNvMs1_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward10gdn_recordNtB7_13StreamForward17enable_gdn_record",
+        "unresolved": null,
+        "frames": 1
+      }
+    ],
+    "diagnostics": [
+      {
+        "text": "Unable to collect CPU kernel IP/backtrace samples. perf event paranoid level is 2. \nChange the paranoid level to 1 to enable CPU kernel sample collection.\nTry\nsudo sh -c 'echo 1 >/proc/sys/kernel/perf_event_paranoid'\n to change the paranoid level to 1."
+      },
+      {
+        "text": "Intel(c) Last Branch Record (LBR) backtraces collected."
+      },
+      {
+        "text": "Event 'Reference Cycles', with sampling period 2650000, used to trigger process-tree CPU IP sample collection."
+      },
+      {
+        "text": "1 CPU IP samples collected for every CPU IP backtrace collected."
+      },
+      {
+        "text": "Profiling has started."
+      },
+      {
+        "text": "Process was launched by the profiler, see /tmp/nvidia/nsight_systems/quadd_session_103171419/streams/pid_3171436_stdout.log and stderr.log for program output"
+      },
+      {
+        "text": "Common injection library initialized successfully."
+      },
+      {
+        "text": "CUDA backtrace injection initialized successfully."
+      },
+      {
+        "text": "Number of CUDA events collected: \t798283."
+      },
+      {
+        "text": "Buffers holding CUDA trace data will be flushed on CudaProfilerStop() call. See --flush-on-cudaprofilerstop to control this behavior."
+      },
+      {
+        "text": "Loaded CUPTI library: /opt/cuda-12.8/nsight-systems-2024.6.2/target-linux-x64/libcupti.so.12.8"
+      },
+      {
+        "text": "Installed CUDA driver version (13.4) is not supported by this build of Nsight Systems. CUDA trace will be collected using libraries for driver version 12.8"
+      },
+      {
+        "text": "CUDA injection initialized successfully."
+      },
+      {
+        "text": "Number of CUPTI events produced: \t801864, CUPTI buffers: 50."
+      },
+      {
+        "text": "Profiling has stopped."
+      },
+      {
+        "text": "Number of IP samples collected: \t79488."
+      }
+    ]
+  },
+  "fp8": {
+    "raw_report": "/home/ndizazzo/dev/mesh/worktrees/fp8-verify-trace-20261017.JGftTh/fp8.json",
+    "sqlite": "/home/ndizazzo/dev/mesh/worktrees/fp8-verify-trace-20261017.JGftTh/fp8.sqlite",
+    "completed_output_tokens": 256,
+    "cursors": {
+      "target": 33022,
+      "draft": 33022
+    },
+    "rounds": 67,
+    "accepted": 188,
+    "acceptance_rate": 0.7014925373134329,
+    "phase_seconds": {
+      "draft": 0.1667646730000001,
+      "fold": 8.106199999999998e-05,
+      "teacher": 0.059799035999999986,
+      "verify": 3.373213568
+    },
+    "decode_seconds": 3.599885617,
+    "prefill_seconds": 3.444327382,
+    "draft_prefill_seconds": 0.112825931,
+    "verify_graph_report": {
+      "captures": 1,
+      "instantiations": 1,
+      "keys": "one executable per verify row count (2..=5) and recording flag",
+      "launches": 68,
+      "launches_by_rows": {
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 68
+      },
+      "mode": "on",
+      "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+      "replays": 67,
+      "replays_are": "launches that reused the executable without capture",
+      "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+      "update_fallback_instantiations": 0,
+      "updates": 0
+    },
+    "kv_direct": {
+      "append_kernels": [
+        "attention_kv_append_fp8",
+        "attention_kv_append_fp8_position"
+      ],
+      "dequant": "E4M3FN code * FP16 scale in FP32, rounded to BF16, into the shared tile; equals stage-1 decode",
+      "env": "MESH_SPECIALIZE_KV_FP8_DIRECT",
+      "launch_counts_are": "host enqueue counts of GPU launches (append 1, attend 2)",
+      "position_abi": "device u32 under graph capture; by-value u32 eagerly",
+      "reduce_kernel": "attention_split_reduce_bf16",
+      "rows": "1..=8; larger chunks use stage 1",
+      "split_kernels": [
+        "attention_split_decode_fp8",
+        "attention_split_fp8",
+        "attention_split_fine_fp8",
+        "attention_split_decode_fp8_position",
+        "attention_split_fp8_position",
+        "attention_split_fine_fp8_position"
+      ],
+      "status": "unqualified opt-in; no Hadamard rotation",
+      "verify_kernel": {
+        "admission": "fine rows 2..=8 with nonzero actual past; M1 and zero-past verify retain v1",
+        "counts_are": "host partial enqueues, including capture, excluding graph replays",
+        "env": "MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL",
+        "graph": "positive-past v2 capture uses a representative host past; every replay reads actual ingress past",
+        "kernels": [
+          "attention_split_fine_fp8_v2",
+          "attention_split_fine_fp8_v2_position"
+        ],
+        "requested": "v1",
+        "resolved": false,
+        "selected": 0,
+        "status": "v2 correctness, quality, safety and speed gates pending"
+      },
+      "verify_schedule": "fine",
+      "workspace_bytes": 16842240
+    },
+    "window_proof": {
+      "all_graphs": 69,
+      "excluded_warmup_graphs": [
+        {
+          "start": 64572098155,
+          "end": 64572665927,
+          "correlationId": 957582
+        },
+        {
+          "start": 64625580907,
+          "end": 64625935205,
+          "correlationId": 958432
+        }
+      ],
+      "measured_graphs": 67,
+      "graph_kernel_counts": [
+        {
+          "correlationId": 957582,
+          "kernels": 870,
+          "first_ns": 64572670380,
+          "last_ns": 64622411832
+        },
+        {
+          "correlationId": 958432,
+          "kernels": 654,
+          "first_ns": 64625939545,
+          "last_ns": 64642257757
+        },
+        {
+          "correlationId": 985128,
+          "kernels": 870,
+          "first_ns": 68277790307,
+          "last_ns": 68327543766
+        },
+        {
+          "correlationId": 985369,
+          "kernels": 870,
+          "first_ns": 68331653783,
+          "last_ns": 68381339114
+        },
+        {
+          "correlationId": 985637,
+          "kernels": 870,
+          "first_ns": 68385404619,
+          "last_ns": 68435002046
+        },
+        {
+          "correlationId": 985875,
+          "kernels": 870,
+          "first_ns": 68438876159,
+          "last_ns": 68488476530
+        },
+        {
+          "correlationId": 986116,
+          "kernels": 870,
+          "first_ns": 68492425236,
+          "last_ns": 68541975750
+        },
+        {
+          "correlationId": 986354,
+          "kernels": 870,
+          "first_ns": 68545821576,
+          "last_ns": 68595395386
+        },
+        {
+          "correlationId": 986595,
+          "kernels": 870,
+          "first_ns": 68599390812,
+          "last_ns": 68648949294
+        },
+        {
+          "correlationId": 986833,
+          "kernels": 870,
+          "first_ns": 68652790096,
+          "last_ns": 68702778786
+        },
+        {
+          "correlationId": 987074,
+          "kernels": 870,
+          "first_ns": 68706714276,
+          "last_ns": 68756710487
+        },
+        {
+          "correlationId": 987315,
+          "kernels": 870,
+          "first_ns": 68760652888,
+          "last_ns": 68810542347
+        },
+        {
+          "correlationId": 987555,
+          "kernels": 870,
+          "first_ns": 68814649644,
+          "last_ns": 68864607391
+        },
+        {
+          "correlationId": 987793,
+          "kernels": 870,
+          "first_ns": 68868379424,
+          "last_ns": 68918423251
+        },
+        {
+          "correlationId": 988034,
+          "kernels": 870,
+          "first_ns": 68922362261,
+          "last_ns": 68972220807
+        },
+        {
+          "correlationId": 988305,
+          "kernels": 870,
+          "first_ns": 68976215241,
+          "last_ns": 69025874363
+        },
+        {
+          "correlationId": 988546,
+          "kernels": 870,
+          "first_ns": 69029845341,
+          "last_ns": 69079527280
+        },
+        {
+          "correlationId": 988784,
+          "kernels": 870,
+          "first_ns": 69083363665,
+          "last_ns": 69132979236
+        },
+        {
+          "correlationId": 989022,
+          "kernels": 870,
+          "first_ns": 69136826149,
+          "last_ns": 69186488536
+        },
+        {
+          "correlationId": 989260,
+          "kernels": 870,
+          "first_ns": 69190329785,
+          "last_ns": 69239932780
+        },
+        {
+          "correlationId": 989498,
+          "kernels": 870,
+          "first_ns": 69243783277,
+          "last_ns": 69293336896
+        },
+        {
+          "correlationId": 989739,
+          "kernels": 870,
+          "first_ns": 69297308033,
+          "last_ns": 69346929588
+        },
+        {
+          "correlationId": 989977,
+          "kernels": 870,
+          "first_ns": 69350772757,
+          "last_ns": 69400405480
+        },
+        {
+          "correlationId": 990215,
+          "kernels": 870,
+          "first_ns": 69404242889,
+          "last_ns": 69453830620
+        },
+        {
+          "correlationId": 990456,
+          "kernels": 870,
+          "first_ns": 69457580765,
+          "last_ns": 69507164816
+        },
+        {
+          "correlationId": 990694,
+          "kernels": 870,
+          "first_ns": 69510868625,
+          "last_ns": 69560442404
+        },
+        {
+          "correlationId": 990932,
+          "kernels": 870,
+          "first_ns": 69564282501,
+          "last_ns": 69613885720
+        },
+        {
+          "correlationId": 991170,
+          "kernels": 870,
+          "first_ns": 69617736889,
+          "last_ns": 69667374060
+        },
+        {
+          "correlationId": 991408,
+          "kernels": 870,
+          "first_ns": 69671219405,
+          "last_ns": 69720835488
+        },
+        {
+          "correlationId": 991649,
+          "kernels": 870,
+          "first_ns": 69724820417,
+          "last_ns": 69774450100
+        },
+        {
+          "correlationId": 991887,
+          "kernels": 870,
+          "first_ns": 69778312053,
+          "last_ns": 69827997320
+        },
+        {
+          "correlationId": 992125,
+          "kernels": 870,
+          "first_ns": 69831871785,
+          "last_ns": 69881468796
+        },
+        {
+          "correlationId": 992363,
+          "kernels": 870,
+          "first_ns": 69885350590,
+          "last_ns": 69934978320
+        },
+        {
+          "correlationId": 992604,
+          "kernels": 870,
+          "first_ns": 69938981746,
+          "last_ns": 69988717924
+        },
+        {
+          "correlationId": 992845,
+          "kernels": 870,
+          "first_ns": 69992708166,
+          "last_ns": 70042379832
+        },
+        {
+          "correlationId": 993086,
+          "kernels": 870,
+          "first_ns": 70046164506,
+          "last_ns": 70095893006
+        },
+        {
+          "correlationId": 993327,
+          "kernels": 870,
+          "first_ns": 70099835728,
+          "last_ns": 70149526629
+        },
+        {
+          "correlationId": 993568,
+          "kernels": 870,
+          "first_ns": 70153427591,
+          "last_ns": 70203157628
+        },
+        {
+          "correlationId": 993806,
+          "kernels": 870,
+          "first_ns": 70207155293,
+          "last_ns": 70256822226
+        },
+        {
+          "correlationId": 994047,
+          "kernels": 870,
+          "first_ns": 70261146964,
+          "last_ns": 70310770729
+        },
+        {
+          "correlationId": 994284,
+          "kernels": 870,
+          "first_ns": 70314881355,
+          "last_ns": 70364559808
+        },
+        {
+          "correlationId": 994522,
+          "kernels": 870,
+          "first_ns": 70368432354,
+          "last_ns": 70418106039
+        },
+        {
+          "correlationId": 994760,
+          "kernels": 870,
+          "first_ns": 70421980056,
+          "last_ns": 70471621741
+        },
+        {
+          "correlationId": 994998,
+          "kernels": 870,
+          "first_ns": 70475467151,
+          "last_ns": 70525157892
+        },
+        {
+          "correlationId": 995239,
+          "kernels": 870,
+          "first_ns": 70529115302,
+          "last_ns": 70578815547
+        },
+        {
+          "correlationId": 995476,
+          "kernels": 870,
+          "first_ns": 70582861756,
+          "last_ns": 70632573617
+        },
+        {
+          "correlationId": 995714,
+          "kernels": 870,
+          "first_ns": 70636269651,
+          "last_ns": 70685952936
+        },
+        {
+          "correlationId": 995955,
+          "kernels": 870,
+          "first_ns": 70689919498,
+          "last_ns": 70739611039
+        },
+        {
+          "correlationId": 996193,
+          "kernels": 870,
+          "first_ns": 70743462240,
+          "last_ns": 70793443830
+        },
+        {
+          "correlationId": 996434,
+          "kernels": 870,
+          "first_ns": 70797453559,
+          "last_ns": 70847276556
+        },
+        {
+          "correlationId": 996672,
+          "kernels": 870,
+          "first_ns": 70851124750,
+          "last_ns": 70901097379
+        },
+        {
+          "correlationId": 996913,
+          "kernels": 870,
+          "first_ns": 70905093829,
+          "last_ns": 70955207226
+        },
+        {
+          "correlationId": 997154,
+          "kernels": 870,
+          "first_ns": 70959151484,
+          "last_ns": 71008747889
+        },
+        {
+          "correlationId": 997392,
+          "kernels": 870,
+          "first_ns": 71012604754,
+          "last_ns": 71062233383
+        },
+        {
+          "correlationId": 997630,
+          "kernels": 870,
+          "first_ns": 71066118697,
+          "last_ns": 71115770878
+        },
+        {
+          "correlationId": 997871,
+          "kernels": 870,
+          "first_ns": 71119765120,
+          "last_ns": 71169376757
+        },
+        {
+          "correlationId": 998109,
+          "kernels": 870,
+          "first_ns": 71173251222,
+          "last_ns": 71223607564
+        },
+        {
+          "correlationId": 998347,
+          "kernels": 870,
+          "first_ns": 71227480941,
+          "last_ns": 71277829539
+        },
+        {
+          "correlationId": 998588,
+          "kernels": 870,
+          "first_ns": 71281797156,
+          "last_ns": 71332143194
+        },
+        {
+          "correlationId": 998825,
+          "kernels": 870,
+          "first_ns": 71336195131,
+          "last_ns": 71386543889
+        },
+        {
+          "correlationId": 999066,
+          "kernels": 870,
+          "first_ns": 71390402866,
+          "last_ns": 71440758152
+        },
+        {
+          "correlationId": 999304,
+          "kernels": 870,
+          "first_ns": 71444625417,
+          "last_ns": 71494662174
+        },
+        {
+          "correlationId": 999542,
+          "kernels": 870,
+          "first_ns": 71498540288,
+          "last_ns": 71548525333
+        },
+        {
+          "correlationId": 999780,
+          "kernels": 870,
+          "first_ns": 71552404983,
+          "last_ns": 71602437548
+        },
+        {
+          "correlationId": 1000017,
+          "kernels": 870,
+          "first_ns": 71606503726,
+          "last_ns": 71656473091
+        },
+        {
+          "correlationId": 1000255,
+          "kernels": 870,
+          "first_ns": 71660335429,
+          "last_ns": 71710707706
+        },
+        {
+          "correlationId": 1000496,
+          "kernels": 870,
+          "first_ns": 71714647772,
+          "last_ns": 71765021137
+        },
+        {
+          "correlationId": 1000734,
+          "kernels": 870,
+          "first_ns": 71768865810,
+          "last_ns": 71819301512
+        },
+        {
+          "correlationId": 1000975,
+          "kernels": 870,
+          "first_ns": 71823121353,
+          "last_ns": 71873562751
+        }
+      ],
+      "method": "Full prompt plus 6-output warmup has 2 rounds: one 5-row verify graph and one ordinary final-step graph. Exactly N remaining 5-row verify launches match N measured rounds; counters include warmup, not just measurement. Selected kernels use actual launch correlation IDs; capture enqueue is excluded. API intervals run graph launch through the first subsequent 80-byte selection DtoH return. They omit ingress, capture, acceptance CPU work, initial draft, and teacher work. Not exact full decode or host verify timer windows."
+    },
+    "graph_kernel_sum_ms": 3314.4166609999997,
+    "graph_envelope_sum_ms": 3337.325947,
+    "launch_through_selection_ms": 3373.077288,
+    "top_kernels": [
+      {
+        "kernel": "attention_split_fine_fp8_position",
+        "occurrences": 1072,
+        "gpu_ms": 2339.621417,
+        "first_ns": 68278490307,
+        "last_ns": 71872549118
+      },
+      {
+        "kernel": "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
+        "occurrences": 3752,
+        "gpu_ms": 247.248029,
+        "first_ns": 68277908099,
+        "last_ns": 71866047004
+      },
+      {
+        "kernel": "fp8_a16_small_t_w16s1_pair",
+        "occurrences": 4824,
+        "gpu_ms": 244.001451,
+        "first_ns": 68277805091,
+        "last_ns": 71872705246
+      },
+      {
+        "kernel": "nvfp4_a16_small_t_w4s2",
+        "occurrences": 3752,
+        "gpu_ms": 159.581124,
+        "first_ns": 68277974819,
+        "last_ns": 71866097884
+      },
+      {
+        "kernel": "fp8_a16_small_t_w8s2",
+        "occurrences": 4824,
+        "gpu_ms": 119.052719,
+        "first_ns": 68277883555,
+        "last_ns": 71872770590
+      },
+      {
+        "kernel": "fp8_a16_head_mma_rows",
+        "occurrences": 67,
+        "gpu_ms": 51.240378,
+        "first_ns": 68326753301,
+        "last_ns": 71873537407
+      },
+      {
+        "kernel": "fp8_a16_small_t_w16s1",
+        "occurrences": 1072,
+        "gpu_ms": 42.416049,
+        "first_ns": 68278436099,
+        "last_ns": 71870318269
+      },
+      {
+        "kernel": "gdn_recurrent_ninfer_record",
+        "occurrences": 3216,
+        "gpu_ms": 25.997577,
+        "first_ns": 68277873379,
+        "last_ns": 71870075709
+      },
+      {
+        "kernel": "attention_split_reduce_bf16",
+        "occurrences": 1072,
+        "gpu_ms": 20.35191,
+        "first_ns": 68280663012,
+        "last_ns": 71872568030
+      },
+      {
+        "kernel": "residual_norm_bf16_v2",
+        "occurrences": 4288,
+        "gpu_ms": 12.062914,
+        "first_ns": 68277905091,
+        "last_ns": 71872593086
+      },
+      {
+        "kernel": "gdn_gating_small_t_partial",
+        "occurrences": 3216,
+        "gpu_ms": 8.434595,
+        "first_ns": 68277864227,
+        "last_ns": 71870062333
+      },
+      {
+        "kernel": "embedding_norm_bf16_v2",
+        "occurrences": 4422,
+        "gpu_ms": 7.700611,
+        "first_ns": 68277800227,
+        "last_ns": 71872773182
+      },
+      {
+        "kernel": "gdn_gating_ninfer_finish",
+        "occurrences": 3216,
+        "gpu_ms": 5.744261,
+        "first_ns": 68277867203,
+        "last_ns": 71870064189
+      },
+      {
+        "kernel": "causal_conv4_bf16_ninfer_silu",
+        "occurrences": 3216,
+        "gpu_ms": 5.461188,
+        "first_ns": 68277859459,
+        "last_ns": 71870057085
+      },
+      {
+        "kernel": "residual_add_bf16",
+        "occurrences": 4288,
+        "gpu_ms": 4.634435,
+        "first_ns": 68278014563,
+        "last_ns": 71872771486
+      },
+      {
+        "kernel": "attention_qk_prepare_position",
+        "occurrences": 2144,
+        "gpu_ms": 4.149856,
+        "first_ns": 68278484579,
+        "last_ns": 71870330909
+      },
+      {
+        "kernel": "gdn_qk_norm",
+        "occurrences": 3216,
+        "gpu_ms": 4.064417,
+        "first_ns": 68277862723,
+        "last_ns": 71870059581
+      },
+      {
+        "kernel": "mlp_silu_product",
+        "occurrences": 536,
+        "gpu_ms": 3.730944,
+        "first_ns": 68320372531,
+        "last_ns": 71872711934
+      },
+      {
+        "kernel": "gdn_gated_rms_norm_ninfer",
+        "occurrences": 3216,
+        "gpu_ms": 3.636769,
+        "first_ns": 68277882307,
+        "last_ns": 71870077021
+      },
+      {
+        "kernel": "attention_kv_append_fp8_position",
+        "occurrences": 1072,
+        "gpu_ms": 1.727617,
+        "first_ns": 68278488611,
+        "last_ns": 71870332573
+      }
+    ],
+    "attention_kernels": [
+      {
+        "kernel": "attention_split_fine_fp8_position",
+        "occurrences": 1072,
+        "gpu_ms": 2339.621417,
+        "first_ns": 68278490307,
+        "last_ns": 71872549118
+      },
+      {
+        "kernel": "attention_split_reduce_bf16",
+        "occurrences": 1072,
+        "gpu_ms": 20.35191,
+        "first_ns": 68280663012,
+        "last_ns": 71872568030
+      }
+    ],
+    "api_table": [
+      {
+        "api": "cuStreamSynchronize",
+        "count": 67,
+        "inclusive_host_ms": 3336.827669,
+        "callchains": 67,
+        "gpu_copy_events": 0,
+        "bytes": 0,
+        "gpu_copy_ms": 0.0
+      },
+      {
+        "api": "cuGraphLaunch",
+        "count": 67,
+        "inclusive_host_ms": 30.169609,
+        "callchains": 0,
+        "gpu_copy_events": 16482,
+        "bytes": 866177608,
+        "gpu_copy_ms": 12.492294
+      },
+      {
+        "api": "cuMemcpyDtoD_v2",
+        "count": 2144,
+        "inclusive_host_ms": 4.173965,
+        "callchains": 0,
+        "gpu_copy_events": 2144,
+        "bytes": 171520,
+        "gpu_copy_ms": 2.240897
+      },
+      {
+        "api": "cuMemcpyDtoH_v2",
+        "count": 134,
+        "inclusive_host_ms": 0.769552,
+        "callchains": 0,
+        "gpu_copy_events": 134,
+        "bytes": 176880,
+        "gpu_copy_ms": 0.06448
+      }
+    ],
+    "callchain_top": [
+      {
+        "symbol": "0x7f9e108fa814",
+        "unresolved": 1,
+        "frames": 150
+      },
+      {
+        "symbol": "0x7f9e14a27d0e",
+        "unresolved": 1,
+        "frames": 150
+      },
+      {
+        "symbol": "_RINvNtNtCsbP993e4BeEM_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECslLrb0fEEKwC_5xtask",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNCINvNtCsbP993e4BeEM_3std2rt10lang_startuE0CslLrb0fEEKwC_5xtask",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvCslLrb0fEEKwC_5xtask4main",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvNtCsbP993e4BeEM_3std2rt19lang_start_internal",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvNtNtCslLrb0fEEKwC_5xtask10specialize11model_bench3run",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench3run",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize8packages11qwen3_8_27b15model_benchmark3run",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "__libc_start_main",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_start",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "main",
+        "unresolved": null,
+        "frames": 150
+      },
+      {
+        "symbol": "_RNvNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench11speculation3run",
+        "unresolved": null,
+        "frames": 149
+      },
+      {
+        "symbol": "_RNvMNtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation5benchNtB2_10Speculator6decode",
+        "unresolved": null,
+        "frames": 147
+      },
+      {
+        "symbol": "0x7f9dfd807328",
+        "unresolved": 1,
+        "frames": 106
+      },
+      {
+        "symbol": "cuStreamSynchronize",
+        "unresolved": null,
+        "frames": 106
+      },
+      {
+        "symbol": "_RNvMs9_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driver5graphNtB5_12ActiveStream11synchronize",
+        "unresolved": null,
+        "frames": 103
+      },
+      {
+        "symbol": "_RNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB5_7Engines9speculate",
+        "unresolved": null,
+        "frames": 79
+      },
+      {
+        "symbol": "_RNCNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB7_7Engines9speculates_0Bh_",
+        "unresolved": null,
+        "frames": 73
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward17verify_graph_execNtB6_13StreamForward20forward_verify_graph",
+        "unresolved": null,
+        "frames": 69
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward6verifyNtB6_13StreamForward14forward_verify",
+        "unresolved": null,
+        "frames": 69
+      },
+      {
+        "symbol": "_RNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB5_7Engines7prefill",
+        "unresolved": null,
+        "frames": 66
+      },
+      {
+        "symbol": "0x7f9dfd77a270",
+        "unresolved": 1,
+        "frames": 44
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driverNtB4_7Context11synchronize",
+        "unresolved": null,
+        "frames": 44
+      },
+      {
+        "symbol": "cuCtxSynchronize",
+        "unresolved": null,
+        "frames": 44
+      },
+      {
+        "symbol": "_RNvMNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forwardNtB2_13StreamForward7forward",
+        "unresolved": null,
+        "frames": 34
+      },
+      {
+        "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driver5graphNtB4_6Stream11synchronize",
+        "unresolved": null,
+        "frames": 3
+      },
+      {
+        "symbol": "_RNvMs1_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward10gdn_recordNtB7_13StreamForward13fold_gdn_with",
+        "unresolved": null,
+        "frames": 2
+      },
+      {
+        "symbol": "_RNvNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation15recorded_stream",
+        "unresolved": null,
+        "frames": 2
+      },
+      {
+        "symbol": "_RNvMNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forwardNtB2_13StreamForward3new",
+        "unresolved": null,
+        "frames": 1
+      },
+      {
+        "symbol": "_RNvMs1_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward10gdn_recordNtB7_13StreamForward17enable_gdn_record",
+        "unresolved": null,
+        "frames": 1
+      }
+    ],
+    "diagnostics": [
+      {
+        "text": "Unable to collect CPU kernel IP/backtrace samples. perf event paranoid level is 2. \nChange the paranoid level to 1 to enable CPU kernel sample collection.\nTry\nsudo sh -c 'echo 1 >/proc/sys/kernel/perf_event_paranoid'\n to change the paranoid level to 1."
+      },
+      {
+        "text": "Intel(c) Last Branch Record (LBR) backtraces collected."
+      },
+      {
+        "text": "Event 'Reference Cycles', with sampling period 2650000, used to trigger process-tree CPU IP sample collection."
+      },
+      {
+        "text": "1 CPU IP samples collected for every CPU IP backtrace collected."
+      },
+      {
+        "text": "Profiling has started."
+      },
+      {
+        "text": "Process was launched by the profiler, see /tmp/nvidia/nsight_systems/quadd_session_103171563/streams/pid_3171580_stdout.log and stderr.log for program output"
+      },
+      {
+        "text": "Common injection library initialized successfully."
+      },
+      {
+        "text": "CUDA backtrace injection initialized successfully."
+      },
+      {
+        "text": "Number of CUDA events collected: \t806755."
+      },
+      {
+        "text": "Buffers holding CUDA trace data will be flushed on CudaProfilerStop() call. See --flush-on-cudaprofilerstop to control this behavior."
+      },
+      {
+        "text": "Loaded CUPTI library: /opt/cuda-12.8/nsight-systems-2024.6.2/target-linux-x64/libcupti.so.12.8"
+      },
+      {
+        "text": "Installed CUDA driver version (13.4) is not supported by this build of Nsight Systems. CUDA trace will be collected using libraries for driver version 12.8"
+      },
+      {
+        "text": "CUDA injection initialized successfully."
+      },
+      {
+        "text": "Number of CUPTI events produced: \t812327, CUPTI buffers: 50."
+      },
+      {
+        "text": "Profiling has stopped."
+      },
+      {
+        "text": "Number of IP samples collected: \t82258."
+      }
+    ]
+  },
+  "archive_comparison": [
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep1.json",
+      "sha256": "55ef46cddbd7b0d7eefcefadc64bda9b1f769c3c58519ea3116f59a0b92faa39",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep2.json",
+      "sha256": "f1bee03adae205beb68703c32836e4a6eb1b4af92cdb2509591b6670f1806a0c",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep3.json",
+      "sha256": "70d2f530d2e4125a8c859564d3d1f6c97af32a7ec8b53ca2c96fd5b1774743d5",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep4.json",
+      "sha256": "a8b755482ad22555259ddd742789eb7728a0941c75b1185775ca090e1bce9e6c",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep5.json",
+      "sha256": "52d3e0499b9a5cd321658e8ddfe8484a1379cf9840efc54b2c61f82a5b2e68f0",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep6.json",
+      "sha256": "2eb58d9007e8f33438c3379249582b598abb51edddf7bc8b711239238759c1c8",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "bf16",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-bf16-wiki-32k-rep7.json",
+      "sha256": "b4238ea19948c9191e2c96e2f6a79941e0dbec3211364aa51b84b34b66fa23ba",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep1.json",
+      "sha256": "f06d3d8479e29917ebce365f940b79582405ebb4c172e94ef78da69f2c704084",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep2.json",
+      "sha256": "ec0b89f47f400f79412e6560f03bbd40b4ff845e91fb742cea01239d6d0c7d18",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep3.json",
+      "sha256": "aa324a87ada455cdf7ce9349fc2539e02f6876ce611107389284fd4b5933a713",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep4.json",
+      "sha256": "2be7580abc7164264d80fc27587da8b2204aaca3a9e4b94c0a3f14ea050a0dea",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep5.json",
+      "sha256": "2889c826e32f189c3ffeebaf2d02e9629805e688e417dc8310e9b2c65a452531",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep6.json",
+      "sha256": "c33ef849633a6ee2002fdd606e5e51c6e8dae462eb172c3f8a2f28de87435259",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    },
+    {
+      "kv": "fp8",
+      "archive": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b/raw/ours-mtp4-fp8-wiki-32k-rep7.json",
+      "sha256": "bf0498042cab910cf1b81541bfe9145d6a6263ed6b49271c365d599cd7fb21ec",
+      "tokens_equal": true,
+      "acceptance_equal": true,
+      "cursor_equal": true
+    }
+  ],
+  "verdict": "Measured verify deficit is predominantly inside correlated graph GPU execution, specifically FP8 v1 attention partial kernels. FP8 minus BF16 attention partial GPU sum is 2158.208 ms; host verify delta is 2205.726 ms. Different outputs and 67 vs 65 rounds prevent an identical-workload causal claim. Status gathering is not the dominant observed cost: all selected FP8 synchronous D2D APIs total 4.174 ms; D2H APIs total 0.770 ms. Exact check_encode_status API stack attribution is blocked by absent memory callchainId, but graph-wait stacks resolve forward_verify_graph. No new instrumentation is needed to identify the dominant kernel family; exact status callsite CPU cost still needs additional visibility if required.",
+  "limitations": [
+    "Instrumented single-process pair, not unprofiled performance or cross-engine qualification. Different KV outputs and round counts are different workloads.",
+    "GPU durations, graph envelopes, host waits, and inclusive API times overlap. Never add those columns.",
+    "Nsight reports CUDA driver 13.4 unsupported; traces use 12.8 libraries. CPU kernel stacks unavailable at perf paranoid 2; user LBR samples collected.",
+    "Memory APIs have no exported CUDA callchain despite requested memory:0. Status-specific stack attribution must remain unknown unless independently resolved. Static enqueue counters are not replay counts."
+  ]
+}

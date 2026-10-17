@@ -1,0 +1,20 @@
+2026-10-17 local collection and checks. Paths below are package-relative.
+python3 collect.py: exit 0; 58 regular originals, 218014924 bytes; 50 copied, 8 excluded.
+Read-only remote sha256sum -c SHA256SUMS: exit 0, 55/55 entries OK, stderr empty.
+All-original SHA256/size snapshots before and after copy: equal, including excluded files.
+Copied file SHA256/size versus remote snapshot: 50/50 equal.
+PYTHONPYCACHEPREFIX=<external temporary directory> python3 -m py_compile collect.py verify.py seal.py: exit 0.
+python3 seal.py: exit 0. Regenerated after this receipt; inventory excludes itself only.
+python3 verify.py: exit 0; 65/67 windows, 1040/1072 partial kernels, 256 outputs each, 14/14 comparison claims.
+Disposable local copy with changed README bytes; python3 verify.py <copy>: exit 1, README size mismatch.
+Negative test driver: exit 0; original package not modified by negative test.
+README: 40 lines. New scripts pure LOC: collect 86, seal 16, verify 50.
+LSP diagnostics requested for all three created scripts: unavailable, basedpyright absent and previously declined.
+No dependency installation, Cargo, GPU/analyzer rerun, service changes, or Git commands.
+Only the new evidence directory was written within the repository.
+Archived analyze.py is unchanged evidence, not executed or reformatted.
+Code review: scripts own collection, sealing, and verification separately; JSON remains local receipt data.
+No async, tagged variants, error suppression, fallback logic, or product behavior changes.
+Original manifest omits SHA256SUMS, hashes-verified.log, and __pycache__/analyze.cpython-314.pyc.
+That manifest has no self-referential failure; all omissions are hashed in source-inventory.json.
+Independent SQL/window/API verification completed separately by reviewer and parent; narrow diagnostic attribution approved. See review.md. Local verify.py checks consistency, not independent raw attribution.

@@ -1,0 +1,128 @@
+[
+  {
+    "id": 80,
+    "stackDepth": 0,
+    "symbol": "0x7f9e108fa814",
+    "unresolved": 1
+  },
+  {
+    "id": 80,
+    "stackDepth": 1,
+    "symbol": "0x7f9dfd807328",
+    "unresolved": 1
+  },
+  {
+    "id": 80,
+    "stackDepth": 2,
+    "symbol": "cuStreamSynchronize",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 3,
+    "symbol": "_RNvMs9_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda6driver5graphNtB5_12ActiveStream11synchronize",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 4,
+    "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward17verify_graph_execNtB6_13StreamForward20forward_verify_graph",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 5,
+    "symbol": "_RNvMs_NtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward6verifyNtB6_13StreamForward14forward_verify",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 6,
+    "symbol": "_RNCNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB7_7Engines9speculates_0Bh_",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 7,
+    "symbol": "_RNvMs0_NtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation6decodeNtB5_7Engines9speculate",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 8,
+    "symbol": "_RNvMNtNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda14stream_forward11speculation5benchNtB2_10Speculator6decode",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 9,
+    "symbol": "_RNvNtNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench11speculation3run",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 10,
+    "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize7kernels4cuda20resident_model_bench3run",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 11,
+    "symbol": "_RNvNtNtNtCs2aMXedjIfdy_15mesh_specialize8packages11qwen3_8_27b15model_benchmark3run",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 12,
+    "symbol": "_RNvNtNtCslLrb0fEEKwC_5xtask10specialize11model_bench3run",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 13,
+    "symbol": "_RNvCslLrb0fEEKwC_5xtask4main",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 14,
+    "symbol": "_RINvNtNtCsbP993e4BeEM_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECslLrb0fEEKwC_5xtask",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 15,
+    "symbol": "_RNCINvNtCsbP993e4BeEM_3std2rt10lang_startuE0CslLrb0fEEKwC_5xtask",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 16,
+    "symbol": "_RNvNtCsbP993e4BeEM_3std2rt19lang_start_internal",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 17,
+    "symbol": "main",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 18,
+    "symbol": "0x7f9e14a27d0e",
+    "unresolved": 1
+  },
+  {
+    "id": 80,
+    "stackDepth": 19,
+    "symbol": "__libc_start_main",
+    "unresolved": null
+  },
+  {
+    "id": 80,
+    "stackDepth": 20,
+    "symbol": "_start",
+    "unresolved": null
+  }
+]

@@ -1,0 +1,17 @@
+Id=fp8-verify-JGftTh.service
+ActiveState=inactive
+SubState=dead
+MainPID=0
+Result=success
+
+Id=ninfer-qwen38.service
+ActiveState=active
+SubState=running
+MainPID=3172242
+Result=success
+
+Id=battlecity-comfy.service
+ActiveState=inactive
+SubState=dead
+MainPID=0
+Result=success
