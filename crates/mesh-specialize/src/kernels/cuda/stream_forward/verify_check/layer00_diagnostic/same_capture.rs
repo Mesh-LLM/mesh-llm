@@ -46,6 +46,7 @@ pub(super) fn report(
     fixture: Option<Fixture>,
     (base, controls): (&Capture, [&Capture; 4]),
     guards: [bool; 4],
+    retained_result: &mut Option<(Fixture, checks::Results)>,
 ) -> Value {
     if !guards.into_iter().all(|equal| equal) {
         return checks::guarded(guards, Ok(Value::Null));
@@ -62,6 +63,9 @@ pub(super) fn report(
                     results.classify(&fixture, [&controls[2].recurrent, &controls[3].recurrent]);
                 let mut report = checks::guarded(guards, classification);
                 report["raw_results"] = results.report();
+                if report["status"] != "INVALID" {
+                    *retained_result = Some((fixture, results));
+                }
                 report
             }
             Err(error) => checks::guarded(guards, Err(error)),

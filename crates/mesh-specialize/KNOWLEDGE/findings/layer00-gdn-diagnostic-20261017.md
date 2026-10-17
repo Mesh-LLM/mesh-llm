@@ -564,3 +564,124 @@ blockers. Equality at this boundary does not exclude fused gating, projection,
 or convolution differences. It establishes no earliest differing operation,
 repair, safety, quality, performance, or native admission. All final-qualification
 blockers remain open. This does not complete item24 or item25.
+
+## G/W suffix-causality control, local implementation 2026-10-17
+
+Starting HEAD `3864c75e1`, clean worktree. At source handoff this was an unstaged
+diagnostic-only extension, with GPU NOTRUN. No GPU, SSH, network, production hook,
+arithmetic, tolerance, oracle, selector, cursor-commit, or native-admission change
+was made during that source-only phase. Actual qualification is recorded below.
+
+The attachment calls the existing `Case { accepted: 0, depth: 1, pending }`
+`verify_input` method with the actual reference tokens and vocabulary. Even a
+depth-four strict invocation supplies a separate depth-one two-row W input.
+Admission requires equal pending tokens and distinct suffix tokens. No token
+IDs or duplicate wrong-token arithmetic enter the diagnostic.
+
+The existing four G paused endpoint guards and old reports remain unchanged.
+G's already computed Fixture/Results are retained without another scratch run.
+Two independent base forks execute uninterrupted W M2, unrecorded and recorded.
+A third base fork uses the existing live paused preparation/readback/continuation
+path. Whole active hidden, history, recurrent, cursor, and poison must match
+both uninterrupted endpoints. Cursor and poison must also remain at base.
+All G and W endpoint arrays must be finite. Admission, readback, drain, scratch
+ownership/write-coverage/retention, or endpoint errors return INVALID without
+prefix comparisons. W reuses `same_launch::run` and `Results::classify`.
+
+The causal comparison checks initial S0/H0, row-zero Q/K/full conv-QKV/beta/decay,
+and projected p0 from prepared-history row1. Downstream checks include each
+recorded prestate against its own S0, recorded delta row0, O1 state, ordinary
+and recorded BF16/FP32 row-zero readouts, O1 readout closure, and prefix1 state
+and history across fixtures and against each O1 and `[H0.row1,H0.row2,p0]`.
+O1 consumes M2-prepared operands. It is not compared to production M1 state.
+Row1 operands/delta/readouts, full M2 state, H2, and prefix2 are not cross-fixture
+prefix-invariance criteria. The separate W same-operand closure report still
+records its existing full partition/record/fold checks.
+
+PASS means fixed-fixture prefix invariance only. FAIL identifies prepared-prefix
+or downstream-prefix and lists exact failed checks. Both groups remain visible
+when both differ. W retains complete lossless Fixture/Results arrays with byte
+counts and SHA256; G's unchanged arrays remain under same_operand_control.
+No result changes original strict cases, all_passed, or native_mtp_admitted.
+
+Local serial commands used `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld cargo`
+and `--offline`:
+
+- `test -p mesh-specialize --all-features --lib stream_verify_check`: exit0,
+  50 passed. Eight new actual-helper tests are suffix_row1_differences_preserve_prefix_invariance,
+  suffix_prepared_prefix_mismatches_identify_stage,
+  suffix_downstream_mismatches_identify_each_comparison,
+  suffix_invalid_endpoint_suppresses_causal_fields,
+  suffix_endpoint_checks_reject_each_field_of_either_control,
+  suffix_admission_rejects_wrong_geometry_and_unchanged_suffix,
+  suffix_nonfinite_result_invalidates_before_comparisons, and
+  suffix_attachment_preserves_strict_failure_and_native_admission.
+  Fixtures use distinct nonzero values. Existing tests are preserved.
+- `test -p xtask stream_verify -- --quiet`: exit0, 3 passed.
+- `test -p mesh-specialize --all-features --lib -- --quiet`: exit0, 784 passed;
+  existing fatal-child tests emit expected panic output.
+- `check -p mesh-specialize -p xtask --all-targets --all-features`: exit0.
+- `clippy -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings`:
+  exit0. Host cfg excludes CUDA orchestration.
+- Linux `check -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --lib`:
+  exit0 with the same four existing kv_v_format warnings.
+- Linux `check -p mesh-specialize --target x86_64-unknown-linux-gnu --tests`:
+  exit0 with existing from_environment dead-code warning. Compilation only.
+- Linux all-feature tests check: exit101, existing validation-binary driver.rs
+  imports of crate::kernels. Linux all-target/all-feature warning-denying Clippy:
+  exit101 on existing dead code and lint failures documented above, with no
+  changed diagnostic lint. Neither failed gate is green.
+- Targeted default edition2024 rustfmt and git diff --check pass.
+  `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`: exit0.
+  LSP requested on every changed source. Initial requests returned no diagnostics;
+  final report/suffix_capture requests are unlinked under macOS cfg. suffix_checks
+  reports spurious E0608 on ordinary slice/array indexing despite passing host
+  tests/check/Clippy and Linux compilation; suffix_tests is clean. This is not
+  clean Linux IDE or GPU validation.
+
+Pure LOC excluding blanks and lines beginning `//`, `#`, or `--`: verify_check455,
+diagnostic218, report161, same_capture78, same_fixture119, suffix_capture60,
+suffix_checks119, suffix_tests187. The preexisting strict checker remains
+oversized; only its minimal diagnostic attachment changed. The diagnostic entry
+is in the200-250 warning band. New modules each own W execution, prefix comparison,
+or helper tests. No generic capture framework, numeric casts, allowances, logger,
+or new unsafe block was added. JSON remains diagnostic reporting only.
+
+No recovery correctness, earliest-cause, fix, quality, performance, sanitizer,
+Miri, or native admission claim follows from that source-only validation.
+
+### Actual frozen G/W qualification, 2026-10-17
+
+The [sealed suffix evidence package](../evidence/suffix-causality-observation-20261017/README.md)
+retains one story106/depth1/BF16/eager/capacity108 fixture. G=[760,9662]; W is
+the actual strict accepted0 input [760,9663]. Prepared row-zero operands,
+recorded delta0, same-prepared O1 state/readouts, and fold1 state/history are
+bit-invariant across G/W. All individual same-M2 partition, record, and fold
+closures pass for both fixtures. O1 consumes M2-prepared operands, not ordinary
+production M1 preparation. This qualifies only fixed-fixture prefix invariance.
+
+The original strict workload and checker still exit1, `all_passed=false`, and
+`native_mtp_admitted=false`. Both strict case objects and their original127/128
+region mismatches are unchanged. The initial observation checker exited2 INVALID
+solely because `/request/ptx_path` and `/model_source/startup_verification_seconds`
+differed from the prior report. That failed receipt remains intact. Separate
+CPU-only adjudication exited0; no GPU rerun occurred.
+
+Independent general reviewer `bg_206069d3` approved this diagnostic-only scope
+with no blockers. The parent independently decoded52 arrays,51,586,176 bytes,
+checked every hash and finite value, compared37 exact byte assertions, and
+reviewed32 reported criterion checks. These are distinct verification scopes.
+The full109,867,547-byte report and all full arrays remain remote at
+`/home/ndizazzo/dev/mesh/worktrees/suffix-causality-observation-20261017.MwlMc8/depth1-off.json`,
+SHA256 `91228d5d9dcd3c9ed6ff97bb18bb8721775ffccad2314c5fcafbe08338b8ea8b`.
+The lean local package verifier checks retained receipts and bindings; it does
+not recompute omitted raw arrays. No full arrays were duplicated locally.
+
+Retained Linux receipts contain47 actual selected tests passing. Candidate and
+fresh baseline all-target check and strict Clippy each exited101 with matching
+failures, not green gates. Integration reran only local package verification,
+not Cargo, GPU execution, collection, or archived writing scripts.
+
+No root cause or repair, numerical quality, sanitizer, performance, general
+recurrence correctness, or native admission claim follows. Strict recovery and
+optimization item24 remain open.

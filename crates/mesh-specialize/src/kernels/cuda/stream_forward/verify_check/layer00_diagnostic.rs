@@ -19,6 +19,7 @@ mod same_launch;
 mod same_retention;
 mod same_scratch;
 mod selected_path;
+mod suffix_capture;
 use operands::Endpoint as Capture;
 
 impl Capture {
@@ -61,7 +62,7 @@ fn weights<'a>(stream: &'a StreamForward<'_, '_, '_>) -> Result<&'a GdnWeights> 
 pub(super) fn run(
     stream: &StreamForward<'_, '_, '_>,
     base: &Session<'_>,
-    tokens: [u32; 2],
+    (tokens, wrong): ([u32; 2], &[u32]),
 ) -> Result<Value> {
     stream
         .stream
@@ -97,7 +98,7 @@ pub(super) fn run(
     let captures = [&one, &two_sequential, &two, &two_recorded];
     let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
     result["recurrence_operands"] =
-        super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
+        super::layer00_comparison::outcome(report::paused(stream, base, (tokens, wrong), captures));
     result["normalization_observation"] = super::layer00_comparison::outcome(
         normalization_capture::run(stream, base, tokens, captures),
     );

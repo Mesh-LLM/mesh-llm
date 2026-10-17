@@ -106,7 +106,15 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
     });
     layer00_comparison::attach(
         &mut result,
-        layer00_diagnostic::run(&stream, &base, [pending, decoded.tokens[0]]),
+        (|| {
+            let wrong = Case {
+                accepted: 0,
+                depth: 1,
+                pending,
+            }
+            .verify_input(&decoded.tokens, harness.vocabulary)?;
+            layer00_diagnostic::run(&stream, &base, ([pending, decoded.tokens[0]], &wrong))
+        })(),
     );
     Ok(result)
 }

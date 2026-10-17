@@ -69,7 +69,7 @@ pub(super) fn build_report(
 pub(super) fn paused(
     stream: &StreamForward<'_, '_, '_>,
     base: &Session<'_>,
-    tokens: [u32; 2],
+    (tokens, wrong): ([u32; 2], &[u32]),
     controls: [&Capture; 4],
 ) -> Result<Value> {
     let weights = weights(stream)?;
@@ -142,8 +142,20 @@ pub(super) fn paused(
         .map_err(|_| anyhow::anyhow!("operand count"))?;
     let mut report = operands::observations(controls, endpoints, values)?;
     let guards = std::array::from_fn(|index| controls[index] == endpoints[index]);
+    let mut retained = None;
     report["same_operand_control"] =
-        same_capture::report(stream, fixture, (&initial, controls), guards);
+        same_capture::report(stream, fixture, (&initial, controls), guards, &mut retained);
+    report["suffix_causality_control"] = same_fixture::checks::guarded(
+        guards,
+        (|| {
+            for control in controls {
+                same_fixture::finite(&control.hidden, 2)?;
+                same_fixture::finite(&control.history, 2)?;
+                same_fixture::finite(&control.recurrent, 4)?;
+            }
+            suffix_capture::run(stream, base, (tokens, wrong, retained))
+        })(),
+    );
     report["scheduling_perturbed"] = json!(true);
     report["pause"] = json!(
         "preparation drain and synchronous host readbacks before record_layer; continuation drain"

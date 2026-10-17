@@ -131,3 +131,6 @@ mod tests;
 
 #[path = "same_boundary.rs"]
 pub(super) mod boundary;
+
+#[path = "suffix_checks.rs"]
+pub(super) mod suffix;
