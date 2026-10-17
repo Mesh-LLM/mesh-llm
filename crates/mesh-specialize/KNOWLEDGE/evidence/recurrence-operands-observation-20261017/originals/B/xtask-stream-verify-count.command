@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 3\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.log 

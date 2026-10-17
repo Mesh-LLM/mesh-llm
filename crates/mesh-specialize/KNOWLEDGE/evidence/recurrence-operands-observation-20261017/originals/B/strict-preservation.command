@@ -1,0 +1,1 @@
+rg \^test\ .\*diagnostic_success_and_error_preserve_failed_strict_cases\ \\.\\.\\.\ ok\$ /home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.log 

@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib stream_verify_check -- --test-threads=1 

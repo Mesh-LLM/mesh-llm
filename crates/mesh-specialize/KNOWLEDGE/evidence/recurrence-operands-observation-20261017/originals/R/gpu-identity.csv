@@ -1,0 +1,2 @@
+index, uuid, name, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz]
+0, GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, NVIDIA GeForce RTX 5090, 615.71.09, 32607 MiB, 232 MHz, 405 MHz

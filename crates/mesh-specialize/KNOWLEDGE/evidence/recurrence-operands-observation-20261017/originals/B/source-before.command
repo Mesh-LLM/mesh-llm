@@ -1,0 +1,1 @@
+sha256sum --quiet -c /home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source.sha256 

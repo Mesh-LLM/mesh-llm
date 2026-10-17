@@ -1,0 +1,18 @@
+{
+  "source_entries_checked": 23235,
+  "source_manifests_identical": true,
+  "receipt_manifests_checked": [
+    "B/receipt.sha256",
+    "B/evidence.sha256",
+    "R/receipt.sha256"
+  ],
+  "selected_sources_match": true,
+  "receipt_mismatches": [
+    {
+      "manifest": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/evidence.sha256",
+      "member": "./evidence.sha256",
+      "expected": "c9425db1f44c4acad8ff3d875caa59fd93b439db903f37164ab42fe41946ec9e",
+      "actual": "4ddef49234fb17c09fed84e0beb3372104d53fb24a08fa56b2c3a873c0ff2db8"
+    }
+  ]
+}

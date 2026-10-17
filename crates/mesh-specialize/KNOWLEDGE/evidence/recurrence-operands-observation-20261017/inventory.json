@@ -1,0 +1,1619 @@
+[
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/artifact-bindings.json",
+    "bytes": 453,
+    "sha256": "8abb1e59cae8b25f1a7a6bd8caaa3a2dd33732d66c5f9a6d5fdd20ce1cf4b5b7",
+    "packaged": "originals/R/artifact-bindings.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/build-receipt-check.log",
+    "bytes": 258,
+    "sha256": "4d8c1c5de244dc2ad198b172b5d20d49b0914ccf4c8dc6144201faa5ab933d2a",
+    "packaged": "originals/R/build-receipt-check.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/cleanup-pgid-1627410.json",
+    "bytes": 62,
+    "sha256": "dcaee351586aea677bc6eea69e70cc6c6fcb79effea31d0a891825449a477b84",
+    "packaged": "originals/R/cleanup-pgid-1627410.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/cleanup.json",
+    "bytes": 215,
+    "sha256": "e160342d1927243adc313ecd1eefff776562aeaffc9c4e149dbaf2467ac391d5",
+    "packaged": "originals/R/cleanup.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/depth1-off.invocation.json",
+    "bytes": 2587,
+    "sha256": "3ff497b75357eb3de0d0d5de43233d046c473d5ce1dfbd7f3555cdc5ce6a34ce",
+    "packaged": "originals/R/depth1-off.invocation.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/depth1-off.json",
+    "bytes": 2757836,
+    "sha256": "c0b0070f6d6c17723ece6c2f8324945b9d904bc29e8e080ffa7283a406539908",
+    "packaged": "originals/R/depth1-off.json.gz",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/depth1-off.stderr",
+    "bytes": 56,
+    "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+    "packaged": "originals/R/depth1-off.stderr",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/depth1-off.stdout",
+    "bytes": 139,
+    "sha256": "d59a3ff478e8e16a80c10bbe202935ba37632c8989b800bf86030680ae44096d",
+    "packaged": "originals/R/depth1-off.stdout",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/effective-runner.py",
+    "bytes": 11078,
+    "sha256": "5a9c7052f375fddd15ac967239973d69506bc402285169daf747490fd4d0cc2d",
+    "packaged": "originals/R/effective-runner.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/final-preservation.json",
+    "bytes": 39,
+    "sha256": "5251b6cc7b69f7e3fbb42e4133cbe556c2f38ec14ab8e8f781b6c8718cc586ae",
+    "packaged": "originals/R/final-preservation.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/final-summary.json",
+    "bytes": 2460,
+    "sha256": "f7fa9c2af7167e13b189144c11d0ff3aab0c2e50257a382417f57b3e58d0f23f",
+    "packaged": "originals/R/final-summary.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/five-sources-check.log",
+    "bytes": 922,
+    "sha256": "f5d65c13a794cf02dde2ddc115b53b2caeb6ff40558a79f4989a74c7e291511d",
+    "packaged": "originals/R/five-sources-check.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/frozen-invocation.json",
+    "bytes": 2575,
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "packaged": "originals/R/frozen-invocation.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/full-strict-comparisons.json",
+    "bytes": 7298468,
+    "sha256": "92d2c10639b9ff05e7423eb4b71125778cae96faf63b1dc88ed17bdebb81714a",
+    "packaged": "",
+    "omission_reason": "Redundant full comparison expansion retained remotely; full current report and compact strict comparison retained."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/gpu-before.json",
+    "bytes": 14,
+    "sha256": "ca9bc758853e3a9d4c554490cdda4aeefa865c50019a5a269444337ba0b84689",
+    "packaged": "originals/R/gpu-before.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/gpu-exclusive.json",
+    "bytes": 3,
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "packaged": "originals/R/gpu-exclusive.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/gpu-identity.csv",
+    "bytes": 217,
+    "sha256": "3fd10f7c4252f11a855d06ca26ad4da57e3a4119dc965a277fc979b2c35b1931",
+    "packaged": "originals/R/gpu-identity.csv",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-after-00.json",
+    "bytes": 141,
+    "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+    "packaged": "originals/R/health-after-00.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-after-01.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "packaged": "originals/R/health-after-01.body",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-after-01.json",
+    "bytes": 54,
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "packaged": "originals/R/health-after-01.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-before.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "packaged": "originals/R/health-before.body",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-before.json",
+    "bytes": 54,
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "packaged": "originals/R/health-before.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-final.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "packaged": "originals/R/health-final.body",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/health-final.json",
+    "bytes": 41,
+    "sha256": "8160c006e203f6ef2646e8dfd3ff84566180ab7ec37dc8984cc2bce7636be9e2",
+    "packaged": "originals/R/health-final.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/local-diagnostic-sources.sha256",
+    "bytes": 1542,
+    "sha256": "3aedaee624ca0c6d18691214c37d291579c15979ed7884a49b7806ea2d4b7606",
+    "packaged": "originals/R/local-diagnostic-sources.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/model-after.sha256",
+    "bytes": 114,
+    "sha256": "90955ba1805261a42f101882fc3509766444e52ad10e0b91952ad904ad17f49d",
+    "packaged": "originals/R/model-after.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/ninfer-qwen38.service.process.json",
+    "bytes": 774,
+    "sha256": "0393b242d99b00ed17efada912bb104c003433f412685751157ee7400f194089",
+    "packaged": "originals/R/ninfer-qwen38.service.process.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observation-check-exit.json",
+    "bytes": 34,
+    "sha256": "647dac38dceb50824071508bb8dcbce385c9060e3d5d2e586ab8f51586f58218",
+    "packaged": "originals/R/observation-check-exit.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observation-check.json",
+    "bytes": 283,
+    "sha256": "e4349e6f6f597672ff41c733dab7b63174dbb00e111aa4462822516004bc6f70",
+    "packaged": "originals/R/observation-check.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observation-check.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/R/observation-check.stderr",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observation-check.stdout",
+    "bytes": 586,
+    "sha256": "026d33e7250bf57d9f8bce542a27ded8a3b58a132a052353881ed4eaaaa71453",
+    "packaged": "originals/R/observation-check.stdout",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observations-summary.json",
+    "bytes": 38953,
+    "sha256": "a744a641efd6f608df39ec198150d2dae89f2246987ab4f70b55d1fa7dae3959",
+    "packaged": "originals/R/observations-summary.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observe.py",
+    "bytes": 3652,
+    "sha256": "3da6b703fb7785ad4d97895dbe62d441b68c70007fec7983096bcbe534df23fd",
+    "packaged": "originals/R/observe.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/observer.log",
+    "bytes": 1313,
+    "sha256": "4e3c9746add6574ae9597c8a8bf977a56355a0f9b8a5b9b7f9c4f969ac680dc1",
+    "packaged": "originals/R/observer.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/operand-observation-check.json",
+    "bytes": 50685,
+    "sha256": "dc8ccaf83e954917aa2c1a7b94b875833038b5ca0b251eeb6b748917ea4fe252",
+    "packaged": "originals/R/operand-observation-check.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/operand-rows.json",
+    "bytes": 34865,
+    "sha256": "82444110103bfb16121d1db47c79e4981de87464fc2f2865a4051e94fa8566a5",
+    "packaged": "originals/R/operand-rows.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/orchestration-exit.json",
+    "bytes": 61,
+    "sha256": "7b52a456a4d22c392a21d9eebbd3ab146360abe3aeadae03757111ba34c6807e",
+    "packaged": "originals/R/orchestration-exit.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/orchestrator.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/R/orchestrator.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/original-strict-comparison.json",
+    "bytes": 25148,
+    "sha256": "a0882f64e981b0713247ff6986eaad5a8f690592b734023b3857a972e5d52f2f",
+    "packaged": "originals/R/original-strict-comparison.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/owned-pgids.json",
+    "bytes": 14,
+    "sha256": "c2db4647075373ad881abebbd954a0af1e22c336cf054785eea9d34a76595002",
+    "packaged": "originals/R/owned-pgids.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/preservation-after.json",
+    "bytes": 5792385,
+    "sha256": "508084466d35a2041c85dfdea64156a8e5835c8d85dcaa3aa653207a0e3b26b3",
+    "packaged": "",
+    "omission_reason": "Large preservation manifest retained remotely; SHA/bytes bound here."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/preservation-before.json",
+    "bytes": 5792385,
+    "sha256": "508084466d35a2041c85dfdea64156a8e5835c8d85dcaa3aa653207a0e3b26b3",
+    "packaged": "",
+    "omission_reason": "Large preservation manifest retained remotely; SHA/bytes bound here."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/preservation-check.json",
+    "bytes": 39,
+    "sha256": "8bcf9bc3eb2b9d4339f3b24f9af69f33c9c04804fec74622cea03825da0f8a4f",
+    "packaged": "originals/R/preservation-check.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/prompt.json",
+    "bytes": 821,
+    "sha256": "6f730b2fca39bb3c2b8676b298f1e4ca92aa2e2f608b5be76787f3f7c457c9e3",
+    "packaged": "originals/R/prompt.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/receipt.sha256",
+    "bytes": 4868,
+    "sha256": "8e1eecfe7e5aa2b26f6e0db9e8b9b64e96e904d70e883a64f253709069221be9",
+    "packaged": "originals/R/receipt.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/run.py",
+    "bytes": 2547,
+    "sha256": "21123cb19de797bb16441c1ba83c6ebefbb7abc97561f87ea577d1154b4b20b7",
+    "packaged": "originals/R/run.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/seal.py",
+    "bytes": 4477,
+    "sha256": "545334f2a0ef4f7da9a5bcf99e3eca8fb147d8ab550b0d71ac9e5b8ca53374d6",
+    "packaged": "originals/R/seal.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/services-after.json",
+    "bytes": 354,
+    "sha256": "08586846ba02fd3c20605ce11085357f410bfda6168ab4b37ab1a6dee9ca37a1",
+    "packaged": "originals/R/services-after.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/services-before.json",
+    "bytes": 354,
+    "sha256": "14baeee267ec7bb8c79089dab5fedc1a6efc991c5a2784f12ed430eebcc39fb2",
+    "packaged": "originals/R/services-before.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/source-bindings.json",
+    "bytes": 1615,
+    "sha256": "b509b53aa370b95a3ab6cb1f198d0a22e513caea94d7cdfdaae38862b66c4b11",
+    "packaged": "originals/R/source-bindings.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/strict-check-exit.json",
+    "bytes": 34,
+    "sha256": "7ba3c15dcbbe103f4ef1f6b06e43821676e4c3e5a18d69f0090b8905b91b1bd7",
+    "packaged": "originals/R/strict-check-exit.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/strict-check.json",
+    "bytes": 7319,
+    "sha256": "b13900320667dbe0ad68e9702cc2743ebab1b3002d6638381b6acd29cbed89b0",
+    "packaged": "originals/R/strict-check.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/strict-check.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/R/strict-check.stderr",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/unit-terminal.txt",
+    "bytes": 454,
+    "sha256": "ccbd6f24b76dc9fd4cd872db0216a996215ad4c3ae8f42ede8e369950e905866",
+    "packaged": "originals/R/unit-terminal.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/workload-exit.json",
+    "bytes": 56,
+    "sha256": "6e854b02703517007dfc946e621b52d45215ca1b3dcedca444239528908de753",
+    "packaged": "originals/R/workload-exit.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/workload-started.json",
+    "bytes": 54,
+    "sha256": "dbdd9ee1046778a8656c31231c3d1495bd16e7e78228499f81eb1a8555274128",
+    "packaged": "originals/R/workload-started.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-observation-20261017.j4VTIB/workload-verdict.json",
+    "bytes": 100,
+    "sha256": "62b38ce90c18a3e3ec804284be4768f81ec233ddebbd06d0c67c978561169ca3",
+    "packaged": "originals/R/workload-verdict.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check-equivalence.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/all-target-check-equivalence.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check-equivalence.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/all-target-check-equivalence.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check.command",
+    "bytes": 92,
+    "sha256": "8c9a18aa7b6af0a8e276cbfddddb8ce8b51870845fe298146ba2181cd7858959",
+    "packaged": "originals/B/all-target-check.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check.end",
+    "bytes": 26,
+    "sha256": "d826071ee268dd96a83c2cf8ebb70da36f3203d9a4b0dcc01445b5940b299e06",
+    "packaged": "originals/B/all-target-check.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "packaged": "originals/B/all-target-check.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check.log",
+    "bytes": 7143,
+    "sha256": "6e0ad40740122c11b5f75834edce39302e5d4018f9ce5c900930a12a141f9528",
+    "packaged": "originals/B/all-target-check.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/all-target-check.start",
+    "bytes": 26,
+    "sha256": "b5ddbdea43f44aa439c30587ba7c0497ba0532dbf3b7f3d195e9004c209953f0",
+    "packaged": "originals/B/all-target-check.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/archives.sha256",
+    "bytes": 844,
+    "sha256": "0969654017ec60ca1620c3de1cda9758b310bc578fe19bfe2df94add79d946c1",
+    "packaged": "originals/B/archives.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.command",
+    "bytes": 92,
+    "sha256": "8c9a18aa7b6af0a8e276cbfddddb8ce8b51870845fe298146ba2181cd7858959",
+    "packaged": "originals/B/baseline-all-target-check.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.diagnostics",
+    "bytes": 838,
+    "sha256": "5afff6e7ac06530cdcd5ba7dd3065ca25f121797bd87c132c8033dc881e4b3a1",
+    "packaged": "originals/B/baseline-all-target-check.diagnostics",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.end",
+    "bytes": 26,
+    "sha256": "3e6839b12c5f1e45cc7b929b7bec25d7cad05f928c16ab0fc34da35492046b8e",
+    "packaged": "originals/B/baseline-all-target-check.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "packaged": "originals/B/baseline-all-target-check.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.log",
+    "bytes": 8142,
+    "sha256": "ea2637571d94e298630c2c103ed91dbeeced341c78814df7b945163f66721825",
+    "packaged": "originals/B/baseline-all-target-check.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-all-target-check.start",
+    "bytes": 26,
+    "sha256": "0eef91183b4f151678fe140a9dcebe1c1b0e40cba1440562aa963ec860a4e26f",
+    "packaged": "originals/B/baseline-all-target-check.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.command",
+    "bytes": 108,
+    "sha256": "4a72bba1242ce08c3d217b8a04eb06520106fbafd7514addd504d23963a79bfd",
+    "packaged": "originals/B/baseline-strict-clippy.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.diagnostics",
+    "bytes": 2574,
+    "sha256": "0406cbfb1641eb80a71d0f52cb87b2b731af6568bf5729a5e13e2c66bc7cf56b",
+    "packaged": "originals/B/baseline-strict-clippy.diagnostics",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.end",
+    "bytes": 26,
+    "sha256": "a141e0a9c79a3fa0877769ffb468dd16c4ff0376491f47e450ac0d4a361a9788",
+    "packaged": "originals/B/baseline-strict-clippy.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "packaged": "originals/B/baseline-strict-clippy.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.log",
+    "bytes": 11144,
+    "sha256": "53e03f505fde99631ed8ab0f70a5b32f02923c7b0fedd8e48c56fe1d614c4cdd",
+    "packaged": "originals/B/baseline-strict-clippy.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline-strict-clippy.start",
+    "bytes": 26,
+    "sha256": "3e6839b12c5f1e45cc7b929b7bec25d7cad05f928c16ab0fc34da35492046b8e",
+    "packaged": "originals/B/baseline-strict-clippy.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/build.log",
+    "bytes": 1059,
+    "sha256": "5cf6d3707250ac0464677506b1c725548b5ae5eb08ca420c09bc4c8aed8a650e",
+    "packaged": "originals/B/build.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle.sha256",
+    "bytes": 471,
+    "sha256": "2598193e83036ab834003bde33972968e224562cdfd2a767352dd3294c4aeaec",
+    "packaged": "originals/B/bundle.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle.tar.gz",
+    "bytes": 7436241,
+    "sha256": "a3169cb1627a9f994f1ec7fc9feb597d99d1c0165b0b145ba8c792f7ee43c721",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/candidate-all-target-check.diagnostics",
+    "bytes": 838,
+    "sha256": "5afff6e7ac06530cdcd5ba7dd3065ca25f121797bd87c132c8033dc881e4b3a1",
+    "packaged": "originals/B/candidate-all-target-check.diagnostics",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/candidate-strict-clippy.diagnostics",
+    "bytes": 2574,
+    "sha256": "0406cbfb1641eb80a71d0f52cb87b2b731af6568bf5729a5e13e2c66bc7cf56b",
+    "packaged": "originals/B/candidate-strict-clippy.diagnostics",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison-count.command",
+    "bytes": 143,
+    "sha256": "8d4fa95ed6e1e628ea0e1261961e6fd6e4ef318d2cfae7ffc839ef0ed76d7d16",
+    "packaged": "originals/B/comparison-count.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison-count.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/comparison-count.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/comparison-count.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison-count.log",
+    "bytes": 97,
+    "sha256": "a35f288e1314ee18f234bd378e3752c2f8a6637620fb4cde9d20a8baa6b6a1d8",
+    "packaged": "originals/B/comparison-count.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison-count.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/comparison-count.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.command",
+    "bytes": 98,
+    "sha256": "d3f943c977a8a6c7e5a02024eaf518e77099acb67b65f3bf1a51054780aae47b",
+    "packaged": "originals/B/comparison.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/comparison.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/comparison.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.log",
+    "bytes": 1891,
+    "sha256": "f357d8608f95d6e4792f697e838aa562519f3acebe10bfee1763b23425e9ecce",
+    "packaged": "originals/B/comparison.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/comparison.start",
+    "bytes": 26,
+    "sha256": "7e02bf14bd21398644f4cd5713df281a8301a91902252069912b5a6504d87eae",
+    "packaged": "originals/B/comparison.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker-count.command",
+    "bytes": 145,
+    "sha256": "b4fc13c6d30ba8c0ded080c8942d03c5e9983b86ee9626342581d8cfb41b5e78",
+    "packaged": "originals/B/cuda-checker-count.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker-count.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/cuda-checker-count.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/cuda-checker-count.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker-count.log",
+    "bytes": 97,
+    "sha256": "f60f1fc12b45ee74634357e385049cd7802eb10b2de2608d24b2313065cafc09",
+    "packaged": "originals/B/cuda-checker-count.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker-count.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/cuda-checker-count.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker.command",
+    "bytes": 130,
+    "sha256": "95fabc40cc71b8fbed16e89cd0743e58ca187cb1fb2339daca9dbde2579f62a9",
+    "packaged": "originals/B/cuda-checker.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/cuda-checker.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/cuda-checker.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker.log",
+    "bytes": 1597,
+    "sha256": "d542da3c47c626138e6a0c26d792d1009842f114a17f4a47a12ea665702b3f82",
+    "packaged": "originals/B/cuda-checker.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/cuda-checker.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/cuda-checker.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/diagnostic-sources.sha256",
+    "bytes": 1542,
+    "sha256": "3aedaee624ca0c6d18691214c37d291579c15979ed7884a49b7806ea2d4b7606",
+    "packaged": "originals/B/diagnostic-sources.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/environment.command",
+    "bytes": 125,
+    "sha256": "be7c2990c7985b0f14634690caeab863780a2b2dbd4fbf32ebef44a50ea5de28",
+    "packaged": "originals/B/environment.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/environment.end",
+    "bytes": 26,
+    "sha256": "5bd39b5fd004b96a10bce717ec62b357e4ef7faa121f0774dee0e6772d91fa53",
+    "packaged": "originals/B/environment.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/environment.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/environment.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/environment.log",
+    "bytes": 1514,
+    "sha256": "c208dbfcdd8e213fcb32e75d36b7215105ae2dfddc79f29b6f918db67bb653d2",
+    "packaged": "originals/B/environment.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/environment.start",
+    "bytes": 26,
+    "sha256": "5bd39b5fd004b96a10bce717ec62b357e4ef7faa121f0774dee0e6772d91fa53",
+    "packaged": "originals/B/environment.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/evidence.sha256",
+    "bytes": 8546,
+    "sha256": "4ddef49234fb17c09fed84e0beb3372104d53fb24a08fa56b2c3a873c0ff2db8",
+    "packaged": "originals/B/evidence.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/exitcodes.tsv",
+    "bytes": 513,
+    "sha256": "17f0aac555a42b41ee7da19aff1425b5e34cef641d328b1313273cf6bcfe1aa0",
+    "packaged": "originals/B/exitcodes.tsv",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/final-source-check.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/final-source-check.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/head-source-delta.log",
+    "bytes": 1172,
+    "sha256": "6d6485c7669e28a01e0ed721f3ad23c6a21a11e9245034adb43989d29135b0bd",
+    "packaged": "originals/B/head-source-delta.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/head.tar",
+    "bytes": 510095360,
+    "sha256": "1eb19628c1ac3f4963e7a14a01f19625dd254075aded96c0677027c6753ef48e",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/head.txt",
+    "bytes": 41,
+    "sha256": "4975f89da10141ade8f62800d420cc4fdec0dadc5cff8160fcb4567fe36cea3d",
+    "packaged": "originals/B/head.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/health-before.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "packaged": "originals/B/health-before.body",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/health-before.code",
+    "bytes": 4,
+    "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+    "packaged": "originals/B/health-before.code",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/health-final.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "packaged": "originals/B/health-final.body",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/health-final.code",
+    "bytes": 4,
+    "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+    "packaged": "originals/B/health-final.code",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/host-build.command",
+    "bytes": 28,
+    "sha256": "e646aff7001748c361baeb33930d91f018e96876e40b79b4c4bb6c7948345218",
+    "packaged": "originals/B/host-build.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/host-build.end",
+    "bytes": 26,
+    "sha256": "8dfc7367f05eeee11070ba39c714fe132f24792b04006ae71211700a793af435",
+    "packaged": "originals/B/host-build.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/host-build.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/host-build.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/host-build.log",
+    "bytes": 7342,
+    "sha256": "6dfd3fe2dff2ba7843149b210fd018f70b6d4205e7585f836f84559b5d0e62c8",
+    "packaged": "originals/B/host-build.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/host-build.start",
+    "bytes": 26,
+    "sha256": "5bd39b5fd004b96a10bce717ec62b357e4ef7faa121f0774dee0e6772d91fa53",
+    "packaged": "originals/B/host-build.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/index.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/index.diff",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/installed-before-launch.sha256",
+    "bytes": 1262,
+    "sha256": "379032e80527ffbc9cac06eaf6b05db09e2bcd3c50e4e57b626b235fbf0105aa",
+    "packaged": "originals/B/installed-before-launch.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/linux-library.command",
+    "bytes": 75,
+    "sha256": "c0ea98255a496806e30f3ee315432e76d3f7ece12f9c7d5e397381d00a6c4ada",
+    "packaged": "originals/B/linux-library.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/linux-library.end",
+    "bytes": 26,
+    "sha256": "b5ddbdea43f44aa439c30587ba7c0497ba0532dbf3b7f3d195e9004c209953f0",
+    "packaged": "originals/B/linux-library.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/linux-library.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/linux-library.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/linux-library.log",
+    "bytes": 3624,
+    "sha256": "b6dead7625ac948fc9236dc42c9d34ad5048c05d3b0c6529eb937a9c973bced7",
+    "packaged": "originals/B/linux-library.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/linux-library.start",
+    "bytes": 26,
+    "sha256": "bdcba82d76feeef8522ddbacc73f68cb3db2cba25a6f7c473d20e705d45459cf",
+    "packaged": "originals/B/linux-library.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/local-source-final.sha256",
+    "bytes": 3737238,
+    "sha256": "3672727461ab13eeeb21f0985735e4213bf0efdd3cb50b3a60d4255bdd049581",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands-count.command",
+    "bytes": 141,
+    "sha256": "a7db7bbc6ca5033a8e5158147aec2de0ddefeca53835fcdbea2248e8b55ac02c",
+    "packaged": "originals/B/operands-count.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands-count.end",
+    "bytes": 26,
+    "sha256": "7e02bf14bd21398644f4cd5713df281a8301a91902252069912b5a6504d87eae",
+    "packaged": "originals/B/operands-count.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/operands-count.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands-count.log",
+    "bytes": 97,
+    "sha256": "d50c9648c9e4b6d3e77c137e771a4c447c59f60f5637e9e33bdacbd19912565e",
+    "packaged": "originals/B/operands-count.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands-count.start",
+    "bytes": 26,
+    "sha256": "7e02bf14bd21398644f4cd5713df281a8301a91902252069912b5a6504d87eae",
+    "packaged": "originals/B/operands-count.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands.command",
+    "bytes": 115,
+    "sha256": "09cf9f0e27200e52c55689c96b34ceab99c7fc799946bfef1b128a13504226bc",
+    "packaged": "originals/B/operands.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands.end",
+    "bytes": 26,
+    "sha256": "7e02bf14bd21398644f4cd5713df281a8301a91902252069912b5a6504d87eae",
+    "packaged": "originals/B/operands.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/operands.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands.log",
+    "bytes": 3609,
+    "sha256": "3c5d6e0a8637b6df3d8fe4f9fc6e495b8d4d4a019dc05b7f88435625597488fb",
+    "packaged": "originals/B/operands.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/operands.start",
+    "bytes": 26,
+    "sha256": "b1926c5c96768bf8f1bd130d474db4d9be102f0bd768d31c7d68588c0708303d",
+    "packaged": "originals/B/operands.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/paths.nul",
+    "bytes": 2203728,
+    "sha256": "cf4077df8cf093da7041a592858e46bf15c68f5159464607b27e6b77b050f069",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-build.command",
+    "bytes": 20,
+    "sha256": "45eb097cf762243651cfce798c79b065ee4c33f8ea4367a292006fd2729a0514",
+    "packaged": "originals/B/ptx-build.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-build.end",
+    "bytes": 26,
+    "sha256": "b1926c5c96768bf8f1bd130d474db4d9be102f0bd768d31c7d68588c0708303d",
+    "packaged": "originals/B/ptx-build.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-build.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/ptx-build.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-build.log",
+    "bytes": 2798,
+    "sha256": "0926ebeffe497820f30df3d4f5cd122000ab2a3ff5affef34344264bf712a41d",
+    "packaged": "originals/B/ptx-build.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-build.start",
+    "bytes": 26,
+    "sha256": "8dfc7367f05eeee11070ba39c714fe132f24792b04006ae71211700a793af435",
+    "packaged": "originals/B/ptx-build.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-pinned.command",
+    "bytes": 228,
+    "sha256": "bdcf1eb4558b48db21445294e8c6e47e09c62f7a998f0375ddbe675fdc47fbc1",
+    "packaged": "originals/B/ptx-pinned.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-pinned.end",
+    "bytes": 26,
+    "sha256": "b1926c5c96768bf8f1bd130d474db4d9be102f0bd768d31c7d68588c0708303d",
+    "packaged": "originals/B/ptx-pinned.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-pinned.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/ptx-pinned.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-pinned.log",
+    "bytes": 98,
+    "sha256": "e4bde3a955e02d3a175211de7e75e15d6030eb505b7414e01444572f5163f1ac",
+    "packaged": "originals/B/ptx-pinned.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/ptx-pinned.start",
+    "bytes": 26,
+    "sha256": "b1926c5c96768bf8f1bd130d474db4d9be102f0bd768d31c7d68588c0708303d",
+    "packaged": "originals/B/ptx-pinned.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker-count.command",
+    "bytes": 148,
+    "sha256": "f3b438f8f9201b9402f674aee67f5fce3cece01bf596ac159b6c23e71d03f3c3",
+    "packaged": "originals/B/public-checker-count.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker-count.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/public-checker-count.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/public-checker-count.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker-count.log",
+    "bytes": 98,
+    "sha256": "167b0c878287e587692b3955fb110cb48e99c023859e6ab7daf932b7c3de91a9",
+    "packaged": "originals/B/public-checker-count.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker-count.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/public-checker-count.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker.command",
+    "bytes": 99,
+    "sha256": "f2236dbaa28df4f58017c04090050eb18f0284f923428b0fcfb66b556bd9540c",
+    "packaged": "originals/B/public-checker.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/public-checker.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/public-checker.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker.log",
+    "bytes": 2246,
+    "sha256": "e096ce49a4f44dce203f3b80039023b5b26826df950ff390a8f664937f14d873",
+    "packaged": "originals/B/public-checker.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/public-checker.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/public-checker.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/receipt.sha256",
+    "bytes": 1002,
+    "sha256": "0abd8ae431214201c931b70c7291718b6f72e9e4c315c5fa7d13de555493e668",
+    "packaged": "originals/B/receipt.sha256",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/recurrence-final-build.sh",
+    "bytes": 3795,
+    "sha256": "78ad1ea598e3399a18db60ebd2a5aa5f5a00dc6c7ed38f26ce7d2353c6a9f175",
+    "packaged": "originals/B/recurrence-final-build.sh",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/recurrence-final-receipt.sh",
+    "bytes": 2499,
+    "sha256": "37d22aa3005a9062b62e8a562eb42cd49abbaea193761df53423347f3c42bd8e",
+    "packaged": "originals/B/recurrence-final-receipt.sh",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/recurrence-final-setup.sh",
+    "bytes": 1188,
+    "sha256": "1644db9105392b55a3f24e1621552911578d4da95b9bbd09e96dffcd9438a04d",
+    "packaged": "originals/B/recurrence-final-setup.sh",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/services-before.txt",
+    "bytes": 151,
+    "sha256": "848b26915c693e1d815ecfb485deea4cc55c3f48499981ab48d208020eaf10dc",
+    "packaged": "originals/B/services-before.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/services-final.txt",
+    "bytes": 151,
+    "sha256": "848b26915c693e1d815ecfb485deea4cc55c3f48499981ab48d208020eaf10dc",
+    "packaged": "originals/B/services-final.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/services-preserved.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/services-preserved.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.command",
+    "bytes": 111,
+    "sha256": "c7b65476c005bf1ab9b1b8342a5797abd002716fb2bb7e1cc9d402e0db534252",
+    "packaged": "originals/B/source-after.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.end",
+    "bytes": 26,
+    "sha256": "94c6d529718468f2fdf5161103e49bf110d4c3c5fbe4135f282e4ee9282ee557",
+    "packaged": "originals/B/source-after.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/source-after.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/source-after.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.sha256",
+    "bytes": 3737238,
+    "sha256": "3672727461ab13eeeb21f0985735e4213bf0efdd3cb50b3a60d4255bdd049581",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-after.start",
+    "bytes": 26,
+    "sha256": "a141e0a9c79a3fa0877769ffb468dd16c4ff0376491f47e450ac0d4a361a9788",
+    "packaged": "originals/B/source-after.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-before.command",
+    "bytes": 111,
+    "sha256": "c7b65476c005bf1ab9b1b8342a5797abd002716fb2bb7e1cc9d402e0db534252",
+    "packaged": "originals/B/source-before.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-before.end",
+    "bytes": 26,
+    "sha256": "5bd39b5fd004b96a10bce717ec62b357e4ef7faa121f0774dee0e6772d91fa53",
+    "packaged": "originals/B/source-before.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-before.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/source-before.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-before.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/source-before.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source-before.start",
+    "bytes": 26,
+    "sha256": "5bd39b5fd004b96a10bce717ec62b357e4ef7faa121f0774dee0e6772d91fa53",
+    "packaged": "originals/B/source-before.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source.sha256",
+    "bytes": 3737238,
+    "sha256": "3672727461ab13eeeb21f0985735e4213bf0efdd3cb50b3a60d4255bdd049581",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/source.tar",
+    "bytes": 532903424,
+    "sha256": "d64f5459471c3242eee2301ee545d72506e3c9e1bfe5980260695b32ccf08d9b",
+    "packaged": "",
+    "omission_reason": "Large archive or source manifest retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/status-before.txt",
+    "bytes": 745,
+    "sha256": "06a03fb89476e174b0ca6c03ca4aacd8fedfd79e2f3933823388f6b15e53cee8",
+    "packaged": "originals/B/status-before.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/status-final.txt",
+    "bytes": 745,
+    "sha256": "06a03fb89476e174b0ca6c03ca4aacd8fedfd79e2f3933823388f6b15e53cee8",
+    "packaged": "originals/B/status-final.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy-equivalence.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/strict-clippy-equivalence.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy-equivalence.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "packaged": "originals/B/strict-clippy-equivalence.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy.command",
+    "bytes": 108,
+    "sha256": "4a72bba1242ce08c3d217b8a04eb06520106fbafd7514addd504d23963a79bfd",
+    "packaged": "originals/B/strict-clippy.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy.end",
+    "bytes": 26,
+    "sha256": "0eef91183b4f151678fe140a9dcebe1c1b0e40cba1440562aa963ec860a4e26f",
+    "packaged": "originals/B/strict-clippy.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "packaged": "originals/B/strict-clippy.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy.log",
+    "bytes": 11124,
+    "sha256": "c549c72289995cf4db79dffefd650d86e10c8603bea2397f66170c6a0ca37307",
+    "packaged": "originals/B/strict-clippy.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-clippy.start",
+    "bytes": 26,
+    "sha256": "d826071ee268dd96a83c2cf8ebb70da36f3203d9a4b0dcc01445b5940b299e06",
+    "packaged": "originals/B/strict-clippy.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-preservation.command",
+    "bytes": 180,
+    "sha256": "0b656469c44a81134827a9d53b79b55498095d2e77a10b45d0b02e8f4d096bea",
+    "packaged": "originals/B/strict-preservation.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-preservation.end",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/strict-preservation.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-preservation.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/strict-preservation.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-preservation.log",
+    "bytes": 142,
+    "sha256": "9ff116227e5023951950e6e8b2a728811198e703e3a7744d78c28d3f393f8a0a",
+    "packaged": "originals/B/strict-preservation.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/strict-preservation.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/strict-preservation.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/task.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/task.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/test-summaries.txt",
+    "bytes": 3963,
+    "sha256": "0fa24dbab7a4636149e6d6987aef689f6db80e8b29a9b0965a0c6083e75f36b1",
+    "packaged": "originals/B/test-summaries.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/unit-final.txt",
+    "bytes": 123,
+    "sha256": "9f42413b7fdfb27aa0ec431faa981b14bf32ac2c48b004fa26d3df393086eff9",
+    "packaged": "originals/B/unit-final.txt",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/worktree.diff",
+    "bytes": 19575,
+    "sha256": "81d3d642719766951633055234ba33c826e993dfbffa679f291febb4a8075311",
+    "packaged": "originals/B/worktree.diff",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify-count.command",
+    "bytes": 152,
+    "sha256": "c37a13398aa8f596d84eb89f44d3c1df5383fa062728fe1a53ed67c9c6d14763",
+    "packaged": "originals/B/xtask-stream-verify-count.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify-count.end",
+    "bytes": 26,
+    "sha256": "bdcba82d76feeef8522ddbacc73f68cb3db2cba25a6f7c473d20e705d45459cf",
+    "packaged": "originals/B/xtask-stream-verify-count.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/xtask-stream-verify-count.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify-count.log",
+    "bytes": 96,
+    "sha256": "51361b81407ebfb051016ba6cd4c523a630a2c24bc3395689aa0c3f1db8b424b",
+    "packaged": "originals/B/xtask-stream-verify-count.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify-count.start",
+    "bytes": 26,
+    "sha256": "bdcba82d76feeef8522ddbacc73f68cb3db2cba25a6f7c473d20e705d45459cf",
+    "packaged": "originals/B/xtask-stream-verify-count.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.command",
+    "bytes": 77,
+    "sha256": "200226923d5668b3e23d307a89f23533c0517eb1f35e3dd4bb95c607d78f23d5",
+    "packaged": "originals/B/xtask-stream-verify.command",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.end",
+    "bytes": 26,
+    "sha256": "bdcba82d76feeef8522ddbacc73f68cb3db2cba25a6f7c473d20e705d45459cf",
+    "packaged": "originals/B/xtask-stream-verify.end",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "packaged": "originals/B/xtask-stream-verify.exit",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.log",
+    "bytes": 7100,
+    "sha256": "09f0b4b5c5c60247ce12115543ea77bf8b731c2768d3494a9eeaa1c601576efe",
+    "packaged": "originals/B/xtask-stream-verify.log",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/xtask-stream-verify.start",
+    "bytes": 26,
+    "sha256": "5e2a7bdf89e232253b150d4182df4e321a1edeec7232005fbc9ec9ec8470b82d",
+    "packaged": "originals/B/xtask-stream-verify.start",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs",
+    "bytes": 8097,
+    "sha256": "dd231b0da27c99f1925f6d5d5c3b8db4c62f207b44580c7c0fcee7ccae9b9875",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/admission.rs",
+    "bytes": 3855,
+    "sha256": "9ae24c082bafcf9dce7f96d9b6438c5c98871c4f14b2ea1316a6b03377619bf0",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/admission.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs",
+    "bytes": 7545,
+    "sha256": "5a3e0a906469c3aa45b86b3c5ea6cbe3af04f2c8ceea7ee14c7499595dae9fdd",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs",
+    "bytes": 6490,
+    "sha256": "15cb00025f3d629e2d10e566d5d58eda98127c1e876183550bab10d5b0109d97",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs",
+    "bytes": 5279,
+    "sha256": "51c1c984eae87e2a7f6dbb5a1bca4ad74003e825d25e0b23af98509f5e7b7703",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/tests.rs",
+    "bytes": 5245,
+    "sha256": "b88e2568d5e86a1c33d88906cf5cea67b43b29b3e7313d7bd102e048822d5b3a",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/tests.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+    "bytes": 4613,
+    "sha256": "1ec155e6f06d72dda0344e989191db364755c1230d3b90bc4f6ac041b3329b7a",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+    "bytes": 17773,
+    "sha256": "a1866f30379cfc3d61899bc228eb08c5b34001ff2cfb87e59f46bb42581fd161",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+    "bytes": 3347,
+    "sha256": "24cb70c745b414580aa059c0a1f836f562daf0aae32758c9b02c6907a3e7d645",
+    "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/src/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md",
+    "bytes": 13197,
+    "sha256": "15fe4dfa655386f767e10828acdd055f737d020a6d64e0239d1676c162c0fed0",
+    "packaged": "originals/candidate/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+    "bytes": 17773,
+    "sha256": "a1866f30379cfc3d61899bc228eb08c5b34001ff2cfb87e59f46bb42581fd161",
+    "packaged": "originals/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+    "bytes": 3201,
+    "sha256": "cc31426cb09125529a3a3d10d2b044fbc0c76de273c5309948e4708196854973",
+    "packaged": "originals/baseline/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+    "bytes": 4613,
+    "sha256": "1ec155e6f06d72dda0344e989191db364755c1230d3b90bc4f6ac041b3329b7a",
+    "packaged": "originals/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle/xtask",
+    "bytes": 15090896,
+    "sha256": "b083db9bd90135d090b0b089e15681462e338bfee8512158f66c77b833671415",
+    "packaged": "",
+    "omission_reason": "Executable/PTX/tool wrapper retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/bundle/probes.ptx",
+    "bytes": 10193803,
+    "sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "packaged": "",
+    "omission_reason": "Executable/PTX/tool wrapper retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/recurrence-operands-final-20261017.Rmvpd7/tooling/rustup",
+    "bytes": 370,
+    "sha256": "45d86879145956c5a9d6211f0b1f4538a27373fb874947f622545c13c36af017",
+    "packaged": "",
+    "omission_reason": "Executable/PTX/tool wrapper retained remotely; digest-only binding."
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/check.py",
+    "bytes": 4211,
+    "sha256": "410e4d160b3dda0dd197e30274a266d109781340b2a63ae4a13f5279093e0a5d",
+    "packaged": "originals/eager/check.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.invocation.json",
+    "bytes": 2575,
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "packaged": "originals/eager/depth1-off.invocation.json",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-observation-20261017.CHtelv/run.py",
+    "bytes": 10095,
+    "sha256": "f783751580e8fb68394c51c31c2ed64a508c2d0bb88eba663abbe1499e65675c",
+    "packaged": "originals/prior/run.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-observation-20261017.CHtelv/observe.py",
+    "bytes": 6866,
+    "sha256": "bd482102ba338089f6963f54779f16dbcab6707c3ebf7810604676c7cef4893a",
+    "packaged": "originals/prior/observe.py",
+    "omission_reason": ""
+  },
+  {
+    "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-observation-20261017.CHtelv/frozen-invocation.json",
+    "bytes": 2575,
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "packaged": "originals/prior/frozen-invocation.json",
+    "omission_reason": ""
+  }
+]

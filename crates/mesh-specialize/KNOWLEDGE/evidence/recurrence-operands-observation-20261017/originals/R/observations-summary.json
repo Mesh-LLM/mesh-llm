@@ -1,0 +1,1285 @@
+{
+  "pending": 760,
+  "g1": 9662,
+  "shapes": {
+    "carried_hidden_A": [
+      1,
+      5120
+    ],
+    "carried_hidden_B_R": [
+      2,
+      5120
+    ],
+    "history": [
+      3,
+      10240
+    ],
+    "recurrent": [
+      48,
+      128,
+      128
+    ]
+  },
+  "schedules": {
+    "position": "none",
+    "record_mode_M2": "Fused",
+    "record_ordinal_R": 0,
+    "stream": {
+      "ab_decode": {
+        "kernel": "bf16_ab_decode_fp64",
+        "launches_per_gdn_layer": 1,
+        "requested": "paired-fp64",
+        "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+        "selected": "paired-fp64",
+        "shape": [
+          1,
+          48,
+          5120
+        ]
+      },
+      "ab_max_rows": {
+        "kernel": "bf16_linear_decode",
+        "launches_per_gdn_layer": 2,
+        "requested": "paired-fp64",
+        "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+        "selected": "baseline",
+        "shape": [
+          106,
+          48,
+          5120
+        ]
+      },
+      "ab_schedule": "paired-fp64",
+      "arena_bytes": 33324800,
+      "arena_peak_live_bytes": 33324360,
+      "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+      "attention_unrolled_fp64_handle_resolved": false,
+      "attention_warp_fp64_handle_resolved": false,
+      "attention_workspace_bytes": 1387008,
+      "decode_graph": {
+        "mode": "off"
+      },
+      "decode_norm": {
+        "env": "MESH_SPECIALIZE_DECODE_NORM",
+        "kernel": "embedding_norm_bf16_wide",
+        "schedule": "wide"
+      },
+      "fp8_decode_schedule": {
+        "a16_handle_resolved": true,
+        "a16_kernel": "fp8_a16_decode",
+        "baseline_pair_kernel": "fp8_a16_decode_pair",
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "fallback_alignment": 0,
+        "fallback_width": 0,
+        "ineligible_profile_or_rows": 0,
+        "pair_handle_resolved": true,
+        "pair_kernel": "fp8_a16_decode_pair_loads_first",
+        "requested": "a16",
+        "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+        "selected_a16": 256,
+        "selected_baseline": 0,
+        "selected_vector16": 0,
+        "vector16_handle_resolved": false,
+        "vector16_kernel": "fp8_linear_exact_vector16"
+      },
+      "fp8_prefill_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a8_prefill_ninfer",
+        "profile_compatible": true,
+        "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+        "requested": "ninfer",
+        "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+        "selected_ninfer": 216
+      },
+      "fp8_prefill_tma_resources": [
+        [
+          80,
+          0
+        ],
+        [
+          78,
+          0
+        ]
+      ],
+      "fp8_quantize_schedule": "baseline",
+      "fp8_residual_schedule": {
+        "add_decode": "static",
+        "add_decode_env": "MESH_SPECIALIZE_FP8_ADD_DECODE",
+        "baseline_kernel": "fp8_a16_linear_add_decode",
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a16_linear_add_decode",
+        "requested": "fused",
+        "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+        "selected_fused": 290,
+        "selected_static": 290,
+        "static_handles_resolved": true,
+        "static_kernels": [
+          "fp8_a16_linear_add_decode_k6144",
+          "fp8_a16_linear_add_decode_k17408"
+        ]
+      },
+      "fp8_swiglu_prefill": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_PREFILL_SCHEDULE",
+        "kernel": "fp8_a8_swiglu_prefill_mxf8",
+        "mma": {
+          "env": "MESH_SPECIALIZE_FP8_SWIGLU_MMA",
+          "mode": "mxf8"
+        },
+        "schedule": "ninfer",
+        "tma": {
+          "env": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+          "kernel": null,
+          "mode": "off"
+        }
+      },
+      "gdn_chunked": null,
+      "gdn_chunked_ninfer": {
+        "applies_to": "forward rows >= 16; shorter forwards keep gdn_recurrent",
+        "arithmetic": "NInfer chunk form: BF16/TF32 MMA, BF16 Q/K; not bit-identical to gdn_recurrent",
+        "chunk_rows": 16,
+        "kernels": [
+          "gdn_chunk_ninfer_prepare",
+          "gdn_chunk_ninfer_recurrence"
+        ],
+        "recurrence_shared_bytes": 61952,
+        "state": "persistent recurrent slot updated in place",
+        "value_tile": 64
+      },
+      "gdn_conv_prefill": {
+        "env": "MESH_SPECIALIZE_GDN_CONV_PREFILL_SCHEDULE",
+        "kernel": "causal_conv4_ninfer_prefill",
+        "schedule": "ninfer"
+      },
+      "gdn_decode_schedule": "ninfer",
+      "gdn_fusion_schedule": {
+        "baseline_conv_kernel": "fp8_a16_gdn_conv_decode",
+        "conv_handle_resolved": true,
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+        "kernels": [
+          "gdn_norm_gating_ninfer",
+          "fp8_a16_gdn_conv_decode_ninfer_silu"
+        ],
+        "norm_gating_handle_resolved": true,
+        "requested": "ninfer",
+        "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+        "selected_conv": 194,
+        "selected_norm_gating": 194
+      },
+      "gdn_gated_norm_prefill": {
+        "decode_env": "MESH_SPECIALIZE_GATED_RMSNORM",
+        "decode_gated_rmsnorm": true,
+        "env": "MESH_SPECIALIZE_GDN_NORM_PREFILL_SCHEDULE",
+        "kernel": "gdn_gated_rms_norm_ninfer",
+        "schedule": "ninfer"
+      },
+      "gdn_gating": {
+        "ninfer": {
+          "applies_to": "forward rows 2..=2048, hidden 5120, 48 value heads, FP32 a_log/dt_bias",
+          "arithmetic": "BF16 MMA, FP32 split-K partials reduced in fixed order; gate reads FP32 a/b",
+          "kernels": [
+            "gdn_gating_ninfer_partial_split8",
+            "gdn_gating_ninfer_partial_split4",
+            "gdn_gating_ninfer_finish",
+            "gdn_gating_small_t_partial"
+          ],
+          "schedule": "ninfer",
+          "splits": "10 (warp dot product) up to 8 rows when admitted, 8 (MMA) up to 1024, else 4"
+        },
+        "schedule": "ninfer"
+      },
+      "gdn_prefill_schedule": "ninfer",
+      "head_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+        "handle_resolved": true,
+        "kernel": "fp8_a16_head_mma",
+        "requested": "batched",
+        "rows_handle_resolved": true,
+        "rows_kernel": "fp8_a16_head_mma_rows",
+        "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
+        "selected_mma": 11
+      },
+      "kernels": [
+        "fp8_embedding_gather",
+        "embedding_norm_bf16",
+        "residual_norm_bf16",
+        "residual_add_bf16",
+        "fp8_quantize_bf16",
+        "fp8_linear_exact",
+        "fp8_linear_exact4",
+        "fp8_verify_exact",
+        "fp8_prefill_exact",
+        "nvfp4_quantize_bf16",
+        "nvfp4_decode_exact",
+        "nvfp4_linear",
+        "bf16_linear_decode",
+        "causal_conv4_bf16",
+        "gdn_qk_norm",
+        "gdn_gates",
+        "gdn_gates_f32_params",
+        "gdn_recurrent",
+        "gdn_gated_rms_norm",
+        "attention_qk_prepare",
+        "attention_kv_append",
+        "causal_attention_bf16",
+        "attention_gate_bf16",
+        "mlp_silu_product",
+        "greedy_bf16_tiles",
+        "greedy_bf16_finish"
+      ],
+      "kv_dtype": "bf16",
+      "kv_fp8": null,
+      "kv_fp8_decode_launches": 0,
+      "kv_fp8_direct": null,
+      "kv_fp8_direct_launches": 0,
+      "kv_fp8_encode_launches": 0,
+      "max_rows": 106,
+      "norm_kernel": {
+        "arithmetic": "sum-of-squares reduction order differs from legacy; normalized output not bit-identical; FP32 raw slot not written",
+        "env": "MESH_SPECIALIZE_NORM_KERNEL",
+        "kernels": [
+          "residual_norm_bf16_v2",
+          "embedding_norm_bf16_v2"
+        ],
+        "schedule": "v2",
+        "scope": "all stream residual/embedding norms, every row count; even width <= 6144 and 4-byte aligned BF16 pointers, else legacy",
+        "threads": 512
+      },
+      "nvfp4_a4_tile": "auto",
+      "nvfp4_down_decode": {
+        "a16_add_handle_resolved": true,
+        "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+        "requested": "default",
+        "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+        "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+        "selected_a16_add": 224
+      },
+      "nvfp4_linear_add_prefill": {
+        "env": "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE",
+        "kernel": "nvfp4_a4_linear_add_prefill",
+        "schedule": "ninfer"
+      },
+      "nvfp4_prefill_schedule": "ninfer",
+      "nvfp4_quantize": {
+        "env": "MESH_SPECIALIZE_NVFP4_QUANTIZE_SCHEDULE",
+        "ninfer_kernel": "nvfp4_quantize_ninfer",
+        "schedule": "ninfer"
+      },
+      "nvfp4_swiglu_prefill": {
+        "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_PREFILL_SCHEDULE",
+        "kernel": "nvfp4_a4_swiglu_prefill",
+        "schedule": "ninfer"
+      },
+      "nvfp4_swiglu_schedule": {
+        "a16_handle_resolved": true,
+        "baseline_kernel": "nvfp4_swiglu_a16_act",
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+        "kernel": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+        "requested": "a16",
+        "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+        "selected_a16": 224
+      },
+      "paired_ab": {
+        "additional_buffers": 0,
+        "block": [
+          128,
+          1,
+          1
+        ],
+        "graph_capture": "admitted: fixed pointers and dimensions at M=1",
+        "grid": [
+          48,
+          2,
+          1
+        ],
+        "kernel": "bf16_ab_decode_fp64",
+        "liveness": "four A/B outputs overlap both original A/B op steps; normalized input covers both",
+        "merged_template_steps": [
+          7,
+          8
+        ],
+        "other_rows": "unchanged two bf16_linear_decode launches",
+        "shape": [
+          1,
+          48,
+          5120
+        ],
+        "static_shared_bytes": 32
+      },
+      "per_forward_host_transfers": [
+        "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
+        "selection: 16-byte DtoH after one stream synchronize",
+        "logits: optional diagnostic DtoH of vocabulary*2 bytes",
+        "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes"
+      ],
+      "prefill_chunk_head": {
+        "env": "MESH_SPECIALIZE_PREFILL_CHUNK_HEAD",
+        "mode": "skip"
+      },
+      "prefill_dispatch": {
+        "consumed_keys": [],
+        "env": "MESH_SPECIALIZE_PREFILL_DISPATCH",
+        "overridden": false,
+        "thresholds": {
+          "fp8_a8_attention_min_rows": 12,
+          "fp8_a8_down_min_rows": 25,
+          "fp8_a8_gdn_min_rows": 11,
+          "gdn_ninfer_min_rows": 16,
+          "nvfp4_tma_linear_add_min_rows": 1024,
+          "nvfp4_tma_swiglu_min_rows": 256,
+          "prefill_max_rows": 2048,
+          "prefill_min_rows": 9
+        }
+      },
+      "prompt_attention": {
+        "block": [
+          128,
+          1,
+          1
+        ],
+        "dynamic_shared_bytes": 98304,
+        "env": "MESH_SPECIALIZE_PROMPT_ATTENTION",
+        "kernel": "attention_prompt_bf16_tiled",
+        "min_rows": 9,
+        "pipeline": true,
+        "pipeline_env": "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE",
+        "raw": false,
+        "schedule": "ninfer",
+        "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
+        "status": "default; qualification evidence 15f65bfbe",
+        "tiled": true,
+        "tiled_env": null
+      },
+      "rope_positions": 108,
+      "rope_table_bytes": 13824,
+      "split_attention": {
+        "baseline_kernels": [
+          "attention_split_decode_bf16",
+          "attention_split_bf16",
+          "attention_split_reduce_bf16"
+        ],
+        "capacity": 108,
+        "decode": {
+          "dimensions_at_past_zero": [
+            1,
+            24,
+            4,
+            256,
+            0,
+            108,
+            7
+          ],
+          "env": "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL",
+          "kernel": "v2",
+          "partial_block": [
+            192,
+            1,
+            1
+          ],
+          "partial_kernels": [
+            "attention_split_fine_bf16_v2",
+            "attention_split_fine_bf16_v2_position"
+          ],
+          "qualification": "BF16 v2 M1 default promoted with user approval 2026-10-16; bounded decode quality and speed evidence recorded",
+          "reduce_block": [
+            256,
+            1,
+            1
+          ],
+          "reduce_kernel": "attention_split_reduce_bf16",
+          "workspace_bytes": 173376
+        },
+        "fine_kernels": [
+          "attention_split_fine_bf16",
+          "attention_split_fine_bf16_position"
+        ],
+        "fine_keys_per_split": 16,
+        "max_rows": 8,
+        "position_abi": "by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
+        "prefill_kernel": "causal_attention_bf16",
+        "prefill_min_rows": 9,
+        "split_slots": 2,
+        "status": "unqualified model opt-in",
+        "v2_kernels": [
+          "attention_split_fine_bf16_v2",
+          "attention_split_fine_bf16_v2_position"
+        ],
+        "verify_attention_kernel": "v2",
+        "verify_attention_mma": {
+          "dispatch_count": 0,
+          "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+          "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+          "kernels": [
+            "attention_split_fine_bf16_mma",
+            "attention_split_fine_bf16_mma_position"
+          ],
+          "other_rows": "keep the selected v2/v1 partial",
+          "rows": [
+            2,
+            5
+          ],
+          "selected": false,
+          "threads": 128
+        },
+        "verify_attention_qcache": {
+          "dynamic_shared_bytes": 73728,
+          "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+          "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+          "kernels": [
+            "attention_split_fine_bf16_v2_qcache",
+            "attention_split_fine_bf16_v2_qcache_position"
+          ],
+          "min_past": 4096,
+          "selected": false
+        },
+        "verify_schedule": "fine",
+        "workspace_bytes": 1387008
+      },
+      "staged_attention": null,
+      "stream_max_rows": 2048,
+      "verify_graph": {
+        "mode": "off"
+      },
+      "verify_logits_enabled": false,
+      "verify_schedule": {
+        "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+        "device_round": {
+          "env": "MESH_SPECIALIZE_MTP_DEVICE_ROUND",
+          "kernel_resolved": false,
+          "mode": "off"
+        },
+        "env": "MESH_SPECIALIZE_VERIFY_SCHEDULE",
+        "fallback_in_range": 0,
+        "fp8_pair": {
+          "env": "MESH_SPECIALIZE_VERIFY_FP8_PAIR",
+          "kernel": "fp8_a16_small_t_w16s1_pair",
+          "launches": 0,
+          "resolved": true
+        },
+        "handles_resolved": true,
+        "kernels": [
+          "fp8_a16_small_t_w16s1",
+          "fp8_a16_small_t_w8s2",
+          "nvfp4_a16_small_t_w4s2",
+          "nvfp4_swiglu_small_t_w8s2",
+          "fp8_a16_simt_r2v16s_t2",
+          "fp8_a16_simt_r2v16s_t3",
+          "fp8_a16_simt_r2v16s_t4",
+          "fp8_a16_simt_r2v16p_t2",
+          "fp8_a16_simt_r2v8p_t4",
+          "fp8_a16_simt_r1v16p_t2",
+          "fp8_a16_simt_r1v16p_t3",
+          "fp8_a16_simt_r1v16p_t4"
+        ],
+        "requested": "ninfer",
+        "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+        "selected_fp8_simt": {
+          "fp8_a16_simt_r1v16p_t2": 434,
+          "fp8_a16_simt_r1v16p_t3": 0,
+          "fp8_a16_simt_r1v16p_t4": 0,
+          "fp8_a16_simt_r2v16p_t2": 288,
+          "fp8_a16_simt_r2v16s_t2": 676,
+          "fp8_a16_simt_r2v16s_t3": 0,
+          "fp8_a16_simt_r2v16s_t4": 0,
+          "fp8_a16_simt_r2v8p_t4": 0
+        },
+        "selected_fp8_w16s1": 0,
+        "selected_fp8_w8s2": 0,
+        "selected_nvfp4_down": 336,
+        "selected_nvfp4_swiglu": 336
+      },
+      "weight_representations": {
+        "dispatch": "verified logical tensor dtype, independent of source container",
+        "embedding": "fp8_e4m3 + bf16 row scale",
+        "embedding_norm_input": "bf16",
+        "full_ninfer_arithmetic_parity": false,
+        "gdn_parameters": [
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 0
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 1
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 2
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 4
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 5
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 6
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 8
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 9
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 10
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 12
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 13
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 14
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 16
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 17
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 18
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 20
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 21
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 22
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 24
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 25
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 26
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 28
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 29
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 30
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 32
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 33
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 34
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 36
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 37
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 38
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 40
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 41
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 42
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 44
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 45
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 46
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 48
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 49
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 50
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 52
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 53
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 54
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 56
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 57
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 58
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 60
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 61
+          },
+          {
+            "a_log_dt_bias": "f32",
+            "beta": "bf16",
+            "layer": 62
+          }
+        ]
+      }
+    },
+    "verify_fusion_selected": false
+  },
+  "required_neutrality_checks": {
+    "passed": true,
+    "recording_input_both_rows": {
+      "equal_bits": true,
+      "finite_max_abs": 0.0,
+      "finite_max_relative": 0.0,
+      "first_difference": null,
+      "left": {
+        "bytes": 20480,
+        "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+      },
+      "mismatched_bytes": 0,
+      "mismatched_words": 0,
+      "neighborhood": [],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 20480,
+        "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+      },
+      "word_bytes": 2
+    },
+    "recording_persistent_state": {
+      "history": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 61440,
+          "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 61440,
+          "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+        },
+        "word_bytes": 2
+      },
+      "recurrent": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 3145728,
+          "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 3145728,
+          "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+        },
+        "word_bytes": 4
+      }
+    }
+  },
+  "observations": {
+    "A2_B_same_two_tokens": {
+      "history": {
+        "equal_bits": false,
+        "finite_max_abs": 9.5367431640625e-07,
+        "finite_max_relative": 0.006756756756756757,
+        "first_difference": {
+          "index": 23435,
+          "left_bits": 14612,
+          "right_bits": 14611
+        },
+        "left": {
+          "bytes": 61440,
+          "sha256": "76cc90b56517e424d984087566b2cfefe931b159c52e15ad4eda7ec52086fca9"
+        },
+        "mismatched_bytes": 1,
+        "mismatched_words": 1,
+        "neighborhood": [
+          {
+            "index": 23433,
+            "left_bits": 16268,
+            "right_bits": 16268
+          },
+          {
+            "index": 23434,
+            "left_bits": 16335,
+            "right_bits": 16335
+          },
+          {
+            "index": 23435,
+            "left_bits": 14612,
+            "right_bits": 14611
+          },
+          {
+            "index": 23436,
+            "left_bits": 16617,
+            "right_bits": 16617
+          },
+          {
+            "index": 23437,
+            "left_bits": 49267,
+            "right_bits": 49267
+          }
+        ],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 61440,
+          "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+        },
+        "word_bytes": 2
+      },
+      "recurrent": {
+        "equal_bits": false,
+        "finite_max_abs": 0.12426471710205078,
+        "finite_max_relative": 1.9979288567488112,
+        "first_difference": {
+          "index": 0,
+          "left_bits": 961029866,
+          "right_bits": 961062688
+        },
+        "left": {
+          "bytes": 3145728,
+          "sha256": "73fee1062f5f04e2af0ad9c3b27343ad35fe191c75f3503ee00fe6ff1e9fb31f"
+        },
+        "mismatched_bytes": 1835594,
+        "mismatched_words": 786382,
+        "neighborhood": [
+          {
+            "index": 0,
+            "left_bits": 961029866,
+            "right_bits": 961062688
+          },
+          {
+            "index": 1,
+            "left_bits": 3119824936,
+            "right_bits": 3119792499
+          },
+          {
+            "index": 2,
+            "left_bits": 3131577603,
+            "right_bits": 3131585415
+          }
+        ],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 3145728,
+          "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+        },
+        "word_bytes": 4
+      }
+    },
+    "A2_R_same_two_tokens": {
+      "history": {
+        "equal_bits": false,
+        "finite_max_abs": 9.5367431640625e-07,
+        "finite_max_relative": 0.006756756756756757,
+        "first_difference": {
+          "index": 23435,
+          "left_bits": 14612,
+          "right_bits": 14611
+        },
+        "left": {
+          "bytes": 61440,
+          "sha256": "76cc90b56517e424d984087566b2cfefe931b159c52e15ad4eda7ec52086fca9"
+        },
+        "mismatched_bytes": 1,
+        "mismatched_words": 1,
+        "neighborhood": [
+          {
+            "index": 23433,
+            "left_bits": 16268,
+            "right_bits": 16268
+          },
+          {
+            "index": 23434,
+            "left_bits": 16335,
+            "right_bits": 16335
+          },
+          {
+            "index": 23435,
+            "left_bits": 14612,
+            "right_bits": 14611
+          },
+          {
+            "index": 23436,
+            "left_bits": 16617,
+            "right_bits": 16617
+          },
+          {
+            "index": 23437,
+            "left_bits": 49267,
+            "right_bits": 49267
+          }
+        ],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 61440,
+          "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+        },
+        "word_bytes": 2
+      },
+      "recurrent": {
+        "equal_bits": false,
+        "finite_max_abs": 0.12426471710205078,
+        "finite_max_relative": 1.9979288567488112,
+        "first_difference": {
+          "index": 0,
+          "left_bits": 961029866,
+          "right_bits": 961062688
+        },
+        "left": {
+          "bytes": 3145728,
+          "sha256": "73fee1062f5f04e2af0ad9c3b27343ad35fe191c75f3503ee00fe6ff1e9fb31f"
+        },
+        "mismatched_bytes": 1835594,
+        "mismatched_words": 786382,
+        "neighborhood": [
+          {
+            "index": 0,
+            "left_bits": 961029866,
+            "right_bits": 961062688
+          },
+          {
+            "index": 1,
+            "left_bits": 3119824936,
+            "right_bits": 3119792499
+          },
+          {
+            "index": 2,
+            "left_bits": 3131577603,
+            "right_bits": 3131585415
+          }
+        ],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 3145728,
+          "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+        },
+        "word_bytes": 4
+      }
+    },
+    "A_B_ONE_vs_TWO_recurrent_steps": {
+      "equal_bits": false,
+      "finite_max_abs": 13.981589913368225,
+      "finite_max_relative": 1.9999872283982039,
+      "first_difference": {
+        "index": 0,
+        "left_bits": 960161586,
+        "right_bits": 961062688
+      },
+      "left": {
+        "bytes": 3145728,
+        "sha256": "666f13aad280b63257417cd65ba93000eb92977cf22788d7e6324a533a188ad9"
+      },
+      "mismatched_bytes": 2624214,
+      "mismatched_words": 786432,
+      "neighborhood": [
+        {
+          "index": 0,
+          "left_bits": 960161586,
+          "right_bits": 961062688
+        },
+        {
+          "index": 1,
+          "left_bits": 3119296623,
+          "right_bits": 3119792499
+        },
+        {
+          "index": 2,
+          "left_bits": 3131463561,
+          "right_bits": 3131585415
+        }
+      ],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 3145728,
+        "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+      },
+      "word_bytes": 4
+    },
+    "A_R_ONE_vs_TWO_recurrent_steps": {
+      "equal_bits": false,
+      "finite_max_abs": 13.981589913368225,
+      "finite_max_relative": 1.9999872283982039,
+      "first_difference": {
+        "index": 0,
+        "left_bits": 960161586,
+        "right_bits": 961062688
+      },
+      "left": {
+        "bytes": 3145728,
+        "sha256": "666f13aad280b63257417cd65ba93000eb92977cf22788d7e6324a533a188ad9"
+      },
+      "mismatched_bytes": 2624214,
+      "mismatched_words": 786432,
+      "neighborhood": [
+        {
+          "index": 0,
+          "left_bits": 960161586,
+          "right_bits": 961062688
+        },
+        {
+          "index": 1,
+          "left_bits": 3119296623,
+          "right_bits": 3119792499
+        },
+        {
+          "index": 2,
+          "left_bits": 3131463561,
+          "right_bits": 3131585415
+        }
+      ],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 3145728,
+        "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+      },
+      "word_bytes": 4
+    },
+    "history_B": {
+      "A.row0_base.row1": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "49c74f8977a6a6c57ea24a2f7b5180c6618f0c31431f127c770f6af62051c319"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "49c74f8977a6a6c57ea24a2f7b5180c6618f0c31431f127c770f6af62051c319"
+        },
+        "word_bytes": 2
+      },
+      "A.row1_base.row2": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "word_bytes": 2
+      },
+      "A.row2_B.row1": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "cba108174c5950d9f107db2169ab85714947bf0a0db3e2620dbb047930097253"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "cba108174c5950d9f107db2169ab85714947bf0a0db3e2620dbb047930097253"
+        },
+        "word_bytes": 2
+      },
+      "B.row0_base.row2": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "word_bytes": 2
+      }
+    },
+    "history_R": {
+      "A.row0_base.row1": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "49c74f8977a6a6c57ea24a2f7b5180c6618f0c31431f127c770f6af62051c319"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "49c74f8977a6a6c57ea24a2f7b5180c6618f0c31431f127c770f6af62051c319"
+        },
+        "word_bytes": 2
+      },
+      "A.row1_base.row2": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "word_bytes": 2
+      },
+      "A.row2_B.row1": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "cba108174c5950d9f107db2169ab85714947bf0a0db3e2620dbb047930097253"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "cba108174c5950d9f107db2169ab85714947bf0a0db3e2620dbb047930097253"
+        },
+        "word_bytes": 2
+      },
+      "B.row0_base.row2": {
+        "equal_bits": true,
+        "finite_max_abs": 0.0,
+        "finite_max_relative": 0.0,
+        "first_difference": null,
+        "left": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "mismatched_bytes": 0,
+        "mismatched_words": 0,
+        "neighborhood": [],
+        "nonfinite_pairs": 0,
+        "right": {
+          "bytes": 20480,
+          "sha256": "feddee8ee760280cb203979849c9bf49d8424482bc7e8ed676f8bcb4a18d0f60"
+        },
+        "word_bytes": 2
+      }
+    },
+    "input_A_B_row0": {
+      "equal_bits": true,
+      "finite_max_abs": 0.0,
+      "finite_max_relative": 0.0,
+      "first_difference": null,
+      "left": {
+        "bytes": 10240,
+        "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+      },
+      "mismatched_bytes": 0,
+      "mismatched_words": 0,
+      "neighborhood": [],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 10240,
+        "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+      },
+      "word_bytes": 2
+    },
+    "input_A_R_row0": {
+      "equal_bits": true,
+      "finite_max_abs": 0.0,
+      "finite_max_relative": 0.0,
+      "first_difference": null,
+      "left": {
+        "bytes": 10240,
+        "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+      },
+      "mismatched_bytes": 0,
+      "mismatched_words": 0,
+      "neighborhood": [],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 10240,
+        "sha256": "702e78752829fccf51b5007f9cab6ef91ae0bd2e4adb2810f1bcd9f02e4030a8"
+      },
+      "word_bytes": 2
+    },
+    "input_B_R_both_rows": {
+      "equal_bits": true,
+      "finite_max_abs": 0.0,
+      "finite_max_relative": 0.0,
+      "first_difference": null,
+      "left": {
+        "bytes": 20480,
+        "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+      },
+      "mismatched_bytes": 0,
+      "mismatched_words": 0,
+      "neighborhood": [],
+      "nonfinite_pairs": 0,
+      "right": {
+        "bytes": 20480,
+        "sha256": "d22ec3b1f74aa9b0bc004fef6636ecd69b3deb5106e6c22b146860775296a522"
+      },
+      "word_bytes": 2
+    }
+  }
+}

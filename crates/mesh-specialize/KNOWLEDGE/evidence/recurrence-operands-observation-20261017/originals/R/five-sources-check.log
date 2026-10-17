@@ -1,0 +1,10 @@
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/admission.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/report.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/tests.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs: OK
+crates/mesh-specialize/src/kernels/stream_verify_check.rs: OK
+crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md: OK

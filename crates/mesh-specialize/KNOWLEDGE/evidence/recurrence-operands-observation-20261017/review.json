@@ -1,0 +1,12 @@
+{
+  "status": "APPROVED_BOUNDED_DIAGNOSTIC",
+  "scope": "Independent general review approved bounded diagnostic evidence only. Collection integrity is not inference qualification; no earliest-op, root-cause, repair, quality, sanitizer, performance, or admission claim.",
+  "reviewer_task": "bg_54dbb5a0",
+  "reviewer_session": "ses_eb4de0b26ffes6wkj5C4HqpJXD",
+  "date": "2026-10-17",
+  "blockers": [],
+  "retained_failures": "Original strict cases FAIL; workload/strict checker exit1; observation/orchestration exit0. Candidate and baseline all-target check/strict Clippy exit101. Historical B/evidence.sha256 self-entry mismatch preserved, not corrected.",
+  "raw_array_limit": "Full operands and recurrent arrays not retained; numerical summaries remain report/source-bound, not independently recomputed.",
+  "strict_recovery": "FAIL",
+  "native_mtp_admitted": false
+}

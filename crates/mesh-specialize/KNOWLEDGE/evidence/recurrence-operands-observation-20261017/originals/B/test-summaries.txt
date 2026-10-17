@@ -1,0 +1,44 @@
+
+operands
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::admission_rejects_every_unsupported_class ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::every_endpoint_field_suppresses_operand_observations_when_changed ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::ranges_reject_bad_extents_and_overflow ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::row_pairing_preserves_raw_fp32_and_bf16_coordinates ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::v_packing_preserves_distinct_rows_channels_and_exact_bits ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::operands::tests::valid_endpoints_publish_both_row_pairs_and_nonfinite_statistics ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.05s
+
+comparison
+test kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::bf16_comparison_decodes_words_and_bounds_evidence_when_values_differ ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::comparison_rejects_malformed_extents_and_attaches_errors ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::diagnostic_success_and_error_preserve_failed_strict_cases ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::fp32_comparison_reports_nonfinite_even_when_bits_match ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::history_mapping_matches_retained_rows_and_pending_projection ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1337 filtered out; finished in 0.00s
+
+cuda-checker
+test kernels::cuda::stream_forward::verify_check::tests::comparison_reports_only_differing_kinds ... ok
+test kernels::cuda::stream_forward::verify_check::tests::margin_is_top_two_finite_difference ... ok
+test kernels::cuda::stream_forward::verify_check::tests::regions_are_classified_by_suffix ... ok
+test kernels::cuda::stream_forward::verify_check::tests::verify_input_keeps_accepted_greedy_then_rejects_the_next_one ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1338 filtered out; finished in 0.00s
+
+public-checker
+test kernels::stream_verify_check::speculation::mode::tests::absent_and_off_select_the_plain_path ... ok
+test kernels::stream_verify_check::speculation::mode::tests::mtp_values_select_their_depth ... ok
+test kernels::stream_verify_check::speculation::mode::tests::names_round_trip_through_parse ... ok
+test kernels::stream_verify_check::speculation::mode::tests::unknown_values_are_rejected ... ok
+test kernels::stream_verify_check::speculation::stop::tests::absent_and_none_ignore_eos ... ok
+test kernels::stream_verify_check::speculation::stop::tests::eos_selects_the_qwen_stop_ids ... ok
+test kernels::stream_verify_check::speculation::stop::tests::unknown_values_are_rejected ... ok
+test kernels::stream_verify_check::speculation::tests::capacity_covers_prompt_and_every_generated_token ... ok
+test kernels::stream_verify_check::speculation::tests::output_tokens_parse_only_inside_bounds ... ok
+test kernels::stream_verify_check::tests::capacity_covers_prompt_and_one_verify_window ... ok
+test kernels::stream_verify_check::tests::only_depths_one_and_four_parse ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1331 filtered out; finished in 0.00s
+
+xtask-stream-verify
+test specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.00s

@@ -1,0 +1,395 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+index 4d8c0d41e..d275a59be 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+@@ -108,3 +108,100 @@ No native admission, sanitizer, quality, or performance claim follows.
+ 
+ Durable rule: inspect only allocations live at the observation boundary, preserve
+ the strict oracle, and label sequential versus batched arithmetic as observations.
++
++## Recurrence operand extension, local implementation only
++
++Parent-supplied starting revision: `7393ebeb3`. Historical sources and GPU receipts
++above remain unchanged. No GPU, SSH, sanitizer, or Miri execution occurred for
++this extension. This is a diagnostic implementation, not a recovery fix.
++
++The private selected path pauses after QK normalization and gating, immediately
++before `layers::gdn` calls `record_layer`. Continuation records where requested,
++runs the selected live recurrence, gated norm, output projection, residual, and
++postnorm, and stops before MLP. Production layers, enqueue methods, device code,
++selectors, defaults, CLI, strict cases, and `all_passed` are unchanged.
++
++Admission requires hidden5120/keyheads16/valueheads48/width128, rows1/2, BF16
++session storage, matching contexts and cursor capacity, FP8 bound projections,
++FP32 gate parameters, selected live ninfer recurrence and its resolved handle,
++ninfer fused M1 preparation, separate M2 projection/convolution plus ninfer
++gating, and the selected gated norm. Alignment and operand arena ranges are
++checked. Boolean operation admission is checked explicitly; another route
++returns an error rather than falling back. `verify_rows(2)` is queried directly,
++so the actual absent VERIFY_FUSED_GDN=false behavior is preserved. Explicit
++verify fusion on is unsupported by this diagnostic extension.
++
++Readback captures K FP32 `[rows,16,128]`, beta BF16 `[rows,48]`, decay FP32
++`[rows,48]`, and only the V BF16 slice `[rows,48,128]`. Device source
++`gdn_prepare.rs` and `gdn_recurrent_ninfer.rs` corroborate the QKV row ABI.
++Each 20480-byte convolved row supplies V bytes8192..20480. Q remains live on
++device and is not downloaded. Fused M1 raw QKV is never downloaded.
++
++Uninterrupted A/A2/B/R remain independent controls. Paused A2 starts from a
++separately drained uninterrupted first step whose full endpoint must equal A;
++its fork's persistent bytes, cursor, poison, and carried hidden are checked.
++Every paused final endpoint must byte-match its corresponding uninterrupted
++history, recurrence, and carried hidden, with identical cursor and poison.
++Any mismatch publishes `invalid_observation` plus bounded endpoint evidence and
++suppresses all operand comparisons. A valid observation pairs A with B/R row0,
++A2 with B/R row1, and B/R at both rows. Row1 explicitly has different
++recurrence-entry state trajectories. Operand neighborhoods include raw bits and
++row/head/component coordinates; no full recurrent arrays are emitted.
++
++Preparation drains and synchronous host readbacks perturb scheduling. Readback
++failure aborts continuation, without retry. All borrowed owners and token bytes
++remain live through the unconditional drains using existing complete precedence.
++No cursor commit or full Recorded marker is manufactured.
++
++### Local validation
++
++Cargo ran serially through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`.
++
++- Host all-feature library suite: exit0,756 tests passed. Six new actual-helper
++  tests cover admission classes, exact V row/channel bits and stride ranges,
++  malformed/overflow extents, exact FP32/BF16 comparisons, row pairing,
++  nonfinite statistics, and suppression for each field of each paused endpoint.
++- Final host `stream_verify_check` filter: exit0,22 executed tests, including
++  the existing strict-failure attachment tests. These are not zero-selected
++  Linux-only tests.
++- Host mesh-specialize and xtask all-target/all-feature check: exit0.
++- Host mesh-specialize and xtask all-target/all-feature strict Clippy: exit0.
++  An initial new chunks_exact lint was corrected before the final pass.
++- xtask `stream_verify` tests: exit0,3 passed.
++- Linux all-feature library cross-check: exit0 with existing kv_v_format
++  dead-code warnings. Linux default-feature test cross-check: exit0 with the
++  existing from_environment warning. These compile tests, not execute them.
++- Linux all-feature test cross-check: exit101, unchanged validation binary
++  driver.rs imports crate::kernels, absent in that binary crate.
++- Linux all-target/all-feature strict Clippy: exit101 on retained dead code,
++  manual_contains, explicit_auto_deref, drain_collect, type_complexity,
++  collapsible_if, manual_is_multiple_of, chunks_exact_to_as_chunks,
++  layers::gdn cognitive complexity, and wide_project needless_range_loop.
++  No unrelated warnings were silenced or repaired.
++- Mechanical formatting repair extracts the existing `admit` responsibility
++  into sibling `admission.rs`; both callers use `admission::admit`. Preparation,
++  continuation, drains, endpoint suppression, and the strict oracle are unchanged.
++  Default-width `rustfmt --edition 2024 --check --config skip_children=true`
++  passes all seven owned Rust files, exit0. No width override or skip attribute.
++  Pure lines, excluding blanks and lines starting with `//`, `#`, or `--`:
++  diagnostic204, admission109, selected_path161, operands192, report143,
++  tests146, host registration75. Counting Rust attributes as code instead gives
++  diagnostic204, admission109, selected_path161, operands198, report143,
++  tests152, host registration87; every diagnostic module remains below250.
++  Repair validation through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`:
++  `cargo test -p mesh-specialize --all-features --lib stream_verify_check`
++  exit0,22 passed including all six operand tests;
++  `cargo check -p mesh-specialize -p xtask --all-targets --all-features` exit0;
++  corresponding strict `cargo clippy ... -- -D warnings` exit0;
++  `just no-console-print` exit0. Linux cross checks and known baseline failures
++  were not rerun for this mechanical extraction; no SSH or GPU run was made.
++- Final LSP diagnostics: no diagnostics returned on all six changed Rust files.
++  Earlier Linux-only files were reported unlinked by the macOS analyzer;
++  cross-target compiler results remain the Linux evidence.
++
++Pending acceptance is exactly one independently reviewed/built frozen
++story106/depth1/BF16/eager capacity108 GPU run. Require every paused endpoint
++equal, B/R neutrality retained, original strict cases unchanged and failing,
++`all_passed=false`, and native admission false. Local tests do not establish
++operand values on GPU, earliest divergence, root cause, recovery, quality,
++performance, or sanitizer correctness.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+index 729559fb9..c578ccc14 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+@@ -8,13 +8,11 @@ use crate::kernels::cuda::{driver::graph::ActiveStream, resident_model::Session}
+ use anyhow::{Context as _, Result, ensure};
+ use serde_json::{Value, json};
+ 
+-struct Capture {
+-    hidden: Vec<u8>,
+-    history: Vec<u8>,
+-    recurrent: Vec<u8>,
+-    past: usize,
+-    poisoned: bool,
+-}
++mod admission;
++mod operands;
++mod report;
++mod selected_path;
++use operands::Endpoint as Capture;
+ 
+ impl Capture {
+     fn state(session: &Session<'_>, weights: &GdnWeights) -> Result<Self> {
+@@ -40,6 +38,19 @@ impl Capture {
+     }
+ }
+ 
++fn weights<'a>(stream: &'a StreamForward<'_, '_, '_>) -> Result<&'a GdnWeights> {
++    match &stream
++        .bound
++        .layers
++        .first()
++        .context("missing layer00")?
++        .block
++    {
++        Block::Gdn(weights) => Ok(weights),
++        Block::Attention(_) => anyhow::bail!("layer00 is not GDN"),
++    }
++}
++
+ pub(super) fn run(
+     stream: &StreamForward<'_, '_, '_>,
+     base: &Session<'_>,
+@@ -49,16 +60,7 @@ pub(super) fn run(
+         .stream
+         .synchronize()
+         .context("drain before layer00 diagnostic")?;
+-    let weights = match &stream
+-        .bound
+-        .layers
+-        .first()
+-        .context("missing layer00")?
+-        .block
+-    {
+-        Block::Gdn(weights) => weights,
+-        Block::Attention(_) => anyhow::bail!("layer00 is not GDN"),
+-    };
++    let weights = weights(stream)?;
+     let baseline = Capture::state(base, weights)?;
+     ensure!(
+         baseline.history.len() == stream.shapes.gdn_qkv() * 6
+@@ -78,23 +80,31 @@ pub(super) fn run(
+         .map(|session| Capture::state(session, weights))
+         .collect::<Result<_>>()?;
+     ensure!(
+-        initial.iter().all(|state| state.history == baseline.history
+-            && state.recurrent == baseline.recurrent
+-            && state.past == baseline.past
+-            && state.poisoned == baseline.poisoned),
++        initial.iter().all(|state| state == &baseline),
+         "layer00 forks differ from base"
+     );
+     let one = observe(stream, &mut sequential, (&tokens[..1], false))?;
+     let two_sequential = observe(stream, &mut sequential, (&tokens[1..], false))?;
+     let two = observe(stream, &mut batched, (&tokens, false))?;
+     let two_recorded = observe(stream, &mut recorded, (&tokens, true))?;
+-    build_report(
+-        stream,
+-        weights,
+-        &baseline,
+-        [&one, &two_sequential, &two, &two_recorded],
+-        tokens,
+-    )
++    let captures = [&one, &two_sequential, &two, &two_recorded];
++    let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
++    result["recurrence_operands"] =
++        super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
++    Ok(result)
++}
++
++fn capture(
++    stream: &StreamForward<'_, '_, '_>,
++    session: &Session<'_>,
++    rows: usize,
++) -> Result<Capture> {
++    let mut capture = Capture::state(session, weights(stream)?)?;
++    capture.hidden.resize(rows * stream.shapes.hidden * 2, 0);
++    stream
++        .arena
++        .download_at(stream.slots.hidden_offset, &mut capture.hidden)?;
++    Ok(capture)
+ }
+ 
+ fn observe(
+@@ -120,18 +130,7 @@ fn observe(
+     let synchronized = active.synchronize();
+     drop(active);
+     complete(enqueued, synchronized)?;
+-    let weights = match &stream.bound.layers[0].block {
+-        Block::Gdn(weights) => weights,
+-        Block::Attention(_) => anyhow::bail!("layer00 is not GDN"),
+-    };
+-    let mut capture = Capture::state(session, weights)?;
+-    capture
+-        .hidden
+-        .resize(tokens.len() * stream.shapes.hidden * 2, 0);
+-    stream
+-        .arena
+-        .download_at(stream.slots.hidden_offset, &mut capture.hidden)?;
+-    Ok(capture)
++    capture(stream, session, tokens.len())
+ }
+ 
+ fn enqueue<'ctx>(
+@@ -141,11 +140,9 @@ fn enqueue<'ctx>(
+     input: (&[u8], bool),
+ ) -> Result<()> {
+     let (tokens, recording) = input;
+-    // SAFETY: The token extent is checked against max_rows before entry; this owned
+-    // arena and token_bytes remain alive through the unconditional stream drain.
++    // SAFETY: Token extent is bounded by max_rows, and bytes and arena outlive the unconditional drain.
+     unsafe { active.copy_from_host(stream.slots.tokens, tokens)? };
+-    // SAFETY: These are the same bound weights, planned slots, persistent state,
+-    // and workspaces as enqueue_body. All owners outlive complete, on errors too.
++    // SAFETY: Bound weights, planned slots, state and workspaces outlive complete on errors too.
+     let mut enqueue = unsafe { Enqueue::new(active, &stream.kernels) };
+     enqueue.tma = stream.swiglu_tma.as_ref();
+     enqueue.fp8_tma = stream.fp8_tma.as_ref();
+@@ -161,83 +158,62 @@ fn enqueue<'ctx>(
+     }
+     let rows = tokens.len() / 4;
+     layers::entry(&enqueue, &stream.bound, &stream.slots, &stream.shapes, rows)?;
+-    match &stream.bound.layers[0].block {
+-        Block::Gdn(weights) => layers::gdn(
+-            &enqueue,
+-            weights,
+-            &stream.slots,
+-            &stream.shapes,
+-            &session.state,
+-            rows,
+-            stream.paired_ab.as_ref(),
+-        ),
+-        Block::Attention(_) => anyhow::bail!("layer00 is not GDN"),
+-    }
+-}
+-
+-fn persistent(left: &Capture, right: &Capture) -> Result<Value> {
+-    Ok(
+-        json!({"history": compare(&left.history, &right.history, Encoding::Bf16)?,
+-        "recurrent": compare(&left.recurrent, &right.recurrent, Encoding::Fp32)?}),
++    layers::gdn(
++        &enqueue,
++        weights(stream)?,
++        &stream.slots,
++        &stream.shapes,
++        &session.state,
++        rows,
++        stream.paired_ab.as_ref(),
+     )
+ }
+ 
+-fn build_report(
++fn observe_paused(
+     stream: &StreamForward<'_, '_, '_>,
+-    weights: &GdnWeights,
+-    base: &Capture,
+-    captures: [&Capture; 4],
+-    tokens: [u32; 2],
+-) -> Result<Value> {
+-    let [one, sequential, two, recorded] = captures;
+-    let shapes = &stream.shapes;
+-    let row_bytes = shapes.hidden * 2;
+-    let cursor_unchanged = captures
++    session: &mut Session<'_>,
++    input: (&[u32], bool),
++) -> Result<(Capture, operands::Operands)> {
++    let (tokens, recording) = input;
++    let rows = tokens.len();
++    admission::admit(stream, session, rows)?;
++    let token_bytes: Vec<_> = tokens
+         .iter()
+-        .all(|capture| capture.past == base.past && capture.poisoned == base.poisoned);
+-    let neutral = persistent(two, recorded)?;
+-    let input_neutral = compare(&two.hidden, &recorded.hidden, Encoding::Bf16)?;
+-    let recording_neutral = neutral["history"]["equal_bits"] == true
+-        && neutral["recurrent"]["equal_bits"] == true
+-        && input_neutral["equal_bits"] == true;
+-    let prefill = stream.kernels.gdn_prefill_schedule.select(2);
+-    let live_ninfer = !prefill.is_chunked()
+-        && !prefill.is_ninfer()
+-        && stream
+-            .kernels
+-            .gdn_decode_schedule
+-            .uses_ninfer(2, shapes.gdn_head_width);
+-    Ok(json!({
+-        "scope": "isolated entry and layer00 GDN only; stop before MLP",
+-        "execution": "eager isolated calls even when original strict cases use graphs",
+-        "initial_states_equal_base": true, "cursors_unchanged": cursor_unchanged,
+-        "required_neutrality_checks": {"recording_persistent_state": neutral,
+-            "recording_input_both_rows": input_neutral,
+-            "passed": recording_neutral && cursor_unchanged},
+-        "observations_are_not_recovery_criteria": true,
+-        "base": base.report(&[])?, "A_one_step": one.report(&tokens[..1])?,
+-        "A2_sequential_two_steps": sequential.report(&tokens[1..])?,
+-        "B_two_steps": two.report(&tokens)?, "R_recorded_two_steps": recorded.report(&tokens)?,
+-        "shapes": {"carried_hidden_A": [1, shapes.hidden], "carried_hidden_B_R": [2, shapes.hidden],
+-            "history": [3, shapes.gdn_qkv()], "recurrent": [shapes.gdn_value_heads,
+-                shapes.gdn_head_width, shapes.gdn_head_width]},
+-        "regions": {"history": weights.history, "recurrent": weights.recurrent},
+-        "schedules": {"stream": stream.report(), "verify_fusion_selected": super::super::gdn_fusion_schedule::verify_rows(2)?,
+-            "record_mode_M2": format!("{:?}", stream.record.as_ref().context("missing GDN record")?.mode(live_ninfer)),
+-            "position": "none", "record_ordinal_R": 0},
+-        "observations": {
+-            "input_A_B_row0": compare(&one.hidden, &two.hidden[..row_bytes], Encoding::Bf16)?,
+-            "input_A_R_row0": compare(&one.hidden, &recorded.hidden[..row_bytes], Encoding::Bf16)?,
+-            "input_B_R_both_rows": compare(&two.hidden, &recorded.hidden, Encoding::Bf16)?,
+-            "A2_B_same_two_tokens": persistent(sequential, two)?,
+-            "A2_R_same_two_tokens": persistent(sequential, recorded)?,
+-            "A_B_ONE_vs_TWO_recurrent_steps": compare(&one.recurrent, &two.recurrent, Encoding::Fp32)?,
+-            "A_R_ONE_vs_TWO_recurrent_steps": compare(&one.recurrent, &recorded.recurrent, Encoding::Fp32)?,
+-            "history_B": history_mapping([&base.history, &one.history, &two.history], shapes.gdn_qkv())?,
+-            "history_R": history_mapping([&base.history, &one.history, &recorded.history], shapes.gdn_qkv())?,
+-        },
+-        "full_recorded_marker_created": false, "disposable_cursors_advanced": false,
+-        "intermediate_arena_readback": false, "timing_claim": false,
+-        "sanitizer_claim": false, "native_mtp_admitted": false,
+-    }))
++        .flat_map(|token| token.to_le_bytes())
++        .collect();
++    let active = stream.stream.enter()?;
++    // SAFETY: Admission checks row/context/extents; token storage stays live through both drains.
++    let upload = unsafe { active.copy_from_host(stream.slots.tokens, &token_bytes) };
++    // SAFETY: The stream borrows all arena/weights/state/record/workspace owners through both drains.
++    let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
++    enqueue.tma = stream.swiglu_tma.as_ref();
++    enqueue.fp8_tma = stream.fp8_tma.as_ref();
++    enqueue.fp8_swiglu_tma = stream.fp8_swiglu_tma.as_ref();
++    let prepared = (|| {
++        upload?;
++        if recording {
++            enqueue.record = Some((stream.record.as_ref().context("missing GDN record")?, 0));
++        }
++        layers::entry(&enqueue, &stream.bound, &stream.slots, &stream.shapes, rows)?;
++        selected_path::prepare(&enqueue, stream, session, rows)
++    })();
++    let drained = active.synchronize();
++    complete(prepared, drained)?;
++    // Synchronous readback is forbidden while an ActiveStream guard is installed.
++    drop(active);
++    let operands = operands::read(stream, rows)?;
++    let active = stream.stream.enter()?;
++    // SAFETY: All owners remain borrowed and live through the unconditional continuation drain.
++    let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
++    enqueue.tma = stream.swiglu_tma.as_ref();
++    enqueue.fp8_tma = stream.fp8_tma.as_ref();
++    enqueue.fp8_swiglu_tma = stream.fp8_swiglu_tma.as_ref();
++    if recording {
++        enqueue.record = Some((stream.record.as_ref().context("missing GDN record")?, 0));
++    }
++    let continued = selected_path::continuation(&enqueue, stream, session, rows);
++    let drained = active.synchronize();
++    drop(active);
++    complete(continued, drained)?;
++    Ok((capture(stream, session, rows)?, operands))
+ }
+diff --git a/crates/mesh-specialize/src/kernels/stream_verify_check.rs b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+index a57aab3e3..62e69c9c4 100644
+--- a/crates/mesh-specialize/src/kernels/stream_verify_check.rs
++++ b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+@@ -7,6 +7,10 @@ pub mod speculation;
+ #[path = "cuda/stream_forward/verify_check/layer00_comparison.rs"]
+ mod layer00_comparison;
+ 
++#[cfg(all(test, not(target_os = "linux")))]
++#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
++mod recurrence_operands;
++
+ use super::DecoderConfig;
+ use crate::artifact::{model_source::ModelArtifact, schema::Object};
+ use anyhow::{Result, ensure};
