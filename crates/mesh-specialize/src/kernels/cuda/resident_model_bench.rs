@@ -435,6 +435,7 @@ fn run_repetition<'ctx>(
     repetition: usize,
     memory: &mut MemoryTracker,
 ) -> Result<Value> {
+    let native_request_start = Instant::now();
     let mut session = Session::new(context, config)?;
     context.synchronize()?;
     memory.record(
@@ -504,7 +505,7 @@ fn run_repetition<'ctx>(
         "model bench cursor ended at {final_cursor_past}, expected {expected_final_cursor}"
     );
     let decode_seconds = decode_interval_seconds.iter().sum::<f64>();
-    let report = json!({
+    let mut report = json!({
         "repetition": repetition,
         "committed_output_timing": committed_output_timing.report(),
         "prefill_input_tokens": request.tokens.len(),
@@ -531,6 +532,8 @@ fn run_repetition<'ctx>(
 
     drop(session);
     context.synchronize()?;
+    let native_request_wall_seconds = native_request_start.elapsed().as_secs_f64();
+    report["native_request_wall_seconds"] = json!(native_request_wall_seconds);
     memory.record(
         context,
         "repetition_session_released",

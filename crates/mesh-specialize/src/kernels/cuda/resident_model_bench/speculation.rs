@@ -157,6 +157,7 @@ fn repetition_report(
         "decode_including_draft_prefill_seconds": with_draft_prefill,
         "decode_including_draft_prefill_tokens_per_second": rate(decoded_tokens, with_draft_prefill),
         "sequence_wall_seconds": sequence_wall_seconds,
+        "native_request_wall_seconds": sequence_wall_seconds,
         "sequence_output_tokens_per_second": rate(generated, sequence_wall_seconds),
         "timing_scope": TIMING_SCOPE,
         "wall_scope": "Sequence starts before target session allocation and prefill and ends after the speculative drain and context synchronize; excludes memory sampling.",
@@ -225,7 +226,12 @@ mod tests {
             })
         );
         assert_eq!(report["decode_tokens_per_second"], 1.0);
+        assert_eq!(report["prefill_seconds"], 2.0);
+        assert_eq!(report["draft_prefill_seconds"], 3.0);
+        assert_eq!(report["decode_total_seconds"], 4.0);
         assert_eq!(report["decode_including_draft_prefill_seconds"], 7.0);
+        assert_eq!(report["sequence_wall_seconds"], 11.0);
+        assert_eq!(report["native_request_wall_seconds"], 11.0);
         assert_eq!(report["sequence_output_tokens_per_second"], 5.0 / 11.0);
     }
 }
