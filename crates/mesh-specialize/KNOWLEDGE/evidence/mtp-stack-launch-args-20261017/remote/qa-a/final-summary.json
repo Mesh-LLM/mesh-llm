@@ -1,0 +1,172 @@
+{
+  "identity": {
+    "identity_pairs": 30,
+    "timing_pairs": 28,
+    "calls": 116,
+    "planned_pairs": 58,
+    "cleanup": {
+      "restored": true,
+      "health_http": "200",
+      "run_rc": 0,
+      "initial": {
+        "ninfer": "active",
+        "comfy": "inactive"
+      },
+      "owned_children_reaped": true
+    },
+    "scope": "both sides OUR runtime; host argument Vec removal, no GPU allocation claim",
+    "performance_claim": "Only a conservative CI excluding parity can support gain; phase movement alone cannot.",
+    "verdict": "PASS"
+  },
+  "gate": {
+    "schema": "matched-semantic-gate-v1",
+    "verdict": "parity",
+    "complete": true,
+    "required_pairs": 7,
+    "expected_cells": [
+      "mtp1-bf16,in=512",
+      "mtp1-bf16,in=2048",
+      "mtp4-bf16,in=512",
+      "mtp4-bf16,in=2048"
+    ],
+    "reasons": [],
+    "cells": [
+      {
+        "cell": "mtp1-bf16,in=2048",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      },
+      {
+        "cell": "mtp1-bf16,in=512",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      },
+      {
+        "cell": "mtp4-bf16,in=2048",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      },
+      {
+        "cell": "mtp4-bf16,in=512",
+        "verdict": "parity",
+        "complete": true,
+        "reasons": [],
+        "metrics": [
+          {
+            "metric": "target_prefill_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "ttft_ms",
+            "verdict": "PASS",
+            "improvement_supported": false
+          },
+          {
+            "metric": "decode_tok_s",
+            "verdict": "parity",
+            "improvement_supported": false
+          },
+          {
+            "metric": "full_request_ms",
+            "verdict": "parity",
+            "improvement_supported": false
+          }
+        ]
+      }
+    ],
+    "capacity_verification": "NOT VERIFIED",
+    "provenance_verification": "NOT VERIFIED"
+  },
+  "source_postcheck": [
+    {
+      "side": "baseline",
+      "files_checked": 21915,
+      "status": "PASS"
+    },
+    {
+      "side": "candidate",
+      "files_checked": 22115,
+      "status": "PASS"
+    }
+  ],
+  "owned_groups_remaining": [],
+  "mode_pairs_all_phases": {
+    "host-seed-device-suffix": 54,
+    "device-seed": 2,
+    "host": 2
+  },
+  "known_baseline_failures": "13 Linux Clippy errors and broad validation import errors retained separately, not rerun or fixed",
+  "prior_blocker": "Previous session stopped with zero GPU calls because mode receipt was missing; originals preserved. This paired rebuild adds only the common receipt field.",
+  "qa_attempt1": "Checker schema KeyError on eager graph counters after six calls; raw calls reused after exact off-mode schema correction, no extra calls.",
+  "limits": "No sanitizer, quality, arbitrary-state or arithmetic proof. Graphs and ABI behavior exercised only by the bounded matrix. No speed gain supported."
+}

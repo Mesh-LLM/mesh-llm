@@ -1,0 +1,4 @@
+ActiveState=active
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/build.sh ; ignore_errors=no ; start_time=[Sat 2026-10-17 07:31:18 EDT] ; stop_time=[n/a] ; pid=3736595 ; code=(null) ; status=0/0 }
+MemoryMax=42949672960
+PrivateDevices=yes

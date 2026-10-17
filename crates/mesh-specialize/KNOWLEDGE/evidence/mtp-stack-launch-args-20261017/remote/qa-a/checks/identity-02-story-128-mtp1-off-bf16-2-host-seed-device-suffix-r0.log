@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/qa-a/checker.py", line 149, in <module>
+    pair(Path(directory), rest[0])
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/qa-a/checker.py", line 115, in pair
+    assert graph['captures'] == graph['launches'] == 0
+           ~~~~~^^^^^^^^^^^^
+KeyError: 'captures'

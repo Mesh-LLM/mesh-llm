@@ -1,0 +1,86 @@
+START toolchain-equivalence: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/toolchain.txt /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/toolchain.txt 
+END toolchain-equivalence exit=0
+START installed-check: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/installed-before-launch.sha256 
+END installed-check exit=0
+START old-binding: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/old-evidence.sha256 
+END old-binding exit=0
+START baseline-receipt: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/receipt.sha256 
+END baseline-receipt exit=0
+START baseline-hashes: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/hashes.txt 
+END baseline-hashes exit=0
+START baseline-runtime-activation: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/head/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/baseline-archive/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs 
+END baseline-runtime-activation exit=0
+START executable-input-equivalence: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/head-inputs.sha256 /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/baseline-inputs.sha256 
+END executable-input-equivalence exit=0
+START old-archive-equivalence: diff -qr /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/baseline-archive /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/src --exclude=target 
+END old-archive-equivalence exit=1
+START source-check: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/candidate-files.sha256 
+END source-check exit=0
+START host-build: just specialize-tools-build 
+END host-build exit=0
+START ptx-build: just specialize-ptx 
+END ptx-build exit=0
+START ptx-identical: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/probes.ptx /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/bundle/probes.ptx 
+END ptx-identical exit=0
+START launch-args: just with-lld cargo test -p mesh-specialize --all-features --lib launch_args -- --test-threads=1 
+END launch-args exit=0
+START launch-args-count: rg \^test\ result:\ ok\\.\ 6\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/launch-args.log 
+END launch-args-count exit=0
+START tests-completion: just with-lld cargo test -p mesh-specialize --all-features --lib completion -- --test-threads=1 
+END tests-completion exit=0
+START tests-completion-nonzero: rg \^test\ result:\ ok\\.\ \[1-9\]\[0-9\]\*\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-completion.log 
+END tests-completion-nonzero exit=0
+START tests-driver_function_cache: just with-lld cargo test -p mesh-specialize --all-features --lib driver_function_cache -- --test-threads=1 
+END tests-driver_function_cache exit=0
+START tests-driver_function_cache-nonzero: rg \^test\ result:\ ok\\.\ \[1-9\]\[0-9\]\*\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-driver_function_cache.log 
+END tests-driver_function_cache-nonzero exit=1
+START tests-device_tokens-progress: just with-lld cargo test -p mesh-specialize --all-features --lib device_tokens::progress -- --test-threads=1 
+END tests-device_tokens-progress exit=0
+START tests-device_tokens-progress-nonzero: rg \^test\ result:\ ok\\.\ \[1-9\]\[0-9\]\*\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-device_tokens-progress.log 
+END tests-device_tokens-progress-nonzero exit=0
+START tests-speculation-decode-suffix: just with-lld cargo test -p mesh-specialize --all-features --lib speculation::decode::suffix -- --test-threads=1 
+END tests-speculation-decode-suffix exit=0
+START tests-speculation-decode-suffix-nonzero: rg \^test\ result:\ ok\\.\ \[1-9\]\[0-9\]\*\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-speculation-decode-suffix.log 
+END tests-speculation-decode-suffix-nonzero exit=0
+START tests-fp8_verify_path: just with-lld cargo test -p mesh-specialize --all-features --lib fp8_verify_path -- --test-threads=1 
+END tests-fp8_verify_path exit=0
+START tests-fp8_verify_path-nonzero: rg \^test\ result:\ ok\\.\ \[1-9\]\[0-9\]\*\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-fp8_verify_path.log 
+END tests-fp8_verify_path-nonzero exit=0
+START xtask-tests: just with-lld cargo test -p xtask 
+END xtask-tests exit=0
+START xtask-count: rg \^test\ result:\ ok\\.\ 137\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/xtask-tests.log 
+END xtask-count exit=0
+START linux-check: just with-lld cargo check -p mesh-specialize -p xtask --all-features --lib 
+END linux-check exit=0
+START broader-validation-check: just with-lld cargo check -p mesh-specialize -p xtask --all-targets --all-features 
+END broader-validation-check exit=101
+START clippy: just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings 
+END clippy exit=101
+START clippy-baseline-equivalence: diff -u /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/clippy-diagnostics.txt /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/clippy-diagnostics.txt 
+END clippy-baseline-equivalence exit=0
+START broader-baseline-equivalence: diff -u /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/broader-diagnostics.txt /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/broader-diagnostics.txt 
+END broader-baseline-equivalence exit=1
+START cli-help: /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/xtask --help 
+END cli-help exit=1
+START help-control: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/cli-help.log /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/cli-help.log 
+END help-control exit=0
+START cli-reordered: /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/xtask specialize fp8-verify-path-check --device 0 --ptx /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/probes.ptx --output /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/must-not-exist.json 
+END cli-reordered exit=1
+START cli-existing: /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/xtask specialize fp8-verify-path-check --ptx /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/probes.ptx --device 0 --output /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/existing-output.json 
+END cli-existing exit=1
+START cli-existing-preserved: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/existing-output.before.sha256 
+END cli-existing-preserved exit=0
+START cli-invalid-device: /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/xtask specialize fp8-verify-path-check --ptx /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/probes.ptx --device invalid --output /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/invalid-device-output.json 
+END cli-invalid-device exit=1
+START reordered-rejection: rg expected\ --ptx\,\ --device\,\ and\ --output\ in\ that\ order /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/cli-reordered.log 
+END reordered-rejection exit=0
+START existing-rejection: rg File\ exists /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/cli-existing.log 
+END existing-rejection exit=0
+START device-rejection: rg invalid\ digit\ found\ in\ string /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/cli-invalid-device.log 
+END device-rejection exit=0
+START source-postcheck: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/candidate-files.sha256 
+END source-postcheck exit=0
+START old-binding-after: sha256sum --check /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/old-evidence.sha256 
+END old-binding-after exit=0
+START services-preserved: cmp /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/services-before.txt /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/services-after.txt 
+END services-preserved exit=0

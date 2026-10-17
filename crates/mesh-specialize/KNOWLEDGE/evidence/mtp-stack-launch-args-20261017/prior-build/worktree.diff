@@ -1,0 +1,86 @@
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs
+index fe7ba782f..1d2c93103 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs
+@@ -1,6 +1,7 @@
+ use crate::kernels::cuda::driver::{Buffer, Context, Module};
+ use anyhow::{Context as _, Result, ensure};
+-use std::ffi::c_void;
++
++mod launch_args;
+ 
+ pub(super) fn run<'a>(
+     context: &'a Context,
+@@ -25,11 +26,7 @@ pub(super) fn run<'a>(
+     let output = Buffer::new(context, left.len())?;
+     let mut pointers = [left.pointer(), right.pointer(), output.pointer()];
+     let mut count_arg = u32::try_from(count).context("native MTP activation count exceeds u32")?;
+-    let mut arguments = pointers
+-        .iter_mut()
+-        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+-        .collect::<Vec<_>>();
+-    arguments.push(std::ptr::from_mut(&mut count_arg).cast::<c_void>());
++    let mut arguments = launch_args::activation(&mut pointers, &mut count_arg);
+     // SAFETY: The entry-specific contract takes three exact BF16 arrays and one
+     // count; input/output buffers stay live through the synchronized launch.
+     let launch = unsafe {
+@@ -101,12 +98,7 @@ pub(super) fn silu_mul_paired<'a>(
+     let mut pointers = [combined.pointer(), output.pointer()];
+     let mut count_arg = u32::try_from(count).context("native MTP activation count exceeds u32")?;
+     let mut width_arg = u32::try_from(width).context("native MTP activation width exceeds u32")?;
+-    let mut arguments = pointers
+-        .iter_mut()
+-        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+-        .collect::<Vec<_>>();
+-    arguments.push(std::ptr::from_mut(&mut count_arg).cast::<c_void>());
+-    arguments.push(std::ptr::from_mut(&mut width_arg).cast::<c_void>());
++    let mut arguments = launch_args::paired(&mut pointers, &mut count_arg, &mut width_arg);
+     // SAFETY: `native_mtp_silu_mul_paired` takes one fused BF16 input of
+     // `rows * 2 * width`, one BF16 output of `rows * width`, count and width;
+     // both buffers stay live through the stream-ordered launch and drain.
+@@ -184,15 +176,7 @@ pub(super) fn gather_columns<'a>(
+     {
+         *slot = u32::try_from(value).context("native MTP gather argument exceeds u32")?;
+     }
+-    let mut arguments = pointers
+-        .iter_mut()
+-        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+-        .collect::<Vec<_>>();
+-    arguments.extend(
+-        words
+-            .iter_mut()
+-            .map(|word| std::ptr::from_mut(word).cast::<c_void>()),
+-    );
++    let mut arguments = launch_args::gather(&mut pointers, &mut words);
+     // SAFETY: `native_mtp_gather_columns` takes a BF16 input of
+     // `rows * input_stride`, a BF16 output of `rows * width` and six u32 words;
+     // the column ranges were checked above and both buffers outlive the drain.
+@@ -248,15 +232,7 @@ pub(super) fn concat_rows<'a>(
+         u32::try_from(count).context("native MTP concat count exceeds u32")?,
+         u32::try_from(width).context("native MTP concat width exceeds u32")?,
+     ];
+-    let mut arguments = pointers
+-        .iter_mut()
+-        .map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>())
+-        .collect::<Vec<_>>();
+-    arguments.extend(
+-        words
+-            .iter_mut()
+-            .map(|word| std::ptr::from_mut(word).cast::<c_void>()),
+-    );
++    let mut arguments = launch_args::concat(&mut pointers, &mut words);
+     // SAFETY: `native_mtp_concat_rows` takes two BF16 inputs of `rows * width`,
+     // a BF16 output of `2 * rows * width` and two u32 words; extents were
+     // checked above and all buffers outlive the drain.
+diff --git a/crates/mesh-specialize/src/lib.rs b/crates/mesh-specialize/src/lib.rs
+index 512662a28..b5fb6bc91 100644
+--- a/crates/mesh-specialize/src/lib.rs
++++ b/crates/mesh-specialize/src/lib.rs
+@@ -172,3 +172,7 @@ mod q8_pair_completion_tests;
+ #[cfg(all(test, not(target_os = "linux")))]
+ #[path = "kernels/cuda/resident_norm/queued_rows/completion.rs"]
+ mod queued_norm_rows_completion;
++
++#[cfg(all(test, not(target_os = "linux")))]
++#[path = "kernels/cuda/resident_native_mtp_forward/activation/launch_args.rs"]
++mod mtp_activation_launch_args;

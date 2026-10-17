@@ -1,0 +1,2 @@
+Result=exit-code
+ExecMainStatus=1

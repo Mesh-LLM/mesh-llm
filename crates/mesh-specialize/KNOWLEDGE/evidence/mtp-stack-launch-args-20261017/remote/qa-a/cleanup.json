@@ -1,0 +1,10 @@
+{
+  "restored": true,
+  "health_http": "200",
+  "run_rc": 0,
+  "initial": {
+    "ninfer": "active",
+    "comfy": "inactive"
+  },
+  "owned_children_reaped": true
+}

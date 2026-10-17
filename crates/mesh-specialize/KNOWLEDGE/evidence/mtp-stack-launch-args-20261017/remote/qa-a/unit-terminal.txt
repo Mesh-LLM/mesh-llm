@@ -1,0 +1,11 @@
+Id=p6-mode-build-erALDt.service
+Result=success
+ExecMainStatus=0
+
+Id=p6-mode-qa-erALDt.service
+Result=exit-code
+ExecMainStatus=1
+
+Id=p6-mode-qa-resume-erALDt.service
+Result=success
+ExecMainStatus=0

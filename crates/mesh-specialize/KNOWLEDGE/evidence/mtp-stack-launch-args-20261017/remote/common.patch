@@ -1,0 +1,10 @@
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -73,6 +73,7 @@
+         let totals: &Totals = &speculated.totals;
+         let speculation = json!({
+             "mode": Mode::Mtp(depth).name(),
++            "draft_token_mode": speculated.token_mode.name(),
+             "depth": depth.get(),
+             "rounds": totals.rounds,
+             "drafted": totals.drafted,

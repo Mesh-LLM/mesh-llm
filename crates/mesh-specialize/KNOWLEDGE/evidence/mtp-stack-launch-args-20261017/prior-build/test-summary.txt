@@ -1,0 +1,18 @@
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/launch-args.log:running 6 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/launch-args.log:test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1325 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/xtask-tests.log:running 137 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/xtask-tests.log:test result: ok. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-speculation-decode-suffix.log:running 5 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-speculation-decode-suffix.log:test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1326 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-speculation-decode-suffix-nonzero.log:test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1326 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-fp8_verify_path-nonzero.log:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1322 filtered out; finished in 1.51s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-fp8_verify_path.log:running 9 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-fp8_verify_path.log:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1322 filtered out; finished in 1.51s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-driver_function_cache.log:running 0 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-driver_function_cache.log:test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1331 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-device_tokens-progress-nonzero.log:test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1312 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-device_tokens-progress.log:running 19 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-device_tokens-progress.log:test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1312 filtered out; finished in 0.00s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-completion-nonzero.log:test result: ok. 29 passed; 0 failed; 1 ignored; 0 measured; 1301 filtered out; finished in 0.55s
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-completion.log:running 30 tests
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-completion.log:test result: ok. 29 passed; 0 failed; 1 ignored; 0 measured; 1301 filtered out; finished in 0.55s

@@ -1,0 +1,64 @@
+{
+  "tag": "identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0",
+  "status": "PASS",
+  "plan": {
+    "tag": "identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0",
+    "fixture": "pg19-8k",
+    "graph": "off",
+    "spec": "mtp4",
+    "count": 256,
+    "kv": "bf16",
+    "mode": "host-seed-device-suffix",
+    "phase": "identity",
+    "rep": 0,
+    "order": "AB"
+  },
+  "receipts": [
+    {
+      "side": "baseline",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 256,
+      "rounds": 95,
+      "discarded": 0,
+      "clock": {
+        "commit_groups": 96,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 256,
+        "tokens_per_second": 144.14162375108427,
+        "wall_seconds": 1.769093433
+      },
+      "graphs": {
+        "decode_graph": {
+          "mode": "off"
+        },
+        "verify_graph": {
+          "mode": "off"
+        }
+      }
+    },
+    {
+      "side": "candidate",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 256,
+      "rounds": 95,
+      "discarded": 0,
+      "clock": {
+        "commit_groups": 96,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 256,
+        "tokens_per_second": 144.17339115674613,
+        "wall_seconds": 1.768703628
+      },
+      "graphs": {
+        "decode_graph": {
+          "mode": "off"
+        },
+        "verify_graph": {
+          "mode": "off"
+        }
+      }
+    }
+  ]
+}

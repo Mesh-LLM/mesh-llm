@@ -1,0 +1,318 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.189
+   Compiling stable_deref_trait v1.2.1
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling proc-macro2 v1.0.107
+   Compiling pkg-config v0.3.34
+   Compiling dunce v1.0.5
+   Compiling fs_extra v1.3.0
+   Compiling bytes v1.12.1
+   Compiling quote v1.0.47
+   Compiling rand_core v0.10.1
+   Compiling zeroize v1.9.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+   Compiling memchr v2.8.3
+   Compiling jobserver v0.1.35
+   Compiling cc v1.4.4
+   Compiling futures-core v0.3.34
+   Compiling litemap v0.8.3
+   Compiling aws-lc-rs v1.18.1
+   Compiling smallvec v1.16.0
+   Compiling writeable v0.6.4
+   Compiling cmake v0.1.58
+   Compiling crypto-common v0.2.2
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling aws-lc-sys v0.45.0
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.3
+   Compiling icu_normalizer_data v2.3.0
+   Compiling futures-sink v0.3.34
+   Compiling utf8_iter v1.0.4
+   Compiling icu_properties_data v2.3.0
+   Compiling digest v0.11.3
+   Compiling tokio v1.53.1
+   Compiling http v1.5.0
+   Compiling synstructure v0.13.2
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling zerofrom v0.1.8
+   Compiling rustls-pki-types v1.15.1
+   Compiling yoke v0.8.3
+   Compiling subtle v2.6.1
+   Compiling zerovec v0.11.8
+   Compiling zerotrie v0.2.5
+   Compiling http-body v1.1.0
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.3.0
+   Compiling icu_locale_core v2.3.0
+   Compiling serde_derive v1.0.229
+   Compiling icu_provider v2.3.1
+   Compiling httparse v1.10.1
+   Compiling rustls v0.23.43
+   Compiling slab v0.4.12
+   Compiling untrusted v0.9.0
+   Compiling futures-io v0.3.34
+   Compiling percent-encoding v2.3.2
+   Compiling futures-task v0.3.34
+   Compiling icu_normalizer v2.3.0
+   Compiling futures-util v0.3.34
+   Compiling icu_properties v2.3.0
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling sha2 v0.11.0
+   Compiling tracing-attributes v0.1.31
+   Compiling semver v1.0.28
+   Compiling tower-service v0.3.3
+   Compiling try-lock v0.2.5
+   Compiling rustc_version v0.4.1
+   Compiling want v0.3.1
+   Compiling tracing v0.1.44
+   Compiling idna_adapter v1.2.2
+   Compiling futures-channel v0.3.34
+   Compiling atomic-waker v1.1.2
+   Compiling idna v1.1.0
+   Compiling hyper v1.11.1
+   Compiling curve25519-dalek v5.0.0
+   Compiling getrandom v0.4.3
+   Compiling form_urlencoded v1.2.2
+   Compiling sync_wrapper v1.0.2
+   Compiling base64 v0.22.1
+   Compiling openssl-probe v0.2.1
+   Compiling tower-layer v0.3.3
+   Compiling ipnet v2.12.1
+   Compiling tempfile v3.27.0
+   Compiling tower v0.5.3
+   Compiling rustls-native-certs v0.8.4
+   Compiling hyper-util v0.1.20
+   Compiling url v2.5.8
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-llm-native-runtime)
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling signature v3.0.0
+   Compiling log v0.4.34
+   Compiling getrandom v0.3.4
+   Compiling ed25519 v3.0.0
+   Compiling tower-http v0.6.11
+   Compiling safetensors v0.8.0
+   Compiling http-body-util v0.1.5
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-specialize)
+   Compiling ed25519-dalek v3.0.0
+   Compiling mesh-llm-hardware-profile v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-llm-hardware-profile)
+   Compiling mesh-llm-release-footer v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-llm-release-footer)
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+   Compiling rustls-webpki v0.103.15
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.4
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask" test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.26s
+     Running unittests src/main.rs (target/debug/deps/xtask-a8557bdb8c6fa190)
+
+running 137 tests
+test attestation::tests::release_stamps_accept_a_full_lowercase_object_name ... ok
+test attestation::tests::explicit_commit_wins_over_everything_else ... ok
+test attestation::tests::release_stamps_reject_abbreviated_and_empty_commits ... ok
+test attestation::tests::release_stamps_reject_the_local_development_placeholder ... ok
+test attestation::tests::uppercase_object_names_are_rejected_so_the_field_has_one_spelling ... ok
+test attestation::tests::stamp_args_parse_the_release_flag_alongside_valued_flags ... ok
+test no_console_print::scope::tests::exempts_only_named_source_categories ... ok
+test no_console_print::scope::tests::malformed_sources_fail_closed ... ok
+test no_console_print::tests::finds_direct_terminal_handles_and_skips_capability_probes ... ok
+test no_console_print::tests::counts_string_literal_mentions_to_keep_baseline_stable ... ok
+test no_console_print::tests::finds_imported_aliased_and_multiline_terminal_handles ... ok
+test no_console_print::tests::finds_each_macro_with_line_numbers_and_sorts_hits ... ok
+test no_console_print::scope::tests::dependency_guard_catches_transitive_optional_platform_and_renamed_dependencies ... ok
+test no_console_print::tests::finds_macros_when_trivia_separates_name_from_bang ... ok
+test no_console_print::tests::console_output_owners_may_hold_terminal_handles ... ok
+test no_console_print::scope::tests::same_line_product_code_survives_and_string_attributes_are_not_rules ... ok
+test no_console_print::tests::gate_fails_when_the_retired_allowlist_reappears ... ok
+test no_console_print::tests::ignores_comment_lines_and_prefixed_identifiers ... ok
+test no_console_print::tests::gate_fails_for_direct_terminal_handles_outside_the_output_facility ... ok
+test no_console_print::tests::ignores_non_invocation_spellings_of_forbidden_names ... ok
+test no_console_print::tests::no_console_print_command_rejects_trailing_arguments ... ok
+test repo_consistency::tests::struct_field_names_errors_on_missing_declaration ... ok
+test no_console_print::tests::gate_passes_for_product_code_with_no_console_output ... ok
+test repo_consistency::tests::struct_field_names_extracts_private_fields_in_order ... ok
+test repo_consistency::tests::struct_field_names_extracts_pub_fields_in_order ... ok
+test repo_consistency::tests::test_all_targets_accept_equals_form_flags ... ok
+test no_console_print::tests::gate_fails_for_every_console_print_with_no_way_to_approve_one ... ok
+test repo_consistency::tests::test_all_targets_accepts_isolated_static_tests ... ok
+test repo_consistency::tests::test_all_targets_are_parsed_from_commands ... ok
+test no_console_print::tests::gate_respects_product_scope ... ok
+test specialize::admission::tests::parser_rejects_unknown_expectation_and_negative_device ... ok
+test specialize::admission::tests::parser_requires_the_declared_argument_order ... ok
+test specialize::baseline::tests::does_not_dispatch_unterminated_sse_events ... ok
+test no_console_print::scope::tests::masks_test_modules_without_moving_product_hits ... ok
+test specialize::baseline::tests::frames_sse_data_and_stops_at_done ... ok
+test specialize::baseline::tests::parses_only_the_two_required_arguments ... ok
+test specialize::baseline::tests::feeds_framed_events_into_stream_observations ... ok
+test specialize::baseline::tests::validates_and_normalizes_bounded_request_plans ... ok
+test specialize::chunked_bench::tests::only_accepts_exact_ordered_flags ... ok
+test specialize::model_bench::tests::args_parse_capacity_when_trailing_option_is_explicit ... ok
+test specialize::chunked_bench::tests::token_digest_has_defined_encoding_and_order ... ok
+test specialize::model_bench::tests::args_preserve_original_order_when_capacity_is_omitted ... ok
+test attestation::tests::blank_explicit_commit_falls_through_rather_than_stamping_an_empty_field ... ok
+test specialize::model_bench::tests::args_reject_when_capacity_precedes_output ... ok
+test specialize::model_bench::tests::args_reject_when_capacity_suffix_is_malformed ... ok
+test specialize::model_score::tests::ranges_accept_long_windows_when_within_session_capacity ... ok
+test specialize::model_bench::tests::args_reject_when_original_flags_are_reordered_or_replaced ... ok
+test specialize::model_score::tests::ranges_reject_invalid_context_or_stride ... ok
+test specialize::native_mtp_activation::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::native_mtp_activation::tests::request_rejects_when_flags_device_paths_or_shape_are_invalid ... ok
+test specialize::native_mtp_fc_resident::tests::malformed_arguments_do_not_create_the_report_path ... ok
+test specialize::native_mtp_fc_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_forward::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::native_mtp_forward::tests::request_rejects_when_flags_device_paths_or_shape_are_invalid ... ok
+test specialize::native_mtp_fc_resident::tests::report_with_true_all_passed_succeeds ... ok
+test specialize::native_mtp_fc_resident::tests::trial_error_is_saved_and_returns_error ... ok
+test specialize::native_mtp_fc_resident::tests::report_without_true_all_passed_is_not_success ... ok
+test specialize::native_mtp_fc_resident::tests::returned_failed_report_is_saved_and_returns_error ... ok
+test specialize::native_mtp_q4_resident::tests::absent_or_nonboolean_all_passed_is_failure ... ok
+test specialize::native_mtp_q4_resident::tests::missing_arguments_do_not_create_report_file ... ok
+test specialize::native_mtp_q4_resident::tests::explicit_true_all_passed_report_succeeds ... ok
+test specialize::native_mtp_q4_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_q8_projection_resident::tests::existing_report_path_is_preserved_before_trial_starts ... ok
+test specialize::native_mtp_q4_resident::tests::failed_trial_report_is_retained ... ok
+test specialize::native_mtp_q8_projection_resident::tests::invalid_case_range_does_not_create_a_report_or_start_trial ... ok
+test specialize::native_mtp_q8_projection_resident::tests::malformed_arguments_do_not_create_a_report ... ok
+test specialize::native_mtp_q4_resident::tests::trial_error_report_is_retained_and_returns_failure ... ok
+test specialize::native_mtp_q8_projection_resident::tests::explicit_true_all_passed_report_succeeds ... ok
+test specialize::native_mtp_q8_projection_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_qualify::tests::qualification_rejects_missing_arguments ... ok
+test specialize::native_mtp_qualify::tests::qualification_rejects_unknown_flags_before_opening_files ... ok
+test specialize::native_mtp_report::tests::existing_output_prevents_trial_when_reserved ... ok
+test specialize::native_mtp_report::tests::report_is_saved_when_trial_errors ... ok
+test specialize::native_mtp_q8_projection_resident::tests::selected_case_range_is_recorded_with_original_indices_and_failure ... ok
+test specialize::native_mtp_residency::tests::rejects_missing_arguments ... ok
+test specialize::native_mtp_report::tests::evidence_survives_when_trial_passes_without_admission ... ok
+test specialize::native_mtp_residency::tests::rejects_unknown_flags_before_creating_output ... ok
+test specialize::nvfp4_a16_down::tests::invalid_arguments_are_rejected_before_file_or_gpu_access ... ok
+test specialize::nvfp4_prmt::tests::invalid_arguments_are_rejected_before_file_or_gpu_access ... ok
+test specialize::native_mtp_q8_projection_resident::tests::failed_cases_are_all_saved_and_return_failure ... ok
+test specialize::native_mtp_q8_projection_resident::tests::trial_errors_are_saved_before_the_command_returns_failure ... ok
+test specialize::observations::tests::malformed_and_error_events_are_rejected ... ok
+test specialize::observations::tests::buffered_completion_can_have_no_visible_chunk ... ok
+test specialize::observations::tests::records_after_done_are_rejected ... ok
+test specialize::native_mtp_report::tests::status_fails_closed_when_not_explicit_boolean_true ... ok
+test specialize::observations::tests::role_only_does_not_count_but_reasoning_does ... ok
+test specialize::observations::tests::one_completion_token_can_have_visible_content ... ok
+test specialize::stream_speculation::tests::request_accepts_output_token_bounds ... ok
+test specialize::observations::tests::tool_name_and_argument_pieces_count_as_visible ... ok
+test specialize::stream_speculation::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::observations::tests::zero_token_completion_allows_no_visible_chunk ... ok
+test specialize::observations::tests::timing_fields_must_be_finite_and_nonnegative ... ok
+test specialize::stream_speculation::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+test specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+test specialize::stream_speculation::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::target_batch_decode::tests::request_rejects_bad_flags_device_and_shape ... ok
+test specialize::target_batch_decode::tests::missing_status_or_nonobject_report_fails_closed ... ok
+test specialize::observations::tests::elapsed_times_must_be_finite_monotonic_and_within_total ... ok
+test specialize::target_batch_decode::tests::trial_error_is_retained_as_failure ... ok
+test specialize::observations::tests::cached_input_tokens_are_included_in_prompt_total ... ok
+test specialize::observations::tests::truncated_stream_and_missing_terminal_fields_are_rejected ... ok
+test specialize::target_batch_decode::tests::malformed_fixture_does_not_create_output ... ok
+test tests::release_attestation_inspect_reports_missing_without_public_key ... ok
+test specialize::target_batch_decode::tests::trailing_rows_selects_one_case_and_rejects_invalid_selection_before_output ... ok
+test specialize::target_batch_decode::tests::existing_output_prevents_trial_and_preserves_bytes ... ok
+test specialize::target_batch_decode::tests::explicit_true_succeeds_after_report_is_saved ... ok
+test specialize::target_batch_decode::tests::selected_failure_preserves_phase_evidence_and_selection ... ok
+test specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::observations::tests::usage_and_timing_count_disagreement_is_rejected ... ok
+test workflow_checks::tests::release_container_contract_requires_disk_first_sccache_chain ... ok
+test workflow_checks::tests::release_container_contract_accepts_remote_sccache_with_local_fallback ... ok
+test workflow_checks::tests::release_container_contract_accepts_cache_free_product_composition ... ok
+test workflow_checks::tests::release_container_contract_requires_fail_open_sccache_writes ... ok
+test workflow_checks::tests::release_container_contract_requires_safe_checkout ... ok
+test workflow_checks::tests::release_container_contract_requires_sccache_job_local_fallback ... ok
+test workflow_checks::tests::release_container_contract_requires_job_local_sccache ... ok
+test workflow_checks::tests::release_container_contract_requires_sccache_gha_configuration ... ok
+test specialize::target_batch_decode::tests::failures_remain_saved_when_trial_fails_or_returns_nonboolean ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_supported_setup_variants ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_a_narrower_setup_condition ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_swapped_hosted_setup ... ok
+test workflow_checks::tests::release_sccache_initialization_requires_the_hosted_server_step ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_setup_after_cargo ... ok
+test workflow_checks::tests::release_sccache_initialization_requires_both_setup_steps ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_cargo_in_composition_only_jobs ... ok
+test tests::release_signing_key_files_round_trip ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_effective_job_package_guards ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_package_guards_on_an_unrelated_step ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_matching_setup_and_cargo_conditions ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_failure_suppression_at_each_scope ... ok
+test workflow_checks::tests::release_sccache_initialization_scans_past_top_level_comments ... ok
+test workflow_checks::tests::release_sccache_initialization_tracks_package_release_cargo ... ok
+test tests::release_attestation_stamp_and_inspect_round_trip ... ok
+test tests::release_attestation_inspect_reports_invalid_after_tamper ... ok
+test no_console_print::scope::tests::exempt_crates_are_not_in_shipping_dependency_graph ... ok
+test specialize::baseline::tests::enforces_sse_response_and_event_bounds ... ok
+
+test result: ok. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+

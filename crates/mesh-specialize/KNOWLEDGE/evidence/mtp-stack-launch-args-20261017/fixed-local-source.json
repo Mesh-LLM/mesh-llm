@@ -1,0 +1,14 @@
+{
+  "path": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/findings/mtp-stack-launch-args-20261017.md",
+  "bytes": 7408,
+  "sha256": "2ad5843100083e62a0ba22b4fedf1aa832a797f69dcece1c8f18a95ee39767b6",
+  "reviewer_status": "PENDING",
+  "captured_binding_note": "Top-level path, bytes, sha256 and reviewer_status are historical captured values, preserved unchanged; not the current finding binding.",
+  "current_finding": {
+    "path": "../../findings/mtp-stack-launch-args-20261017.md",
+    "bytes": 10089,
+    "sha256": "bd68894468a6aef7a6e36a701fe291c40487f3f66fe6694c688a04882e0db9ec",
+    "reviewer_status": "APPROVED: retain allocation simplification only",
+    "reviewer_session": "ses_eb5d0991cffe6wloYUnPtmfuuK"
+  }
+}

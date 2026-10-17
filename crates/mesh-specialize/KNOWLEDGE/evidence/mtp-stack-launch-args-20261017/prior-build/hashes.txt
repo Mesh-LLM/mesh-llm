@@ -1,0 +1,9 @@
+1fc48b74875f2422ee661ba0c8c701b9ac8368ea39c80ee4d91e4edd10640810  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/xtask
+0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/bundle/probes.ptx
+f9793d3ab2d5763a2a6292e978f3dfa37ef5225c311129ea80dbcb117844c14a  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/head.tar
+0966cf304ad2fff3a33047fed4bbfae1665cfd7232d1db740c6f4481b1631e80  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/overlay.tar
+dada5b7c5307c52d8bbb5834af08ddb714ac4eba0e9391bc656c8090bcc80ab9  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/worktree.diff
+bc70aab21b30469b0368c45614147540d7e952a593554e15a00787ccd9863a4b  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/head-inputs.sha256
+136a93af62fc6c4aa5ac5975394aefc8f50c9b37f372b3147ab84076bb609099  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/candidate-inputs.sha256
+28e9ee889eb699bea2585c237512906f58639dd9e60c51ee559bb1bd2a9cd155  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/candidate-files.sha256
+41f94caf6d531d49ae934b1cfe0a9cd9bf85b1cfdbfd95af1515eeb3c320d225  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/build.sh

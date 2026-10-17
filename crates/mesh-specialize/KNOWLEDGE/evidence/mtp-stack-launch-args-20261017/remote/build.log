@@ -1,0 +1,32 @@
+START baseline-host just specialize-tools-build 
+END baseline-host rc=0
+START baseline-ptx just specialize-ptx 
+END baseline-ptx rc=0
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/baseline-bundle/probes.ptx: OK
+START baseline-test-committed_output_timing just with-lld cargo test -p mesh-specialize --all-features --lib committed_output_timing -- --test-threads=1 
+END baseline-test-committed_output_timing rc=0
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1318 filtered out; finished in 0.00s
+START baseline-test-resident_model_bench::speculation just with-lld cargo test -p mesh-specialize --all-features --lib resident_model_bench::speculation -- --test-threads=1 
+END baseline-test-resident_model_bench::speculation rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1323 filtered out; finished in 0.00s
+START baseline-test-speculation::accounting just with-lld cargo test -p mesh-specialize --all-features --lib speculation::accounting -- --test-threads=1 
+END baseline-test-speculation::accounting rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1315 filtered out; finished in 0.00s
+START candidate-host just specialize-tools-build 
+END candidate-host rc=0
+START candidate-ptx just specialize-ptx 
+END candidate-ptx rc=0
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/candidate-bundle/probes.ptx: OK
+START candidate-test-committed_output_timing just with-lld cargo test -p mesh-specialize --all-features --lib committed_output_timing -- --test-threads=1 
+END candidate-test-committed_output_timing rc=0
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1324 filtered out; finished in 0.00s
+START candidate-test-resident_model_bench::speculation just with-lld cargo test -p mesh-specialize --all-features --lib resident_model_bench::speculation -- --test-threads=1 
+END candidate-test-resident_model_bench::speculation rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1329 filtered out; finished in 0.00s
+START candidate-test-speculation::accounting just with-lld cargo test -p mesh-specialize --all-features --lib speculation::accounting -- --test-threads=1 
+END candidate-test-speculation::accounting rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1321 filtered out; finished in 0.00s
+START candidate-launch-args just with-lld cargo test -p mesh-specialize --all-features --lib launch_args -- --test-threads=1 
+END candidate-launch-args rc=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1325 filtered out; finished in 0.00s
+BUILD_PASS

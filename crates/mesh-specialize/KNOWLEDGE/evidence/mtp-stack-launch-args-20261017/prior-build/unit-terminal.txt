@@ -1,0 +1,15 @@
+Id=mtp-stack-build-Pi7Phu.service
+ActiveState=failed
+SubState=failed
+Result=exit-code
+ExecMainStatus=1
+MemoryMax=42949672960
+PrivateDevices=yes
+
+Id=mtp-stack-finish-Pi7Phu.service
+ActiveState=active
+SubState=exited
+Result=success
+ExecMainStatus=0
+MemoryMax=42949672960
+PrivateDevices=yes

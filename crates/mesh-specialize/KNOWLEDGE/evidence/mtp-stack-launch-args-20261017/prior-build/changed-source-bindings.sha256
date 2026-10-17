@@ -1,0 +1,5 @@
+00242a06ee0a672d85e4de95f249205fbd5b9a2354cc7ddeb56469e5f6eb8c73  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs
+4dc96e2d85f59e7dc90e85ba7b6370a365a5d9587fd353b1e6d5ca66a2867830  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/head/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs
+e48fff5bec70651a52460166746eebb569457335348dccc6b7ff1060dfa12f83  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-specialize/src/lib.rs
+e93c412f3ed221b8ce07d472f8162cff4b0c4081854ae491647d6c8ab7cd194b  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation/launch_args.rs
+3a5d122e3e090ecd5acf82d5ee61d14fe9da98c2011d26308fbb904ca0c80e83  /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/src/crates/mesh-specialize/KNOWLEDGE/findings/mtp-stack-launch-args-20261017.md

@@ -1,0 +1,234 @@
+START identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 baseline
+DONE identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 candidate
+DONE identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 baseline
+DONE identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 candidate
+DONE identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 baseline
+DONE identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 candidate
+DONE identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+EXIT rc=1 health=200 restored=true
+START identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 baseline
+DONE identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 candidate
+DONE identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 baseline
+DONE identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 candidate
+DONE identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 baseline
+DONE identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 candidate
+DONE identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 baseline
+DONE identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 candidate
+DONE identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 baseline
+DONE identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 candidate
+DONE identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 baseline
+DONE identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 candidate
+DONE identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 baseline
+DONE identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 candidate
+DONE identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 baseline
+DONE identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 candidate
+DONE identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 baseline
+DONE identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 candidate
+DONE identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 baseline
+DONE identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 candidate
+DONE identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 baseline
+DONE identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 candidate
+DONE identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 baseline
+DONE identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+START identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 candidate
+DONE identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+START identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 baseline
+DONE identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+START identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 candidate
+DONE identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+START identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 baseline
+DONE identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 baseline rc=0
+START identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 candidate
+DONE identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 candidate rc=0
+START identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 baseline
+DONE identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 baseline rc=0
+START identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 candidate
+DONE identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 candidate rc=0
+START identity-18-story-128-mtp4-auto-bf16-6-host-r0 baseline
+DONE identity-18-story-128-mtp4-auto-bf16-6-host-r0 baseline rc=0
+START identity-18-story-128-mtp4-auto-bf16-6-host-r0 candidate
+DONE identity-18-story-128-mtp4-auto-bf16-6-host-r0 candidate rc=0
+START identity-19-story-128-mtp4-off-bf16-6-host-r0 baseline
+DONE identity-19-story-128-mtp4-off-bf16-6-host-r0 baseline rc=0
+START identity-19-story-128-mtp4-off-bf16-6-host-r0 candidate
+DONE identity-19-story-128-mtp4-off-bf16-6-host-r0 candidate rc=0
+START identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 baseline
+DONE identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 baseline rc=0
+START identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 candidate
+DONE identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 candidate rc=0
+START identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 baseline
+DONE identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 baseline rc=0
+START identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 candidate
+DONE identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 candidate rc=0
+START identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline
+DONE identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+START identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate
+DONE identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+START timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline
+DONE timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+START timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate
+DONE timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+START timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate
+DONE timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+START timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline
+DONE timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+START timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline
+DONE timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+START timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate
+DONE timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+START timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate
+DONE timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+START timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline
+DONE timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+START timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline
+DONE timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+START timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate
+DONE timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+START timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate
+DONE timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+START timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline
+DONE timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+START timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline
+DONE timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+START timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate
+DONE timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+START timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline
+DONE timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+START timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate
+DONE timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+START timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate
+DONE timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+START timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline
+DONE timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+START timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline
+DONE timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+START timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate
+DONE timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+START timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate
+DONE timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+START timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline
+DONE timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+START timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline
+DONE timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+START timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate
+DONE timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+START timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate
+DONE timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+START timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline
+DONE timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+START timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline
+DONE timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+START timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate
+DONE timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+START timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline
+DONE timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+START timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate
+DONE timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+START timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate
+DONE timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+START timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline
+DONE timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+START timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline
+DONE timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+START timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate
+DONE timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+START timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate
+DONE timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+START timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline
+DONE timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+START timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline
+DONE timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+START timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate
+DONE timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+START timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate
+DONE timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+START timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline
+DONE timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+START timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline
+DONE timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+START timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate
+DONE timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+START timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline
+DONE timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+START timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate
+DONE timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+START timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate
+DONE timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+START timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline
+DONE timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+START timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline
+DONE timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+START timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate
+DONE timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+START timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate
+DONE timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+START timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline
+DONE timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+START timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline
+DONE timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+START timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate
+DONE timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+START timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate
+DONE timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+START timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline
+DONE timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+START timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline
+DONE timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+START timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate
+DONE timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+EXIT rc=0 health=200 restored=true

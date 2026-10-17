@@ -1,0 +1,114 @@
+{
+  "tag": "identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0",
+  "status": "PASS",
+  "plan": {
+    "tag": "identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0",
+    "fixture": "pg19-8k",
+    "graph": "auto",
+    "spec": "mtp4",
+    "count": 256,
+    "kv": "bf16",
+    "mode": "host-seed-device-suffix",
+    "phase": "identity",
+    "rep": 0,
+    "order": "AB"
+  },
+  "receipts": [
+    {
+      "side": "baseline",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 256,
+      "rounds": 95,
+      "discarded": 0,
+      "clock": {
+        "commit_groups": 96,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 256,
+        "tokens_per_second": 144.69919005445493,
+        "wall_seconds": 1.762276623
+      },
+      "graphs": {
+        "decode_graph": {
+          "captures": 1,
+          "instantiations": 1,
+          "launches": 1,
+          "mode": "on",
+          "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+          "replays": 0,
+          "replays_are": "launches that reused the executable without capture",
+          "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+          "update_fallback_instantiations": 0,
+          "updates": 0
+        },
+        "verify_graph": {
+          "captures": 3,
+          "instantiations": 3,
+          "keys": "one executable per verify row count (2..=5) and recording flag",
+          "launches": 95,
+          "launches_by_rows": {
+            "2": 1,
+            "3": 1,
+            "4": 0,
+            "5": 93
+          },
+          "mode": "on",
+          "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+          "replays": 92,
+          "replays_are": "launches that reused the executable without capture",
+          "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+          "update_fallback_instantiations": 0,
+          "updates": 0
+        }
+      }
+    },
+    {
+      "side": "candidate",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 256,
+      "rounds": 95,
+      "discarded": 0,
+      "clock": {
+        "commit_groups": 96,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 256,
+        "tokens_per_second": 144.66892098743148,
+        "wall_seconds": 1.762645344
+      },
+      "graphs": {
+        "decode_graph": {
+          "captures": 1,
+          "instantiations": 1,
+          "launches": 1,
+          "mode": "on",
+          "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+          "replays": 0,
+          "replays_are": "launches that reused the executable without capture",
+          "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+          "update_fallback_instantiations": 0,
+          "updates": 0
+        },
+        "verify_graph": {
+          "captures": 3,
+          "instantiations": 3,
+          "keys": "one executable per verify row count (2..=5) and recording flag",
+          "launches": 95,
+          "launches_by_rows": {
+            "2": 1,
+            "3": 1,
+            "4": 0,
+            "5": 93
+          },
+          "mode": "on",
+          "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+          "replays": 92,
+          "replays_are": "launches that reused the executable without capture",
+          "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+          "update_fallback_instantiations": 0,
+          "updates": 0
+        }
+      }
+    }
+  ]
+}

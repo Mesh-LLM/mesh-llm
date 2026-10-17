@@ -1,0 +1,64 @@
+{
+  "tag": "identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0",
+  "status": "PASS",
+  "plan": {
+    "tag": "identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0",
+    "fixture": "tokens-eos-short",
+    "graph": "off",
+    "spec": "mtp1",
+    "count": 16,
+    "kv": "bf16",
+    "mode": "host-seed-device-suffix",
+    "phase": "identity",
+    "rep": 0,
+    "order": "AB"
+  },
+  "receipts": [
+    {
+      "side": "baseline",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 2,
+      "rounds": 1,
+      "discarded": 1,
+      "clock": {
+        "commit_groups": 2,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 2,
+        "tokens_per_second": 65.53555788978649,
+        "wall_seconds": 0.015258892
+      },
+      "graphs": {
+        "decode_graph": {
+          "mode": "off"
+        },
+        "verify_graph": {
+          "mode": "off"
+        }
+      }
+    },
+    {
+      "side": "candidate",
+      "mode": "host-seed-device-suffix",
+      "warmup_mode": "host-seed-device-suffix",
+      "output_tokens": 2,
+      "rounds": 1,
+      "discarded": 1,
+      "clock": {
+        "commit_groups": 2,
+        "contract": "accepted-output-commit-wall-v1",
+        "output_tokens": 2,
+        "tokens_per_second": 65.57087677376599,
+        "wall_seconds": 0.015250673
+      },
+      "graphs": {
+        "decode_graph": {
+          "mode": "off"
+        },
+        "verify_graph": {
+          "mode": "off"
+        }
+      }
+    }
+  ]
+}

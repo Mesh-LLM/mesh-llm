@@ -1,0 +1,3 @@
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/tests-function-cache.log:     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-f0befd87913a6f0c)
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/xtask-tests.log:     Running unittests src/main.rs (target/debug/deps/xtask-a8557bdb8c6fa190)
+/home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/launch-args.log:     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-f0befd87913a6f0c)

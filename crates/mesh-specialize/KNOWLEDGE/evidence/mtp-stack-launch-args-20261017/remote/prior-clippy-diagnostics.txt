@@ -1,0 +1,37 @@
+error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+error: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+error: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+error: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+error: using `contains()` instead of `iter().any()` is more efficient
+   --> crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs:169:12
+error: deref which would be done by auto-deref
+   --> crates/mesh-specialize/src/kernels/cuda/driver_current_context.rs:115:37
+error: draining all elements of a collection into a new collection of the same type
+   --> crates/mesh-specialize/src/kernels/cuda/driver_pool.rs:147:9
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/mesh-specialize/src/kernels/cuda/driver_function_cache.rs:16:33
+error: this `if` statement can be collapsed
+   --> crates/mesh-specialize/src/kernels/cuda/driver.rs:389:9
+error: manual implementation of `.is_multiple_of()`
+   --> crates/mesh-specialize/src/kernels/cuda/resident_attention_prepare.rs:242:9
+error: using `chunks_exact_mut` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs:336:32
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8.rs:60:20
+error: the function has a cognitive complexity of (21/20)
+  --> crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs:71:15
+error: could not compile `mesh-specialize` (lib) due to 13 previous errors
+error: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+error: the loop variable `row` is only used to index `kept`
+   --> crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide_project.rs:173:28
+error: using `chunks_exact_mut` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/resident_speculation/device_round.rs:176:36
+error: using `chunks_exact` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fold.rs:291:14
+error: could not compile `mesh-specialize` (lib test) due to 13 previous errors
+error: recipe `with-lld` failed with exit code 101

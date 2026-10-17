@@ -1,0 +1,240 @@
+Oct 17 07:50:46 carrack systemd[1374]: Started [systemd-run] /bin/bash /home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/build.sh.
+Oct 17 07:58:11 carrack systemd[1374]: Started [systemd-run] /bin/bash /home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/qa-a/qa-a.sh.
+Oct 17 07:58:23 carrack bash[4008878]: START identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 baseline
+Oct 17 07:59:24 carrack bash[4008878]: DONE identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 07:59:24 carrack bash[4008878]: START identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:00:25 carrack bash[4008878]: DONE identity-00-story-128-mtp1-auto-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:00:25 carrack bash[4008878]: START identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:01:26 carrack bash[4008878]: DONE identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:01:26 carrack bash[4008878]: START identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:02:27 carrack bash[4008878]: DONE identity-01-story-128-mtp1-auto-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:02:27 carrack bash[4008878]: START identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:03:28 carrack bash[4008878]: DONE identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:03:28 carrack bash[4008878]: START identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:04:29 carrack bash[4008878]: DONE identity-02-story-128-mtp1-off-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:04:47 carrack bash[4008878]: EXIT rc=1 health=200 restored=true
+Oct 17 08:04:47 carrack systemd[1374]: p6-mode-qa-erALDt.service: Main process exited, code=exited, status=1/FAILURE
+Oct 17 08:04:47 carrack systemd[1374]: p6-mode-qa-erALDt.service: Failed with result 'exit-code'.
+Oct 17 08:04:47 carrack systemd[1374]: p6-mode-qa-erALDt.service: Consumed 6min 26.847s CPU time over 6min 35.799s wall clock time, 1.1G memory peak, 2.5M memory swap peak.
+Oct 17 08:06:06 carrack systemd[1374]: Started [systemd-run] /bin/bash /home/ndizazzo/dev/mesh/worktrees/mtp-stack-mode-20261017.erALDt/qa-a/qa-a.sh.
+Oct 17 08:06:18 carrack bash[4011309]: START identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:07:19 carrack bash[4011309]: DONE identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:07:19 carrack bash[4011309]: START identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:08:21 carrack bash[4011309]: DONE identity-03-story-128-mtp1-off-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:08:21 carrack bash[4011309]: START identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:09:22 carrack bash[4011309]: DONE identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:09:22 carrack bash[4011309]: START identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:10:23 carrack bash[4011309]: DONE identity-04-story-128-mtp1-auto-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:10:23 carrack bash[4011309]: START identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:11:24 carrack bash[4011309]: DONE identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:11:24 carrack bash[4011309]: START identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:12:25 carrack bash[4011309]: DONE identity-05-story-128-mtp1-auto-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:12:26 carrack bash[4011309]: START identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:13:27 carrack bash[4011309]: DONE identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:13:27 carrack bash[4011309]: START identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:14:28 carrack bash[4011309]: DONE identity-06-story-128-mtp1-off-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:14:28 carrack bash[4011309]: START identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:15:29 carrack bash[4011309]: DONE identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:15:29 carrack bash[4011309]: START identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:16:30 carrack bash[4011309]: DONE identity-07-story-128-mtp1-off-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:16:30 carrack bash[4011309]: START identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:17:32 carrack bash[4011309]: DONE identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:17:32 carrack bash[4011309]: START identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:18:33 carrack bash[4011309]: DONE identity-08-story-128-mtp4-auto-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:18:33 carrack bash[4011309]: START identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:19:34 carrack bash[4011309]: DONE identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:19:34 carrack bash[4011309]: START identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:20:35 carrack bash[4011309]: DONE identity-09-story-128-mtp4-auto-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:20:35 carrack bash[4011309]: START identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:21:37 carrack bash[4011309]: DONE identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:21:37 carrack bash[4011309]: START identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:22:38 carrack bash[4011309]: DONE identity-10-story-128-mtp4-off-bf16-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:22:38 carrack bash[4011309]: START identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:23:39 carrack bash[4011309]: DONE identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:23:39 carrack bash[4011309]: START identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:24:41 carrack bash[4011309]: DONE identity-11-story-128-mtp4-off-bf16-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:24:41 carrack bash[4011309]: START identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:25:42 carrack bash[4011309]: DONE identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:25:42 carrack bash[4011309]: START identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:26:43 carrack bash[4011309]: DONE identity-12-story-128-mtp4-auto-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:26:43 carrack bash[4011309]: START identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:27:44 carrack bash[4011309]: DONE identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:27:44 carrack bash[4011309]: START identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:28:45 carrack bash[4011309]: DONE identity-13-story-128-mtp4-auto-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:28:45 carrack bash[4011309]: START identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 baseline
+Oct 17 08:29:48 carrack bash[4011309]: DONE identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:29:48 carrack bash[4011309]: START identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 candidate
+Oct 17 08:30:49 carrack bash[4011309]: DONE identity-14-story-128-mtp4-off-fp8-2-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:30:49 carrack bash[4011309]: START identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 baseline
+Oct 17 08:31:50 carrack bash[4011309]: DONE identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:31:50 carrack bash[4011309]: START identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 candidate
+Oct 17 08:32:51 carrack bash[4011309]: DONE identity-15-story-128-mtp4-off-fp8-6-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:32:51 carrack bash[4011309]: START identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 baseline
+Oct 17 08:33:53 carrack bash[4011309]: DONE identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 baseline rc=0
+Oct 17 08:33:53 carrack bash[4011309]: START identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 candidate
+Oct 17 08:34:55 carrack bash[4011309]: DONE identity-16-story-128-mtp4-auto-bf16-6-device-seed-r0 candidate rc=0
+Oct 17 08:34:55 carrack bash[4011309]: START identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 baseline
+Oct 17 08:35:56 carrack bash[4011309]: DONE identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 baseline rc=0
+Oct 17 08:35:56 carrack bash[4011309]: START identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 candidate
+Oct 17 08:36:58 carrack bash[4011309]: DONE identity-17-story-128-mtp4-off-bf16-6-device-seed-r0 candidate rc=0
+Oct 17 08:36:58 carrack bash[4011309]: START identity-18-story-128-mtp4-auto-bf16-6-host-r0 baseline
+Oct 17 08:38:00 carrack bash[4011309]: DONE identity-18-story-128-mtp4-auto-bf16-6-host-r0 baseline rc=0
+Oct 17 08:38:00 carrack bash[4011309]: START identity-18-story-128-mtp4-auto-bf16-6-host-r0 candidate
+Oct 17 08:39:01 carrack bash[4011309]: DONE identity-18-story-128-mtp4-auto-bf16-6-host-r0 candidate rc=0
+Oct 17 08:39:01 carrack bash[4011309]: START identity-19-story-128-mtp4-off-bf16-6-host-r0 baseline
+Oct 17 08:40:03 carrack bash[4011309]: DONE identity-19-story-128-mtp4-off-bf16-6-host-r0 baseline rc=0
+Oct 17 08:40:03 carrack bash[4011309]: START identity-19-story-128-mtp4-off-bf16-6-host-r0 candidate
+Oct 17 08:41:04 carrack bash[4011309]: DONE identity-19-story-128-mtp4-off-bf16-6-host-r0 candidate rc=0
+Oct 17 08:41:04 carrack bash[4011309]: START identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 baseline
+Oct 17 08:42:09 carrack bash[4011309]: DONE identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:42:09 carrack bash[4011309]: START identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 candidate
+Oct 17 08:43:13 carrack bash[4011309]: DONE identity-20-pg19-8k-mtp4-auto-bf16-256-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:43:13 carrack bash[4011309]: START identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 baseline
+Oct 17 08:44:18 carrack bash[4011309]: DONE identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:44:18 carrack bash[4011309]: START identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 candidate
+Oct 17 08:45:22 carrack bash[4011309]: DONE identity-21-pg19-8k-mtp4-off-bf16-256-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:45:22 carrack bash[4011309]: START identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:46:23 carrack bash[4011309]: DONE identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:46:23 carrack bash[4011309]: START identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:47:25 carrack bash[4011309]: DONE identity-22-tokens-eos-pending-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:47:25 carrack bash[4011309]: START identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:48:26 carrack bash[4011309]: DONE identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:48:26 carrack bash[4011309]: START identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:49:27 carrack bash[4011309]: DONE identity-23-tokens-eos-pending-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:49:27 carrack bash[4011309]: START identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:50:29 carrack bash[4011309]: DONE identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:50:29 carrack bash[4011309]: START identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:51:30 carrack bash[4011309]: DONE identity-24-tokens-eos-pending-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:51:30 carrack bash[4011309]: START identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:52:31 carrack bash[4011309]: DONE identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:52:31 carrack bash[4011309]: START identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:53:33 carrack bash[4011309]: DONE identity-25-tokens-eos-pending-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:53:33 carrack bash[4011309]: START identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:54:35 carrack bash[4011309]: DONE identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:54:35 carrack bash[4011309]: START identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:55:38 carrack bash[4011309]: DONE identity-26-tokens-eos-short-mtp1-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:55:38 carrack bash[4011309]: START identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:56:40 carrack bash[4011309]: DONE identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:56:40 carrack bash[4011309]: START identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:57:43 carrack bash[4011309]: DONE identity-27-tokens-eos-short-mtp1-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:57:43 carrack bash[4011309]: START identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 08:58:44 carrack bash[4011309]: DONE identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 08:58:44 carrack bash[4011309]: START identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 08:59:46 carrack bash[4011309]: DONE identity-28-tokens-eos-short-mtp4-auto-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 08:59:46 carrack bash[4011309]: START identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline
+Oct 17 09:00:48 carrack bash[4011309]: DONE identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 baseline rc=0
+Oct 17 09:00:48 carrack bash[4011309]: START identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate
+Oct 17 09:01:50 carrack bash[4011309]: DONE identity-29-tokens-eos-short-mtp4-off-bf16-16-host-seed-device-suffix-r0 candidate rc=0
+Oct 17 09:01:50 carrack bash[4011309]: START timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline
+Oct 17 09:02:54 carrack bash[4011309]: DONE timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+Oct 17 09:02:54 carrack bash[4011309]: START timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate
+Oct 17 09:03:58 carrack bash[4011309]: DONE timing-30-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+Oct 17 09:03:58 carrack bash[4011309]: START timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate
+Oct 17 09:05:02 carrack bash[4011309]: DONE timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+Oct 17 09:05:02 carrack bash[4011309]: START timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline
+Oct 17 09:06:06 carrack bash[4011309]: DONE timing-31-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+Oct 17 09:06:06 carrack bash[4011309]: START timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline
+Oct 17 09:07:10 carrack bash[4011309]: DONE timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+Oct 17 09:07:10 carrack bash[4011309]: START timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate
+Oct 17 09:08:14 carrack bash[4011309]: DONE timing-32-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+Oct 17 09:08:14 carrack bash[4011309]: START timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate
+Oct 17 09:09:18 carrack bash[4011309]: DONE timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+Oct 17 09:09:18 carrack bash[4011309]: START timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline
+Oct 17 09:10:22 carrack bash[4011309]: DONE timing-33-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+Oct 17 09:10:22 carrack bash[4011309]: START timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline
+Oct 17 09:11:25 carrack bash[4011309]: DONE timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+Oct 17 09:11:25 carrack bash[4011309]: START timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate
+Oct 17 09:12:28 carrack bash[4011309]: DONE timing-34-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+Oct 17 09:12:28 carrack bash[4011309]: START timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate
+Oct 17 09:13:32 carrack bash[4011309]: DONE timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+Oct 17 09:13:32 carrack bash[4011309]: START timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline
+Oct 17 09:14:35 carrack bash[4011309]: DONE timing-35-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+Oct 17 09:14:35 carrack bash[4011309]: START timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline
+Oct 17 09:15:39 carrack bash[4011309]: DONE timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+Oct 17 09:15:39 carrack bash[4011309]: START timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate
+Oct 17 09:16:43 carrack bash[4011309]: DONE timing-36-pg19-512-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+Oct 17 09:16:44 carrack bash[4011309]: START timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline
+Oct 17 09:17:47 carrack bash[4011309]: DONE timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+Oct 17 09:17:47 carrack bash[4011309]: START timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate
+Oct 17 09:18:51 carrack bash[4011309]: DONE timing-37-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+Oct 17 09:18:51 carrack bash[4011309]: START timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate
+Oct 17 09:19:56 carrack bash[4011309]: DONE timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+Oct 17 09:19:56 carrack bash[4011309]: START timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline
+Oct 17 09:21:00 carrack bash[4011309]: DONE timing-38-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+Oct 17 09:21:00 carrack bash[4011309]: START timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline
+Oct 17 09:22:05 carrack bash[4011309]: DONE timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+Oct 17 09:22:05 carrack bash[4011309]: START timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate
+Oct 17 09:23:09 carrack bash[4011309]: DONE timing-39-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+Oct 17 09:23:09 carrack bash[4011309]: START timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate
+Oct 17 09:24:13 carrack bash[4011309]: DONE timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+Oct 17 09:24:13 carrack bash[4011309]: START timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline
+Oct 17 09:25:17 carrack bash[4011309]: DONE timing-40-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+Oct 17 09:25:17 carrack bash[4011309]: START timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline
+Oct 17 09:26:20 carrack bash[4011309]: DONE timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+Oct 17 09:26:20 carrack bash[4011309]: START timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate
+Oct 17 09:27:24 carrack bash[4011309]: DONE timing-41-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+Oct 17 09:27:24 carrack bash[4011309]: START timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate
+Oct 17 09:28:28 carrack bash[4011309]: DONE timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+Oct 17 09:28:28 carrack bash[4011309]: START timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline
+Oct 17 09:29:32 carrack bash[4011309]: DONE timing-42-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+Oct 17 09:29:32 carrack bash[4011309]: START timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline
+Oct 17 09:30:35 carrack bash[4011309]: DONE timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+Oct 17 09:30:35 carrack bash[4011309]: START timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate
+Oct 17 09:31:39 carrack bash[4011309]: DONE timing-43-wiki-2k-mtp1-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+Oct 17 09:31:39 carrack bash[4011309]: START timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline
+Oct 17 09:32:42 carrack bash[4011309]: DONE timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+Oct 17 09:32:42 carrack bash[4011309]: START timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate
+Oct 17 09:33:45 carrack bash[4011309]: DONE timing-44-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+Oct 17 09:33:45 carrack bash[4011309]: START timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate
+Oct 17 09:34:47 carrack bash[4011309]: DONE timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+Oct 17 09:34:47 carrack bash[4011309]: START timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline
+Oct 17 09:35:50 carrack bash[4011309]: DONE timing-45-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+Oct 17 09:35:50 carrack bash[4011309]: START timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline
+Oct 17 09:36:53 carrack bash[4011309]: DONE timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+Oct 17 09:36:53 carrack bash[4011309]: START timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate
+Oct 17 09:37:55 carrack bash[4011309]: DONE timing-46-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+Oct 17 09:37:55 carrack bash[4011309]: START timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate
+Oct 17 09:38:58 carrack bash[4011309]: DONE timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+Oct 17 09:38:58 carrack bash[4011309]: START timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline
+Oct 17 09:40:01 carrack bash[4011309]: DONE timing-47-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+Oct 17 09:40:01 carrack bash[4011309]: START timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline
+Oct 17 09:41:03 carrack bash[4011309]: DONE timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+Oct 17 09:41:03 carrack bash[4011309]: START timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate
+Oct 17 09:42:06 carrack bash[4011309]: DONE timing-48-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+Oct 17 09:42:06 carrack bash[4011309]: START timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate
+Oct 17 09:43:08 carrack bash[4011309]: DONE timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+Oct 17 09:43:08 carrack bash[4011309]: START timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline
+Oct 17 09:44:11 carrack bash[4011309]: DONE timing-49-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+Oct 17 09:44:11 carrack bash[4011309]: START timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline
+Oct 17 09:45:14 carrack bash[4011309]: DONE timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+Oct 17 09:45:14 carrack bash[4011309]: START timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate
+Oct 17 09:46:16 carrack bash[4011309]: DONE timing-50-pg19-512-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+Oct 17 09:46:16 carrack bash[4011309]: START timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline
+Oct 17 09:47:19 carrack bash[4011309]: DONE timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 baseline rc=0
+Oct 17 09:47:19 carrack bash[4011309]: START timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate
+Oct 17 09:48:22 carrack bash[4011309]: DONE timing-51-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r1 candidate rc=0
+Oct 17 09:48:22 carrack bash[4011309]: START timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate
+Oct 17 09:49:24 carrack bash[4011309]: DONE timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 candidate rc=0
+Oct 17 09:49:24 carrack bash[4011309]: START timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline
+Oct 17 09:50:27 carrack bash[4011309]: DONE timing-52-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r2 baseline rc=0
+Oct 17 09:50:27 carrack bash[4011309]: START timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline
+Oct 17 09:51:30 carrack bash[4011309]: DONE timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 baseline rc=0
+Oct 17 09:51:30 carrack bash[4011309]: START timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate
+Oct 17 09:52:33 carrack bash[4011309]: DONE timing-53-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r3 candidate rc=0
+Oct 17 09:52:33 carrack bash[4011309]: START timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate
+Oct 17 09:53:36 carrack bash[4011309]: DONE timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 candidate rc=0
+Oct 17 09:53:36 carrack bash[4011309]: START timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline
+Oct 17 09:54:39 carrack bash[4011309]: DONE timing-54-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r4 baseline rc=0
+Oct 17 09:54:39 carrack bash[4011309]: START timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline
+Oct 17 09:55:41 carrack bash[4011309]: DONE timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 baseline rc=0
+Oct 17 09:55:41 carrack bash[4011309]: START timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate
+Oct 17 09:56:44 carrack bash[4011309]: DONE timing-55-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r5 candidate rc=0
+Oct 17 09:56:44 carrack bash[4011309]: START timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate
+Oct 17 09:57:47 carrack bash[4011309]: DONE timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 candidate rc=0
+Oct 17 09:57:47 carrack bash[4011309]: START timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline
+Oct 17 09:58:50 carrack bash[4011309]: DONE timing-56-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r6 baseline rc=0
+Oct 17 09:58:50 carrack bash[4011309]: START timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline
+Oct 17 09:59:52 carrack bash[4011309]: DONE timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 baseline rc=0
+Oct 17 09:59:52 carrack bash[4011309]: START timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate
+Oct 17 10:00:55 carrack bash[4011309]: DONE timing-57-wiki-2k-mtp4-auto-bf16-256-host-seed-device-suffix-r7 candidate rc=0
+Oct 17 10:01:13 carrack bash[4011309]: EXIT rc=0 health=200 restored=true

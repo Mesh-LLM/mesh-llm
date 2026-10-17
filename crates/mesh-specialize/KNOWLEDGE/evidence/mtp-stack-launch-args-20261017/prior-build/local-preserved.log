@@ -1,0 +1,5 @@
+/Users/ndizazzo/dev/mesh/mesh-llm/.git/worktrees/ninfer-direct-runtime/index: OK
+crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation.rs: OK
+crates/mesh-specialize/src/lib.rs: OK
+crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/activation/launch_args.rs: OK
+crates/mesh-specialize/KNOWLEDGE/findings/mtp-stack-launch-args-20261017.md: OK

@@ -1,0 +1,12 @@
+[
+  {
+    "side": "baseline",
+    "files_checked": 21915,
+    "status": "PASS"
+  },
+  {
+    "side": "candidate",
+    "files_checked": 22115,
+    "status": "PASS"
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "identity_pairs": 2,
+  "timing_pairs": 0,
+  "calls": 6,
+  "planned_pairs": 58,
+  "cleanup": {
+    "restored": true,
+    "health_http": "200",
+    "run_rc": 1,
+    "initial": {
+      "ninfer": "active",
+      "comfy": "inactive"
+    },
+    "owned_children_reaped": true
+  },
+  "scope": "both sides OUR runtime; host argument Vec removal, no GPU allocation claim",
+  "performance_claim": "Only a conservative CI excluding parity can support gain; phase movement alone cannot.",
+  "verdict": "FAIL"
+}

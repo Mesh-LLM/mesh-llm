@@ -1,0 +1,7 @@
+--- /home/ndizazzo/dev/mesh/worktrees/fp8-verify-path-repaired-20261017.PoGKql/broader-diagnostics.txt	2026-10-17 06:33:41.792793814 -0400
++++ /home/ndizazzo/dev/mesh/worktrees/mtp-stack-args-20261017.Pi7Phu/broader-diagnostics.txt	2026-10-17 07:34:18.060977669 -0400
+@@ -8,4 +8,3 @@
+   --> crates/mesh-specialize/validation/../src/kernels/cuda/driver.rs:23:23
+ error: could not compile `mesh-specialize` (bin "mesh-specialize-validate") due to 2 previous errors
+ error: could not compile `mesh-specialize` (bin "mesh-specialize-validate" test) due to 2 previous errors
+-  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19

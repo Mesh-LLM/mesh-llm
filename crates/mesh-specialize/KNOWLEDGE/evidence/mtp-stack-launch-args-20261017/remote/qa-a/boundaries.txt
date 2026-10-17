@@ -1,0 +1,4 @@
+Both sides OUR runtime. stats side ninfer=baseline, ours=candidate. No NInfer comparison.
+Historical ttft_ms is target prefill first-token timing, NOT aligned request TTFT. full_request_ms is same-engine sequence wall, excluding load and memory sampling.
+Committed output is a separate diagnostic metric, not accepted by historical report_gate. No supported gain for noisy/parity CIs. No phase-movement claim.
+Normal plan exactly 116 calls. Per call 900 seconds. Total deadline 12 hours. GPU0 only.
