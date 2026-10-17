@@ -1,0 +1,5 @@
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs: OK
+crates/mesh-specialize/src/kernels/stream_verify_check.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs: OK
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison_tests.rs: OK

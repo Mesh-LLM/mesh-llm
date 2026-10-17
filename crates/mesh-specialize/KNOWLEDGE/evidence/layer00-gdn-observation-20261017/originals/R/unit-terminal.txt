@@ -1,0 +1,9 @@
+ActiveState=active
+SubState=exited
+TimeoutStopUSec=5min
+RuntimeMaxUSec=25min
+Result=success
+ExecMainStatus=0
+ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-observation-20261017.CHtelv/run.py ; ignore_errors=no ; start_time=[Sat 2026-10-17 13:08:00 EDT] ; stop_time=[Sat 2026-10-17 13:09:03 EDT] ; pid=1156481 ; code=exited ; status=0 }
+MemoryMax=51539607552
+MemorySwapMax=0

@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 5\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/layer00-comparison.log 

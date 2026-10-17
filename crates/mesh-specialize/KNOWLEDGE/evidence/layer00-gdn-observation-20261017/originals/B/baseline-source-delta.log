@@ -1,0 +1,3 @@
+Only in /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward: verify_check
+Files /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs and /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs differ
+Files /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/baseline/crates/mesh-specialize/src/kernels/stream_verify_check.rs and /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/stream_verify_check.rs differ

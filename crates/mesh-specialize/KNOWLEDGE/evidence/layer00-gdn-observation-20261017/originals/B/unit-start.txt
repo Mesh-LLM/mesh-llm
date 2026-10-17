@@ -1,0 +1,4 @@
+ActiveState=active
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/layer00-build.sh ; ignore_errors=no ; start_time=[Sat 2026-10-17 12:55:47 EDT] ; stop_time=[n/a] ; pid=1128703 ; code=(null) ; status=0/0 }
+MemoryMax=42949672960
+PrivateDevices=yes

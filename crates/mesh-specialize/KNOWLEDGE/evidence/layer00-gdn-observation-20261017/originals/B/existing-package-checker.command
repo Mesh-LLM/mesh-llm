@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib packages::qwen3_8_27b::stream_verify_check -- --test-threads=1 

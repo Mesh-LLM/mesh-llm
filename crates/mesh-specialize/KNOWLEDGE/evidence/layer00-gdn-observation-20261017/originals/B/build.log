@@ -1,0 +1,35 @@
+START source-before sha256sum --quiet -c /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/source.sha256 
+END source-before rc=0
+START environment bash -c rustc\ -vV\;\ cargo\ -V\;\ just\ --version\;\ ls\ -l\ /dev\;\ cat\ /proc/self/cgroup 
+END environment rc=0
+START host-build just specialize-tools-build 
+END host-build rc=0
+START ptx-build just specialize-ptx 
+END ptx-build rc=0
+START ptx-pinned bash -c printf\ \"%s\ \ %s\\n\"\ 0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e\ \"\$1/bundle/probes.ptx\"\ \|\ sha256sum\ -c\ - bash /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1 
+END ptx-pinned rc=0
+START layer00-comparison just with-lld cargo test --locked -p mesh-specialize --lib layer00_comparison -- --test-threads=1 
+END layer00-comparison rc=0
+START layer00-count rg \^test\ result:\ ok\\.\ 5\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/layer00-comparison.log 
+END layer00-count rc=0
+START existing-cuda-checker just with-lld cargo test --locked -p mesh-specialize --lib kernels::cuda::stream_forward::verify_check::tests -- --test-threads=1 
+END existing-cuda-checker rc=0
+START existing-public-checker just with-lld cargo test --locked -p mesh-specialize --lib kernels::stream_verify_check::tests -- --test-threads=1 
+END existing-public-checker rc=0
+START existing-package-checker just with-lld cargo test --locked -p mesh-specialize --lib packages::qwen3_8_27b::stream_verify_check -- --test-threads=1 
+END existing-package-checker rc=0
+START xtask-stream-verify just with-lld cargo test --locked -p xtask stream_verify -- --test-threads=1 
+END xtask-stream-verify rc=0
+START linux-runtime-check just with-lld cargo check --locked -p mesh-specialize --all-features --lib 
+END linux-runtime-check rc=0
+START all-target-check just with-lld cargo check --locked -p mesh-specialize -p xtask --all-targets --all-features 
+END all-target-check rc=101
+START strict-clippy just with-lld cargo clippy --locked -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings 
+END strict-clippy rc=101
+START baseline-all-target-check just with-lld cargo check --locked -p mesh-specialize -p xtask --all-targets --all-features 
+END baseline-all-target-check rc=101
+START baseline-strict-clippy just with-lld cargo clippy --locked -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings 
+END baseline-strict-clippy rc=101
+START source-after sha256sum --quiet -c /home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/source.sha256 
+END source-after rc=0
+BUILD_AND_HOST_TESTS_COMPLETE

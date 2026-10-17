@@ -1,0 +1,7 @@
+ActiveState=active
+SubState=exited
+Result=success
+ExecMainCode=1
+ExecMainStatus=0
+MemoryMax=42949672960
+PrivateDevices=yes

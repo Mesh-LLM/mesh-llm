@@ -1,0 +1,114 @@
+{
+  "head": "3d4019d07a4dcf0a5d37b8bc57fa44435a98e3b2",
+  "source_approval": "source-approved by parent; diagnostic sources remain unstaged",
+  "local_candidate_bytes_match": true,
+  "sources": [
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+      "bytes": 17773,
+      "sha256": "a1866f30379cfc3d61899bc228eb08c5b34001ff2cfb87e59f46bb42581fd161",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+      "gzip": false,
+      "stored_bytes": 17773,
+      "stored_sha256": "a1866f30379cfc3d61899bc228eb08c5b34001ff2cfb87e59f46bb42581fd161"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "bytes": 3201,
+      "sha256": "cc31426cb09125529a3a3d10d2b044fbc0c76de273c5309948e4708196854973",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "gzip": false,
+      "stored_bytes": 3201,
+      "stored_sha256": "cc31426cb09125529a3a3d10d2b044fbc0c76de273c5309948e4708196854973"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs",
+      "bytes": 9885,
+      "sha256": "edaad8a44160d0cbe902ab9d22761e69d11fbf33f1086fa8db39697990f7185d",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs",
+      "gzip": false,
+      "stored_bytes": 9885,
+      "stored_sha256": "edaad8a44160d0cbe902ab9d22761e69d11fbf33f1086fa8db39697990f7185d"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+      "bytes": 4613,
+      "sha256": "1ec155e6f06d72dda0344e989191db364755c1230d3b90bc4f6ac041b3329b7a",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison.rs",
+      "gzip": false,
+      "stored_bytes": 4613,
+      "stored_sha256": "1ec155e6f06d72dda0344e989191db364755c1230d3b90bc4f6ac041b3329b7a"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison_tests.rs",
+      "bytes": 3110,
+      "sha256": "f26b8fc1fc536eb48443f2234c628f7db5f3dcf3ce1b3445cfb213f497efa320",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/candidate/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_comparison_tests.rs",
+      "gzip": false,
+      "stored_bytes": 3110,
+      "stored_sha256": "f26b8fc1fc536eb48443f2234c628f7db5f3dcf3ce1b3445cfb213f497efa320"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+      "bytes": 17556,
+      "sha256": "c501febf98f13f829738218902d245abb0cf6d19825d9129807f926d9d7dfa7f",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+      "gzip": false,
+      "stored_bytes": 17556,
+      "stored_sha256": "c501febf98f13f829738218902d245abb0cf6d19825d9129807f926d9d7dfa7f"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/baseline/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "bytes": 3065,
+      "sha256": "60be949906b702203c00efe440190b7c09be1ff12615a57aed03c406ac9edcac",
+      "retained": true,
+      "omission_reason": "",
+      "packaged": "originals/baseline/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "gzip": false,
+      "stored_bytes": 3065,
+      "stored_sha256": "60be949906b702203c00efe440190b7c09be1ff12615a57aed03c406ac9edcac"
+    }
+  ],
+  "artifacts": {
+    "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/bundle/xtask": "5ce24dfdf191aef1ebb31913ee80e7e8d93b425a7fc7dcd9a700b9e2ac259b6d",
+    "/home/ndizazzo/dev/mesh/worktrees/layer00-gdn-20261017.Op6pl1/bundle/probes.ptx": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "baseline_scope": "Same snapshot except two restored baseline sources and three diagnostic modules absent; exact delta retained.",
+  "snapshot_inventory_scope": "R and B top-level originals, R bytecode exclusions, five candidate and two baseline sources, bundle artifacts and tool wrapper. Nested source/build trees intentionally not traversed; source.tar and manifests bind them.",
+  "linux_tests_passed": [
+    "kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::bf16_comparison_decodes_words_and_bounds_evidence_when_values_differ",
+    "kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::comparison_rejects_malformed_extents_and_attaches_errors",
+    "kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::diagnostic_success_and_error_preserve_failed_strict_cases",
+    "kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::fp32_comparison_reports_nonfinite_even_when_bits_match",
+    "kernels::cuda::stream_forward::verify_check::layer00_comparison::tests::history_mapping_matches_retained_rows_and_pending_projection",
+    "kernels::cuda::stream_forward::verify_check::tests::comparison_reports_only_differing_kinds",
+    "kernels::cuda::stream_forward::verify_check::tests::margin_is_top_two_finite_difference",
+    "kernels::cuda::stream_forward::verify_check::tests::regions_are_classified_by_suffix",
+    "kernels::cuda::stream_forward::verify_check::tests::verify_input_keeps_accepted_greedy_then_rejects_the_next_one",
+    "kernels::stream_verify_check::tests::capacity_covers_prompt_and_one_verify_window",
+    "kernels::stream_verify_check::tests::only_depths_one_and_four_parse",
+    "specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered",
+    "specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound",
+    "specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid"
+  ],
+  "known_failures": {
+    "all-target-check": 101,
+    "baseline-all-target-check": 101,
+    "strict-clippy": 101,
+    "baseline-strict-clippy": 101
+  },
+  "review": "bg_235febdd APPROVED bounded diagnostic ONLY; source bindings, strict cases, history reconstruction/mappings, receipts and restoration independently checked. Recurrent statistics remain source/report-bound, not independently recomputed from raw arrays. See review.json."
+}

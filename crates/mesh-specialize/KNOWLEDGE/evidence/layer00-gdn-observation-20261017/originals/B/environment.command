@@ -1,0 +1,1 @@
+bash -c rustc\ -vV\;\ cargo\ -V\;\ just\ --version\;\ ls\ -l\ /dev\;\ cat\ /proc/self/cgroup 

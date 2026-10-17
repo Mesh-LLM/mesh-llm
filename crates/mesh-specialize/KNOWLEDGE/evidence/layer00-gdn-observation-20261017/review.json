@@ -1,0 +1,22 @@
+{
+  "status": "APPROVED bounded diagnostic ONLY",
+  "independent_review": "bg_235febdd; completed result supplied by parent for local integration",
+  "source_review": "Five reviewed Rust paths unchanged; historical source/head/artifact bindings preserved",
+  "gpu_source_and_recurrent_statistics": "Source/report-bound recurrent statistics reviewed; raw recurrent arrays were not retained and were not independently recomputed",
+  "independently_verified": {
+    "gpu_receipt_hashes": 48,
+    "build_receipt_hashes": 14,
+    "source_entries": 22893,
+    "current_preservation_hashes": 23172,
+    "checks": ["exact source bindings", "unchanged strict cases", "history mappings", "restoration"],
+    "history_difference": {"words": 1, "index": 23435, "left_bits": 14612, "right_bits": 14611}
+  },
+  "parent_package_verification_before_integration": {"files": 198, "bytes": 888255, "retained_originals": 187, "inventoried_originals": 201, "tamper_tests": 6},
+  "recurrent_difference": {"reported_words": 786382, "scope": "source/report-bound; no retained raw arrays"},
+  "limits": "One frozen story106/depth1 BF16 eager fixture only; no earliest-operation, root-cause, repair, native admission, sanitizer, quality, or performance claim",
+  "strict_workload": "FAIL exit 1",
+  "strict_checker": "FAIL exit 1",
+  "observation_checker_exit": 0,
+  "orchestration_exit": 0,
+  "admission": "none"
+}
