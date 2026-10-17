@@ -1,0 +1,14 @@
+[
+  {
+    "case": "synthetic-valid",
+    "rc": 0,
+    "stdout": "{\n  \"passed\": true,\n  \"errors\": [],\n  \"report_sha256\": \"56f99d23f2953db3804e0edda73f6f4feae39ba245a3fffe76c83f0d562ee3d4\",\n  \"actual_decode_graph\": {\n    \"mode\": \"off\"\n  },\n  \"actual_verify_graph\": {\n    \"mode\": \"off\"\n  },\n  \"native_mtp_admitted\": false,\n  \"timing_claim\": false\n}\n",
+    "stderr": ""
+  },
+  {
+    "case": "synthetic-null",
+    "rc": 1,
+    "stdout": "{\n  \"passed\": false,\n  \"errors\": [\n    \"accepted=0.fold.cursor_equal: got None\"\n  ],\n  \"report_sha256\": \"412e12a60e2ed8b113b39a1106a4a58b383cf3b57485d23690c01efc53f5c883\",\n  \"actual_decode_graph\": {\n    \"mode\": \"off\"\n  },\n  \"actual_verify_graph\": {\n    \"mode\": \"off\"\n  },\n  \"native_mtp_admitted\": false,\n  \"timing_claim\": false\n}\n",
+    "stderr": ""
+  }
+]

@@ -1,0 +1,6 @@
+ActiveState=failed
+SubState=failed
+RuntimeMaxUSec=20min
+Result=exit-code
+ExecMainStatus=1
+MemoryMax=51539607552

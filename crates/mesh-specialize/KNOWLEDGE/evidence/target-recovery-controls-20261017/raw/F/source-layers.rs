@@ -1,0 +1,612 @@
+//! Per-section enqueue sequences, in the exact order of the legacy forward and
+//! of the arena template in `program.rs`.
+
+use super::{
+    ab_schedule::PairedAb,
+    gdn_chunked, gdn_chunked_ninfer, gdn_gating_ninfer, gdn_record,
+    graph_position::past_argument,
+    kv_fp8::{KvFp8, direct::Direct},
+    ops::{Args, EPSILON, Enqueue, to_u32},
+    program::{NormSlots, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS},
+    split_attention::SplitAttention,
+    staged_attention::StagedAttention,
+    weights::{AttentionWeights, GdnWeights, MlpWeights, ModelWeights},
+};
+use crate::kernels::cuda::resident_state::ResidentState;
+use crate::kernels::gdn_decode_schedule;
+use anyhow::{Context as _, Result};
+
+/// Per-forward position data. RoPE addresses already point at row `past`.
+pub(super) struct Step {
+    pub(super) rows: usize,
+    pub(super) past: usize,
+    pub(super) capacity: usize,
+    pub(super) cos: u64,
+    pub(super) sin: u64,
+}
+
+/// Explicit multi-launch attention schedules, mutually exclusive by profile.
+pub(super) struct AttentionSchedules<'a, 'm, 'ctx> {
+    pub(super) split: Option<&'a SplitAttention<'m, 'ctx>>,
+    pub(super) staged: Option<&'a StagedAttention<'m, 'ctx>>,
+    pub(super) kv_fp8: Option<&'a KvFp8<'ctx>>,
+    pub(super) kv_direct: Option<&'a Direct<'m, 'ctx>>,
+    pub(super) prompt: Option<&'a super::prompt_attention::PromptAttention<'m, 'ctx>>,
+}
+
+/// Embedding gather plus first norm; the residual output becomes `hidden`.
+pub(super) fn entry(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    let outputs = NormSlots {
+        copy: s.hidden,
+        out: s.entry[0],
+        raw: s.entry[1],
+    };
+    let (table, ids) = if let Some(scale) = w.embedding_scale {
+        let args = Args::new()
+            .ptrs(&[w.embedding_table, scale, s.tokens, s.hidden])
+            .u32(to_u32(shapes.hidden)?);
+        e.launch(
+            &e.kernels.fp8_embedding_gather,
+            [to_u32(rows)?, 1, 1],
+            [256, 1, 1],
+            args,
+        )?;
+        // Identity IDs make table==residual safe: each thread rewrites its own
+        // already-rounded BF16 source bits. No cross-row or normalized-output alias.
+        // hidden/tokens/row_ids are whole-forward slots, so no planner reuse occurs.
+        (s.hidden, s.row_ids)
+    } else {
+        (w.embedding_table, s.tokens)
+    };
+    e.embedding_norm([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
+}
+
+/// Mirror of `resident_gdn::Layer::execute` without MLP, observers or recording.
+pub(super) fn gdn(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &GdnWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    state: &ResidentState<'_>,
+    rows: usize,
+    paired_ab: Option<&PairedAb<'_, '_>>,
+) -> Result<()> {
+    let g = &s.gdn;
+    let k = e.kernels;
+    let (h, qkv, inner) = (shapes.hidden, shapes.gdn_qkv(), shapes.gdn_inner());
+    let (kh, vh, width) = (
+        shapes.gdn_key_heads,
+        shapes.gdn_value_heads,
+        shapes.gdn_head_width,
+    );
+    let history = state.pointer(&w.history, qkv * 6)?;
+    let recurrent = state.pointer(&w.recurrent, vh * width * width * 4)?;
+    let rows_u32 = to_u32(rows)?;
+    let prefill = k.gdn_prefill_schedule.select(rows);
+    let live_ninfer = !prefill.is_chunked()
+        && !prefill.is_ninfer()
+        && k.gdn_decode_schedule.uses_ninfer(rows, width);
+    let record = e
+        .record
+        .map(|(record, ordinal)| (record, ordinal, record.mode(live_ninfer)));
+    if let Some((record, ordinal, mode)) = record {
+        record.save_pre(e, ordinal, [history, recurrent], mode)?;
+    }
+    let ninfer = k.gdn_fusion_schedule().is_ninfer()
+        && (rows == 1 || super::gdn_fusion_schedule::verify_rows(rows)?);
+    let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes, rows)?;
+    let norm = [s.hidden, s.row_ids, w.norm];
+    let normalized = if ninfer {
+        None
+    } else {
+        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
+    };
+    if ninfer && !fused_gating {
+        e.embedding_norm(norm, &g.norm, rows, h)?;
+    }
+    let fused_conv = ninfer && rows == 1 && e.gdn_conv_projection(w, g, history)?;
+    if !fused_conv {
+        let first = match normalized {
+            Some(first) => first,
+            None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
+        };
+        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+        let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
+        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
+            && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
+        {
+            e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
+            e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+        }
+    }
+    let ninfer_gating = !fused_gating
+        && w.f32_params
+        && s.gdn_gating.is_some()
+        && k.gdn_gating_schedule.applies(shapes, rows);
+    match (
+        fused_gating || ninfer_gating,
+        paired_ab.filter(|_| rows == 1),
+    ) {
+        (true, _) => {}
+        (false, Some(paired)) => paired.enqueue(
+            e,
+            [g.norm.out, w.a, w.b, g.a[0], g.b[0], g.a[1], g.b[1]],
+            rows,
+        )?,
+        (false, None) => {
+            e.bf16_linear([g.norm.out, w.a], g.a, rows, [vh, h])?;
+            e.bf16_linear([g.norm.out, w.b], g.b, rows, [vh, h])?;
+        }
+    }
+    let prefill_conv = !fused_conv
+        && e.conv_prefill(
+            [g.qkv.values, w.conv, history, g.conv[0], g.conv[1]],
+            rows,
+            qkv,
+        )?;
+    if prefill_conv {
+        e.copy(history, g.conv[0], qkv * 6)?;
+    } else if !fused_conv {
+        let conv = Args::new()
+            .ptrs(&[g.qkv.values, w.conv, history])
+            .ptrs(&g.conv)
+            .u32(rows_u32)
+            .u32(to_u32(qkv)?);
+        e.launch(
+            &k.causal_conv4,
+            [to_u32((rows * qkv).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            conv,
+        )?;
+        e.copy(history, g.conv[0], qkv * 6)?;
+    }
+    let dims = |args: Args| {
+        Ok::<_, anyhow::Error>(
+            args.u32(rows_u32)
+                .u32(to_u32(kh)?)
+                .u32(to_u32(vh)?)
+                .u32(to_u32(width)?),
+        )
+    };
+    e.launch(
+        &k.gdn_qk_norm,
+        [to_u32(rows * kh)?, 1, 1],
+        [256, 1, 1],
+        dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
+    )?;
+    if ninfer_gating {
+        gdn_gating_ninfer::enqueue(e, s, [w.a, w.b, w.a_log, w.dt_bias], w.f32_params, rows)?;
+    } else if !fused_gating {
+        let gates = Args::new()
+            .ptrs(&[g.a[0], g.b[0], w.a_log, w.dt_bias])
+            .ptrs(&g.gates)
+            .u32(rows_u32)
+            .u32(to_u32(vh)?);
+        e.launch(
+            if w.f32_params {
+                &k.gdn_gates_f32_params
+            } else {
+                &k.gdn_gates
+            },
+            [to_u32((rows * vh).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            gates,
+        )?;
+    }
+    if let Some((record, ordinal, mode)) = record {
+        record.record_layer(e, (ordinal, mode), g, rows)?;
+    }
+    if prefill.is_chunked() {
+        let io = gdn_chunked::Io {
+            slots: s,
+            state: recurrent,
+            rows,
+        };
+        gdn_chunked::enqueue(e, shapes, &io)?;
+    } else if prefill.is_ninfer() {
+        let io = gdn_chunked_ninfer::Io {
+            slots: s,
+            state: recurrent,
+            rows,
+        };
+        gdn_chunked_ninfer::enqueue(e, shapes, &io)?;
+    } else {
+        let recurrence = Args::new()
+            .ptrs(&[g.q, g.k, g.conv[1], g.gates[0], g.gates[2]])
+            .ptr(recurrent)
+            .ptrs(&g.recurrent);
+        if live_ninfer {
+            let tiles = to_u32(width / gdn_decode_schedule::NINFER_BLOCK_DV)?;
+            let shape = [[to_u32(vh)?, 1, tiles], gdn_decode_schedule::NINFER_BLOCK];
+            match record {
+                Some((record, ordinal, gdn_record::Mode::Fused)) => {
+                    record.launch_fused(e, ordinal, dims(recurrence)?, shape)?;
+                }
+                Some((_, _, gdn_record::Mode::Scratch)) | None => {
+                    let ninfer = k
+                        .gdn_recurrent_ninfer
+                        .as_ref()
+                        .context("gdn_recurrent_ninfer handle was not resolved")?;
+                    e.launch(ninfer, shape[0], shape[1], dims(recurrence)?)?;
+                }
+            }
+        } else {
+            e.launch(
+                &k.gdn_recurrent,
+                [to_u32(vh)?, 1, 1],
+                [to_u32(width)?, 1, 1],
+                dims(recurrence)?,
+            )?;
+        }
+    }
+    let groups = to_u32(rows * vh)?;
+    let gated = Args::new()
+        .ptrs(&[g.recurrent[0], g.z.values, w.gated_norm])
+        .ptrs(&g.gated)
+        .u32(groups)
+        .u32(to_u32(width)?)
+        .f32(EPSILON);
+    if !e.gated_norm_prefill(
+        [g.recurrent[0], g.z.values, w.gated_norm, g.gated[0]],
+        [rows, rows * vh, width],
+        EPSILON,
+    )? {
+        e.launch(&k.gdn_gated_rms_norm, [groups, 1, 1], [256, 1, 1], gated)?;
+    }
+    if e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)? {
+        return e.post_norm(s, [w.post_norm, g.post_raw], rows, h);
+    }
+    e.projection(&w.out, g.gated[0], &g.out, rows)?;
+    debug_assert_eq!(inner, w.out.width);
+    e.residual_norm(
+        [s.hidden, g.out.values, w.post_norm],
+        [s.post_sum, s.post_x, g.post_raw],
+        rows,
+        h,
+    )
+}
+
+/// Mirror of `resident_attention::Layer::forward_observed` without MLP or observers.
+pub(super) fn attention(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &AttentionWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    state: &ResidentState<'_>,
+    step: &Step,
+    schedules: AttentionSchedules<'_, '_, '_>,
+) -> Result<()> {
+    let a = &s.attention;
+    let k = e.kernels;
+    let rows = step.rows;
+    let (h, qh, kvh, aw) = (
+        shapes.hidden,
+        shapes.query_heads,
+        shapes.kv_heads,
+        shapes.attention_width,
+    );
+    anyhow::ensure!(
+        schedules.staged.is_none() || e.position.is_none(),
+        "staged-fp64 attention has no qualified graph position variant"
+    );
+    let staged = schedules.staged.filter(|_| rows == 1);
+    if let Some(staged) = staged {
+        staged.plan(step)?;
+    }
+    let unrolled = k.causal_attention_unrolled.as_ref();
+    anyhow::ensure!(
+        unrolled.is_none() || e.position.is_none(),
+        "unrolled-fp64 attention has no qualified graph position variant"
+    );
+    let warp = k.causal_attention_warp.as_ref().filter(|_| rows == 1);
+    if warp.is_some() {
+        anyhow::ensure!(
+            e.position.is_none(),
+            "warp-fp64 attention has no qualified graph position variant"
+        );
+        crate::kernels::attention_warp_plan::validate([
+            to_u32(rows)?,
+            to_u32(qh)?,
+            to_u32(kvh)?,
+            to_u32(aw)?,
+            to_u32(step.past)?,
+            to_u32(step.capacity)?,
+        ])?;
+    }
+    let direct = schedules.kv_direct.filter(|d| d.admits(rows));
+    anyhow::ensure!(
+        schedules.kv_fp8.is_none() || e.position.is_none() || direct.is_some(),
+        "FP8 KV graph replay requires the direct path (MESH_SPECIALIZE_KV_FP8_DIRECT=on, 1..=8 rows)"
+    );
+    let kv_fp8 = schedules
+        .kv_fp8
+        .map(|kv| kv.bind(state, w, step))
+        .transpose()?;
+    let (key_state, value_state) = if let Some(binding) = &kv_fp8 {
+        (binding.key_scratch(), binding.value_scratch())
+    } else {
+        let cache_bytes = step.capacity * kvh * aw * 2;
+        (
+            state.pointer(&w.key_state, cache_bytes)?,
+            state.pointer(&w.value_state, cache_bytes)?,
+        )
+    };
+    let norm = [s.hidden, s.row_ids, w.norm];
+    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
+    super::attention_projections::enqueue(e, w, a, rows, first)?;
+    for (input, weight, outputs, heads, with_gate) in [
+        (a.q.values, w.q_norm, a.q_prepared, qh, 1),
+        (a.k.values, w.k_norm, a.k_prepared, kvh, 0),
+    ] {
+        let prepare = Args::new()
+            .ptrs(&[input, weight, step.cos, step.sin])
+            .ptrs(&outputs)
+            .u32(to_u32(rows)?)
+            .u32(to_u32(heads)?)
+            .u32(to_u32(aw)?)
+            .u32(to_u32(shapes.rotary_dim)?)
+            .u32(with_gate)
+            .f32(EPSILON);
+        let (function, prepare) = match e.position {
+            Some(position) => (&position.prepare, prepare.ptr(position.past)),
+            None => (&k.attention_qk_prepare, prepare),
+        };
+        e.launch(
+            function,
+            [to_u32(rows * heads)?, 1, 1],
+            [256, 1, 1],
+            prepare,
+        )?;
+    }
+    let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
+    let append = Args::new()
+        .ptrs(&[a.k_prepared[0], a.v.values, key_state, value_state])
+        .u32(to_u32(rows)?)
+        .u32(to_u32(kvh)?)
+        .u32(to_u32(aw)?);
+    let append = past_argument(append, e.position.map(|p| p.past), past).u32(capacity);
+    let direct = direct.zip(kv_fp8.as_ref());
+    if let Some((direct, binding)) = direct {
+        direct.append(e, binding, [a.k_prepared[0], a.v.values], step)?;
+    } else {
+        e.launch(
+            e.position.map_or(&k.attention_kv_append, |p| &p.append),
+            [to_u32((rows * kvh * aw).div_ceil(256))?, 1, 1],
+            [256, 1, 1],
+            append,
+        )?;
+        if let Some(binding) = &kv_fp8 {
+            e.kv_fp8_store(binding, step)?;
+        }
+    }
+    if let Some((direct, binding)) = direct {
+        direct.attend(
+            e,
+            binding,
+            [a.q_prepared[0], a.output[0], a.output[1]],
+            step,
+        )?;
+    } else if let Some(staged) = staged {
+        staged.enqueue(
+            e,
+            [
+                a.q_prepared[0],
+                key_state,
+                value_state,
+                a.output[0],
+                a.output[1],
+            ],
+            step,
+        )?;
+    } else if let Some(split) = schedules.split.filter(|_| rows <= 8) {
+        split.enqueue(
+            e,
+            [
+                a.q_prepared[0],
+                key_state,
+                value_state,
+                a.output[0],
+                a.output[1],
+            ],
+            step,
+        )?;
+    } else if let Some(prompt) = schedules.prompt.filter(|p| p.admits(rows)) {
+        prompt.enqueue(
+            e,
+            [
+                a.q_prepared[0],
+                key_state,
+                value_state,
+                a.output[0],
+                a.output[1],
+            ],
+            step,
+        )?;
+    } else {
+        // UnrolledFp64 retains the control geometry for every row count.
+        let scale = 1.0_f32 / (aw as f32).sqrt();
+        let attend = Args::new()
+            .ptrs(&[a.q_prepared[0], key_state, value_state])
+            .ptrs(&a.output)
+            .u32(to_u32(rows)?)
+            .u32(to_u32(qh)?)
+            .u32(to_u32(kvh)?)
+            .u32(to_u32(aw)?);
+        let attend = past_argument(attend, e.position.map(|p| p.past), past)
+            .u32(capacity)
+            .f32(scale);
+        let (function, grid, block) = if let Some(warp) = warp {
+            (
+                warp,
+                crate::kernels::attention_warp_plan::GRID,
+                crate::kernels::attention_warp_plan::BLOCK,
+            )
+        } else {
+            (
+                unrolled
+                    .unwrap_or_else(|| e.position.map_or(&k.causal_attention, |p| &p.attention)),
+                [to_u32(rows * qh)?, 1, 1],
+                [256, 1, 1],
+            )
+        };
+        e.launch(function, grid, block, attend)?;
+    }
+    let count = to_u32(rows * shapes.query_width())?;
+    let gate = Args::new()
+        .ptrs(&[a.output[0], a.q_prepared[3]])
+        .ptrs(&a.gated)
+        .u32(count);
+    e.launch(
+        &k.attention_gate,
+        [count.div_ceil(256), 1, 1],
+        [256, 1, 1],
+        gate,
+    )?;
+    if e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)? {
+        return e.post_norm(s, [w.post_norm, a.post_raw], rows, h);
+    }
+    e.projection(&w.out, a.gated[0], &a.out, rows)?;
+    e.residual_norm(
+        [s.hidden, a.out.values, w.post_norm],
+        [s.post_sum, s.post_x, a.post_raw],
+        rows,
+        h,
+    )
+}
+
+/// Mirror of `resident_mlp::Mlp::run` followed by the block's residual add.
+pub(super) fn mlp(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &MlpWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    let m = if w.nvfp4 { &s.mlp_nvfp4 } else { &s.mlp_fp8 };
+    let fused = w.nvfp4
+        && (e.nvfp4_swiglu_a16(w, s.post_x, m, rows)?
+            || e.nvfp4_swiglu_verify(w, s.post_x, m, rows)?
+            || e.nvfp4_swiglu_prefill(w, s.post_x, m, rows)?);
+    if !w.nvfp4 && e.fp8_swiglu_prefill(w, s.post_x, m, rows)? {
+        if e.fp8_linear_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+            return Ok(());
+        }
+        e.projection(&w.down, m.activation[0], &m.down, rows)?;
+        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+    }
+    if fused {
+        if e.nvfp4_linear_add_decode(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+            return Ok(());
+        }
+        if e.nvfp4_linear_add_prefill(
+            &w.down,
+            m.activation[0],
+            &m.down,
+            [s.post_sum, s.hidden],
+            rows,
+        )? {
+            return Ok(());
+        }
+        e.projection(&w.down, m.activation[0], &m.down, rows)?;
+        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+    }
+    let shared_fp8 = e.prepare_projection_input(&w.gate, s.post_x, &m.gate, rows)?;
+    let pair = [(&w.gate, &m.gate), (&w.up, &m.up)];
+    if !e.verify_fp8_pair(pair, s.post_x, rows)?
+        && !e.fp8_prefill_pair(pair, s.post_x, rows, shared_fp8)?
+        && !e.fp8_a16_pair(pair, s.post_x, rows)?
+    {
+        e.projection_with_input(&w.gate, s.post_x, &m.gate, rows, shared_fp8)?;
+        e.projection_with_input(&w.up, s.post_x, &m.up, rows, shared_fp8)?;
+    }
+    e.silu_product(
+        m.gate.values,
+        m.up.values,
+        m.activation,
+        rows * shapes.intermediate,
+    )?;
+    if e.fp8_linear_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+        return Ok(());
+    }
+    e.projection(&w.down, m.activation[0], &m.down, rows)?;
+    e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden)
+}
+
+/// Final norm of the last row (gathered through the persistent row-ID table,
+/// replacing the legacy one-row device copy), FP8 head, and device greedy.
+pub(super) fn head(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    head_row(e, w, s, shapes, [rows - 1, 0])
+}
+
+/// Verify head, record `r` at `result + 16 * r`. Under the `batched` head
+/// schedule every row is normed in one launch, projected by one
+/// `fp8_a16_head_mma_rows` launch into row `r` of `head.values`, then
+/// selected per row. Otherwise each row runs the decode head in turn. The
+/// per-row arithmetic is the same either way.
+pub(super) fn head_rows(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    anyhow::ensure!(
+        (1..=VERIFY_ROWS).contains(&rows),
+        "verify head rows must be in 1..={VERIFY_ROWS}"
+    );
+    if !e.kernels.head_batched() {
+        return (0..rows).try_for_each(|row| head_row(e, w, s, shapes, [row, row]));
+    }
+    e.embedding_norm(
+        [s.hidden, s.row_ids, w.final_norm],
+        &s.head_norm,
+        rows,
+        shapes.hidden,
+    )?;
+    e.head_projection(&w.head, s.head_norm.out, &s.head, rows)?;
+    (0..rows).try_for_each(|row| {
+        let values = offset(s.head.values, row, shapes.vocabulary * 2)?;
+        let result = offset(s.result, row, SELECTION_BYTES)?;
+        e.greedy(values, s.partials, result, shapes.vocabulary)
+    })
+}
+
+fn offset(base: u64, index: usize, bytes: usize) -> Result<u64> {
+    index
+        .checked_mul(bytes)
+        .and_then(|delta| u64::try_from(delta).ok())
+        .and_then(|delta| base.checked_add(delta))
+        .context("head slot address overflow")
+}
+
+/// One `[hidden row, result record]` head: norm, projection, device greedy.
+pub(super) fn head_row(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &ModelWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    [row, record]: [usize; 2],
+) -> Result<()> {
+    let row_id = offset(s.row_ids, row, 4)?;
+    let result = offset(s.result, record, SELECTION_BYTES)?;
+    e.embedding_norm(
+        [s.hidden, row_id, w.final_norm],
+        &s.head_norm,
+        1,
+        shapes.hidden,
+    )?;
+    e.head_projection(&w.head, s.head_norm.out, &s.head, 1)?;
+    e.greedy(s.head.values, s.partials, result, shapes.vocabulary)
+}

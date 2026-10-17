@@ -1,0 +1,10 @@
+[
+  {
+    "name": "depth1-off",
+    "depth": 1,
+    "graph": "off",
+    "status": "FAIL",
+    "rc": 1,
+    "checker_rc": 1
+  }
+]

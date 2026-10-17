@@ -1,0 +1,12 @@
+{
+  "owned_pgids": [
+    907404
+  ],
+  "restored": {
+    "ninfer-qwen38": {
+      "rc": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  }
+}

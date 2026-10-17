@@ -1,0 +1,7 @@
+{
+  "owned_pgids": [
+    959181
+  ],
+  "remaining": [],
+  "gpu0_compute": "969131, /home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve\n"
+}

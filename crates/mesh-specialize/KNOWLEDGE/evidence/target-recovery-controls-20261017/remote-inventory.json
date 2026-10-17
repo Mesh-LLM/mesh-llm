@@ -1,0 +1,1038 @@
+[
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/__pycache__/check.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "e2ec1a76508f7ae28098454ab5d9dde58e2a5189912668a7164c7a9844745935",
+    "bytes": 5927,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/__pycache__/run.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "006fee874a09eeeb89ed237ffc9f805e07b90b24a30aaa6843515be15a96c102",
+    "bytes": 17545,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/artifact-bindings.json",
+    "local_path": "raw/O/artifact-bindings.json",
+    "sha256": "5328150bab8dad387b468908b6e179d64a9d9ed8d585442b51a87de9fd87bb6b",
+    "bytes": 583,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/cells.json",
+    "local_path": "raw/O/cells.json",
+    "sha256": "8ce6e46e0659a85fd4d57944706e04d6fd30f584a82b1c35fe1f427ed9cda946",
+    "bytes": 415,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/check.py",
+    "local_path": "raw/O/check.py",
+    "sha256": "410e4d160b3dda0dd197e30274a266d109781340b2a63ae4a13f5279093e0a5d",
+    "bytes": 4211,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/checker-selftest.json",
+    "local_path": "raw/O/checker-selftest.json",
+    "sha256": "f968dc2a1c648097ba7df55f14bcc4739ec9e6a91ea94672f21a8651fd130488",
+    "bytes": 867,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/cleanup-pgid-743881.json",
+    "local_path": "raw/O/cleanup-pgid-743881.json",
+    "sha256": "1144fe0242de6147a88e7234e75f03026eecb62768e1cebe613122d83cb69a72",
+    "bytes": 58,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/cleanup.json",
+    "local_path": "raw/O/cleanup.json",
+    "sha256": "06d2a18d7149653141f547074d1ebc741ca76a3ed986bb90ee4947b38760bfc3",
+    "bytes": 142,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/console.log",
+    "local_path": "raw/O/console.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.check.json",
+    "local_path": "raw/O/depth1-auto.check.json",
+    "sha256": "92ee2f6789929e9af879f4e5b7bba310b1836b1da252302166893e35592a7d13",
+    "bytes": 8422,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.check.stderr",
+    "local_path": "raw/O/depth1-auto.check.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.exit.json",
+    "local_path": "raw/O/depth1-auto.exit.json",
+    "sha256": "54d29562e69723d4b2c1fb9b2fb0e6d5b25994b5231bfc977a02cafcd3140ea1",
+    "bytes": 36,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.invocation.json",
+    "local_path": "raw/O/depth1-auto.invocation.json",
+    "sha256": "0a4abb112f8f7a7487333541d48d499cadbbd5eefcca6c50743ec0af16f4864f",
+    "bytes": 2572,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.json",
+    "local_path": "raw/O/depth1-auto.json",
+    "sha256": "a29137b4c83a4348bc16955136705eca675ad30cad5b5e46eda3279c85a33288",
+    "bytes": 43039,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.stderr",
+    "local_path": "raw/O/depth1-auto.stderr",
+    "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+    "bytes": 56,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/depth1-auto.stdout",
+    "local_path": "raw/O/depth1-auto.stdout",
+    "sha256": "3281e951c4db005fcafb62dec59cfe793acc53d04a144e4e4466de320df75dfb",
+    "bytes": 124,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/expected-service-process.json",
+    "local_path": "raw/O/expected-service-process.json",
+    "sha256": "daafdc75b793a13f36c1c905501847b88c0374b4ed5091715eb50a6dd7bdc50c",
+    "bytes": 773,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/gpu-before.json",
+    "local_path": "raw/O/gpu-before.json",
+    "sha256": "1c7c91c72ebf27f738513d13facd684515805e42b1f83425e34d07ada7a07a5a",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/gpu-exclusive.json",
+    "local_path": "raw/O/gpu-exclusive.json",
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "bytes": 3,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/head-manifest.json",
+    "local_path": "",
+    "sha256": "10e4e01c1351673bcc3cbd2ff54ab876f2415e2892bc8ab1328503dcbbbfc687",
+    "bytes": 3792351,
+    "exclusion_reason": "Large 22490-entry source hash dump; retain hash/bytes and provenance receipts instead."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/head-vs-candidate-all-differences.json",
+    "local_path": "raw/O/head-vs-candidate-all-differences.json",
+    "sha256": "092b0e14d0eec43d818a6170155aa2b18cebbe8d3e73c29c758617032728febd",
+    "bytes": 93149,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/health-after-00.json",
+    "local_path": "raw/O/health-after-00.json",
+    "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+    "bytes": 141,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/health-after-01.body",
+    "local_path": "raw/O/health-after-01.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/health-after-01.json",
+    "local_path": "raw/O/health-after-01.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/health-before.body",
+    "local_path": "raw/O/health-before.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/health-before.json",
+    "local_path": "raw/O/health-before.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/manifest.json",
+    "local_path": "raw/O/manifest.json",
+    "sha256": "ff585ae28629883151ff609ff8137b7d7ec8918443cec86131d84b4140202be2",
+    "bytes": 3914,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/matched-prompts.json",
+    "local_path": "",
+    "sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+    "bytes": 786793,
+    "exclusion_reason": "Large prompt corpus; exact selected prompt, tokens and binding retained."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/owned-cleanup-proof.json",
+    "local_path": "raw/O/owned-cleanup-proof.json",
+    "sha256": "04e667fe66a2c0ec2b6bfa297338fd265d5f3b924a1186847a2a74a799b802c3",
+    "bytes": 57,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/owned-pgids.json",
+    "local_path": "raw/O/owned-pgids.json",
+    "sha256": "6b4ecfae375ac5e30bf41b43f550b8a34600183d73a391e109435096d4f72782",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/prompt-binding.json",
+    "local_path": "raw/O/prompt-binding.json",
+    "sha256": "37b7dfe7265e5c0c602621795b595bdb6a2e0ea83ea4dabc0f44beb1d24d6180",
+    "bytes": 880,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/prompt.json",
+    "local_path": "raw/O/prompt.json",
+    "sha256": "752109b01f6b04be6e61cb24b1d98602facf562cb6ca4cfff2d574a53813e937",
+    "bytes": 607,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/provenance-initial.json",
+    "local_path": "raw/O/provenance-initial.json",
+    "sha256": "a86deecd884e9fe96a7ab976422eeffa1607ea7e2604fb1ec66f84d6a73be8e7",
+    "bytes": 154,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/provenance.json",
+    "local_path": "raw/O/provenance.json",
+    "sha256": "8388d34402d739c9440e28eea63956e614d0413a3eb3fdc6f5dbbe9227c1e25e",
+    "bytes": 545,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/run.py",
+    "local_path": "raw/O/run.py",
+    "sha256": "47b9362897357b82df458a3b204901d2ce5f1e8cddbbf3442ace6fecaf505841",
+    "bytes": 8265,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/services-after.json",
+    "local_path": "raw/O/services-after.json",
+    "sha256": "bdd7f4674e4ab61461551b9d01479536a045c7b1774236359e36fd7ace83d09b",
+    "bytes": 154,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/services-before.json",
+    "local_path": "raw/O/services-before.json",
+    "sha256": "07132f4c34294783cf7dd2aa94c5b6ff13b3466d0898223bfb333a955c8585fa",
+    "bytes": 337,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/source-postcheck.json",
+    "local_path": "raw/O/source-postcheck.json",
+    "sha256": "203c48fc0a7d75a97520753570538e7f367abd7446332dcf96ada94abec93981",
+    "bytes": 42,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/synthetic-null.json",
+    "local_path": "raw/O/synthetic-null.json",
+    "sha256": "412e12a60e2ed8b113b39a1106a4a58b383cf3b57485d23690c01efc53f5c883",
+    "bytes": 2625,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/synthetic-valid.json",
+    "local_path": "raw/O/synthetic-valid.json",
+    "sha256": "56f99d23f2953db3804e0edda73f6f4feae39ba245a3fffe76c83f0d562ee3d4",
+    "bytes": 2625,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/task-exit.json",
+    "local_path": "raw/O/task-exit.json",
+    "sha256": "58f19fcecdd951f301c96e1c82247bf88385ff4ccb137fb1aa72dbccdc9eca48",
+    "bytes": 92,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/tokens.csv",
+    "local_path": "raw/O/tokens.csv",
+    "sha256": "af4d95f7281b93df4b6689bce356fb70683fbdcf908c01de89efb7542a148236",
+    "bytes": 499,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM/unit-final.txt",
+    "local_path": "raw/O/unit-final.txt",
+    "sha256": "b14c09e7f1c424cb12e5f911484ef5e88e2833912729451500c9e0748ac6f41e",
+    "bytes": 114,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/__pycache__/check.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "578f4db398dffff3a309ebaca4374f0125141a5aab3fea5d6833e90a5c17f1e2",
+    "bytes": 5933,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/__pycache__/compare-eager-replay.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "df7d21761ece8f1a87beb5cee65b122529f60a9a2ead301fe8e8f31485c1202f",
+    "bytes": 6398,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/__pycache__/install-eager-replay.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "6d04b6f305c82257c6d1ea650c1b725bcbff5348b439d57b45b8f73da75d7b61",
+    "bytes": 4049,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/__pycache__/run.cpython-314.pyc",
+    "local_path": "",
+    "sha256": "ec3983cfb06e6f01f3de96100f5f451f06f1d27f5296bcaa3dfab459c4bfe15d",
+    "bytes": 16731,
+    "exclusion_reason": "Generated Python bytecode; corresponding scripts retained verbatim."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/artifact-bindings.json",
+    "local_path": "raw/E/artifact-bindings.json",
+    "sha256": "5328150bab8dad387b468908b6e179d64a9d9ed8d585442b51a87de9fd87bb6b",
+    "bytes": 583,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/cells.json",
+    "local_path": "raw/E/cells.json",
+    "sha256": "f379a383d89ca0d3ad31c5a2a565027f238e403e1150e533c9034d719aa390b2",
+    "bytes": 129,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/check.py",
+    "local_path": "raw/E/check.py",
+    "sha256": "410e4d160b3dda0dd197e30274a266d109781340b2a63ae4a13f5279093e0a5d",
+    "bytes": 4211,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/cleanup-pgid-907404.json",
+    "local_path": "raw/E/cleanup-pgid-907404.json",
+    "sha256": "68632029275eb85f94095b617875794489389e281904b8e4a0ae90710af64ce7",
+    "bytes": 58,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/cleanup.json",
+    "local_path": "raw/E/cleanup.json",
+    "sha256": "f4a18df060e4c502daef1919ab49de38a87f91fa895fefb7468f5ac7c1771f17",
+    "bytes": 142,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/compare-eager-replay.py",
+    "local_path": "raw/E/compare-eager-replay.py",
+    "sha256": "c56d1ae134f489b1fd2bf89b5f71cd31e7a98da0eaf03207f69f42742a2c9472",
+    "bytes": 4032,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/comparison.json",
+    "local_path": "raw/E/comparison.json",
+    "sha256": "2b00dfc8d804fca8f82a8c87605d23293f56b124ff42f8ef4e7b2bd784cb6f98",
+    "bytes": 45620,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/console.log",
+    "local_path": "raw/E/console.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.check.json",
+    "local_path": "raw/E/depth1-off.check.json",
+    "sha256": "5c6cc089f6866c01002a7bea87b03027694b8346313045d3542be0d50320b2bc",
+    "bytes": 7319,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.check.stderr",
+    "local_path": "raw/E/depth1-off.check.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.exit.json",
+    "local_path": "raw/E/depth1-off.exit.json",
+    "sha256": "54d29562e69723d4b2c1fb9b2fb0e6d5b25994b5231bfc977a02cafcd3140ea1",
+    "bytes": 36,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.invocation.json",
+    "local_path": "raw/E/depth1-off.invocation.json",
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "bytes": 2575,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.json",
+    "local_path": "raw/E/depth1-off.json",
+    "sha256": "7a96b5ad7ce3b2a7e8cc686924c14433c2fe6492a2988659f0ce2dea72cd2de8",
+    "bytes": 41884,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.stderr",
+    "local_path": "raw/E/depth1-off.stderr",
+    "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+    "bytes": 56,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/depth1-off.stdout",
+    "local_path": "raw/E/depth1-off.stdout",
+    "sha256": "2206732a5b570bc000f3106efe52869b45c80ebbd11486fbfb004bee5cdd545d",
+    "bytes": 129,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/expected-service-process.json",
+    "local_path": "raw/E/expected-service-process.json",
+    "sha256": "49e26aec848be97bed1211bfa413614d62202a73cb19b41e57213c1d61ab539d",
+    "bytes": 773,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/frozen-invocation.json",
+    "local_path": "raw/E/frozen-invocation.json",
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "bytes": 2575,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/gpu-before.json",
+    "local_path": "raw/E/gpu-before.json",
+    "sha256": "1d42581d30145ddb73801cf7a6b5c3b0c59559012278d513a6adf2ac78b610c9",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/gpu-exclusive.json",
+    "local_path": "raw/E/gpu-exclusive.json",
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "bytes": 3,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/head-manifest.json",
+    "local_path": "",
+    "sha256": "10e4e01c1351673bcc3cbd2ff54ab876f2415e2892bc8ab1328503dcbbbfc687",
+    "bytes": 3792351,
+    "exclusion_reason": "Large 22490-entry source hash dump; retain hash/bytes and provenance receipts instead."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/health-after-00.json",
+    "local_path": "raw/E/health-after-00.json",
+    "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+    "bytes": 141,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/health-after-01.body",
+    "local_path": "raw/E/health-after-01.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/health-after-01.json",
+    "local_path": "raw/E/health-after-01.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/health-before.body",
+    "local_path": "raw/E/health-before.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/health-before.json",
+    "local_path": "raw/E/health-before.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/install-eager-replay.py",
+    "local_path": "raw/E/install-eager-replay.py",
+    "sha256": "295e9db20c885600b2c13d1958a44e8923f8875e6254a7d7213e73da7b418622",
+    "bytes": 2424,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/journal.json",
+    "local_path": "raw/E/journal.json",
+    "sha256": "1c823063388d344f62472e0136232bd47536fe3ae6ec059555a778a518da9a29",
+    "bytes": 1370,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/manifest.json",
+    "local_path": "raw/E/manifest.json",
+    "sha256": "066a786819f8931c9485592356c56255e8f48901b27d6e98dfe465bbc8374ab2",
+    "bytes": 4395,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/original-after.json",
+    "local_path": "raw/E/original-after.json",
+    "sha256": "3d736a556a39415907490938ec9d33ad24b11d005f67c44946ad2659c68857b4",
+    "bytes": 4001,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/original-before.json",
+    "local_path": "raw/E/original-before.json",
+    "sha256": "3d736a556a39415907490938ec9d33ad24b11d005f67c44946ad2659c68857b4",
+    "bytes": 4001,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/owned-cleanup-proof.json",
+    "local_path": "raw/E/owned-cleanup-proof.json",
+    "sha256": "cf08deaa903272ec418ea7879d167e4c3740b195b89538518cab9bc6696b147f",
+    "bytes": 57,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/owned-pgids.json",
+    "local_path": "raw/E/owned-pgids.json",
+    "sha256": "f9b73d11982396b6107484b37dcb727792fa22d2a6af90660e04a43755bb391d",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/prompt-binding.json",
+    "local_path": "raw/E/prompt-binding.json",
+    "sha256": "37b7dfe7265e5c0c602621795b595bdb6a2e0ea83ea4dabc0f44beb1d24d6180",
+    "bytes": 880,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/prompt.json",
+    "local_path": "raw/E/prompt.json",
+    "sha256": "752109b01f6b04be6e61cb24b1d98602facf562cb6ca4cfff2d574a53813e937",
+    "bytes": 607,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/provenance.json",
+    "local_path": "raw/E/provenance.json",
+    "sha256": "8388d34402d739c9440e28eea63956e614d0413a3eb3fdc6f5dbbe9227c1e25e",
+    "bytes": 545,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/run.py",
+    "local_path": "raw/E/run.py",
+    "sha256": "47da7dffea8d8527afebd0b175cb6ee3c84da9b76d1fc4b454c601f49f32d392",
+    "bytes": 7756,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/runner-diff.txt",
+    "local_path": "raw/E/runner-diff.txt",
+    "sha256": "50a9a16f22ff196ce480e058af148f3c328e37eed2043c5e19f66cb521b094ce",
+    "bytes": 1749,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/services-after.json",
+    "local_path": "raw/E/services-after.json",
+    "sha256": "89d342ac4879d85afdfb25f638381c56e02de82ad3ab47f874ab14ff66cc2a31",
+    "bytes": 154,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/services-before.json",
+    "local_path": "raw/E/services-before.json",
+    "sha256": "94808fa56c9fb7567160d6ba973db37e11528d7a201afd95a9d8e8b566d8dd42",
+    "bytes": 337,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/source-after.json",
+    "local_path": "raw/E/source-after.json",
+    "sha256": "ac65a0416f723dd2ec52b864c92bdba218d90dafdd6fdab3bf19400e16ef3a84",
+    "bytes": 42,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/source-before.json",
+    "local_path": "raw/E/source-before.json",
+    "sha256": "19f640ace062958f61f080d1962f1215fc7aa97cab312148d878e8b3b683f208",
+    "bytes": 240,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/task-exit.json",
+    "local_path": "raw/E/task-exit.json",
+    "sha256": "58f19fcecdd951f301c96e1c82247bf88385ff4ccb137fb1aa72dbccdc9eca48",
+    "bytes": 92,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/tokens.csv",
+    "local_path": "raw/E/tokens.csv",
+    "sha256": "af4d95f7281b93df4b6689bce356fb70683fbdcf908c01de89efb7542a148236",
+    "bytes": 499,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ/unit-final.txt",
+    "local_path": "raw/E/unit-final.txt",
+    "sha256": "028475aa383f460d417a7a306ae47a9616b52deed5452c69464da0bdad31c8e7",
+    "bytes": 112,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/artifact-bindings.json",
+    "local_path": "raw/F/artifact-bindings.json",
+    "sha256": "5328150bab8dad387b468908b6e179d64a9d9ed8d585442b51a87de9fd87bb6b",
+    "bytes": 583,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/cells.json",
+    "local_path": "raw/F/cells.json",
+    "sha256": "af4b6ff0151718f7a0d684848ffe905f8c368c329460c8572de7221b5596743b",
+    "bytes": 131,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/check.py",
+    "local_path": "raw/F/check.py",
+    "sha256": "410e4d160b3dda0dd197e30274a266d109781340b2a63ae4a13f5279093e0a5d",
+    "bytes": 4211,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/cleanup-pgid-959181.json",
+    "local_path": "raw/F/cleanup-pgid-959181.json",
+    "sha256": "84f271f347101e6debbf237ba848c7b8049c57dc48f2390e17528c6da4509660",
+    "bytes": 58,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/cleanup.json",
+    "local_path": "raw/F/cleanup.json",
+    "sha256": "3c7518ef999826ba378f918f6acf7ce05c0a641232904bbf9defd0670e2fd820",
+    "bytes": 142,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/comparison.json",
+    "local_path": "raw/F/comparison.json",
+    "sha256": "2007620009c60965b901c4da22187831cf7cbc00a91b0f43e351fd239c96b56f",
+    "bytes": 48933,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/console.log",
+    "local_path": "raw/F/console.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.check.json",
+    "local_path": "raw/F/depth1-fused.check.json",
+    "sha256": "34328e286bafaecda23dd66bf29c5154ca92a817ca8625a761ebd5e80c4aa7d0",
+    "bytes": 7319,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.check.stderr",
+    "local_path": "raw/F/depth1-fused.check.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.exit.json",
+    "local_path": "raw/F/depth1-fused.exit.json",
+    "sha256": "54d29562e69723d4b2c1fb9b2fb0e6d5b25994b5231bfc977a02cafcd3140ea1",
+    "bytes": 36,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.invocation.json",
+    "local_path": "raw/F/depth1-fused.invocation.json",
+    "sha256": "34983fc229a7d41a96f6b10c262a5569039d981b6d83c48ab815a3ff0271d44f",
+    "bytes": 2623,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.json",
+    "local_path": "raw/F/depth1-fused.json",
+    "sha256": "1ef51f5e24d032f71fae88606833e7acb97abe21e84e7521a62a812331fea558",
+    "bytes": 41929,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.stderr",
+    "local_path": "raw/F/depth1-fused.stderr",
+    "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+    "bytes": 56,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/depth1-fused.stdout",
+    "local_path": "raw/F/depth1-fused.stdout",
+    "sha256": "fffb50d88ce2ba20a5c79405d6f8d952703672fd56c17e8bdf33d8062ec4ebf8",
+    "bytes": 131,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/eager-invocation.json",
+    "local_path": "raw/F/eager-invocation.json",
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "bytes": 2575,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/expected-service-process.json",
+    "local_path": "raw/F/expected-service-process.json",
+    "sha256": "d60ba210ebc31f28d887653fea42fa0a51687a82de496c63de804c85dcc25870",
+    "bytes": 773,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/finalize.py",
+    "local_path": "raw/F/finalize.py",
+    "sha256": "ae19381f9825264b8dffa8cccf137bc662971e6b6c01669d438deba6024e603f",
+    "bytes": 5684,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/frozen-invocation.json",
+    "local_path": "raw/F/frozen-invocation.json",
+    "sha256": "34983fc229a7d41a96f6b10c262a5569039d981b6d83c48ab815a3ff0271d44f",
+    "bytes": 2623,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/gpu-before.json",
+    "local_path": "raw/F/gpu-before.json",
+    "sha256": "630cdfab5ce9ea7be59155eed968e53e16498ca6154cd464cdb250f646d2616c",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/gpu-exclusive.json",
+    "local_path": "raw/F/gpu-exclusive.json",
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "bytes": 3,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/head-manifest.json",
+    "local_path": "",
+    "sha256": "10e4e01c1351673bcc3cbd2ff54ab876f2415e2892bc8ab1328503dcbbbfc687",
+    "bytes": 3792351,
+    "exclusion_reason": "Large 22490-entry source hash dump; retain hash/bytes and provenance receipts instead."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/health-after-00.json",
+    "local_path": "raw/F/health-after-00.json",
+    "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+    "bytes": 141,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/health-after-01.body",
+    "local_path": "raw/F/health-after-01.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/health-after-01.json",
+    "local_path": "raw/F/health-after-01.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/health-before.body",
+    "local_path": "raw/F/health-before.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "bytes": 15,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/health-before.json",
+    "local_path": "raw/F/health-before.json",
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "bytes": 54,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/install.py",
+    "local_path": "raw/F/install.py",
+    "sha256": "39a0ce740b60e98c046746a68bb735b03bf3ac29c900096f238c495b20476b8e",
+    "bytes": 4443,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/journal.json",
+    "local_path": "raw/F/journal.json",
+    "sha256": "e015cbb40d83230b24fc79bd5f119c1fe0c40c1d9fe99caf0b5f9e2ff1c88110",
+    "bytes": 406,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/manifest.json",
+    "local_path": "raw/F/manifest.json",
+    "sha256": "8b523ee5e338447260ad4f8fb010b6565449a1c2855350acb2f155412cfb85b6",
+    "bytes": 4519,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/manifest.sha256",
+    "local_path": "raw/F/manifest.sha256",
+    "sha256": "c75b79231c4fc0b95afcfa8fd2091fb0c1055b7855e6a818f8d65a9d8e3bbd28",
+    "bytes": 80,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/original-invocation.json",
+    "local_path": "raw/F/original-invocation.json",
+    "sha256": "0a4abb112f8f7a7487333541d48d499cadbbd5eefcca6c50743ec0af16f4864f",
+    "bytes": 2572,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/owned-cleanup-proof.json",
+    "local_path": "raw/F/owned-cleanup-proof.json",
+    "sha256": "b3f3bf07c03a98ffc258669068e7682f382c99905b462fe5f5307f7e3c8dab18",
+    "bytes": 142,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/owned-pgids.json",
+    "local_path": "raw/F/owned-pgids.json",
+    "sha256": "49b21e44ed96cfa28699636e6bc70c1771372bbbc9d52c9f898f34fafb32dc3f",
+    "bytes": 13,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/prelaunch-manifest.json",
+    "local_path": "raw/F/prelaunch-manifest.json",
+    "sha256": "082c84e55096133ea5c10dab61988f1fa98357723839c6283572236fbff3e32f",
+    "bytes": 1724,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/preservation-after.json",
+    "local_path": "raw/F/preservation-after.json",
+    "sha256": "b210ab7e407a35ec2d3770b71b133a3764682d69b1e069dfff76fe7a0154bd3d",
+    "bytes": 8699,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/preservation-before.json",
+    "local_path": "raw/F/preservation-before.json",
+    "sha256": "b210ab7e407a35ec2d3770b71b133a3764682d69b1e069dfff76fe7a0154bd3d",
+    "bytes": 8699,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/prompt-binding.json",
+    "local_path": "raw/F/prompt-binding.json",
+    "sha256": "37b7dfe7265e5c0c602621795b595bdb6a2e0ea83ea4dabc0f44beb1d24d6180",
+    "bytes": 880,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/prompt.json",
+    "local_path": "raw/F/prompt.json",
+    "sha256": "752109b01f6b04be6e61cb24b1d98602facf562cb6ca4cfff2d574a53813e937",
+    "bytes": 607,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/provenance.json",
+    "local_path": "raw/F/provenance.json",
+    "sha256": "8388d34402d739c9440e28eea63956e614d0413a3eb3fdc6f5dbbe9227c1e25e",
+    "bytes": 545,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/run.py",
+    "local_path": "raw/F/run.py",
+    "sha256": "992c3b685ff4f06570682d8b8aecdc48e67f009d7d6ae0e8d8df025690275249",
+    "bytes": 7841,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/selector-evidence.json",
+    "local_path": "raw/F/selector-evidence.json",
+    "sha256": "daa627775952881c2c45f59a522487049b10c614a33a57a7dab8aba7c86c8988",
+    "bytes": 1425,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/services-after.json",
+    "local_path": "raw/F/services-after.json",
+    "sha256": "94453d482c9e91c8d03feccbaef29e03df89bd7209c0ccd3d813e55f13562afc",
+    "bytes": 154,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/services-before.json",
+    "local_path": "raw/F/services-before.json",
+    "sha256": "16be820987127648704c2cad823d73a220d6d964f9e0379c0894c352743bb505",
+    "bytes": 337,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/source-after.json",
+    "local_path": "raw/F/source-after.json",
+    "sha256": "ac65a0416f723dd2ec52b864c92bdba218d90dafdd6fdab3bf19400e16ef3a84",
+    "bytes": 42,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/source-before.json",
+    "local_path": "raw/F/source-before.json",
+    "sha256": "19f640ace062958f61f080d1962f1215fc7aa97cab312148d878e8b3b683f208",
+    "bytes": 240,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/source-functions.rs",
+    "local_path": "raw/F/source-functions.rs",
+    "sha256": "ba9c2aa778c61fbcf2e9ca11a85b49c9a1545caa2c448a7d26c6f71b638feb19",
+    "bytes": 31386,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/source-gdn_fusion_schedule.rs",
+    "local_path": "raw/F/source-gdn_fusion_schedule.rs",
+    "sha256": "c46b2b650139ac43ca256d79f499a5258d240d9179d856c7f863187f9bb0e20e",
+    "bytes": 4634,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/source-layers.rs",
+    "local_path": "raw/F/source-layers.rs",
+    "sha256": "8f00ded2dcdd6e30e039c60c4f5c8ccd42f6a96dbb029ee01f5beda3a16bf130",
+    "bytes": 21123,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/task-exit.json",
+    "local_path": "raw/F/task-exit.json",
+    "sha256": "58f19fcecdd951f301c96e1c82247bf88385ff4ccb137fb1aa72dbccdc9eca48",
+    "bytes": 92,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/tokens.csv",
+    "local_path": "raw/F/tokens.csv",
+    "sha256": "af4d95f7281b93df4b6689bce356fb70683fbdcf908c01de89efb7542a148236",
+    "bytes": 499,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP/unit-final.txt",
+    "local_path": "raw/F/unit-final.txt",
+    "sha256": "7394716d640406d6eee3e5cd71af0562fc00fa661c7f08337f2139cf819804d3",
+    "bytes": 112,
+    "exclusion_reason": ""
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-inputs.json",
+    "local_path": "",
+    "sha256": "e45ec900b878bab8842d937010e59beefc1de416a995a8fea169954743c8fde5",
+    "bytes": 3761538,
+    "exclusion_reason": "Source snapshot or complete source hash dump; excluded for size. Original retained remotely."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-source.tar",
+    "local_path": "",
+    "sha256": "6c151330ec6959e2f22c747eaec4d6e157fbf4c569f50b7784cf050b290ebf32",
+    "bytes": 528209920,
+    "exclusion_reason": "Source snapshot or complete source hash dump; excluded for size. Original retained remotely."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/cleanHEAD-source.tar",
+    "local_path": "",
+    "sha256": "5a2f61e4528a5e2dfbae304a7333f9ce9bf51fd3b2cb1a7809fa3c76a4340e89",
+    "bytes": 506142720,
+    "exclusion_reason": "Source snapshot or complete source hash dump; excluded for size. Original retained remotely."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-bundle/xtask",
+    "local_path": "",
+    "sha256": "ac0dced59938437ed5910add8470d36141599e8f9bf78474f9f51131ece292c6",
+    "bytes": 15001672,
+    "exclusion_reason": "Executable, PTX or model excluded for size; historical artifact-bindings receipt, not rehashed by collection."
+  },
+  {
+    "remote_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-bundle/probes.ptx",
+    "local_path": "",
+    "sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "bytes": 10193803,
+    "exclusion_reason": "Executable, PTX or model excluded for size; historical artifact-bindings receipt, not rehashed by collection."
+  },
+  {
+    "remote_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "local_path": "",
+    "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "bytes": 23719715844,
+    "exclusion_reason": "Executable, PTX or model excluded for size; historical artifact-bindings receipt, not rehashed by collection."
+  }
+]

@@ -1,0 +1,33 @@
+{
+  "O": {
+    "root": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM",
+    "manifest_entries": 42,
+    "failures": [],
+    "manifest_sha256": "ff585ae28629883151ff609ff8137b7d7ec8918443cec86131d84b4140202be2"
+  },
+  "E": {
+    "root": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ",
+    "manifest_entries": 47,
+    "failures": [],
+    "manifest_sha256": "066a786819f8931c9485592356c56255e8f48901b27d6e98dfe465bbc8374ab2"
+  },
+  "F": {
+    "root": "/home/ndizazzo/dev/mesh/worktrees/target-recovery-fused-20261017.1w1kbP",
+    "manifest_entries": 49,
+    "failures": [],
+    "manifest_sha256": "8b523ee5e338447260ad4f8fb010b6565449a1c2855350acb2f155412cfb85b6"
+  },
+  "preservation": {
+    "eager_original_entries": 43,
+    "fused_original_entries": 43,
+    "fused_eager_entries": 48,
+    "before_after_equal": true,
+    "current_hashes_equal": true
+  },
+  "source_manifest": {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-inputs.json",
+    "entries": 22490,
+    "sha256": "e45ec900b878bab8842d937010e59beefc1de416a995a8fea169954743c8fde5",
+    "current_source_tree_rehashed": false
+  }
+}

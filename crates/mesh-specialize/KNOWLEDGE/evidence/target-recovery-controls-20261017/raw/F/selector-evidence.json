@@ -1,0 +1,24 @@
+{
+  "environment_delta": {
+    "MESH_SPECIALIZE_VERIFY_FUSED_GDN": {
+      "eager": null,
+      "fused": "on"
+    }
+  },
+  "eager_report_sha256": "7a96b5ad7ce3b2a7e8cc686924c14433c2fe6492a2988659f0ce2dea72cd2de8",
+  "fused_report_sha256": "1ef51f5e24d032f71fae88606833e7acb97abe21e84e7521a62a812331fea558",
+  "selected_norm_gating_eager": 192,
+  "selected_norm_gating_fused": 480,
+  "additional_host_selections": 288,
+  "selected_conv_unchanged": true,
+  "resolved": true,
+  "source_binding": {
+    "manifest_path": "/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P/candidate-inputs.json",
+    "manifest_sha256": "e45ec900b878bab8842d937010e59beefc1de416a995a8fea169954743c8fde5",
+    "files": 22490,
+    "differences": []
+  },
+  "source_mechanism": "layers.rs admits rows==1 or verify_rows(rows); functions.rs gdn_norm_gating increments selected_norm_gating for admitted handle selection; explicit on admits rows2..8",
+  "runtime_conclusion": "Only this environment selector changed; resolved fused norm-gating selection count increased 192 to 480 while other stream reports remained identical. Evidence supports verify fusion selection, not an independently traced GPU launch count. Report scope text still says M=1 only and has no separate verify-specific counter.",
+  "result": "Strict recovery state equality still FAIL. Default inconsistency remains unfixed and is not established as the root cause."
+}

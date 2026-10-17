@@ -1,0 +1,8 @@
+O: state/token/cursor checks pass; unchanged strict checker replay returns expected 1 and identical JSON
+E: state/token/cursor checks pass; unchanged strict checker replay returns expected 1 and identical JSON
+F: state/token/cursor checks pass; unchanged strict checker replay returns expected 1 and identical JSON
+E/F graph-off and wrong-row output comparison: PASS
+README <=35 lines: PASS
+Remote manifests and preservation: PASS, see remote-verification.json
+Verifier clean and temporary tampered-copy checks run after sealing.
+LSP unavailable: basedpyright not installed; no installation attempted.

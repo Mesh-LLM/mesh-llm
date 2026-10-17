@@ -1,0 +1,29 @@
+--- 
++++ 
+@@ -18,8 +18,7 @@
+ bundle = Path("/home/ndizazzo/dev/mesh/worktrees/native-request-20261017.trou4P")
+ model = Path("/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer")
+ units = ["ninfer-qwen38", "battlecity-comfy"]
+-cells = [{"name": f"depth{depth}-{graph}", "depth": depth, "graph": graph, "status": "NOTRUN"}
+-         for depth, graph in [(1, "auto"), (1, "off"), (4, "auto"), (4, "off")]]
++cells = [{"name": "depth1-off", "depth": 1, "graph": "off", "status": "NOTRUN"}]
+ owned: list[int] = []
+ paused: list[str] = []
+ 
+@@ -113,12 +112,10 @@
+     assert csv == ",".join(map(str, prompt)) and 1 <= len(prompt) <= 512
+     for cell in cells:
+         name = cell["name"]
+-        env = {key: value for key, value in os.environ.items() if not key.startswith("MESH_SPECIALIZE_")}
+-        env.update(CUDA_VISIBLE_DEVICES="0", MESH_SPECIALIZE_KV_DTYPE="bf16",
+-                   MESH_SPECIALIZE_DECODE_GRAPH=cell["graph"], MESH_SPECIALIZE_VERIFY_GRAPH=cell["graph"])
+-        args = [str(bundle / "candidate-bundle/xtask"), "specialize", "qwen-stream-verify-check",
+-                "--artifact", str(model), "--tokens", csv, "--depth", str(cell["depth"]),
+-                "--ptx", str(bundle / "candidate-bundle/probes.ptx"), "--device", "0", "--output", str(root / (name + ".json"))]
++        frozen = json.loads((root / "frozen-invocation.json").read_text())
++        env = frozen["env"]
++        args = frozen["argv"]
++        assert "MESH_SPECIALIZE_VERIFY_FUSED_GDN" not in env
+         save(name + ".invocation.json", {"argv": args, "env": env, "cwd": str(bundle / "candidate"),
+                                        "timeout_seconds": 900, "derived_capacity": len(prompt) + cell["depth"] + 1})
+         cell["status"] = "RUNNING"

@@ -1,0 +1,28 @@
+[
+  {
+    "name": "depth1-auto",
+    "depth": 1,
+    "graph": "auto",
+    "status": "FAIL",
+    "rc": 1,
+    "checker_rc": 1
+  },
+  {
+    "name": "depth1-off",
+    "depth": 1,
+    "graph": "off",
+    "status": "NOTRUN"
+  },
+  {
+    "name": "depth4-auto",
+    "depth": 4,
+    "graph": "auto",
+    "status": "NOTRUN"
+  },
+  {
+    "name": "depth4-off",
+    "depth": 4,
+    "graph": "off",
+    "status": "NOTRUN"
+  }
+]

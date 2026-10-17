@@ -1,0 +1,9 @@
+{
+  "scope": "one depth1 eager fused-on check, no retries",
+  "existing_receipts_read_only": [
+    "/home/ndizazzo/dev/mesh/worktrees/target-recovery-20261017.r2ZjmM",
+    "/home/ndizazzo/dev/mesh/worktrees/target-recovery-eager-20261017.5WSFKJ"
+  ],
+  "artifacts": "all new files retained in this receipt",
+  "cleanup": "only owned process groups; restore initially active services; health200 required"
+}

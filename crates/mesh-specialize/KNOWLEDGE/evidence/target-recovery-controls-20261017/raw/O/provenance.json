@@ -1,0 +1,12 @@
+{
+  "head": "fd58feffc2d8473a6fe972299aff3fc5c5a1c79d",
+  "production_candidates": {},
+  "archive_matches_manifest": true,
+  "snapshot_differences": {},
+  "passed": true,
+  "exclusions": {
+    "crates/mesh-specialize/KNOWLEDGE/evidence/native-request-observation-20261017/": "Archived source, build, execution and checker evidence, not an input to the xtask/PTX build",
+    "crates/mesh-specialize/KNOWLEDGE/findings/native-request-observation-20261017.md": "Finding document, not an executable/build input"
+  },
+  "excluded_differences": 400
+}
