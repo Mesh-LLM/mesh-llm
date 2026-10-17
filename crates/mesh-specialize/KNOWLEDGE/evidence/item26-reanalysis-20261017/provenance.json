@@ -1,0 +1,14 @@
+{
+  "original": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-b",
+  "tools": "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-reanalysis-tools-20261017-r1/matched-runner-20261017",
+  "python": "3.14.7 (main, Aug 14 2026, 06:38:32) [GCC 16.2.1 20260810]",
+  "samples": 490,
+  "unique_keys": 490,
+  "cells": 35,
+  "valid_ours": 245,
+  "valid_ninfer": 245,
+  "nonvalidation_fields_equal": true,
+  "original_files_unchanged": 3238,
+  "gate_exit": 1,
+  "reconstruction": "run-matched.sh sample-ours/sample-ninfer argv; saved source/rc/order/position/env; console done lines and server-configs checked"
+}

@@ -1,0 +1,30 @@
+....F.F
+======================================================================
+FAIL: test_request_accepted_when_archived_body_matches_plan (test_contract.ContractTests.test_request_accepted_when_archived_body_matches_plan)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-reanalysis-tools-20261017-r1/before/test_contract.py", line 33, in test_request_accepted_when_archived_body_matches_plan
+    self.assertEqual(reasons, [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+AssertionError: Lists differ: ['archived NInfer request differs from bound plan'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'archived NInfer request differs from bound plan'
+
+- ['archived NInfer request differs from bound plan']
++ []
+
+======================================================================
+FAIL: test_request_rejected_when_archived_body_is_missing (test_contract.ContractTests.test_request_rejected_when_archived_body_is_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/item26-matrix-20261017.EoD2WZ/item26-reanalysis-tools-20261017-r1/before/test_contract.py", line 43, in test_request_rejected_when_archived_body_is_missing
+    self.assertIn("archived NInfer request differs from bound plan", reasons)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'archived NInfer request differs from bound plan' not found in []
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.228s
+
+FAILED (failures=2)

@@ -1,0 +1,10 @@
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.719s
+
+OK
+active cleanup exit=7
+inactive cleanup exit=7
+unhealthy cleanup exit=99
+happy report+gate exit=0 artifacts=/tmp/tmp.6aKVay8tLw/happy
+failure report+gate exit=1 artifacts=/tmp/tmp.6aKVay8tLw/failure

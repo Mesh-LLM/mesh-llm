@@ -2,7 +2,14 @@
 
 Copied from `../matched-runner-20261011`, with the semantic gate copied from
 `../optimization-runner-20261013`. Neither historical directory was changed.
-This is a prepared runner, not a measured item-26 result. Read `AUDIT.md` first.
+The item26-b GPU matrix exists with 490 samples. After correcting the
+`request_body` validator, replay against unchanged original receipts recovered
+490 valid samples across 35 cells with seven pairs each. The unchanged gate is
+FAIL with `complete=true`, one PASS cell and 34 FAIL cells. See the
+[reanalysis evidence](../item26-reanalysis-20261017/) and read `AUDIT.md` first.
+These are recovered diagnostics; item-26 qualification remains OPEN because
+metric definitions, server token-ID proof, and total warmup work remain unaligned
+or unverified, alongside quality and peak-memory gates.
 
 ## Run on Carrack
 
@@ -57,4 +64,6 @@ python3 -m unittest discover -s "$tools" -p test_contract.py
 bash "$tools/validate.sh"
 ```
 
-See `VALIDATION.md` for replay commands and recorded exit codes. No GPU run occurred.
+See `VALIDATION.md` for replay commands and recorded exit codes. Local validation
+and replay used no GPU; the recovered diagnostics come from the actual item26-b
+GPU run. Service restoration and HTTP 200 health were verified.

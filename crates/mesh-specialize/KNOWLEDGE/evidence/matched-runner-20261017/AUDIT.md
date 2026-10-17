@@ -76,7 +76,9 @@ Paths beginning `old/` mean `../matched-runner-20261011/`; `NInfer/` means
 
 7. **DOCUMENTED-LIMIT: timing definitions retained, not aligned.**
    `old/stats.py:168-175,252-258` aliases ours TTFT to prefill and charges draft
-   prefill to MTP decode throughput; NInfer logs engine TTFT/decode/total.
+   prefill to MTP `decode_tok_s`; NInfer decode excludes draft prefill and logs
+   engine TTFT/decode/total. `fastest` maps ours BF16 MTP4 to NInfer FP8 MTP4 +
+   `--lm-head-draft`, not a matched-KV or proven-optimal comparison.
    `crates/mesh-specialize/src/kernels/cuda/resident_model_bench.rs:438-447,518-520`
    allocates the plain session before sequence timing.
    `resident_model_bench/speculation.rs:112-114,145-161` starts MTP sequence
@@ -105,8 +107,37 @@ Paths beginning `old/` mean `../matched-runner-20261011/`; `NInfer/` means
 
 ## Open qualification
 
-**OPEN:** actual 35-cell x 7-pair GPU matrix, startup cost, restoration under
-real services, independent server token-ID proof, aligned request/TTFT
-instrumentation, long-window quality, and final peak-memory gates. None are
-certified by offline replay. This directory is the knowledge entry for this
-runner change; no runtime defaults or parent knowledge indexes were changed.
+The actual GPU matrix contains 490 samples. With the `request_body` validator
+corrected, replay against unchanged original receipts recovered 490 valid samples
+across 35 cells with seven pairs each. The unchanged gate is FAIL with
+`complete=true`, one PASS cell and 34 FAIL cells. Service restoration and HTTP 200
+health were verified. See the [reanalysis evidence](../item26-reanalysis-20261017/).
+
+**OPEN:** startup cost, independent server token-ID proof, aligned metric
+definitions and request/TTFT instrumentation, identical total warmup work,
+long-window quality, and final peak-memory gates. The recovered diagnostic
+matrix does not certify these qualification requirements. This directory is the
+knowledge entry for this runner change; no runtime defaults or parent knowledge
+indexes were changed.
+
+## Item26-b validator correction and raw replay, 2026-10-17
+
+Finding 3's intended request binding read the wrong schema key. Baseline trial
+receipts store the submitted body at top-level `request_body`, not `request` or
+`request.body`. The validator now compares only `trial.get("request_body")` to
+the bound map entry. No alternate-schema fallback was added. The existing
+negative-only test rejected everything and missed this defect. New positive and
+missing-body cases fail before the correction and pass afterward.
+
+`replay_item26.py` reran the actual sample collectors against archived item26-b
+receipts with separate tools, without GPU execution or service changes. Both
+sides were recollected, not patched in samples.jsonl. All 490 nonvalidation
+sample records match the originals exactly. Before/after SHA-256 manifests cover
+3,238 original files across item26-a, item26-b, console logs, and launch scripts.
+All hashes match. See `analysis.md` and `VALIDATION.md` for paths and commands.
+
+The replay is complete at seven pairs in all 35 cells, but its unchanged timing
+gate is FAIL: one cell PASS, 34 FAIL. This supersedes only the earlier statement
+that the matrix was unrun. Token-ID identity, aligned TTFT/request-allocation
+boundaries, identical total warmup work, quality, and peak-memory qualification
+remain unresolved. Gate completeness does not close them.
