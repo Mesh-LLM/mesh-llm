@@ -172,3 +172,7 @@ mod q8_pair_completion_tests;
 #[cfg(all(test, not(target_os = "linux")))]
 #[path = "kernels/cuda/resident_norm/queued_rows/completion.rs"]
 mod queued_norm_rows_completion;
+
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "kernels/cuda/resident_native_mtp_forward/activation/launch_args.rs"]
+mod mtp_activation_launch_args;
