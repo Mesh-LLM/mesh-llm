@@ -73,6 +73,7 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         let totals: &Totals = &speculated.totals;
         let speculation = json!({
             "mode": Mode::Mtp(depth).name(),
+            "draft_token_mode": speculated.token_mode.name(),
             "depth": depth.get(),
             "rounds": totals.rounds,
             "drafted": totals.drafted,
