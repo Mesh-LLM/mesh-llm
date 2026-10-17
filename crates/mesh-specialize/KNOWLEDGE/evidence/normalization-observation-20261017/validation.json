@@ -1,0 +1,13 @@
+{
+  "independent_review": "PENDING",
+  "strict_recovery": "FAIL",
+  "commands": [
+    {"command": "/opt/homebrew/bin/python3 -B verify.py", "exit": 0, "observed": "Local package integrity PASS; retained eight arrays and eight field comparisons checked; omitted remote recurrence arrays not recomputed"},
+    {"command": "/opt/homebrew/bin/python3 -B test_verify.py", "exit": 0, "tests": 7, "observed": "Unchanged copy accepted; mutation, missing, extra, resealed strict success, resealed workload success, and resealed array encoding mismatch rejected"},
+    {"command": "Read-only SSH full pinned report through local extract.py /dev/stdin", "exit": 0, "observed": "Full report size/SHA checked and extraction exactly equals derived-normalization.json"}
+  ],
+  "cleanup": "Only TemporaryDirectory-owned test copies removed",
+  "lsp": "Requested on all three authored Python modules; basedpyright unavailable, installation previously declined",
+  "original_runners_executed": false,
+  "cargo_build_gpu_service_git_writes": false
+}

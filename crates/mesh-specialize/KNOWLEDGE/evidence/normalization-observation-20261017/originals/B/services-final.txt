@@ -1,0 +1,9 @@
+Id=ninfer-qwen38.service
+ActiveState=active
+SubState=running
+MainPID=2373564
+
+Id=battlecity-comfy.service
+ActiveState=inactive
+SubState=dead
+MainPID=0

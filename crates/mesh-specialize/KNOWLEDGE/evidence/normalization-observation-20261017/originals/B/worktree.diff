@@ -1,0 +1,210 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+index 602e2b622..868ed699f 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+@@ -427,3 +427,107 @@ This is one fixed fixture, not general recurrence or fold correctness. It does
+ not establish root cause, earliest differing operation, sanitizer correctness,
+ quality, performance, native admission, or recovery. Strict recovery remains
+ unresolved. No implementation or unchanged Cargo validation was rerun for integration.
++
++## Live normalization boundary, source-only implementation 2026-10-17
++
++Starting revision supplied by parent: `3fe949ec7`. GPU NOTRUN. These unstaged
++edits add one diagnostic observation, not a repair or an optimization candidate.
++No SSH, GPU, service action, device/PTX edit, selector/default/CLI change, Git
++index write, or commit occurred. Original strict cases, `all_passed`, native
++admission, recurrence observations, and same-operand controls remain unchanged.
++
++The report adds `normalization_observation` beside `recurrence_operands`, using
++the existing complete/error attachment encoding. Private `selected_path::prepare`
++remains an uninterrupted wrapper. Its normalization and remaining preparation
++now have separate private functions. The existing M1 fused norm/gating and M2
++`norm_projection_input` calls retain their arguments, predicates and order.
++The returned projection-input option passes unchanged into remaining preparation.
++Production `layers.rs`, `gdn_fusion.rs`, enqueue operations and records are untouched.
++
++Independent disposable A/A2/B/R sessions use the original pending/g1 IDs. A2
++starts from a separately reproduced uninterrupted A endpoint, checked exactly
++against A before forking. Each initial fork checks history, recurrent, cursor and
++poison; A2 also checks carried hidden. Entry initializes the entire active hidden
++extent. After selected normalization, an unconditional stream drain and guard
++drop precede readback of only hidden and live BF16 `g.norm.out`, each
++`[rows,5120]`, rows1/2. Admission and arena ranges precede execution. No fused-M1
++raw QKV or expired normalization slot is read. All input storage and borrowed
++owners outlive drains, including enqueue-error paths. Readback error returns an
++explicit error without continuation or published operands.
++
++Remaining preparation and the existing continuation run without arithmetic
++changes and stop before MLP. No cursor commit or Recorded marker is created.
++Every final history/recurrent/whole-active-hidden byte, cursor and poison must
++equal its corresponding uninterrupted A/A2/B/R control. Incorrect endpoint or
++trajectory extents return an error. Endpoint mismatch returns
++`invalid_observation`, endpoint evidence only, suppressing all captures and
++comparisons. Only complete equality publishes lossless BF16 words, little-endian
++hex bytes, SHA256 and byte counts for both arrays. Existing numeric comparison
++handles nonfinite representations without serializing nonfinite JSON numbers.
++Pairs are A/B row0, B/R rows0/1, and A2/B row1. The last is explicitly a different
++state trajectory, not an isolated arithmetic comparison. No earliest cause is
++inferred from equality or difference, and pauses make no timing claim.
++
++Changed source paths relative to `crates/mesh-specialize/`:
++
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs`
++- `src/kernels/stream_verify_check.rs`, actual non-Linux host-test registration.
++
++### Local validation for this source change
++
++Cargo commands ran serially with prefix
++`MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`, without network dependency fetches:
++
++- `cargo test --offline -p mesh-specialize --all-features --lib stream_verify_check`:
++  exit0, 42 passed. Five new actual-helper tests cover capture extents, distinct
++  input/norm row pairing, all five fields at each of four endpoint mismatches,
++  malformed endpoint/trajectory suppression, and lossless infinity/NaN bits.
++  Existing strict-failure attachment, recurrence and same-operand tests passed.
++- `cargo test --offline -p mesh-specialize --all-features --lib -- --quiet`:
++  exit0, 776 passed. Existing fatal-child tests emit expected panic output.
++- `cargo test --offline -p xtask stream_verify -- --quiet`: exit0, 3 passed.
++- `cargo check --offline -p mesh-specialize -p xtask --all-targets --all-features`:
++  exit0.
++- `cargo clippy --offline -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings`:
++  exit0.
++- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --lib`:
++  exit0, four retained kv_v_format dead-code warnings.
++- `cargo check --offline -p mesh-specialize --target x86_64-unknown-linux-gnu --tests`:
++  exit0, retained from_environment warning. Cross-checks compile, not execute Linux.
++- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --tests`:
++  exit101, retained validator driver.rs `crate::kernels` imports absent in that binary.
++- `cargo clippy --offline -p mesh-specialize --all-features --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`:
++  exit101, retained dead code, manual_contains, explicit_auto_deref, drain_collect,
++  type_complexity, collapsible_if, manual_is_multiple_of, chunks_exact_to_as_chunks,
++  production layers::gdn cognitive complexity and wide_project needless_range_loop.
++  No new normalization diagnostic lint was reported; no baseline repairs or allowances.
++- Targeted `rustfmt --edition 2024 --check` on all six changed source files:
++  exit0, repository defaults, no width override or skips. Formatting also applied
++  with the same targeted paths. `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`:
++  exit0.
++- LSP requested on all changed Rust sources. Four returned no diagnostics;
++  normalization_capture is unlinked under macOS cfg, and normalization_values
++  reports spurious ordinary array-index E0608 errors despite successful host
++  tests/check/Clippy and Linux typechecks. No clean Linux IDE claim is made.
++
++Pure LOC excluding blanks and lines beginning `//`, `#`, or `--`: diagnostic217,
++selected_path186, normalization_capture131, normalization_values90,
++normalization_tests127, host registration77. Each owns one existing diagnostic,
++selected arithmetic, normalization execution, capture reporting, tests or host
++registration responsibility. The diagnostic entry is in the200-250 warning band;
++future orchestration growth should move into its owning private module. No new
++untyped runtime inputs, numeric casts, enum fallbacks, allowances, logger or generic
++observer framework were added. Existing private multi-argument signatures remain
++unchanged where required by this mechanical split.
++
++CUDA FFI cannot execute under Miri; Miri, GPU and sanitizer validation are NOTRUN.
++The parent owns independent source review and the later frozen GPU command.
++Original strict recovery remains OPEN: accepted0 keep1 differs127 regions;
++accepted1 two-row replay differs128 regions against sequential M1. One prior
++same-M2-operand fixture closes only that fixture. This source change establishes
++no normalization equality/difference on GPU, earliest cause, corruption, repair,
++quality, performance, or native admission.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+index aef2483d3..51441df12 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+@@ -9,6 +9,8 @@ use anyhow::{Context as _, Result, ensure};
+ use serde_json::{Value, json};
+ 
+ mod admission;
++mod normalization_capture;
++mod normalization_values;
+ mod operands;
+ mod report;
+ mod same_capture;
+@@ -96,6 +98,9 @@ pub(super) fn run(
+     let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
+     result["recurrence_operands"] =
+         super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
++    result["normalization_observation"] = super::layer00_comparison::outcome(
++        normalization_capture::run(stream, base, tokens, captures),
++    );
+     Ok(result)
+ }
+ 
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+index cf435a281..5090d4684 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+@@ -13,6 +13,16 @@ pub(super) fn prepare(
+     session: &Session<'_>,
+     rows: usize,
+ ) -> Result<()> {
++    let first = normalization(e, stream, session, rows)?;
++    after_normalization(e, stream, session, (rows, first))
++}
++
++pub(super) fn normalization(
++    e: &Enqueue<'_, '_, '_, '_>,
++    stream: &StreamForward<'_, '_, '_>,
++    session: &Session<'_>,
++    rows: usize,
++) -> Result<Option<[u64; 2]>> {
+     let w = super::weights(stream)?;
+     let s = &stream.slots;
+     let g = &s.gdn;
+@@ -26,10 +36,7 @@ pub(super) fn prepare(
+             e.gdn_norm_gating(w, s, &stream.shapes, rows)?,
+             "unsupported fused norm/gating admission"
+         );
+-        ensure!(
+-            e.gdn_conv_projection(w, g, history)?,
+-            "unsupported fused convolution admission"
+-        );
++        Ok(None)
+     } else {
+         let first = e.norm_projection_input(
+             [s.hidden, s.row_ids, w.norm],
+@@ -38,6 +45,26 @@ pub(super) fn prepare(
+             (&w.qkv, &g.qkv),
+         )?;
+         ensure!(first.is_none(), "unsupported quantized preparation");
++        Ok(first)
++    }
++}
++
++pub(super) fn after_normalization(
++    e: &Enqueue<'_, '_, '_, '_>,
++    stream: &StreamForward<'_, '_, '_>,
++    session: &Session<'_>,
++    (rows, first): (usize, Option<[u64; 2]>),
++) -> Result<()> {
++    let w = super::weights(stream)?;
++    let s = &stream.slots;
++    let g = &s.gdn;
++    let history = session.state.pointer(&w.history, 61440)?;
++    if rows == 1 {
++        ensure!(
++            e.gdn_conv_projection(w, g, history)?,
++            "unsupported fused convolution admission"
++        );
++    } else {
+         ensure!(
+             !e.verify_fp8_pair([(&w.qkv, &g.qkv), (&w.z, &g.z)], g.norm.out, rows)?,
+             "unsupported paired verify projection admission"
+diff --git a/crates/mesh-specialize/src/kernels/stream_verify_check.rs b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+index d3705e64f..2c55fd279 100644
+--- a/crates/mesh-specialize/src/kernels/stream_verify_check.rs
++++ b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+@@ -11,6 +11,10 @@ mod layer00_comparison;
+ #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
+ mod recurrence_operands;
+ 
++#[cfg(all(test, not(target_os = "linux")))]
++#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs"]
++mod normalization_values;
++
+ #[cfg(all(test, not(target_os = "linux")))]
+ #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs"]
+ mod same_fixture;

@@ -1,0 +1,13 @@
+No build/test failure occurred before launch.
+The initial copied recipe used layer00_diagnostic::same_boundary::tests.
+Before launch it was corrected to layer00_diagnostic::same_fixture::boundary::tests, expected 7.
+The same-fixture selector was narrowed to layer00_diagnostic::same_fixture::tests.
+Its temporary expected count of 1 was corrected to 8 before launch using the prior actual Linux receipt.
+The immediate post-launch systemctl query raced unit creation and returned default inactive/infinity/no values.
+The next query observed ActiveState=active, MemoryMax=42949672960, PrivateDevices=yes while host-build ran.
+The final systemctl query returned default MemoryMax=infinity and PrivateDevices=no after the transient unit was unloaded.
+These final defaults do not describe the running build sandbox.
+Launch used systemd-run --user --wait --unit=normalization-UmGwP9 --property=MemoryMax=40G --property=PrivateDevices=yes --property=RuntimeMaxSec=2700 --setenv=CUDA_VISIBLE_DEVICES= /bin/bash normalization-build.sh.
+Initial finalization stopped at tar --compare because macOS archive modes/UIDs/GIDs differ from the Linux extraction. Its full 74252-line output remains baseline-head-preserved.log. This was an evidence-check failure, not a build or test failure.
+Finalization was corrected to compare file contents against a fresh extraction of the same HEAD archive. No candidate/baseline source was modified.
+That comparison reported only generated baseline/.deps from the supported linker probe. The receipt remains baseline-head-content-preserved.log. Final comparison excludes generated .deps and retains baseline-head-content-final.log.

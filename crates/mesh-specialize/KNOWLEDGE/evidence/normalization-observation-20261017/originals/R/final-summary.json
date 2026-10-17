@@ -1,0 +1,42 @@
+{
+  "root": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ",
+  "invocations": 1,
+  "workload": {
+    "rc": 1,
+    "timed_out": false,
+    "status": "FAIL"
+  },
+  "strict": {
+    "rc": 1,
+    "status": "FAIL"
+  },
+  "observation": {
+    "rc": 0,
+    "status": "PASS"
+  },
+  "orchestration": {
+    "rc": 0,
+    "strict_workload_success_not_implied": true
+  },
+  "diagnostic_status": "valid_observation",
+  "diagnostic_errors": [],
+  "cleanup": {
+    "owned_groups_reaped_before_restore": true,
+    "restored": {
+      "ninfer-qwen38.service": {
+        "rc": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    "health200": true,
+    "exact_states_restored": true
+  },
+  "preserved": true,
+  "bound_files": 24617,
+  "full_local_sources_unchanged": true,
+  "final_health_rc": 0,
+  "final_health_status": "200",
+  "report_bytes": 56152668,
+  "report_sha256": "6cbd2e11084f8b6ccedc5ccff4f99946e6db55935e5bfbd752a4ff642b7b29cf"
+}

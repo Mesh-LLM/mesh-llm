@@ -1,0 +1,20 @@
+[
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle/xtask",
+    "bytes": 15183544,
+    "sha256": "fd200b8bb7b45d5f1166fabd7573fa42e99146118fd66bb8559e8d88a4af9817",
+    "retained": false
+  },
+  {
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle/probes.ptx",
+    "bytes": 10193803,
+    "sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+    "retained": false
+  },
+  {
+    "path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "bytes": 23719715844,
+    "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "retained": false
+  }
+]

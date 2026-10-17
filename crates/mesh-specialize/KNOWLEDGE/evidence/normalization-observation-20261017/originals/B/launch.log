@@ -1,0 +1,6 @@
+Running as unit: normalization-UmGwP9.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 3min 50.169s
+             CPU time consumed: 7min 23.894s
+                   Memory peak: 9.5G (swap: 0B)

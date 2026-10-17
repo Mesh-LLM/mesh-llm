@@ -1,0 +1,3 @@
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs

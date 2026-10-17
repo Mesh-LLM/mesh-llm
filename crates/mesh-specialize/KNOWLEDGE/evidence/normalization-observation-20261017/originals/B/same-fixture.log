@@ -1,0 +1,36 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-293f8396ebe829da)
+
+running 8 tests
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::closure_pass_is_scoped_and_raw_arrays_roundtrip_losslessly ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::exact_comparison_detects_each_wrong_output_state_record_and_fold ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::finite_validation_rejects_bad_inputs_state_and_history ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::fold_table_rejects_alignment_extents_aliases_and_missing_fields ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::guards_endpoint_mismatch_and_nonfinite_results_suppress_causal_comparisons ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::malformed_fixture_and_results_fail_before_comparison ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::prefix_history_uses_projected_rows_when_conv_values_differ ... ok
+test kernels::cuda::stream_forward::verify_check::layer00_diagnostic::same_fixture::tests::row_offsets_preserve_full_conv_stride_when_partitioning ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1354 filtered out; finished in 2.62s
+

@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 6\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.log 

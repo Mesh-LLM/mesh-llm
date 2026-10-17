@@ -1,0 +1,604 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+index 602e2b622..868ed699f 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+@@ -427,3 +427,107 @@ This is one fixed fixture, not general recurrence or fold correctness. It does
+ not establish root cause, earliest differing operation, sanitizer correctness,
+ quality, performance, native admission, or recovery. Strict recovery remains
+ unresolved. No implementation or unchanged Cargo validation was rerun for integration.
++
++## Live normalization boundary, source-only implementation 2026-10-17
++
++Starting revision supplied by parent: `3fe949ec7`. GPU NOTRUN. These unstaged
++edits add one diagnostic observation, not a repair or an optimization candidate.
++No SSH, GPU, service action, device/PTX edit, selector/default/CLI change, Git
++index write, or commit occurred. Original strict cases, `all_passed`, native
++admission, recurrence observations, and same-operand controls remain unchanged.
++
++The report adds `normalization_observation` beside `recurrence_operands`, using
++the existing complete/error attachment encoding. Private `selected_path::prepare`
++remains an uninterrupted wrapper. Its normalization and remaining preparation
++now have separate private functions. The existing M1 fused norm/gating and M2
++`norm_projection_input` calls retain their arguments, predicates and order.
++The returned projection-input option passes unchanged into remaining preparation.
++Production `layers.rs`, `gdn_fusion.rs`, enqueue operations and records are untouched.
++
++Independent disposable A/A2/B/R sessions use the original pending/g1 IDs. A2
++starts from a separately reproduced uninterrupted A endpoint, checked exactly
++against A before forking. Each initial fork checks history, recurrent, cursor and
++poison; A2 also checks carried hidden. Entry initializes the entire active hidden
++extent. After selected normalization, an unconditional stream drain and guard
++drop precede readback of only hidden and live BF16 `g.norm.out`, each
++`[rows,5120]`, rows1/2. Admission and arena ranges precede execution. No fused-M1
++raw QKV or expired normalization slot is read. All input storage and borrowed
++owners outlive drains, including enqueue-error paths. Readback error returns an
++explicit error without continuation or published operands.
++
++Remaining preparation and the existing continuation run without arithmetic
++changes and stop before MLP. No cursor commit or Recorded marker is created.
++Every final history/recurrent/whole-active-hidden byte, cursor and poison must
++equal its corresponding uninterrupted A/A2/B/R control. Incorrect endpoint or
++trajectory extents return an error. Endpoint mismatch returns
++`invalid_observation`, endpoint evidence only, suppressing all captures and
++comparisons. Only complete equality publishes lossless BF16 words, little-endian
++hex bytes, SHA256 and byte counts for both arrays. Existing numeric comparison
++handles nonfinite representations without serializing nonfinite JSON numbers.
++Pairs are A/B row0, B/R rows0/1, and A2/B row1. The last is explicitly a different
++state trajectory, not an isolated arithmetic comparison. No earliest cause is
++inferred from equality or difference, and pauses make no timing claim.
++
++Changed source paths relative to `crates/mesh-specialize/`:
++
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs`
++- `src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs`
++- `src/kernels/stream_verify_check.rs`, actual non-Linux host-test registration.
++
++### Local validation for this source change
++
++Cargo commands ran serially with prefix
++`MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`, without network dependency fetches:
++
++- `cargo test --offline -p mesh-specialize --all-features --lib stream_verify_check`:
++  exit0, 42 passed. Five new actual-helper tests cover capture extents, distinct
++  input/norm row pairing, all five fields at each of four endpoint mismatches,
++  malformed endpoint/trajectory suppression, and lossless infinity/NaN bits.
++  Existing strict-failure attachment, recurrence and same-operand tests passed.
++- `cargo test --offline -p mesh-specialize --all-features --lib -- --quiet`:
++  exit0, 776 passed. Existing fatal-child tests emit expected panic output.
++- `cargo test --offline -p xtask stream_verify -- --quiet`: exit0, 3 passed.
++- `cargo check --offline -p mesh-specialize -p xtask --all-targets --all-features`:
++  exit0.
++- `cargo clippy --offline -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings`:
++  exit0.
++- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --lib`:
++  exit0, four retained kv_v_format dead-code warnings.
++- `cargo check --offline -p mesh-specialize --target x86_64-unknown-linux-gnu --tests`:
++  exit0, retained from_environment warning. Cross-checks compile, not execute Linux.
++- `cargo check --offline -p mesh-specialize --all-features --target x86_64-unknown-linux-gnu --tests`:
++  exit101, retained validator driver.rs `crate::kernels` imports absent in that binary.
++- `cargo clippy --offline -p mesh-specialize --all-features --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`:
++  exit101, retained dead code, manual_contains, explicit_auto_deref, drain_collect,
++  type_complexity, collapsible_if, manual_is_multiple_of, chunks_exact_to_as_chunks,
++  production layers::gdn cognitive complexity and wide_project needless_range_loop.
++  No new normalization diagnostic lint was reported; no baseline repairs or allowances.
++- Targeted `rustfmt --edition 2024 --check` on all six changed source files:
++  exit0, repository defaults, no width override or skips. Formatting also applied
++  with the same targeted paths. `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print`:
++  exit0.
++- LSP requested on all changed Rust sources. Four returned no diagnostics;
++  normalization_capture is unlinked under macOS cfg, and normalization_values
++  reports spurious ordinary array-index E0608 errors despite successful host
++  tests/check/Clippy and Linux typechecks. No clean Linux IDE claim is made.
++
++Pure LOC excluding blanks and lines beginning `//`, `#`, or `--`: diagnostic217,
++selected_path186, normalization_capture131, normalization_values90,
++normalization_tests127, host registration77. Each owns one existing diagnostic,
++selected arithmetic, normalization execution, capture reporting, tests or host
++registration responsibility. The diagnostic entry is in the200-250 warning band;
++future orchestration growth should move into its owning private module. No new
++untyped runtime inputs, numeric casts, enum fallbacks, allowances, logger or generic
++observer framework were added. Existing private multi-argument signatures remain
++unchanged where required by this mechanical split.
++
++CUDA FFI cannot execute under Miri; Miri, GPU and sanitizer validation are NOTRUN.
++The parent owns independent source review and the later frozen GPU command.
++Original strict recovery remains OPEN: accepted0 keep1 differs127 regions;
++accepted1 two-row replay differs128 regions against sequential M1. One prior
++same-M2-operand fixture closes only that fixture. This source change establishes
++no normalization equality/difference on GPU, earliest cause, corruption, repair,
++quality, performance, or native admission.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+index aef2483d3..51441df12 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+@@ -9,6 +9,8 @@ use anyhow::{Context as _, Result, ensure};
+ use serde_json::{Value, json};
+ 
+ mod admission;
++mod normalization_capture;
++mod normalization_values;
+ mod operands;
+ mod report;
+ mod same_capture;
+@@ -96,6 +98,9 @@ pub(super) fn run(
+     let mut result = report::build_report(stream, weights, &baseline, captures, tokens)?;
+     result["recurrence_operands"] =
+         super::layer00_comparison::outcome(report::paused(stream, base, tokens, captures));
++    result["normalization_observation"] = super::layer00_comparison::outcome(
++        normalization_capture::run(stream, base, tokens, captures),
++    );
+     Ok(result)
+ }
+ 
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+index cf435a281..5090d4684 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+@@ -13,6 +13,16 @@ pub(super) fn prepare(
+     session: &Session<'_>,
+     rows: usize,
+ ) -> Result<()> {
++    let first = normalization(e, stream, session, rows)?;
++    after_normalization(e, stream, session, (rows, first))
++}
++
++pub(super) fn normalization(
++    e: &Enqueue<'_, '_, '_, '_>,
++    stream: &StreamForward<'_, '_, '_>,
++    session: &Session<'_>,
++    rows: usize,
++) -> Result<Option<[u64; 2]>> {
+     let w = super::weights(stream)?;
+     let s = &stream.slots;
+     let g = &s.gdn;
+@@ -26,10 +36,7 @@ pub(super) fn prepare(
+             e.gdn_norm_gating(w, s, &stream.shapes, rows)?,
+             "unsupported fused norm/gating admission"
+         );
+-        ensure!(
+-            e.gdn_conv_projection(w, g, history)?,
+-            "unsupported fused convolution admission"
+-        );
++        Ok(None)
+     } else {
+         let first = e.norm_projection_input(
+             [s.hidden, s.row_ids, w.norm],
+@@ -38,6 +45,26 @@ pub(super) fn prepare(
+             (&w.qkv, &g.qkv),
+         )?;
+         ensure!(first.is_none(), "unsupported quantized preparation");
++        Ok(first)
++    }
++}
++
++pub(super) fn after_normalization(
++    e: &Enqueue<'_, '_, '_, '_>,
++    stream: &StreamForward<'_, '_, '_>,
++    session: &Session<'_>,
++    (rows, first): (usize, Option<[u64; 2]>),
++) -> Result<()> {
++    let w = super::weights(stream)?;
++    let s = &stream.slots;
++    let g = &s.gdn;
++    let history = session.state.pointer(&w.history, 61440)?;
++    if rows == 1 {
++        ensure!(
++            e.gdn_conv_projection(w, g, history)?,
++            "unsupported fused convolution admission"
++        );
++    } else {
+         ensure!(
+             !e.verify_fp8_pair([(&w.qkv, &g.qkv), (&w.z, &g.z)], g.norm.out, rows)?,
+             "unsupported paired verify projection admission"
+diff --git a/crates/mesh-specialize/src/kernels/stream_verify_check.rs b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+index d3705e64f..2c55fd279 100644
+--- a/crates/mesh-specialize/src/kernels/stream_verify_check.rs
++++ b/crates/mesh-specialize/src/kernels/stream_verify_check.rs
+@@ -11,6 +11,10 @@ mod layer00_comparison;
+ #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/operands.rs"]
+ mod recurrence_operands;
+ 
++#[cfg(all(test, not(target_os = "linux")))]
++#[path = "cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs"]
++mod normalization_values;
++
+ #[cfg(all(test, not(target_os = "linux")))]
+ #[path = "cuda/stream_forward/verify_check/layer00_diagnostic/same_fixture.rs"]
+ mod same_fixture;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs
+new file mode 100644
+index 000000000..e578a8c63
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs
+@@ -0,0 +1,136 @@
++use super::*;
++
++pub(super) fn run(
++    stream: &StreamForward<'_, '_, '_>,
++    base: &Session<'_>,
++    tokens: [u32; 2],
++    controls: [&Capture; 4],
++) -> Result<Value> {
++    for rows in [1, 2] {
++        admission::admit(stream, base, rows)?;
++        for pointer in [stream.slots.hidden, stream.slots.gdn.norm.out] {
++            operands::range(
++                stream.arena.pointer(),
++                stream.arena.len(),
++                pointer,
++                rows * 10240,
++            )?;
++        }
++    }
++    let initial = Capture::state(base, weights(stream)?)?;
++    let mut endpoints = Vec::new();
++    let mut values = Vec::new();
++    for (index, (ids, recording)) in [
++        (&tokens[..1], false),
++        (&tokens[1..], false),
++        (&tokens[..], false),
++        (&tokens[..], true),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let mut source = base.fork(stream.context)?;
++        stream.context.synchronize()?;
++        ensure!(
++            Capture::state(&source, weights(stream)?)? == initial,
++            "normalization independent source differs from base"
++        );
++        let expected = if index == 1 {
++            ensure!(
++                observe(stream, &mut source, (&tokens[..1], false))? == *controls[0],
++                "normalization A2 uninterrupted initial endpoint mismatch"
++            );
++            controls[0]
++        } else {
++            &initial
++        };
++        let mut session = source.fork(stream.context)?;
++        stream.context.synchronize()?;
++        let mut state = Capture::state(&session, weights(stream)?)?;
++        if index == 1 {
++            state = capture(stream, &session, 1)?;
++        }
++        ensure!(state == *expected, "normalization initial fork mismatch");
++        let (endpoint, value) = observe_normalization(stream, &mut session, (ids, recording))?;
++        endpoints.push(endpoint);
++        values.push(value);
++    }
++    normalization_values::observations(
++        controls,
++        endpoints
++            .iter()
++            .collect::<Vec<_>>()
++            .try_into()
++            .map_err(|_| anyhow::anyhow!("normalization endpoint count"))?,
++        values
++            .iter()
++            .collect::<Vec<_>>()
++            .try_into()
++            .map_err(|_| anyhow::anyhow!("normalization capture count"))?,
++    )
++}
++
++fn observe_normalization(
++    stream: &StreamForward<'_, '_, '_>,
++    session: &mut Session<'_>,
++    (tokens, recording): (&[u32], bool),
++) -> Result<(Capture, normalization_values::Capture)> {
++    let rows = tokens.len();
++    admission::admit(stream, session, rows)?;
++    let token_bytes: Vec<_> = tokens
++        .iter()
++        .flat_map(|token| token.to_le_bytes())
++        .collect();
++    let active = stream.stream.enter()?;
++    // SAFETY: Admission bounds tokens; storage and arena remain live through the unconditional drain.
++    let upload = unsafe { active.copy_from_host(stream.slots.tokens, &token_bytes) };
++    // SAFETY: Borrowed weights, arena, session, record and workspace owners outlive both drains.
++    let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
++    enqueue.tma = stream.swiglu_tma.as_ref();
++    enqueue.fp8_tma = stream.fp8_tma.as_ref();
++    enqueue.fp8_swiglu_tma = stream.fp8_swiglu_tma.as_ref();
++    let mut first = None;
++    let normalized = (|| {
++        upload?;
++        if recording {
++            enqueue.record = Some((stream.record.as_ref().context("missing GDN record")?, 0));
++        }
++        layers::entry(&enqueue, &stream.bound, &stream.slots, &stream.shapes, rows)?;
++        first = selected_path::normalization(&enqueue, stream, session, rows)?;
++        Ok(())
++    })();
++    let drained = active.synchronize();
++    drop(active);
++    complete(normalized, drained)?;
++    let mut bytes = [vec![0; rows * 10240], vec![0; rows * 10240]];
++    for (pointer, output) in [stream.slots.hidden, stream.slots.gdn.norm.out]
++        .into_iter()
++        .zip(&mut bytes)
++    {
++        let range = operands::range(
++            stream.arena.pointer(),
++            stream.arena.len(),
++            pointer,
++            output.len(),
++        )?;
++        stream.arena.download_at(range.start, output)?;
++    }
++    let value = normalization_values::Capture::new(rows, bytes)?;
++    let active = stream.stream.enter()?;
++    // SAFETY: All referenced owners and input storage remain live through the continuation drain.
++    let mut enqueue = unsafe { Enqueue::new(&active, &stream.kernels) };
++    enqueue.tma = stream.swiglu_tma.as_ref();
++    enqueue.fp8_tma = stream.fp8_tma.as_ref();
++    enqueue.fp8_swiglu_tma = stream.fp8_swiglu_tma.as_ref();
++    let continued = (|| {
++        if recording {
++            enqueue.record = Some((stream.record.as_ref().context("missing GDN record")?, 0));
++        }
++        selected_path::after_normalization(&enqueue, stream, session, (rows, first))?;
++        selected_path::continuation(&enqueue, stream, session, rows)
++    })();
++    let drained = active.synchronize();
++    drop(active);
++    complete(continued, drained)?;
++    Ok((capture(stream, session, rows)?, value))
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs
+new file mode 100644
+index 000000000..1566d3a96
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs
+@@ -0,0 +1,139 @@
++use super::*;
++
++fn fixture(rows: usize, bits: u16) -> Capture {
++    let bytes: Vec<_> = (0..rows * 5120).flat_map(|_| bits.to_le_bytes()).collect();
++    Capture::new(rows, [bytes.clone(), bytes]).unwrap()
++}
++
++fn endpoint(rows: usize) -> operands::Endpoint {
++    operands::Endpoint {
++        hidden: vec![0; rows * ROW_BYTES],
++        history: vec![0; 61440],
++        recurrent: vec![0; 3145728],
++        past: 106,
++        poisoned: false,
++    }
++}
++
++#[test]
++fn captures_reject_incomplete_or_unowned_extents() {
++    for rows in [0, 3, usize::MAX] {
++        let when = Capture::new(rows, [Vec::new(), Vec::new()]);
++        assert!(when.is_err());
++    }
++    for index in 0..2 {
++        let mut given = [vec![0; ROW_BYTES], vec![0; ROW_BYTES]];
++        given[index].pop();
++        let when = Capture::new(1, given);
++        assert!(when.is_err());
++    }
++}
++
++#[test]
++fn comparisons_pair_actual_input_and_normalized_rows() {
++    let a = fixture(1, 0x3f80);
++    let a2 = fixture(1, 0x4000);
++    let mut b = fixture(2, 0x3f80);
++    b.hidden[ROW_BYTES..].fill(0);
++    b.normalized[ROW_BYTES..].copy_from_slice(&a2.normalized);
++    let r = Capture::new(2, [b.hidden.clone(), b.normalized.clone()]).unwrap();
++    let one = endpoint(1);
++    let two = endpoint(2);
++    let controls = [&one, &one, &two, &two];
++    let when = observations(controls, controls, [&a, &a2, &b, &r]).unwrap();
++    assert_eq!(when["status"], "valid_observation");
++    for pair in ["A_B_row0", "B_R_row0", "B_R_row1", "A2_B_row1"] {
++        assert_eq!(when["comparisons"][pair]["normalized"]["equal_bits"], true);
++    }
++    assert_eq!(
++        when["comparisons"]["A2_B_row1"]["carried_input"]["mismatched_words"],
++        5120
++    );
++    assert_eq!(when["comparisons"]["A2_B_row1"]["rows"], json!([0, 1]));
++    assert!(a.compare_rows(&b, [1, 0]).is_err());
++    assert!(a.compare_rows(&b, [0, 2]).is_err());
++}
++
++#[test]
++fn every_endpoint_mismatch_suppresses_captures_and_comparisons() {
++    let one = endpoint(1);
++    let two = endpoint(2);
++    let controls = [&one, &one, &two, &two];
++    let a = fixture(1, 0x3f80);
++    let b = fixture(2, 0x3f80);
++    for index in 0..4 {
++        for field in 0..5 {
++            let mut changed = controls[index].clone();
++            match field {
++                0 => changed.hidden[0] ^= 1,
++                1 => changed.history[0] ^= 1,
++                2 => changed.recurrent[0] ^= 1,
++                3 => changed.past += 1,
++                4 => changed.poisoned = true,
++                _ => unreachable!(),
++            }
++            let mut paused = controls;
++            paused[index] = &changed;
++            let when = observations(controls, paused, [&a, &a, &b, &b]).unwrap();
++            assert_eq!(when["status"], "invalid_observation");
++            assert_eq!(when["endpoints"][index]["equal"], false);
++            assert!(when.get("captures").is_none());
++            assert!(when.get("comparisons").is_none());
++        }
++    }
++}
++
++#[test]
++fn malformed_endpoint_or_trajectory_is_an_error_without_comparisons() {
++    let one = endpoint(1);
++    let two = endpoint(2);
++    let a = fixture(1, 0);
++    let b = fixture(2, 0);
++    for field in 0..3 {
++        let mut changed = one.clone();
++        match field {
++            0 => {
++                changed.hidden.pop();
++            }
++            1 => {
++                changed.history.pop();
++            }
++            2 => {
++                changed.recurrent.pop();
++            }
++            _ => unreachable!(),
++        }
++        let controls = [&changed, &one, &two, &two];
++        let when = layer00_comparison::outcome(observations(controls, controls, [&a, &a, &b, &b]));
++        assert_eq!(when["status"], "error");
++        assert!(when.get("report").is_none());
++    }
++    let controls = [&one, &one, &two, &two];
++    let when = observations(controls, controls, [&b, &a, &b, &b]);
++    assert!(when.is_err());
++}
++
++#[test]
++fn nonfinite_bits_survive_lossless_capture_and_numeric_summary() {
++    let mut a = fixture(1, 0);
++    for (index, bits) in [0x7f80_u16, 0xff80, 0x7fc1].into_iter().enumerate() {
++        a.normalized[index * 2..(index + 1) * 2].copy_from_slice(&bits.to_le_bytes());
++    }
++    let b = fixture(2, 0);
++    let one = endpoint(1);
++    let two = endpoint(2);
++    let controls = [&one, &one, &two, &two];
++    let when = observations(controls, controls, [&a, &a, &b, &b]).unwrap();
++    assert_eq!(
++        when["comparisons"]["A_B_row0"]["normalized"]["nonfinite_pairs"],
++        3
++    );
++    let raw = &when["captures"]["A"]["normalized"];
++    assert_eq!(
++        hex::decode(raw["little_endian_hex"].as_str().unwrap()).unwrap(),
++        a.normalized
++    );
++    assert_eq!(raw["bf16_bits"][2], 0x7fc1);
++    assert_eq!(raw["digest"], digest(&a.normalized));
++    assert!(serde_json::to_string(&when).is_ok());
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs
+new file mode 100644
+index 000000000..b80c9e072
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs
+@@ -0,0 +1,101 @@
++#[cfg(target_os = "linux")]
++use super::{super::layer00_comparison, operands};
++#[cfg(not(target_os = "linux"))]
++use super::{layer00_comparison, recurrence_operands as operands};
++use anyhow::{Result, ensure};
++use layer00_comparison::{Encoding, compare, digest, words};
++use serde_json::{Value, json};
++
++const ROW_BYTES: usize = 5120 * 2;
++
++pub(super) struct Capture {
++    rows: usize,
++    hidden: Vec<u8>,
++    normalized: Vec<u8>,
++}
++
++impl Capture {
++    pub(super) fn new(rows: usize, bytes: [Vec<u8>; 2]) -> Result<Self> {
++        let [hidden, normalized] = bytes;
++        ensure!((1..=2).contains(&rows), "unsupported normalization rows");
++        ensure!(
++            hidden.len() == rows * ROW_BYTES && normalized.len() == rows * ROW_BYTES,
++            "normalization capture extent mismatch"
++        );
++        Ok(Self {
++            rows,
++            hidden,
++            normalized,
++        })
++    }
++
++    fn report(&self) -> Result<Value> {
++        let raw = |bytes: &[u8]| -> Result<Value> {
++            Ok(json!({"digest": digest(bytes), "bf16_bits": words(bytes)?,
++                "little_endian_hex": hex::encode(bytes)}))
++        };
++        Ok(json!({"shape": [self.rows, 5120],
++            "carried_input": raw(&self.hidden)?, "normalized": raw(&self.normalized)?}))
++    }
++
++    fn compare_rows(&self, other: &Self, rows: [usize; 2]) -> Result<Value> {
++        ensure!(
++            rows[0] < self.rows && rows[1] < other.rows,
++            "normalization row out of range"
++        );
++        let left = rows[0] * ROW_BYTES..(rows[0] + 1) * ROW_BYTES;
++        let right = rows[1] * ROW_BYTES..(rows[1] + 1) * ROW_BYTES;
++        Ok(json!({"rows": rows,
++            "carried_input": compare(&self.hidden[left.clone()], &other.hidden[right.clone()], Encoding::Bf16)?,
++            "normalized": compare(&self.normalized[left], &other.normalized[right], Encoding::Bf16)?}))
++    }
++}
++
++pub(super) fn observations(
++    controls: [&operands::Endpoint; 4],
++    paused: [&operands::Endpoint; 4],
++    values: [&Capture; 4],
++) -> Result<Value> {
++    for (index, rows) in [1, 1, 2, 2].into_iter().enumerate() {
++        ensure!(
++            values[index].rows == rows,
++            "normalization trajectory row count mismatch"
++        );
++        for endpoint in [controls[index], paused[index]] {
++            ensure!(
++                endpoint.hidden.len() == rows * ROW_BYTES
++                    && endpoint.history.len() == 61440
++                    && endpoint.recurrent.len() == 3145728,
++                "normalization endpoint extent mismatch"
++            );
++        }
++    }
++    let endpoints = controls
++        .into_iter()
++        .zip(paused)
++        .map(|(control, actual)| operands::endpoint(control, actual))
++        .collect::<Result<Vec<_>>>()?;
++    if controls
++        .into_iter()
++        .zip(paused)
++        .any(|(control, actual)| control != actual)
++    {
++        return Ok(json!({"status": "invalid_observation", "endpoints": endpoints}));
++    }
++    let [a, a2, b, r] = values;
++    Ok(
++        json!({"status": "valid_observation", "endpoints": endpoints,
++        "boundary": "live BF16 g.norm.out after selected normalization, before projection",
++        "row1_state_trajectory": "A2 is M1 from an independently reproduced uninterrupted A endpoint; B/R row1 belongs to M2 from base, a different state trajectory",
++        "arithmetic_cause_inferred": false, "timing_claim": false,
++        "scheduling_perturbed": true, "observations_are_not_recovery_criteria": true,
++        "captures": {"A": a.report()?, "A2": a2.report()?, "B": b.report()?, "R": r.report()?},
++        "comparisons": {"A_B_row0": a.compare_rows(b, [0, 0])?,
++            "B_R_row0": b.compare_rows(r, [0, 0])?, "B_R_row1": b.compare_rows(r, [1, 1])?,
++            "A2_B_row1": a2.compare_rows(b, [0, 1])?}}),
++    )
++}
++
++#[cfg(test)]
++#[path = "normalization_tests.rs"]
++mod tests;

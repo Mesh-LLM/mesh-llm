@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p xtask stream_verify -- --test-threads=1 

@@ -1,0 +1,7 @@
+crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+crates/mesh-specialize/src/kernels/stream_verify_check.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs
+crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs

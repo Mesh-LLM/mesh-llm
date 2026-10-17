@@ -1,0 +1,1 @@
+just with-lld cargo test --locked -p mesh-specialize --lib layer00_diagnostic::normalization_values::tests -- --test-threads=1 

@@ -1,0 +1,1 @@
+rg \^test\ .\*diagnostic_success_and_error_preserve_failed_strict_cases\ \\.\\.\\.\ ok\$ /home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.log 

@@ -1,0 +1,2046 @@
+[
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/artifact-bindings.json",
+    "bytes": 447,
+    "sha256": "f7f14aa89958db4fd36bd5a81414fb3a6683a18ecde6b1823d6d3036d493e372",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/cleanup-pgid-2952702.json",
+    "bytes": 62,
+    "sha256": "a79e7a98ecec984284ae972e76af8ef1a683b106e826190a005dc20a5ee24f94",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/cleanup.json",
+    "bytes": 215,
+    "sha256": "e160342d1927243adc313ecd1eefff776562aeaffc9c4e149dbaf2467ac391d5",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/depth1-off.invocation.json",
+    "bytes": 2575,
+    "sha256": "7ff9987c308f56a54285ce1a8a69cc45f556e2fea4b872d28f10b8af467c5f02",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/depth1-off.json",
+    "bytes": 56152668,
+    "sha256": "6cbd2e11084f8b6ccedc5ccff4f99946e6db55935e5bfbd752a4ff642b7b29cf",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/depth1-off.stderr",
+    "bytes": 56,
+    "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/depth1-off.stdout",
+    "bytes": 133,
+    "sha256": "bb3c49b8992cc1269a5ef98e834a7c1acdcc129c338cb507b4e48c09c589f3ba",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/final-preservation.json",
+    "bytes": 6052126,
+    "sha256": "0c36bbcbe5a8434aa81bad16c75de9c6bbfd80fa262584f4250cc2c6383d16f7",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/final-summary.json",
+    "bytes": 967,
+    "sha256": "d8ef1c402cb9b11bca691ecdf6c00b2d6a6356cf8a3c38e65907a5b6818abb40",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/frozen-invocation.json",
+    "bytes": 2575,
+    "sha256": "e94534e0dea8451b61d917f5a853857e69a13d7ea4bd8ca4d45f227ccd90f413",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/full-strict-comparisons.json",
+    "bytes": 73582,
+    "sha256": "45ef8ddd94ff316d98435d08c6722464a5c25d0b3a874cfe866d7e434c93386a",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/gpu-before.json",
+    "bytes": 14,
+    "sha256": "35e38697de90d17deee6b339276b928436c36341aeceaeed2ada1cb32a88a151",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/gpu-exclusive.json",
+    "bytes": 3,
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/gpu-identity.csv",
+    "bytes": 219,
+    "sha256": "1db76f3746d3397eac65b223b7ae720581350fc3843c172292d3748ffe9895d4",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-after-00.json",
+    "bytes": 141,
+    "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-after-01.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-after-01.json",
+    "bytes": 54,
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-before.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-before.json",
+    "bytes": 54,
+    "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-final.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/health-final.json",
+    "bytes": 46,
+    "sha256": "88801d592d9ea672d0b8220f4e6e12160bb757eae161d48a01b796c7af3edab0",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/independent-observation.json",
+    "bytes": 7597,
+    "sha256": "854b22f7fa2ffce45b16625d38693354077bfd86ff9d3f40d861f933d5290ad6",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/input-bindings.json",
+    "bytes": 1678,
+    "sha256": "3d6062142aab9e780d39a72ed7c7d2b6416e6d668b644da537df49280ac42990",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/local-diagnostic-sources.json",
+    "bytes": 1176,
+    "sha256": "17bce855188d8574864e43ce99081882382b00b26c07b2983b2452bea06d60bd",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/local-full-after.json",
+    "bytes": 4058350,
+    "sha256": "0d04a7d56278ee1828f3206d985a740b95d143c0078cabc02338ba74119b7bee",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/local-full-before.json",
+    "bytes": 4058350,
+    "sha256": "0d04a7d56278ee1828f3206d985a740b95d143c0078cabc02338ba74119b7bee",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/ninfer-qwen38.service.process.json",
+    "bytes": 774,
+    "sha256": "992942102c186e6f39188ec3c97bded38e8f748e0fc18e3b1d65687368ec6149",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/normalization-check.py",
+    "bytes": 8034,
+    "sha256": "a977556ee99ad85407a1298490e12d78207728964cc69ed891dc748108760b94",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/normalization-install.py",
+    "bytes": 2823,
+    "sha256": "9878540ee54b40980d730d006c4347a39ca697f3442f56fc79f40ac45d759ce8",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/normalization-observer.sh",
+    "bytes": 510,
+    "sha256": "cddebd18402b4fddd4c29f4ed9cbe96cd9a4b709baa5866487e794b162ca2d54",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/normalization-seal.py",
+    "bytes": 4335,
+    "sha256": "e2d477dbe752171b5a74ae45947c6b7aea81386044e3a554d0b7ca2450be2d74",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/observation-check-exit.json",
+    "bytes": 34,
+    "sha256": "647dac38dceb50824071508bb8dcbce385c9060e3d5d2e586ab8f51586f58218",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/observation-check.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/observation-check.stdout",
+    "bytes": 7597,
+    "sha256": "854b22f7fa2ffce45b16625d38693354077bfd86ff9d3f40d861f933d5290ad6",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/observer-exited",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/observer.log",
+    "bytes": 2083,
+    "sha256": "d64c5c84f8e4c740048cd279a24ea33dc33dd626c84277d6055f80ac784bab14",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/orchestration-exit.json",
+    "bytes": 61,
+    "sha256": "7b52a456a4d22c392a21d9eebbd3ab146360abe3aeadae03757111ba34c6807e",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/orchestrator.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/owned-pgids.json",
+    "bytes": 14,
+    "sha256": "e98fcfbd004ac4a95afc91c70c838cac6dafa76e6b4d2b499115797566a2e619",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/prelaunch-tooling.txt",
+    "bytes": 337,
+    "sha256": "caa89d9a4f4fd8cdc5c8afe5363de6a12a6b25f81abc14298493b8dfde7d6ba8",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/preservation-after.json",
+    "bytes": 6002827,
+    "sha256": "ee8d1953cab0caa54816e3deabff345bee6391c1333498ef051626d8d499756b",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/preservation-before.json",
+    "bytes": 6002827,
+    "sha256": "ee8d1953cab0caa54816e3deabff345bee6391c1333498ef051626d8d499756b",
+    "retained": false
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/preservation-check.json",
+    "bytes": 39,
+    "sha256": "4e3f56f58c928ed638f78df390596f22f376d4184b94c5df7f06b03a5b928188",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/prompt.json",
+    "bytes": 821,
+    "sha256": "6f730b2fca39bb3c2b8676b298f1e4ca92aa2e2f608b5be76787f3f7c457c9e3",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/receipt.sha256",
+    "bytes": 4968,
+    "sha256": "9d64516a84ad4b3709fe32c668f6e9dc8eedf2d4d266986eb22146f5a5f8995a",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/runner.py",
+    "bytes": 12076,
+    "sha256": "414d1e8a31cb41dca72d9f1d8ed60141579a9e0e2fa58ba32f74347fe295ca7b",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/services-after.json",
+    "bytes": 354,
+    "sha256": "7b73c1b0f8d09a2014b9b5acba4b5b58555fb642c2fc04ed1814f38c48c9f422",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/services-before.json",
+    "bytes": 354,
+    "sha256": "d43e72254f7198fe73c49e6cbb1f3b77c44776e0d89a9c035a926cf83923633a",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/source-bindings.json",
+    "bytes": 1176,
+    "sha256": "17bce855188d8574864e43ce99081882382b00b26c07b2983b2452bea06d60bd",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/strict-check-exit.json",
+    "bytes": 34,
+    "sha256": "7ba3c15dcbbe103f4ef1f6b06e43821676e4c3e5a18d69f0090b8905b91b1bd7",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/strict-check.json",
+    "bytes": 7319,
+    "sha256": "2513bdc786045ebd8fa962cc3d2a3cd8d90f04c9da7e28601dba03aecda0cb85",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/strict-check.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/unit-running.json",
+    "bytes": 587,
+    "sha256": "209b2860c8cdfe2c4b1d881653c15e8cdc9be0b77ed40d17f53283c271b9ddc8",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/unit-terminal.txt",
+    "bytes": 58,
+    "sha256": "21983564d1cecce0b1b2f9f46b00ccf72bb0bdcf6390df4d46aa6d6dc77d7b89",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/workload-exit.json",
+    "bytes": 56,
+    "sha256": "6e854b02703517007dfc946e621b52d45215ca1b3dcedca444239528908de753",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/workload-process.json",
+    "bytes": 157,
+    "sha256": "5f0e1b7b1f6c94e6d790191f8f30fe7a5fda6b3e2c0e90a39ef4b86485175479",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/workload-started.json",
+    "bytes": 54,
+    "sha256": "64dd2bae1b53ca7333bb63516b0aa4c4faae9585afdea817e86d72c1ce5bfa67",
+    "retained": true
+  },
+  {
+    "origin": "R",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/workload-verdict.json",
+    "bytes": 100,
+    "sha256": "62b38ce90c18a3e3ec804284be4768f81ec233ddebbd06d0c67c978561169ca3",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check-equivalence.command",
+    "bytes": 231,
+    "sha256": "e3d00eaa75361f1038140efd8e6b51a961b885f10e35a15df465d4114c8ff9de",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check-equivalence.end",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check-equivalence.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check-equivalence.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check-equivalence.start",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check.command",
+    "bytes": 92,
+    "sha256": "8c9a18aa7b6af0a8e276cbfddddb8ce8b51870845fe298146ba2181cd7858959",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check.end",
+    "bytes": 26,
+    "sha256": "8f12a7397c601e25b2bc01532a6359ef0a0c29a797dd88c959b33202044d9981",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check.log",
+    "bytes": 7131,
+    "sha256": "df096df19310c93b07458c855067d4c1960407d767f23fb360084c152f8cb23d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/all-target-check.start",
+    "bytes": 26,
+    "sha256": "a0e613ca63f9a7d66f586d2d1d8a0bdef1c911477e4681a59cccf0ed5a937dde",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/archives.sha256",
+    "bytes": 997,
+    "sha256": "f2bad9739c65c1a62575c99118ffe700c1c830a1544bb2cd5aab1cdb1472a21b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.command",
+    "bytes": 92,
+    "sha256": "8c9a18aa7b6af0a8e276cbfddddb8ce8b51870845fe298146ba2181cd7858959",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.diagnostics",
+    "bytes": 838,
+    "sha256": "70943e1b36441957e540a8a5d6d8cbb323fcda39e8026223a1c0814765498f92",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.end",
+    "bytes": 26,
+    "sha256": "9247ea6abf535ba99c627209cb0964d6d3ce634920c2f27e2895ca2ad208be6b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.log",
+    "bytes": 8130,
+    "sha256": "811c2e9bf8babdd2125437e6fd312961fd2e12e5d712f1f9e658ef10ed8eafd8",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-all-target-check.start",
+    "bytes": 26,
+    "sha256": "9198616ddb9d59ff7c14e503b4a39aae9894182850d35e07b9118e4ff45b8313",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-head-content-final.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-head-content-preserved.log",
+    "bytes": 24,
+    "sha256": "7a5b0dae03cb405fb02b489ae122dd2281ce52a83331be7cdffa584b82a15687",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-head-preserved.log",
+    "bytes": 8028050,
+    "sha256": "bdb0b4408087600d77117ce646bdcfb8d9ae8cf7ac842b5122b61ef3153e1e9e",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.command",
+    "bytes": 108,
+    "sha256": "4a72bba1242ce08c3d217b8a04eb06520106fbafd7514addd504d23963a79bfd",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.diagnostics",
+    "bytes": 2574,
+    "sha256": "01475f2d62938268f2ea679f9869ae2c250d44e01d6d4dfdf25f9fb3b9bfbdb3",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.end",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.log",
+    "bytes": 11132,
+    "sha256": "167e39b32aefd51dcb5fa968d2a8cc90df62b7bf59a2526f7d99d9f24706feae",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.start",
+    "bytes": 26,
+    "sha256": "9247ea6abf535ba99c627209cb0964d6d3ce634920c2f27e2895ca2ad208be6b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/build.log",
+    "bytes": 1805,
+    "sha256": "a7908c7edd2d20be55455ba9c9f677aa87375671291532d73459944666934b19",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle-copy.command",
+    "bytes": 134,
+    "sha256": "366a6273382350915df7b77349e141fa0a185679c4ba3297cf93b64aa9500490",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle-copy.end",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle-copy.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle-copy.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle-copy.start",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle.sha256",
+    "bytes": 462,
+    "sha256": "ce3491123ce9d64518d08c26ffaca3f506beb0cbeaa710b1adea512696818b71",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/bundle.tar.gz",
+    "bytes": 7473485,
+    "sha256": "58051bf05a691836082a6f3b344630a2cf3dea3477a2a00eab1afe507e3b0ee2",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/candidate-all-target-check.diagnostics",
+    "bytes": 838,
+    "sha256": "70943e1b36441957e540a8a5d6d8cbb323fcda39e8026223a1c0814765498f92",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/candidate-strict-clippy.diagnostics",
+    "bytes": 2574,
+    "sha256": "01475f2d62938268f2ea679f9869ae2c250d44e01d6d4dfdf25f9fb3b9bfbdb3",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/changed-rustfmt.command",
+    "bytes": 616,
+    "sha256": "fabe13095793ae674b9e98d04ab02507b76ce63a6f5753a89687d6eeda6133b5",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/changed-rustfmt.end",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/changed-rustfmt.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/changed-rustfmt.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/changed-rustfmt.start",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison-count.command",
+    "bytes": 140,
+    "sha256": "37f2e315939386d9a42d2640f55112a83ca5372119feb17b42226326169ea16c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison-count.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison-count.log",
+    "bytes": 97,
+    "sha256": "751b1faea59cad97d43b93fbceb690232436748e783183ccf9e9cf9afc735e30",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison-count.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.command",
+    "bytes": 98,
+    "sha256": "d3f943c977a8a6c7e5a02024eaf518e77099acb67b65f3bf1a51054780aae47b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.log",
+    "bytes": 1891,
+    "sha256": "b782f33742726f78305827f99709a02552d5953ebde7fb5d3e081b74925991f7",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/comparison.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker-count.command",
+    "bytes": 142,
+    "sha256": "b2a85f7fb26aa3492db92ea1dea8dd5eaa237b5c8672b9105cfb69b1a2f9a16b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker-count.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker-count.log",
+    "bytes": 97,
+    "sha256": "927ea2c2ad39d959f754ab0cb8b1fd55fc782657e11786fad920113d524a69f1",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker-count.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker.command",
+    "bytes": 130,
+    "sha256": "95fabc40cc71b8fbed16e89cd0743e58ca187cb1fb2339daca9dbde2579f62a9",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker.log",
+    "bytes": 1597,
+    "sha256": "8c9d4ae612062162edf58fe1ce1f8ce495cde261618b89ad7b2b15f3144c25e9",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/cuda-checker.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/environment.command",
+    "bytes": 165,
+    "sha256": "2db70d10ab06bc595cfa77cb2bbe3f7850c1003c4629d19c4406611a51e505d9",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/environment.end",
+    "bytes": 26,
+    "sha256": "41d245cb9f0b54754cb048e6ea23e95f605d5ea62bacb8ddd1476b2b5d68fb0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/environment.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/environment.log",
+    "bytes": 1502,
+    "sha256": "dfdfbe46fa5840bac522dc2a90c3017875164c091d03bd9d632d26cd734af56d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/environment.start",
+    "bytes": 26,
+    "sha256": "41d245cb9f0b54754cb048e6ea23e95f605d5ea62bacb8ddd1476b2b5d68fb0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/evidence.sha256",
+    "bytes": 13320,
+    "sha256": "ec7416116da35c3edc1a4dd45f726ec51048f087884e7b8c9139ec1258135d8e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/exitcodes.tsv",
+    "bytes": 875,
+    "sha256": "f88f300aee0bbbf0e33749d6b5d621cce9a2dadd436532395c5451b1db8ccb65",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/full-input-delta.diff",
+    "bytes": 27315,
+    "sha256": "cd386399c7b60a0979585e561d33b8655cecb2a83e569df295cfe965ee628d14",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/head-source-delta.log",
+    "bytes": 1953,
+    "sha256": "8be65070e9170f127748c13bc880614501c7521c8ab08d46efc5e5d4c5ffd122",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/head.tar",
+    "bytes": 513638400,
+    "sha256": "42310401688ab379420700bef9e9eb5f4495baeedad4174c00c763abe49040d0",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/head.txt",
+    "bytes": 41,
+    "sha256": "f6db336d97dba28a1c56497e83f524ff2a8218d141a073d2767c70d36e882c60",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-before.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-before.code",
+    "bytes": 4,
+    "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.command",
+    "bytes": 167,
+    "sha256": "8dced21d9cfdbe0627f46936d0d0eb85674273b81e50d500e47e63dc95873139",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.end",
+    "bytes": 26,
+    "sha256": "d8190e5014fe5c05a97b0e71cfdc1be68f8aa1cc3c8d8583c6c4def03786d3fc",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.log",
+    "bytes": 4,
+    "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-final.start",
+    "bytes": 26,
+    "sha256": "d8190e5014fe5c05a97b0e71cfdc1be68f8aa1cc3c8d8583c6c4def03786d3fc",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-post.body",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/health-post.code",
+    "bytes": 4,
+    "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/host-build.command",
+    "bytes": 28,
+    "sha256": "e646aff7001748c361baeb33930d91f018e96876e40b79b4c4bb6c7948345218",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/host-build.end",
+    "bytes": 26,
+    "sha256": "48d0f0a1171fe24c3a1cafc079118ad297cb05482657e8619e94505dea2ff92e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/host-build.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/host-build.log",
+    "bytes": 7327,
+    "sha256": "09f5f9cbaf50057542f2c442cbc897b1760e48e5494677336932a71c034a7b26",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/host-build.start",
+    "bytes": 26,
+    "sha256": "41d245cb9f0b54754cb048e6ea23e95f605d5ea62bacb8ddd1476b2b5d68fb0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/index.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/installed-before-launch.sha256",
+    "bytes": 1240,
+    "sha256": "da693a108a09939482a6f9809252aebb45a62176e783cda05ad78c3cf1686f4d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/installed-preserved.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/launch.log",
+    "bytes": 286,
+    "sha256": "fbf5b660a5bcacebcb21e09d2a1fe2a07137dd9aae8ca1fddf88544d1a6e49ab",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/linux-library.command",
+    "bytes": 75,
+    "sha256": "c0ea98255a496806e30f3ee315432e76d3f7ece12f9c7d5e397381d00a6c4ada",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/linux-library.end",
+    "bytes": 26,
+    "sha256": "a0e613ca63f9a7d66f586d2d1d8a0bdef1c911477e4681a59cccf0ed5a937dde",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/linux-library.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/linux-library.log",
+    "bytes": 3618,
+    "sha256": "2fcb4bbba6efe3d7ccfc8f849c9af721d551fbc338a99ef0b0f5233af1aa4464",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/linux-library.start",
+    "bytes": 26,
+    "sha256": "d1c281df7ae2b77dddd0766a8b5dcdba3aa9b329cc0f2d941a762eeaf166b9c1",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/local-final.sha256",
+    "bytes": 3889822,
+    "sha256": "ea97421e73a4754e1038d607daa20c8647e25e5528f631e824dc173109dd8775",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/local-source-equivalence.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/no-console-print.command",
+    "bytes": 22,
+    "sha256": "b042fe19887a1b2541effdb7b72df5aa902f386f845a177502697d284f12667d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/no-console-print.end",
+    "bytes": 26,
+    "sha256": "d1c281df7ae2b77dddd0766a8b5dcdba3aa9b329cc0f2d941a762eeaf166b9c1",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/no-console-print.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/no-console-print.log",
+    "bytes": 2722,
+    "sha256": "7be7ef0b3e6b41a04a8d5e85e4ea9168687a0bb0d71bbf8d85da7172d1c466b6",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/no-console-print.start",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-build.sh",
+    "bytes": 5142,
+    "sha256": "665a0bf3d60ac8efded6b22fd599f1273d761f6f5d77e46c7761829710d8056e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-count.command",
+    "bytes": 143,
+    "sha256": "f8ec22311467d9a36e885faecd187977517538a8d741e58706867f6130e9444e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-count.end",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-count.log",
+    "bytes": 97,
+    "sha256": "80c80358a92de5da026c443acb4470346e6a8661e15e3a1388741e29fff09e23",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-count.start",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-finalize.sh",
+    "bytes": 1329,
+    "sha256": "4d52c3c3f1f056b5867849641bdd815952f9afcc02c8a58ec755f96fa12fed47",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-prelaunch-corrections.txt",
+    "bytes": 1654,
+    "sha256": "fbdfb4617269044d7ca3ad44896e53a23e10479cc97f42296c58c8f806c16a12",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization-setup.sh",
+    "bytes": 1312,
+    "sha256": "23f2df209df60d71cfdd00f447cf7c3948f53d76af5866d2d87baaced7820e9c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization.command",
+    "bytes": 127,
+    "sha256": "17f3b28a2be8a6786248e0eb677c2c1ef1bfe3012bcc9709b0ba7c2189df565a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization.end",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization.log",
+    "bytes": 3529,
+    "sha256": "5e10c5d664882e635237c55500097db197c6c49b43154f3a732d4e785e7af5fb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/normalization.start",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/observer-final.txt",
+    "bytes": 45,
+    "sha256": "5830da432d17246a103baa556587e21f575ae23088b6627f282d055e7edef209",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands-count.command",
+    "bytes": 138,
+    "sha256": "16be22319cbe1a56466fa41f4bdbd43cad026cf30baa53c9d2390510bcb5fd28",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands-count.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands-count.log",
+    "bytes": 97,
+    "sha256": "4db0ae7081db0e779fd7f47fd0146d139035b1f9844e05f3b7fd6225736fb571",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands-count.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.command",
+    "bytes": 115,
+    "sha256": "09cf9f0e27200e52c55689c96b34ceab99c7fc799946bfef1b128a13504226bc",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.log",
+    "bytes": 2056,
+    "sha256": "5decf345599acc3ebf98062c5b9e1b5a133cc7cdeca45a3f611bd199c4e41751",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/operands.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/owned-paths.txt",
+    "bytes": 662,
+    "sha256": "4e9e2b48f6eed412dd8b5779f43c21bbd65b676beb964c84bd3dc9908612c226",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/owned.sha256",
+    "bytes": 1124,
+    "sha256": "f2d1ba65d4ffb571449afb2f26c1e5b89e7b10dd157d9933fd9ef24062417a8a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/paths.nul",
+    "bytes": 2300872,
+    "sha256": "26f06215fe990e9d7dc71403c72f98381fbc69c2358e27e41919dd06c46d2243",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-build.command",
+    "bytes": 20,
+    "sha256": "45eb097cf762243651cfce798c79b065ee4c33f8ea4367a292006fd2729a0514",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-build.end",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-build.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-build.log",
+    "bytes": 2795,
+    "sha256": "31d3a0b43630bb24e87a8688333085ba748393bf0632d82ffac4c53428a6d5b9",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-build.start",
+    "bytes": 26,
+    "sha256": "48d0f0a1171fe24c3a1cafc079118ad297cb05482657e8619e94505dea2ff92e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-pinned.command",
+    "bytes": 225,
+    "sha256": "19cc07e9c36e6da673586df066bb2ae7788e2e80753cdc9ea9e46fda2cab10ff",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-pinned.end",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-pinned.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-pinned.log",
+    "bytes": 95,
+    "sha256": "86f42cc1ad3394d906a6e7c21943b15a2beefc3ad5e68e963c0d89a5190806a2",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/ptx-pinned.start",
+    "bytes": 26,
+    "sha256": "8bbe223761dddc23eb63e7cf6ed34d6af3ab3707872d8f7a5a8f31ca0b377477",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker-count.command",
+    "bytes": 144,
+    "sha256": "5c638c508bcca6efa79efb8051cc141dca3364d7723f36aa32232467dd40fdf3",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker-count.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker-count.log",
+    "bytes": 97,
+    "sha256": "c2a13760900d66e39ffff81c08cc3ccd0e8c7f610b05af79037aaf7c81f3797c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker-count.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker.command",
+    "bytes": 115,
+    "sha256": "6ad480071c956c831dbd7f1b30b9a0006047ecab1e2734d4f42b470b5e5fccaf",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker.log",
+    "bytes": 1345,
+    "sha256": "d18b075badc8f3e49d101b57382e568dec0474268529a76562d563bd2753caf5",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/public-checker.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/receipt.sha256",
+    "bytes": 1246,
+    "sha256": "24de3ef1eeeb96ac7c3b87cf206beb81a0d856d1d2ee34d2867a6f606d4cc413",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary-count.command",
+    "bytes": 143,
+    "sha256": "a92ee5b3169e2b6dd07e7abb95f79bef8d568bd4d840b4704492f77767841306",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary-count.end",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary-count.log",
+    "bytes": 97,
+    "sha256": "cea7166ce6221dd66e8b4609ec0ef7bec560fde043ecf5bf8b0a96fb8b941a14",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary-count.start",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary.command",
+    "bytes": 129,
+    "sha256": "6d43fe8249d150c74bc41a185683a2adb75254b29386e2c9e3550dec52ce2efa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary.end",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary.log",
+    "bytes": 2379,
+    "sha256": "30dedf1f8fb92f8693d178ff4c938c877c30fbda9d9bc5836563687f352c1bbd",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-boundary.start",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture-count.command",
+    "bytes": 142,
+    "sha256": "0fb9608f6b220ab6e3a6e0ac3d3cd0e7c883b64d8840745be5c8c450e7d0045c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture-count.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture-count.log",
+    "bytes": 97,
+    "sha256": "acb248da21a07b2d2c5e30d8d06dd6224ba3283259d749cc7be316fadc87104a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture-count.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture.command",
+    "bytes": 119,
+    "sha256": "520a4b8ba739ba9f3d8da9d2e4c78b0388daa8bdaf7fe964308fa28b24b91a50",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture.log",
+    "bytes": 2441,
+    "sha256": "6c4ac2e71463962d9f0673e1c254991408d621e8feab176ec829e3ebc0369611",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/same-fixture.start",
+    "bytes": 26,
+    "sha256": "1a7d368c0e0e3788a3676564a2df48fbb7ffad1fd88df5496b6e9ed6c17eaa3d",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-before.txt",
+    "bytes": 151,
+    "sha256": "8bc19db74ab896198724965fbe5563591487449bfc0d6509ddf85fc57eac318e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-final.txt",
+    "bytes": 151,
+    "sha256": "8bc19db74ab896198724965fbe5563591487449bfc0d6509ddf85fc57eac318e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-post-preserved.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-post.txt",
+    "bytes": 151,
+    "sha256": "8bc19db74ab896198724965fbe5563591487449bfc0d6509ddf85fc57eac318e",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-preserved.command",
+    "bytes": 193,
+    "sha256": "71873687a0303ec3894797fcc43eaffc9ee0ec34fdf308ccb2db2ee31611ce50",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-preserved.end",
+    "bytes": 26,
+    "sha256": "d8190e5014fe5c05a97b0e71cfdc1be68f8aa1cc3c8d8583c6c4def03786d3fc",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-preserved.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-preserved.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/services-preserved.start",
+    "bytes": 26,
+    "sha256": "d8190e5014fe5c05a97b0e71cfdc1be68f8aa1cc3c8d8583c6c4def03786d3fc",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/setup.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/setup.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.command",
+    "bytes": 115,
+    "sha256": "b9aa7622275c3cf4eadc9c8c33c5fc71dccbf45eccc18ed6e26dbfdd32d3de16",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.end",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.sha256",
+    "bytes": 3889822,
+    "sha256": "ea97421e73a4754e1038d607daa20c8647e25e5528f631e824dc173109dd8775",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-after.start",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.command",
+    "bytes": 115,
+    "sha256": "b9aa7622275c3cf4eadc9c8c33c5fc71dccbf45eccc18ed6e26dbfdd32d3de16",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.end",
+    "bytes": 26,
+    "sha256": "41d245cb9f0b54754cb048e6ea23e95f605d5ea62bacb8ddd1476b2b5d68fb0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.sha256",
+    "bytes": 3889822,
+    "sha256": "ea97421e73a4754e1038d607daa20c8647e25e5528f631e824dc173109dd8775",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-before.start",
+    "bytes": 26,
+    "sha256": "41d245cb9f0b54754cb048e6ea23e95f605d5ea62bacb8ddd1476b2b5d68fb0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-equivalence.command",
+    "bytes": 195,
+    "sha256": "c452b6ff89a3fbd5f597d0e3951e1e9731b84c8a007624fb633e9c0ff09570ec",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-equivalence.end",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-equivalence.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-equivalence.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source-equivalence.start",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/source.tar",
+    "bytes": 537267712,
+    "sha256": "17b7fb170671ef4eca0e8178998835381521369fcadbe69bb02e6ab5f582764d",
+    "retained": false
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/status-before.txt",
+    "bytes": 683,
+    "sha256": "bc72befafbec843dd9cbc20aee398ba44311a8785d9488e97fcaf4e64ff6db39",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy-equivalence.command",
+    "bytes": 225,
+    "sha256": "2143b44dd15385bf2259498d6db8d319088acc1bd9c27f939cc53110412b31d9",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy-equivalence.end",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy-equivalence.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy-equivalence.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy-equivalence.start",
+    "bytes": 26,
+    "sha256": "cd4b08ee933a4c23a82858753c2aa1ae4ef8d5522b911b2f18b0bc7bc35d0583",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy.command",
+    "bytes": 108,
+    "sha256": "4a72bba1242ce08c3d217b8a04eb06520106fbafd7514addd504d23963a79bfd",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy.end",
+    "bytes": 26,
+    "sha256": "9198616ddb9d59ff7c14e503b4a39aae9894182850d35e07b9118e4ff45b8313",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy.log",
+    "bytes": 11112,
+    "sha256": "b3ce24b27e6941c030d8c71b6d1385f47698558dc9323d93b90ea4103fb5d173",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-clippy.start",
+    "bytes": 26,
+    "sha256": "8f12a7397c601e25b2bc01532a6359ef0a0c29a797dd88c959b33202044d9981",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-preservation.command",
+    "bytes": 177,
+    "sha256": "dea136941a8e6ae34c07de74fc35a75c6e9453f0b957230ebfe3c4f026fc4c85",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-preservation.end",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-preservation.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-preservation.log",
+    "bytes": 142,
+    "sha256": "9ff116227e5023951950e6e8b2a728811198e703e3a7744d78c28d3f393f8a0a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/strict-preservation.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/task.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/test-summaries.txt",
+    "bytes": 6687,
+    "sha256": "c5f0189c9ff3bdc8061bd492340952e419b66033eab143e16344b0e96efcab6a",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/unique-count.txt",
+    "bytes": 93,
+    "sha256": "ae93c84b11fe91cf1c3ca09da0de5c7514c1bc7a3b81953e7a58c5ab27929642",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/unique-tests.txt",
+    "bytes": 5795,
+    "sha256": "592ae3ec9dc5132d49a6904dae6be62355f499a2d6b77a1b22600f47dbc99482",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/unit-final.txt",
+    "bytes": 119,
+    "sha256": "35560db390ca5f79b8230872e43fab8122747f452816e088545b16c81b510631",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/untracked.txt",
+    "bytes": 333,
+    "sha256": "1164032a6b713e43df5ccfd2438c99be8c1093668287a6461fd55c63f1b53df1",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/worktree.diff",
+    "bytes": 11972,
+    "sha256": "c3754c3929f27b72948319818b0f5b37682c82ea845789e5ee5b764833094b84",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify-count.command",
+    "bytes": 149,
+    "sha256": "f22bce73ed995b614cbfc23a9f8057635744580d86dcc2ae2a888658e1036022",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify-count.end",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify-count.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify-count.log",
+    "bytes": 96,
+    "sha256": "51361b81407ebfb051016ba6cd4c523a630a2c24bc3395689aa0c3f1db8b424b",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify-count.start",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.command",
+    "bytes": 77,
+    "sha256": "200226923d5668b3e23d307a89f23533c0517eb1f35e3dd4bb95c607d78f23d5",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.end",
+    "bytes": 26,
+    "sha256": "5be98cfc9ead328a3b3687f81160faca7d62413697a9174cc960bb6887935481",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.log",
+    "bytes": 7085,
+    "sha256": "e004b979b0b8dff5d1848d519a2d2bf4ceed24a320cb1ea25edd8d5b90f75ca7",
+    "retained": true
+  },
+  {
+    "origin": "B",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.start",
+    "bytes": 26,
+    "sha256": "6524b90429122a59a2cd337a834d60aa2b642770bf820c8230b9ddbb6140cdbb",
+    "retained": true
+  }
+]

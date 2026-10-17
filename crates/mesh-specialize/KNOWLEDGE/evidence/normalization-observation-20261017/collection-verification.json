@@ -1,0 +1,51 @@
+{
+  "full_pinned_report_extraction_exit": 0,
+  "exact_derived_bytes_equal": true,
+  "original_remote_top_level_before_after_equal": true,
+  "all_retained_original_copies_verified": true,
+  "seven_existing_local_sources_and_finding_unchanged": [
+    {
+      "path": "crates/mesh-specialize/KNOWLEDGE/findings/layer00-gdn-diagnostic-20261017.md",
+      "bytes": 34817,
+      "sha256": "005e73ad56400f7da9ded072da704c86b5ac7655b9dc8ee9b5af53a0a122a2fe"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic.rs",
+      "bytes": 8561,
+      "sha256": "efb26086a886bfc12cf6e14650d95bc6b4f3488bdbb6c712a7426866501559cc"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs",
+      "bytes": 5997,
+      "sha256": "f432e9f0916b29bf8de00509ae3ebe6fd3117f29b1d4a5940934a29428329494"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "bytes": 3649,
+      "sha256": "bd9b72606dd1b3215d67254720c181e58808eac6309ee4afe6141edeccaec446"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_capture.rs",
+      "bytes": 5045,
+      "sha256": "fa25369c85b0d40052866955a378da7463359a38c5a86930f187e685487b0ab4"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_tests.rs",
+      "bytes": 4769,
+      "sha256": "c1228b8a4831adad1a45a7300d88af4f26707cd4d0dac18fd6a8d0b7f6dce604"
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/normalization_values.rs",
+      "bytes": 3851,
+      "sha256": "6e2c22be9ffa269b0ae3b003ee8360af1ae32c2257b9e9a5173da9251e8fec6c"
+    }
+  ],
+  "collection_retry": {
+    "initial_exit": 1,
+    "remote_command_exit": 127,
+    "reason": "python3.13 unavailable in non-login PATH; retried with /usr/bin/python3; no originals changed"
+  },
+  "remote_reads_only": true,
+  "original_runners_executed": false,
+  "independent_review": "PENDING"
+}

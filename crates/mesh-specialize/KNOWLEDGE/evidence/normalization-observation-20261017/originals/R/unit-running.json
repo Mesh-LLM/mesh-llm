@@ -1,0 +1,4 @@
+{
+  "show": "MainPID=2952172\nExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/normalization-observation-20261017.5rdDoQ/runner.py ; ignore_errors=no ; start_time=[Sat 2026-10-17 17:17:32 EDT] ; stop_time=[n/a] ; pid=2952172 ; code=(null) ; status=0/0 }\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/normalization-observation-5rdDoQ.service\nMemoryMax=51539607552\nKillMode=control-group\n",
+  "self_cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/normalization-observation-5rdDoQ.service\n"
+}

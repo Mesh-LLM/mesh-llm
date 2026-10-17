@@ -1,0 +1,1 @@
+diff -u /home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/baseline-strict-clippy.diagnostics /home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/candidate-strict-clippy.diagnostics 

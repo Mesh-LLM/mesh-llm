@@ -1,0 +1,1 @@
+All installed Python scripts compile; bash -n observer passed. Local default python3 lacked hashlib.file_digest; installed python3.13 hashed all 24075 files. Detached sleep systemd proof exited 0. Ephemeral three-second tmux proof exited before has-session, rc1; retained here, not a workload failure. No GPU launch before this receipt.

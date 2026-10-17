@@ -1,0 +1,1 @@
+rg \^test\ result:\ ok\\.\ 3\ passed\;\ 0\ failed\; /home/ndizazzo/dev/mesh/worktrees/normalization-boundary-20261017.UmGwP9/xtask-stream-verify.log 
