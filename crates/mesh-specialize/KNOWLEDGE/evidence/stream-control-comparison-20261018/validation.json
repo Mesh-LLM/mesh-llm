@@ -1,0 +1,18 @@
+{
+  "archived_syntax": "compile() every archived Python source; no original imports or execution",
+  "authored_syntax": "compile() all authored modules and embedded REMOTE snippet; no original execution",
+  "gpu_cargo_service_process_actions": false,
+  "inventory_sha256": "cff3f0bfbd2d7c1d33c8eab471998058d5304b593abafbfd7530d0ad2f7483a6",
+  "lsp": "unavailable: basedpyright not installed; prior installation declined",
+  "original_inputs_unchanged_after_validation": {
+    "local": 78,
+    "original": 40,
+    "recovery": 20,
+    "source": 2
+  },
+  "python": "3.12.15 (main, Sep 30 2026, 22:04:19) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "review": "PENDING",
+  "tamper_tests_exit": 0,
+  "tamper_tests_stderr": "test_accepts_sealed_original (test_tamper.Tamper.test_accepts_sealed_original) ... ok\ntest_rejects_coordinated_lifecycle_success_even_with_resealed_members (test_tamper.Tamper.test_rejects_coordinated_lifecycle_success_even_with_resealed_members) ... ok\ntest_rejects_duplicate_json_key (test_tamper.Tamper.test_rejects_duplicate_json_key) ... ok\ntest_rejects_erasure_of_failure (test_tamper.Tamper.test_rejects_erasure_of_failure) ... ok\ntest_rejects_extra_artifact (test_tamper.Tamper.test_rejects_extra_artifact) ... ok\ntest_rejects_loss_of_recovery_limits (test_tamper.Tamper.test_rejects_loss_of_recovery_limits) ... ok\ntest_rejects_lost_claim_limits_after_reseal (test_tamper.Tamper.test_rejects_lost_claim_limits_after_reseal) ... ok\ntest_rejects_missing_artifact (test_tamper.Tamper.test_rejects_missing_artifact) ... ok\ntest_rejects_missing_state_region_semantically (test_tamper.Tamper.test_rejects_missing_state_region_semantically) ... ok\ntest_rejects_mutated_artifact (test_tamper.Tamper.test_rejects_mutated_artifact) ... ok\ntest_rejects_recovery_scan_order_mismatch (test_tamper.Tamper.test_rejects_recovery_scan_order_mismatch) ... ok\ntest_rejects_rewritten_inventory_even_after_reseal (test_tamper.Tamper.test_rejects_rewritten_inventory_even_after_reseal) ... ok\ntest_rejects_symlink (test_tamper.Tamper.test_rejects_symlink) ... ok\ntest_rejects_unsafe_seal_path (test_tamper.Tamper.test_rejects_unsafe_seal_path) ... ok\ntest_rejects_workload_report_mismatch_semantically (test_tamper.Tamper.test_rejects_workload_report_mismatch_semantically) ... ok\n\n----------------------------------------------------------------------\nRan 15 tests in 0.541s\n\nOK\n",
+  "tamper_tests_stdout": ""
+}

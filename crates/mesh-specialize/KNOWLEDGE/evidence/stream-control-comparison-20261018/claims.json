@@ -1,0 +1,14 @@
+{
+  "review": "APPROVED_ARCHIVE_ONLY",
+  "comparison": "PASSED_BOUNDED_SHARED_WEIGHT_KERNEL",
+  "original_lifecycle": "FAILED",
+  "recovery": "SUCCESSFUL_BOUNDED_CURRENT_OBSERVATION",
+  "original_exit": 1,
+  "original_restored": false,
+  "original_recovery_needed": true,
+  "original_stop_wait_absence_proven": false,
+  "recovery_waitpid_reaping_proven": false,
+  "historical_M5_cleanup_blocker": "REMAINS",
+  "not_attested": ["independent_mathematics", "full_control", "full512", "M5", "native", "quality", "performance", "build"],
+  "collection_actions": "READ_ONLY_SSH_AND_LOCAL_READS_ONLY"
+}

@@ -1,0 +1,28 @@
+{
+  "status": "APPROVED_ARCHIVE_ONLY",
+  "recorded_on": "2026-10-18",
+  "reviewer_references": [
+    {
+      "task": "bg_0fa73ff1",
+      "session": "ses_eaeb805a5ffesSTPHPRkXYHzi4",
+      "decision": "APPROVED",
+      "scope": "Separate recovery and archive only; original lifecycle remains FAILED."
+    },
+    {
+      "task": "bg_19b2c31a",
+      "session": "ses_eaebd8272ffe9YyrLwUWFPFhLz",
+      "decision": "APPROVED",
+      "scope": "Bounded five-step, 640-region shared-weight/shared-kernel comparison archive only."
+    }
+  ],
+  "original_lifecycle": "FAILED",
+  "original_final": {"restored": false, "exit_code": 1, "recovery_needed": true},
+  "limitations": [
+    "Separate bounded current recovery does not repair the original lifecycle or prove universal historical absence.",
+    "No natural observer wait or waitpid reaping of the PID1-owned supervisor is proven.",
+    "Recovery ordering is receipt/source order, not a syscall trace.",
+    "No independent mathematical, full-control, full512, M5, native, quality, performance, or reproducible-build qualification.",
+    "The historical M5 cleanup blocker remains."
+  ],
+  "validation_history": "validation.json is the unchanged historical pre-review verification record; its PENDING review field is not the current decision."
+}
