@@ -1,0 +1,335 @@
+[
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/depth1-off.json",
+    "relative": "depth1-off.json",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 54350651,
+    "sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-delta.bin",
+    "relative": "expected-delta.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history0.bin",
+    "relative": "expected-history0.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history1.bin",
+    "relative": "expected-history1.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history2.bin",
+    "relative": "expected-history2.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-output_bf16.bin",
+    "relative": "expected-output_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-output_fp32.bin",
+    "relative": "expected-output_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-projected.bin",
+    "relative": "expected-projected.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 40960,
+    "sha256": "634d76fc4d27bccf9d82ee399074121d0533d65b7818547e6f10a2434d2afd4a",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state0.bin",
+    "relative": "expected-state0.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state1.bin",
+    "relative": "expected-state1.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state2.bin",
+    "relative": "expected-state2.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_B_postprep_history_bf16.bin",
+    "relative": "observed-fixture_B_postprep_history_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_H0_bf16.bin",
+    "relative": "observed-fixture_H0_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_K_fp32.bin",
+    "relative": "observed-fixture_K_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 16384,
+    "sha256": "d7e7b31895d8592b4734e5dc47bd2dd0de6ad2a9735deedcc832cb0102ef03e3",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_Q_fp32.bin",
+    "relative": "observed-fixture_Q_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 16384,
+    "sha256": "06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_S0_fp32.bin",
+    "relative": "observed-fixture_S0_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_beta_bf16.bin",
+    "relative": "observed-fixture_beta_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 192,
+    "sha256": "ade6b95915ffdb41c6ecc3fb3ee4219b14c7e7df8b6da3773fbc3931e5676428",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "relative": "observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 40960,
+    "sha256": "6451223287d284cc85694398cf0c41f123ab8104dcca0546384cc08fce58399b",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_decay_fp32.bin",
+    "relative": "observed-fixture_decay_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 384,
+    "sha256": "cc5602a98775eb357a8d4340c35b8579cdf4bbeedccb873a48b01f4fe9feacb0",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_output_bf16.bin",
+    "relative": "observed-raw_results_M1_then_M1_output_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_output_fp32.bin",
+    "relative": "observed-raw_results_M1_then_M1_output_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_state_fp32.bin",
+    "relative": "observed-raw_results_M1_then_M1_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_output_bf16.bin",
+    "relative": "observed-raw_results_M2_output_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_output_fp32.bin",
+    "relative": "observed-raw_results_M2_output_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_state_fp32.bin",
+    "relative": "observed-raw_results_M2_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_output_bf16.bin",
+    "relative": "observed-raw_results_O1_output_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 12288,
+    "sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_output_fp32.bin",
+    "relative": "observed-raw_results_O1_output_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 24576,
+    "sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_state_fp32.bin",
+    "relative": "observed-raw_results_O1_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "relative": "observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "relative": "observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "relative": "observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "relative": "observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_output_bf16.bin",
+    "relative": "observed-raw_results_recorded_M2_output_bf16.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_output_fp32.bin",
+    "relative": "observed-raw_results_recorded_M2_output_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_state_fp32.bin",
+    "relative": "observed-raw_results_recorded_M2_state_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_delta_fp32.bin",
+    "relative": "observed-raw_results_recorded_delta_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  },
+  {
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_prestate_fp32.bin",
+    "relative": "observed-raw_results_recorded_prestate_fp32.bin",
+    "mode": "0o644",
+    "type": "file",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "reason": "Raw report and complete arithmetic arrays exceed the 2000000-byte package budget; retained externally, not reexecuted by local verifier."
+  }
+]

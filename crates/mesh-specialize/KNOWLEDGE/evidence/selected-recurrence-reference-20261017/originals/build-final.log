@@ -1,0 +1,30 @@
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling version_check v0.9.5
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling rustix v1.1.5
+   Compiling getrandom v0.4.3
+   Compiling anyhow v1.0.104
+   Compiling generic-array v0.14.7
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling hashbrown v0.16.1
+   Compiling digest v0.10.7
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.3.1
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling sha2 v0.11.1
+   Compiling syn v3.0.9
+   Compiling tempfile v3.27.0
+   Compiling serde_derive v1.0.229
+   Compiling mesh-llm-native-runtime v0.77.0 (/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-llm-native-runtime)
+   Compiling safetensors v0.8.0
+   Compiling mesh-specialize v0.77.0 (/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize)
+   Compiling selected-cpu-qualification v0.0.0 (/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.05s

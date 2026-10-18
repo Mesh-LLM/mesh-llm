@@ -1,0 +1,40 @@
+{
+  "review": "COMPLETED",
+  "packaging_only": false,
+  "integration_scope": "Attach completed bounded parent/general review and preserve retained evidence. Packager performed integrity packaging only, not independent arithmetic.",
+  "qualification_reexecuted": false,
+  "python": "/opt/homebrew/bin/python3",
+  "verify_exit": 0,
+  "tamper_tests_exit": 0,
+  "tamper_cases": {
+    "baseline": 0,
+    "modified": 1,
+    "missing": 1,
+    "extra": 1,
+    "symlink": 1,
+    "result": 1,
+    "failure": 1,
+    "negative": 1,
+    "source": 1,
+    "original": 1,
+    "review": 1
+  },
+  "py_compile_exit": 0,
+  "py_compile_scope": ["tamper_tests.py"],
+  "historical_py_compile_scope": ["package.py", "verify.py", "tamper_tests.py"],
+  "previous_manifest_sha256": "288175460e41723d0d5f2c038ebe4aa113f15688cf448d57a6caf2427f960ccb",
+  "lsp": "Unavailable: basedpyright not installed; prior installation declined",
+  "original_Q_audit": {
+    "exit": 0,
+    "files": 2784,
+    "directories": 168,
+    "logical_bytes": 692468079,
+    "scope": "Every regular file in the qualification tree, including target and executable, streamed and checked against captured inventory; no writes to Q",
+    "ordered_relative_path_hash_lines_sha256": "7642d014d2452cc6fa21b47b0c414925905853caafeec95a22913024a2f342dd"
+  },
+  "packaging_failures": [
+    "Initial package.py invocation used system python3 3.9.6 and exited1 because hashlib.file_digest requires Python >=3.11. Only an empty owned originals directory existed; removed with rmdir, then reran using installed python3.13 successfully.",
+    "Initial uncompressed derivative report exceeded package budget. Replaced only that newly created derivative with lossless gzip; original Q and source bytes unchanged."
+  ],
+  "architectural_review": "Three bounded evidence scripts own construction, verification, and tamper fixtures. No reference implementation edits, arithmetic fallback, tolerance widening, service, GPU, SSH, Cargo or Git writes. Largest authored script remains below250 nonblank noncomment lines. Original runner is preserved without refactoring. No clean-LSP claim."
+}

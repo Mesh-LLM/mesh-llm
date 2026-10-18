@@ -1,0 +1,62 @@
+[
+  {
+    "bytes": 49152,
+    "file": "expected-delta.bin",
+    "name": "delta",
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356"
+  },
+  {
+    "bytes": 61440,
+    "file": "expected-history0.bin",
+    "name": "history0",
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f"
+  },
+  {
+    "bytes": 61440,
+    "file": "expected-history1.bin",
+    "name": "history1",
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06"
+  },
+  {
+    "bytes": 61440,
+    "file": "expected-history2.bin",
+    "name": "history2",
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699"
+  },
+  {
+    "bytes": 24576,
+    "file": "expected-output_bf16.bin",
+    "name": "output_bf16",
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011"
+  },
+  {
+    "bytes": 49152,
+    "file": "expected-output_fp32.bin",
+    "name": "output_fp32",
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969"
+  },
+  {
+    "bytes": 40960,
+    "file": "expected-projected.bin",
+    "name": "projected",
+    "sha256": "634d76fc4d27bccf9d82ee399074121d0533d65b7818547e6f10a2434d2afd4a"
+  },
+  {
+    "bytes": 3145728,
+    "file": "expected-state0.bin",
+    "name": "state0",
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa"
+  },
+  {
+    "bytes": 3145728,
+    "file": "expected-state1.bin",
+    "name": "state1",
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa"
+  },
+  {
+    "bytes": 3145728,
+    "file": "expected-state2.bin",
+    "name": "state2",
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1"
+  }
+]

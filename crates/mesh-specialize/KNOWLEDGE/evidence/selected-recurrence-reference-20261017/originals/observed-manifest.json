@@ -1,0 +1,210 @@
+[
+  {
+    "bytes": 16384,
+    "file": "observed-fixture_Q_fp32.bin",
+    "path": "fixture/Q_fp32",
+    "sha256": "06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "word_bytes": 4,
+    "words": 4096
+  },
+  {
+    "bytes": 16384,
+    "file": "observed-fixture_K_fp32.bin",
+    "path": "fixture/K_fp32",
+    "sha256": "d7e7b31895d8592b4734e5dc47bd2dd0de6ad2a9735deedcc832cb0102ef03e3",
+    "word_bytes": 4,
+    "words": 4096
+  },
+  {
+    "bytes": 40960,
+    "file": "observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "path": "fixture/conv_QKV_bf16_stride10240",
+    "sha256": "6451223287d284cc85694398cf0c41f123ab8104dcca0546384cc08fce58399b",
+    "word_bytes": 2,
+    "words": 20480
+  },
+  {
+    "bytes": 192,
+    "file": "observed-fixture_beta_bf16.bin",
+    "path": "fixture/beta_bf16",
+    "sha256": "ade6b95915ffdb41c6ecc3fb3ee4219b14c7e7df8b6da3773fbc3931e5676428",
+    "word_bytes": 2,
+    "words": 96
+  },
+  {
+    "bytes": 384,
+    "file": "observed-fixture_decay_fp32.bin",
+    "path": "fixture/decay_fp32",
+    "sha256": "cc5602a98775eb357a8d4340c35b8579cdf4bbeedccb873a48b01f4fe9feacb0",
+    "word_bytes": 4,
+    "words": 96
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-fixture_S0_fp32.bin",
+    "path": "fixture/S0_fp32",
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 61440,
+    "file": "observed-fixture_H0_bf16.bin",
+    "path": "fixture/H0_bf16",
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "word_bytes": 2,
+    "words": 30720
+  },
+  {
+    "bytes": 61440,
+    "file": "observed-fixture_B_postprep_history_bf16.bin",
+    "path": "fixture/B_postprep_history_bf16",
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "word_bytes": 2,
+    "words": 30720
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_M2_state_fp32.bin",
+    "path": "raw_results/M2/state_fp32",
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 49152,
+    "file": "observed-raw_results_M2_output_fp32.bin",
+    "path": "raw_results/M2/output_fp32",
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "word_bytes": 4,
+    "words": 12288
+  },
+  {
+    "bytes": 24576,
+    "file": "observed-raw_results_M2_output_bf16.bin",
+    "path": "raw_results/M2/output_bf16",
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "word_bytes": 2,
+    "words": 12288
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_O1_state_fp32.bin",
+    "path": "raw_results/O1/state_fp32",
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 24576,
+    "file": "observed-raw_results_O1_output_fp32.bin",
+    "path": "raw_results/O1/output_fp32",
+    "sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+    "word_bytes": 4,
+    "words": 6144
+  },
+  {
+    "bytes": 12288,
+    "file": "observed-raw_results_O1_output_bf16.bin",
+    "path": "raw_results/O1/output_bf16",
+    "sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+    "word_bytes": 2,
+    "words": 6144
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_M1_then_M1_state_fp32.bin",
+    "path": "raw_results/M1_then_M1/state_fp32",
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 49152,
+    "file": "observed-raw_results_M1_then_M1_output_fp32.bin",
+    "path": "raw_results/M1_then_M1/output_fp32",
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "word_bytes": 4,
+    "words": 12288
+  },
+  {
+    "bytes": 24576,
+    "file": "observed-raw_results_M1_then_M1_output_bf16.bin",
+    "path": "raw_results/M1_then_M1/output_bf16",
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "word_bytes": 2,
+    "words": 12288
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_recorded_M2_state_fp32.bin",
+    "path": "raw_results/recorded_M2/state_fp32",
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 49152,
+    "file": "observed-raw_results_recorded_M2_output_fp32.bin",
+    "path": "raw_results/recorded_M2/output_fp32",
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "word_bytes": 4,
+    "words": 12288
+  },
+  {
+    "bytes": 24576,
+    "file": "observed-raw_results_recorded_M2_output_bf16.bin",
+    "path": "raw_results/recorded_M2/output_bf16",
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "word_bytes": 2,
+    "words": 12288
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_recorded_prestate_fp32.bin",
+    "path": "raw_results/recorded_prestate_fp32",
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 49152,
+    "file": "observed-raw_results_recorded_delta_fp32.bin",
+    "path": "raw_results/recorded_delta_fp32",
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "word_bytes": 4,
+    "words": 12288
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "path": "raw_results/fold_prefixes/0/state_fp32",
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 61440,
+    "file": "observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "path": "raw_results/fold_prefixes/0/history_bf16",
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "word_bytes": 2,
+    "words": 30720
+  },
+  {
+    "bytes": 3145728,
+    "file": "observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "path": "raw_results/fold_prefixes/1/state_fp32",
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "word_bytes": 4,
+    "words": 786432
+  },
+  {
+    "bytes": 61440,
+    "file": "observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "path": "raw_results/fold_prefixes/1/history_bf16",
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "word_bytes": 2,
+    "words": 30720
+  }
+]
