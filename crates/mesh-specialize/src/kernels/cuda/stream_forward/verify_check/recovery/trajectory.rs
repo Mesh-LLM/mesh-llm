@@ -1,0 +1,136 @@
+use super::*;
+
+pub(super) fn run<'ctx>(
+    (stream, base, full): (
+        &StreamForward<'_, '_, 'ctx>,
+        &Session<'ctx>,
+        &mut Session<'ctx>,
+    ),
+    report: &mut Report,
+) -> Result<()> {
+    state::equal(report, (base, full), "U/base")?;
+    let unrecorded = stream.forward_verify(&[760, 9663], full)?;
+    let full_hidden = state::hidden(stream)?;
+    let record = stream.record.as_ref().context("missing record")?;
+    let mut recorded = state::Trial::fork(stream, base)?;
+    let operation = (|| {
+        state::equal(report, (base, &recorded.session), "R/base")?;
+        record.poison_recovery_payload()?;
+        let output = stream.forward_verify_recorded(&[760, 9663], &mut recorded.session)?;
+        observed(
+            output.tokens == unrecorded.tokens && output.past == unrecorded.past,
+            "U/R tokens differ",
+        )?;
+        state::equal(report, (full, &recorded.session), "U/R")?;
+        let hidden = state::hidden(stream)?;
+        report.compare(
+            "U/R/whole_initialized_hidden".to_owned(),
+            (&full_hidden, &hidden),
+            false,
+        )?;
+        Ok((
+            retention::record_hashes((stream, &recorded.session), None, report)?,
+            state::exports(stream, &hidden)?,
+        ))
+    })();
+    let (record_hashes, recorded_exports) = recorded.finish(operation)?;
+    let mut captured = state::Trial::fork(stream, base)?;
+    let operation = (|| {
+        state::equal(report, (base, &captured.session), "C/base")?;
+        record.poison_recovery_payload()?;
+        let mut lease = Lease::new(stream, &mut captured.session)?;
+        let output = lease.forward(&[760, 9663]);
+        let (output, capture) = lease.finish(output)?;
+        observed(
+            output.tokens == unrecorded.tokens && output.past == unrecorded.past,
+            "U/C tokens differ",
+        )?;
+        report.resources = json!({"capture_bytes": capture.buffer.len() + 49152,
+            "capture_limit_bytes": 192 * 1024 * 1024, "independent_S0_bytes": 144 * 1024 * 1024,
+            "existing_record_bytes": stream.gdn_record_bytes(), "extra_sessions_peak": 2,
+            "extra_session_bytes_peak": 2 * base.state.extent().1,
+            "host_layer_working_payload_limit_bytes": 64 * 1024 * 1024,
+            "first_failure_raw_limit_bytes": 32 * 1024 * 1024});
+        state::equal(report, (full, &captured.session), "U/C")?;
+        let hidden = state::hidden(stream)?;
+        report.compare(
+            "U/C/whole_initialized_hidden".to_owned(),
+            (&full_hidden, &hidden),
+            false,
+        )?;
+        let exports = state::exports(stream, &hidden)?;
+        report.compare(
+            "R/C/exports".to_owned(),
+            (&recorded_exports, &exports),
+            false,
+        )?;
+        let payload =
+            retention::record_hashes((stream, &captured.session), Some(&capture), report)?;
+        report.compare(
+            "R/C/defined_record_hashes".to_owned(),
+            (
+                &serde_json::to_vec(&record_hashes)?,
+                &serde_json::to_vec(&payload)?,
+            ),
+            false,
+        )?;
+        layers::endpoint((stream, base, &captured.session), &capture, report)?;
+        rejection(stream, full, report)?;
+        fold(
+            stream,
+            (base, full, &mut captured.session),
+            (&capture, 1),
+            report,
+        )?;
+        report.compare(
+            "fold1/hidden isolation".to_owned(),
+            (&full_hidden, &state::hidden(stream)?),
+            false,
+        )?;
+        Ok(capture)
+    })();
+    let capture = captured.finish(operation)?;
+    let mut regenerated = state::Trial::fork(stream, base)?;
+    let operation = (|| {
+        record.poison_recovery_payload()?;
+        let output = stream.forward_verify_recorded(&[760, 9663], &mut regenerated.session)?;
+        observed(
+            output.tokens == unrecorded.tokens && output.past == unrecorded.past,
+            "regenerated tokens differ",
+        )?;
+        state::equal(report, (full, &regenerated.session), "regenerated endpoint")?;
+        report.compare(
+            "regenerated hidden".to_owned(),
+            (&full_hidden, &state::hidden(stream)?),
+            false,
+        )?;
+        let exports = state::exports(stream, &full_hidden)?;
+        report.compare(
+            "regenerated exports".to_owned(),
+            (&recorded_exports, &exports),
+            false,
+        )?;
+        let payload =
+            retention::record_hashes((stream, &regenerated.session), Some(&capture), report)?;
+        report.compare(
+            "regenerated defined_record_hashes".to_owned(),
+            (
+                &serde_json::to_vec(&record_hashes)?,
+                &serde_json::to_vec(&payload)?,
+            ),
+            false,
+        )?;
+        fold(
+            stream,
+            (base, full, &mut regenerated.session),
+            (&capture, 2),
+            report,
+        )?;
+        report.compare(
+            "fold2/hidden isolation".to_owned(),
+            (&full_hidden, &state::hidden(stream)?),
+            false,
+        )
+    })();
+    regenerated.finish(operation)
+}

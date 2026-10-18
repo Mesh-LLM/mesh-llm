@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 
 mod layer00_comparison;
 mod layer00_diagnostic;
+mod recovery;
 
 const PROFILE_ENV_PREFIX: &str = "MESH_SPECIALIZE_";
 
@@ -116,6 +117,9 @@ pub(in crate::kernels) fn run(request: StreamVerifyLoadRequest<'_>) -> Result<Va
             layer00_diagnostic::run(&stream, &base, ([pending, decoded.tokens[0]], &wrong))
         })(),
     );
+    drop(reference);
+    drop(snapshot);
+    recovery::attach(&mut result, &stream, &base);
     Ok(result)
 }
 

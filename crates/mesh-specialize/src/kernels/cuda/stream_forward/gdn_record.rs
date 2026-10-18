@@ -24,6 +24,7 @@
 //! table-driven launch over every GDN layer; see `fold.rs`.
 
 mod fold;
+pub(super) mod recovery_capture;
 
 use super::{
     ActiveStream, ResidentState, StreamForward, complete,
@@ -243,40 +244,12 @@ enum Completion {
     Enqueue,
 }
 
-/// What the last recorded verify forward covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Recorded {
-    pub(super) rows: usize,
-    pub(super) base_past: usize,
-    pub(super) state: u64,
-}
-
-/// Validate a fold of `accepted` rows and return the cursor position to rewind to.
-pub(super) fn plan_fold(
-    recorded: Option<Recorded>,
-    accepted: usize,
-    past: usize,
-    state: u64,
-) -> Result<usize> {
-    let recorded = recorded.context("GDN fold requires a preceding recorded verify forward")?;
-    ensure!(
-        recorded.state == state,
-        "GDN fold session differs from the recorded verify session"
-    );
-    ensure!(
-        (1..=recorded.rows).contains(&accepted),
-        "GDN fold rows {accepted} must be in 1..={}",
-        recorded.rows
-    );
-    ensure!(
-        recorded.base_past.checked_add(recorded.rows) == Some(past),
-        "GDN fold cursor {past} differs from the recorded verify end {}",
-        recorded.base_past + recorded.rows
-    );
-    Ok(recorded.base_past + accepted)
-}
+pub(super) use crate::kernels::stream_verify_check::recovery_fold_precondition::{
+    Recorded, plan_fold,
+};
 
 pub(super) struct GdnRecord<'m, 'ctx> {
+    capture: std::cell::RefCell<Option<recovery_capture::Capture<'ctx>>>,
     buffer: Buffer<'ctx>,
     record: Function<'m, 'ctx>,
     replay: Function<'m, 'ctx>,
@@ -312,6 +285,7 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             fold::Strategy::Batched => Some(fold::Batched::new(context, module, layers)?),
         };
         Ok(Self {
+            capture: std::cell::RefCell::new(None),
             buffer: Buffer::new(context, layout.total())?,
             record: module.function(RECORD_KERNEL)?,
             replay: module.function(REPLAY_KERNEL)?,
@@ -368,6 +342,9 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         [history, recurrent]: [u64; 2],
         mode: Mode,
     ) -> Result<()> {
+        if let Some(capture) = self.capture.borrow().as_ref() {
+            capture.pre(e, (ordinal, [history, recurrent], mode))?;
+        }
         let a = self.addrs(ordinal)?;
         e.copy(
             a.pre_history,
@@ -396,7 +373,14 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         let a = self.addrs(ordinal)?;
         let [grid, block] = shape;
         let args = recurrence.ptrs(&[a.pre_state, a.delta]);
-        e.launch(&fused.record, grid, block, args)
+        if let Some(capture) = self.capture.borrow().as_ref() {
+            capture.poison_readout(e, shape)?;
+        }
+        e.launch(&fused.record, grid, block, args)?;
+        if let Some(capture) = self.capture.borrow().as_ref() {
+            capture.readout(e, ordinal)?;
+        }
+        Ok(())
     }
 
     /// Record one layer's per-row key, decay, raw QKV and update deltas.
@@ -418,6 +402,9 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             "GDN record rows must be in 1..={VERIFY_ROWS}"
         );
         self.mode.set(mode);
+        if let Some(capture) = self.capture.borrow().as_ref() {
+            capture.inputs(e, (ordinal, g, rows))?;
+        }
         let a = self.addrs(ordinal)?;
         let d = &self.dims;
         if mode == Mode::Fused {

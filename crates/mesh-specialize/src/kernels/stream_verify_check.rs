@@ -3,6 +3,34 @@
 
 pub mod speculation;
 
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/gdn_record/recovery_capture/contract.rs"]
+pub(crate) mod recovery_capture_contract;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/gdn_record/recovery_capture/lease.rs"]
+pub(crate) mod recovery_lease;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs"]
+pub(crate) mod recovery_fold_precondition;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/gdn_record/recovery_capture/payload.rs"]
+pub(crate) mod recovery_record_payload;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/verify_check/recovery/request.rs"]
+pub(crate) mod recovery_request;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/verify_check/recovery/report.rs"]
+pub(crate) mod recovery_report;
+
+#[cfg(any(test, target_os = "linux"))]
+#[path = "cuda/stream_forward/verify_check/recovery/expectations.rs"]
+pub(crate) mod recovery_expectations;
+
 #[cfg(all(test, not(target_os = "linux")))]
 #[path = "cuda/stream_forward/verify_check/layer00_comparison.rs"]
 mod layer00_comparison;
