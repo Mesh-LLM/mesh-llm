@@ -1,0 +1,5 @@
+{
+  "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service\n",
+  "exe": "/home/ndizazzo/dev/oss/ninfer/build/apps/ninfer-serve",
+  "pid": 3176368
+}

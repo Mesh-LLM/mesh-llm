@@ -1,0 +1,45 @@
+{
+  "compilation": {
+    "exit": 0,
+    "files": [
+      "admission.py",
+      "collect.py",
+      "collect.py:REMOTE_CODE",
+      "finalize.py",
+      "originals/check.py",
+      "originals/run.py",
+      "originals/seal.py",
+      "test_tamper.py",
+      "verify.py"
+    ]
+  },
+  "gpu_or_services_used": false,
+  "initial_validation_attempt": {
+    "exit": 1,
+    "interpreter": "/usr/bin/python3 3.9.6",
+    "reason": "Compile-only parse of preserved original checker rejected match syntax; no original execution"
+  },
+  "original_collectors_executed": false,
+  "python": "3.14.8 (main, Sep 30 2026, 17:55:09) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "review_status": "PENDING",
+  "tamper": {
+    "argv": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-B",
+      "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/m5-score-admission-20261018/test_tamper.py"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "stdout": "{\n  \"exit\": 0,\n  \"negative_tests\": [\n    {\n      \"case\": \"target\",\n      \"semantic_rejection\": \"raw target\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"extent\",\n      \"semantic_rejection\": \"raw extent\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"NaN\",\n      \"semantic_rejection\": \"raw finiteness\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"sum\",\n      \"semantic_rejection\": \"raw aggregate sum\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"score_mode\",\n      \"semantic_rejection\": \"score mode\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"counter\",\n      \"semantic_rejection\": \"selected_fp8_w16s1\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"quality\",\n      \"semantic_rejection\": \"quality flags\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"exit\",\n      \"semantic_rejection\": \"raw/check exits\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"ENV\",\n      \"semantic_rejection\": \"actual environment\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"profile\",\n      \"semantic_rejection\": \"profiles\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"logit_hash_syntax\",\n      \"semantic_rejection\": \"recorded hash syntax only\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"added\",\n      \"semantic_rejection\": \"exact membership\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"missing\",\n      \"semantic_rejection\": \"exact membership\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"binding\",\n      \"semantic_rejection\": \"original binding hash/bytes\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"path\",\n      \"semantic_rejection\": \"unsafe package path\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"permission_mode\",\n      \"semantic_rejection\": \"file permission mode\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"symlink\",\n      \"semantic_rejection\": \"symlink\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"health\",\n      \"semantic_rejection\": \"health 200\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"unit\",\n      \"semantic_rejection\": \"unit inactive\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"owned\",\n      \"semantic_rejection\": \"owned groups gone\",\n      \"verifier_exit\": 1\n    },\n    {\n      \"case\": \"review\",\n      \"semantic_rejection\": \"review metadata\",\n      \"verifier_exit\": 1\n    }\n  ],\n  \"owned_temporary_copies_cleaned\": true\n}\n"
+  },
+  "verifier": {
+    "argv": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-B",
+      "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/m5-score-admission-20261018/verify.py"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "stdout": "PASS: admission-only package; 2 raw files, 511 records/267764 bytes each; review PENDING\n"
+  }
+}

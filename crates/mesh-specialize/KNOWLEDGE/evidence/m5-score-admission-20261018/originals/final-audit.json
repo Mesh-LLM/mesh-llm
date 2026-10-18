@@ -1,0 +1,12 @@
+{
+  "exit": 0,
+  "unit": "ActiveState=inactive\nSubState=dead\n",
+  "observer_closed": true,
+  "owned_processes_absent": true,
+  "final_health_http": 200,
+  "source_files_matched": 898,
+  "actual_counter_multiples_match_102_m5": true,
+  "full_logits_independently_recomputed": false,
+  "full_logits_limitation": "Only the source-bound runtime hash is emitted. No full-logit preimage is available for independent recomputation.",
+  "diagnostic_only": true
+}

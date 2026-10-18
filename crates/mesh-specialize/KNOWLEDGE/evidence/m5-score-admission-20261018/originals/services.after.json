@@ -1,0 +1,18 @@
+{
+  "battlecity-comfy.service": {
+    "ActiveState": "inactive",
+    "ControlGroup": "",
+    "FragmentPath": "/home/ndizazzo/.config/systemd/user/battlecity-comfy.service",
+    "Id": "battlecity-comfy.service",
+    "MainPID": "0",
+    "SubState": "dead"
+  },
+  "ninfer-qwen38.service": {
+    "ActiveState": "active",
+    "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/ninfer-qwen38.service",
+    "FragmentPath": "/home/ndizazzo/.config/systemd/user/ninfer-qwen38.service",
+    "Id": "ninfer-qwen38.service",
+    "MainPID": "3452542",
+    "SubState": "running"
+  }
+}

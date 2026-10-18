@@ -1,0 +1,5 @@
+{
+  "exit": 28,
+  "http_code": "000",
+  "stderr": "curl: (28) Operation timed out after 5005 milliseconds with 0 bytes received\n"
+}

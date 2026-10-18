@@ -1,0 +1,12 @@
+{
+  "admission_status": "ADMITTED",
+  "baseline": "ADMITTED",
+  "candidate": "ADMITTED",
+  "control_quality_qualified": false,
+  "graph_qualification": false,
+  "model_quality_status": "NOTRUN",
+  "native_qualification": false,
+  "performance_qualification": false,
+  "recorded_qualification": false,
+  "safety_qualification": false
+}

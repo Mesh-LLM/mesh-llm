@@ -1,0 +1,5 @@
+{
+  "exit": 7,
+  "http_code": "000",
+  "stderr": "curl: (7) Failed to connect to 127.0.0.1:1235 after 0 ms: Could not connect to server\n"
+}

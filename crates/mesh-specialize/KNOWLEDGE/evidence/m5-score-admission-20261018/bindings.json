@@ -1,0 +1,597 @@
+[
+  {
+    "bytes": 11868,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/__pycache__/check.cpython-314.pyc",
+    "sha256": "57b1ef248979e803d74a89c0a8f862a48e2d8a2bb5659f53d59c236d637e30bf",
+    "stored": "originals/__pycache__/check.cpython-314.pyc"
+  },
+  {
+    "bytes": 21617,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/__pycache__/run.cpython-314.pyc",
+    "sha256": "4cb9df98f0d7715a8d2851fe602ee4e0106005fed0d1c738ac494b9a70fda8e9",
+    "stored": "originals/__pycache__/run.cpython-314.pyc"
+  },
+  {
+    "bytes": 6070,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/__pycache__/seal.cpython-314.pyc",
+    "sha256": "b4ef0c08d4a2f7a87f702f33262a7759acd5e66cb07ef220f20f50a2a14bd192",
+    "stored": "originals/__pycache__/seal.cpython-314.pyc"
+  },
+  {
+    "bytes": 25005,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline/manifest.json",
+    "sha256": "2c19950ee9d5351d4d83d796b461306c10bc43458529603836ec92de63d8a944",
+    "stored": "originals/baseline/manifest.json"
+  },
+  {
+    "bytes": 267764,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline/wikitext-00.scores.bin",
+    "sha256": "74f93c62016521020f03461e7b6491197eda5c3c35a80bad536bb7334447886a",
+    "stored": "originals/baseline/wikitext-00.scores.bin"
+  },
+  {
+    "bytes": 16,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.check.exit.json",
+    "sha256": "3e42a2ad3dbeab9d1167d20261ad6305bdea31103ffc09c30f25558345966de2",
+    "stored": "originals/baseline.check.exit.json"
+  },
+  {
+    "bytes": 18730,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.check.json",
+    "sha256": "4f85693668e2b56173bd4a08de6d725a56a90fc231cd33218c5f3d79e9158924",
+    "stored": "originals/baseline.check.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.check.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/baseline.check.stderr"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.check.stdout",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/baseline.check.stdout"
+  },
+  {
+    "bytes": 16,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.command.exit.json",
+    "sha256": "3e42a2ad3dbeab9d1167d20261ad6305bdea31103ffc09c30f25558345966de2",
+    "stored": "originals/baseline.command.exit.json"
+  },
+  {
+    "bytes": 2463,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.invocation.json",
+    "sha256": "d1f772858bd7f4020a2c6d8d6e1d90e0866b23c9341ded29aadf06a2d0ab93c7",
+    "stored": "originals/baseline.invocation.json"
+  },
+  {
+    "bytes": 40,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.process.json",
+    "sha256": "61d04d3e7d15a2e8177b22f143a063da8235571a343aa955f788f2326e382757",
+    "stored": "originals/baseline.process.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/baseline.stderr"
+  },
+  {
+    "bytes": 112,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/baseline.stdout",
+    "sha256": "d39794976f08cf8cbce750335acc04f1809fdfe5a2770c8e978c9c6bce419567",
+    "stored": "originals/baseline.stdout"
+  },
+  {
+    "bytes": 27835,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate/manifest.json",
+    "sha256": "833f1fcd56699b9a0fb7243d74228a6516701771c0cbc4fa3b7ae9b0061adaba",
+    "stored": "originals/candidate/manifest.json"
+  },
+  {
+    "bytes": 267764,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate/wikitext-00.scores.bin",
+    "sha256": "e50a4c11b4c97ee285d2a06d3aeb098fca8e0e07b2bab83247f2c08b7d2e4846",
+    "stored": "originals/candidate/wikitext-00.scores.bin"
+  },
+  {
+    "bytes": 16,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.check.exit.json",
+    "sha256": "3e42a2ad3dbeab9d1167d20261ad6305bdea31103ffc09c30f25558345966de2",
+    "stored": "originals/candidate.check.exit.json"
+  },
+  {
+    "bytes": 22850,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.check.json",
+    "sha256": "051ffa14936ce983aedf6931fdafd6e27e49e4d1abf993d0ee192daeb50be069",
+    "stored": "originals/candidate.check.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.check.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/candidate.check.stderr"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.check.stdout",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/candidate.check.stdout"
+  },
+  {
+    "bytes": 16,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.command.exit.json",
+    "sha256": "3e42a2ad3dbeab9d1167d20261ad6305bdea31103ffc09c30f25558345966de2",
+    "stored": "originals/candidate.command.exit.json"
+  },
+  {
+    "bytes": 1027,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.invocation.json",
+    "sha256": "f51589b4ab1cc1dc38d7e6dcb6677e91cc5be252aad4d5a5bf2a13f0c6be55a1",
+    "stored": "originals/candidate.invocation.json"
+  },
+  {
+    "bytes": 40,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.process.json",
+    "sha256": "01c1be5fee1608f711d4b9e8bb4c117efdc90751e715a52d292c723545195af8",
+    "stored": "originals/candidate.process.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/candidate.stderr"
+  },
+  {
+    "bytes": 113,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate.stdout",
+    "sha256": "1a1f762588b9a8c876739f4be5a2eee07be38f1a579b8840921c9d56e0fecbd6",
+    "stored": "originals/candidate.stdout"
+  },
+  {
+    "bytes": 6929,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/check.py",
+    "sha256": "70af5d6b768ad7e22d750f60f6720aa842a227639a57a5d72c46e91886b76fa5",
+    "stored": "originals/check.py"
+  },
+  {
+    "bytes": 2,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/cleanup.exit",
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "stored": "originals/cleanup.exit"
+  },
+  {
+    "bytes": 95,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/cleanup.exit.json",
+    "sha256": "3812e8015f2a9acd226ae9ccedfd3cd8ac086643d3849979e2cd790cb7794b22",
+    "stored": "originals/cleanup.exit.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/cleanup.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/cleanup.stderr"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/cleanup.stdout",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/cleanup.stdout"
+  },
+  {
+    "bytes": 3,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/cleared-inherited-selectors.json",
+    "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "stored": "originals/cleared-inherited-selectors.json"
+  },
+  {
+    "bytes": 457,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/final-audit.json",
+    "sha256": "a84b5dbcebca8d90969eb891119c4a10dd32386d040db61332c75144a2f6bef9",
+    "stored": "originals/final-audit.json"
+  },
+  {
+    "bytes": 48,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/gpu.baseline.precommand.json",
+    "sha256": "b77ae44f8082a157e2bca7eca134f5ec32b191cc495d0541e710a9e01965864a",
+    "stored": "originals/gpu.baseline.precommand.json"
+  },
+  {
+    "bytes": 154,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/gpu.before.json",
+    "sha256": "3c4ca75b63f421a075ebf9b58c66dff332bf883c864aac64436c639fd96a209d",
+    "stored": "originals/gpu.before.json"
+  },
+  {
+    "bytes": 48,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/gpu.candidate.precommand.json",
+    "sha256": "b77ae44f8082a157e2bca7eca134f5ec32b191cc495d0541e710a9e01965864a",
+    "stored": "originals/gpu.candidate.precommand.json"
+  },
+  {
+    "bytes": 48,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/gpu.exclusive.json",
+    "sha256": "b77ae44f8082a157e2bca7eca134f5ec32b191cc495d0541e710a9e01965864a",
+    "stored": "originals/gpu.exclusive.json"
+  },
+  {
+    "bytes": 141,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.after.00.json",
+    "sha256": "203bc43a90bcc6fb455904fe263546a1672c9133186e5b75144fd9006fc6efb2",
+    "stored": "originals/health.after.00.json"
+  },
+  {
+    "bytes": 133,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.after.01.json",
+    "sha256": "02d955c6911f59bed2ea1b985f208d10122c9ad2da7e353c7ead7ce60cf82a55",
+    "stored": "originals/health.after.01.json"
+  },
+  {
+    "bytes": 15,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.after.02.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "stored": "originals/health.after.02.body"
+  },
+  {
+    "bytes": 54,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.after.02.json",
+    "sha256": "ee4cd55ad4120936e39363a77b1a18a70cce69287587a8ccc8bf7a262b7bd660",
+    "stored": "originals/health.after.02.json"
+  },
+  {
+    "bytes": 15,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.before.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "stored": "originals/health.before.body"
+  },
+  {
+    "bytes": 54,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.before.json",
+    "sha256": "ee4cd55ad4120936e39363a77b1a18a70cce69287587a8ccc8bf7a262b7bd660",
+    "stored": "originals/health.before.json"
+  },
+  {
+    "bytes": 15,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/health.final.body",
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "stored": "originals/health.final.body"
+  },
+  {
+    "bytes": 604,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/inputs.after.json",
+    "sha256": "32734cd9c2d1f38a18cfb96d338340950f3c9ebaeb1f5afa3b5d2a4aa956ac75",
+    "stored": "originals/inputs.after.json"
+  },
+  {
+    "bytes": 604,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/inputs.before.json",
+    "sha256": "32734cd9c2d1f38a18cfb96d338340950f3c9ebaeb1f5afa3b5d2a4aa956ac75",
+    "stored": "originals/inputs.before.json"
+  },
+  {
+    "bytes": 185,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/ninfer-qwen38.service.ownership.json",
+    "sha256": "0c9004688889f1523976d4fbdd9959cf336933336e59c21114db8d97c1ee94f5",
+    "stored": "originals/ninfer-qwen38.service.ownership.json"
+  },
+  {
+    "bytes": 32,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/ninfer-qwen38.service.stop.json",
+    "sha256": "0734f70e8e81d0427abd5b257f2876a36dda78aa3701eb0073f24689a6eccd1b",
+    "stored": "originals/ninfer-qwen38.service.stop.json"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/observer.completed",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/observer.completed"
+  },
+  {
+    "bytes": 2,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/observer.exit",
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "stored": "originals/observer.exit"
+  },
+  {
+    "bytes": 901,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/observer.sh",
+    "sha256": "b5f3ab934c9a76c605c90b8cb2c60d757be81f60cfee530574fbad658df02d2a",
+    "stored": "originals/observer.sh"
+  },
+  {
+    "bytes": 16,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/orchestration.exit.json",
+    "sha256": "3e42a2ad3dbeab9d1167d20261ad6305bdea31103ffc09c30f25558345966de2",
+    "stored": "originals/orchestration.exit.json"
+  },
+  {
+    "bytes": 14,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/owned-groups.json",
+    "sha256": "1d6f958107ac788f305c123cd4d140b7f09856ed9d62d53609f6db8df007cef3",
+    "stored": "originals/owned-groups.json"
+  },
+  {
+    "bytes": 105,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/owned-groups.reaped.json",
+    "sha256": "dad0915cd2ca5ad86c67a004494b04fd0245133dd02433d5cf59ef5640da8bab",
+    "stored": "originals/owned-groups.reaped.json"
+  },
+  {
+    "bytes": 6327,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/receipts.sha256",
+    "sha256": "33023a17c6ce8ae44d1e2e096ecfa279728e2e233b15daacd07f3077b1a4dc2c",
+    "stored": "originals/receipts.sha256"
+  },
+  {
+    "bytes": 335,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/result.json",
+    "sha256": "47f78545e92b97cb7c6f73f0420fd44f31a9f9f08969ebe5a15e5b78c547d83f",
+    "stored": "originals/result.json"
+  },
+  {
+    "bytes": 11722,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/run.py",
+    "sha256": "21814c602de9091cc1b3b9404ea3a0dcc46ab6f8c20e35a10e93769cf7312953",
+    "stored": "originals/run.py"
+  },
+  {
+    "bytes": 2,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/seal.exit",
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "stored": "originals/seal.exit"
+  },
+  {
+    "bytes": 3233,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/seal.py",
+    "sha256": "11cd382051acd7fc237b635ce3b4f9ffd57b2071ea082516d89f9fdac5c9ef6c",
+    "stored": "originals/seal.py"
+  },
+  {
+    "bytes": 592,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/services.after.json",
+    "sha256": "80a4d4ff1995989af31abbd1206eba23903326669877c4689a1cf6fae84b16ac",
+    "stored": "originals/services.after.json"
+  },
+  {
+    "bytes": 592,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/services.before.json",
+    "sha256": "f0e710193b586504a21ae19df81a4184d75f501dd8b1e9670ca7d01730021357",
+    "stored": "originals/services.before.json"
+  },
+  {
+    "bytes": 87,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/services.restore.json",
+    "sha256": "dbec790ae463ca54d2dcc9d239b22d32a26a7cd205f68e4d636ecb86466b9acf",
+    "stored": "originals/services.restore.json"
+  },
+  {
+    "bytes": 317,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/slice.binding.json",
+    "sha256": "80a9d7dc15b8be72cc44c9f292831b35b7d040a4f63cfe00dcdc2bae6585eb14",
+    "stored": "originals/slice.binding.json"
+  },
+  {
+    "bytes": 7164,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/slice.json",
+    "sha256": "71058196cc6f09ac6d77464665044ef84fbf9e548ae91de86b73036868f43695",
+    "stored": "originals/slice.json"
+  },
+  {
+    "bytes": 125545,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/source.after.json",
+    "sha256": "69d32d30cad679406cc7f76a91c5c0828e99d0a68ee6c58aa50f3314f6cbfbd0",
+    "stored": "originals/source.after.json.gz"
+  },
+  {
+    "bytes": 125545,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/source.before.json",
+    "sha256": "69d32d30cad679406cc7f76a91c5c0828e99d0a68ee6c58aa50f3314f6cbfbd0",
+    "stored": "originals/source.before.json.gz"
+  },
+  {
+    "bytes": 125545,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/source.expected.json",
+    "sha256": "69d32d30cad679406cc7f76a91c5c0828e99d0a68ee6c58aa50f3314f6cbfbd0",
+    "stored": "originals/source.expected.json.gz"
+  },
+  {
+    "bytes": 125545,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/source.local.final.json",
+    "sha256": "69d32d30cad679406cc7f76a91c5c0828e99d0a68ee6c58aa50f3314f6cbfbd0",
+    "stored": "originals/source.local.final.json.gz"
+  },
+  {
+    "bytes": 2,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.release.exit",
+    "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "stored": "originals/unit.release.exit"
+  },
+  {
+    "bytes": 111,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.release.stderr",
+    "sha256": "18703abecdfb2d413e3762aeaf703ef8e16790d041efcdc474fc0aa0a7c5d94b",
+    "stored": "originals/unit.release.stderr"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.release.stdout",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/unit.release.stdout"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.stderr",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/unit.stderr"
+  },
+  {
+    "bytes": 0,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.stdout",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stored": "originals/unit.stdout"
+  },
+  {
+    "bytes": 2,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.stop.exit",
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "stored": "originals/unit.stop.exit"
+  },
+  {
+    "bytes": 104,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/unit.terminal.txt",
+    "sha256": "c401996506acc80b796a52c51654618cb2efb410e3dcbc1d071f8ce56dc7cfec",
+    "stored": "originals/unit.terminal.txt"
+  },
+  {
+    "bytes": 41,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/HEAD",
+    "sha256": "2d516c924c613ecfde6635ad5a9798974ee8e2f53576e3d473d540c36b845a03",
+    "stored": "provenance/HEAD"
+  },
+  {
+    "bytes": 450,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/bundle.sha256",
+    "sha256": "07029f34e993511e14276efe3fcefe6ff4c4beb06bed92073481286dc0261db2",
+    "stored": "provenance/bundle.sha256"
+  },
+  {
+    "bytes": 6501,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/build.sh",
+    "sha256": "50ba3adab8c45a29e8a08fd305b13d4df0c5e8de3423be70ef695b1a28d35828",
+    "stored": "provenance/build.sh"
+  },
+  {
+    "bytes": 516,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/toolchain.txt",
+    "sha256": "8bea815a3922a5ff60f5c50f3a73c533ad43f8253c6bf48bf02dbb5b79d4c259",
+    "stored": "provenance/toolchain.txt"
+  },
+  {
+    "bytes": 1238,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/execution.env",
+    "sha256": "44bef9b77d006b56fa9309ac9f744e5505e94dceb48cfc6ab1d1273a9287bce9",
+    "stored": "provenance/execution.env"
+  },
+  {
+    "bytes": 867,
+    "gzip": false,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/inputs.sha256",
+    "sha256": "427e3ed80c67e2669bcbb06543eb87dc184d998b92974b28f29718564086cb05",
+    "stored": "provenance/inputs.sha256"
+  },
+  {
+    "bytes": 7670,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/crates/mesh-specialize/src/engine/teacher_scoring.rs",
+    "sha256": "acc1ebd34ca6c95f36eef520c12abf1be2b94819c963025d588bf27e657422c7",
+    "stored": "sources/crates/mesh-specialize/src/engine/teacher_scoring.rs.gz"
+  },
+  {
+    "bytes": 36087,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs",
+    "sha256": "05711b5450ce76c34dd572471f60298a530b0a2ec3e4b92f810aee9f18bb9200",
+    "stored": "sources/crates/mesh-specialize/src/kernels/cuda/resident_model_score.rs.gz"
+  },
+  {
+    "bytes": 3965,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/crates/mesh-specialize/src/kernels/cuda/resident_model_score/stream.rs",
+    "sha256": "649033204f1bad54b30280adc1cf4eac133bab9830a3c4aff1c775ff71157b92",
+    "stored": "sources/crates/mesh-specialize/src/kernels/cuda/resident_model_score/stream.rs.gz"
+  },
+  {
+    "bytes": 7305,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/crates/mesh-specialize/src/kernels/cuda/resident_model_score/verify.rs",
+    "sha256": "2385526054169f479ce87b59a99223f9d1e4026d3db51f2f541caf8750d36ef6",
+    "stored": "sources/crates/mesh-specialize/src/kernels/cuda/resident_model_score/verify.rs.gz"
+  },
+  {
+    "bytes": 7464,
+    "gzip": true,
+    "path": "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/tools/xtask/src/specialize/model_score.rs",
+    "sha256": "d8a3bd83927fc2da516d1d16cc3f4ee958ba9c91d41a5546f2c77ec4ed112cbe",
+    "stored": "sources/tools/xtask/src/specialize/model_score.rs.gz"
+  }
+]

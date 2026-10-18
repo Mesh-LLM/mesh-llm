@@ -1,0 +1,6 @@
+{
+  "action": "SIGKILL owned groups only; absent groups already reaped",
+  "groups": [
+    3452237
+  ]
+}

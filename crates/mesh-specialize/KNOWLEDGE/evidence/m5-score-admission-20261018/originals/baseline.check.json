@@ -1,0 +1,620 @@
+{
+  "admission_status": "ADMITTED",
+  "records": 511,
+  "record_bytes": 267764,
+  "records_sha256": "74f93c62016521020f03461e7b6491197eda5c3c35a80bad536bb7334447886a",
+  "slice_le_u32_sha256": "82b7eb36de1a1abfb415972f86c9b7b3e31cc9f176c38a2d13ae2a4711665f6c",
+  "full_logits_sha256": "7e44849507969ba48aca19d91fa22fe3da4a59a8829944e2186cd590636f3fcd",
+  "full_logits_hash_check": "enabled and source-bound report digest; raw full-logit preimage is not emitted",
+  "total_nll_from_stored_fp32": 905.155761663591,
+  "profiles": {
+    "attention": "bf16-staged-fp64-exact-order-v1",
+    "fp8": "exact-a8-v1",
+    "fp8_split_k": null,
+    "mlp_workspace": false,
+    "nvfp4": "nvfp4-native-prefill-integer-decode-v1",
+    "nvfp4_decode_schedule": "prmt",
+    "nvfp4_mlp_profile": "baseline"
+  },
+  "actual_host_dispatch": {
+    "ab_decode": {
+      "kernel": "bf16_linear_decode",
+      "launches_per_gdn_layer": 2,
+      "requested": "baseline",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "baseline",
+      "shape": [
+        1,
+        48,
+        5120
+      ]
+    },
+    "ab_max_rows": {
+      "kernel": "bf16_linear_decode",
+      "launches_per_gdn_layer": 2,
+      "requested": "baseline",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "baseline",
+      "shape": [
+        1,
+        48,
+        5120
+      ]
+    },
+    "ab_schedule": "baseline",
+    "arena_bytes": 1516544,
+    "arena_peak_live_bytes": 1515612,
+    "attention_profile": "bf16-staged-fp64-exact-order-v1",
+    "attention_unrolled_fp64_handle_resolved": false,
+    "attention_warp_fp64_handle_resolved": false,
+    "attention_workspace_bytes": 295104,
+    "decode_graph": {
+      "mode": "off"
+    },
+    "decode_norm": {
+      "env": "MESH_SPECIALIZE_DECODE_NORM",
+      "kernel": "embedding_norm_bf16_wide",
+      "schedule": "wide"
+    },
+    "fp8_decode_schedule": {
+      "a16_handle_resolved": false,
+      "a16_kernel": "fp8_a16_decode",
+      "baseline_pair_kernel": "fp8_a16_decode_pair",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "fallback_alignment": 0,
+      "fallback_width": 0,
+      "ineligible_profile_or_rows": 0,
+      "pair_handle_resolved": false,
+      "pair_kernel": "fp8_a16_decode_pair",
+      "requested": "vector16",
+      "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+      "selected_a16": 0,
+      "selected_baseline": 0,
+      "selected_vector16": 119063,
+      "vector16_handle_resolved": true,
+      "vector16_kernel": "fp8_linear_exact_vector16"
+    },
+    "fp8_prefill_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a8_prefill_ninfer",
+      "profile_compatible": false,
+      "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+      "requested": "ninfer",
+      "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+      "selected_ninfer": 0
+    },
+    "fp8_prefill_tma_resources": [
+      [
+        80,
+        0
+      ],
+      [
+        78,
+        0
+      ]
+    ],
+    "fp8_quantize_schedule": "baseline",
+    "fp8_residual_schedule": {
+      "add_decode": "static",
+      "add_decode_env": "MESH_SPECIALIZE_FP8_ADD_DECODE",
+      "baseline_kernel": "fp8_a16_linear_add_decode",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+      "handle_resolved": false,
+      "kernel": "fp8_a16_linear_add_decode",
+      "requested": "separate",
+      "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+      "selected_fused": 0,
+      "selected_static": 0,
+      "static_handles_resolved": false,
+      "static_kernels": [
+        "fp8_a16_linear_add_decode_k6144",
+        "fp8_a16_linear_add_decode_k17408"
+      ]
+    },
+    "fp8_swiglu_prefill": {
+      "env": "MESH_SPECIALIZE_FP8_SWIGLU_PREFILL_SCHEDULE",
+      "kernel": null,
+      "mma": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_MMA",
+        "mode": "mxf8"
+      },
+      "schedule": "split",
+      "tma": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+        "kernel": null,
+        "mode": "off"
+      }
+    },
+    "gdn_chunked": null,
+    "gdn_chunked_ninfer": null,
+    "gdn_conv_prefill": {
+      "env": "MESH_SPECIALIZE_GDN_CONV_PREFILL_SCHEDULE",
+      "kernel": null,
+      "schedule": "split"
+    },
+    "gdn_decode_schedule": "baseline",
+    "gdn_fusion_schedule": {
+      "baseline_conv_kernel": "fp8_a16_gdn_conv_decode",
+      "conv_handle_resolved": false,
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+      "kernels": [
+        "gdn_norm_gating_ninfer",
+        "fp8_a16_gdn_conv_decode"
+      ],
+      "norm_gating_handle_resolved": false,
+      "requested": "separate",
+      "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+      "selected_conv": 0,
+      "selected_norm_gating": 0
+    },
+    "gdn_gated_norm_prefill": {
+      "decode_env": "MESH_SPECIALIZE_GATED_RMSNORM",
+      "decode_gated_rmsnorm": false,
+      "env": "MESH_SPECIALIZE_GDN_NORM_PREFILL_SCHEDULE",
+      "kernel": null,
+      "schedule": "split"
+    },
+    "gdn_gating": {
+      "ninfer": null,
+      "schedule": "split"
+    },
+    "gdn_prefill_schedule": "recurrent",
+    "head_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+      "handle_resolved": false,
+      "kernel": "fp8_a16_head_mma",
+      "requested": "gemv",
+      "rows_handle_resolved": false,
+      "rows_kernel": "fp8_a16_head_mma_rows",
+      "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
+      "selected_mma": 0
+    },
+    "kernels": [
+      "fp8_embedding_gather",
+      "embedding_norm_bf16",
+      "residual_norm_bf16",
+      "residual_add_bf16",
+      "fp8_quantize_bf16",
+      "fp8_linear_exact",
+      "fp8_linear_exact4",
+      "fp8_verify_exact",
+      "fp8_prefill_exact",
+      "nvfp4_quantize_bf16",
+      "nvfp4_decode_exact",
+      "nvfp4_linear",
+      "bf16_linear_decode",
+      "causal_conv4_bf16",
+      "gdn_qk_norm",
+      "gdn_gates",
+      "gdn_gates_f32_params",
+      "gdn_recurrent",
+      "gdn_gated_rms_norm",
+      "attention_qk_prepare",
+      "attention_kv_append",
+      "causal_attention_bf16",
+      "attention_gate_bf16",
+      "mlp_silu_product",
+      "greedy_bf16_tiles",
+      "greedy_bf16_finish"
+    ],
+    "kv_dtype": "bf16",
+    "kv_fp8": null,
+    "kv_fp8_decode_launches": 0,
+    "kv_fp8_direct": null,
+    "kv_fp8_direct_launches": 0,
+    "kv_fp8_encode_launches": 0,
+    "max_rows": 1,
+    "norm_kernel": {
+      "arithmetic": "sum-of-squares reduction order differs from legacy; normalized output not bit-identical; FP32 raw slot not written",
+      "env": "MESH_SPECIALIZE_NORM_KERNEL",
+      "kernels": [
+        "residual_norm_bf16_v2",
+        "embedding_norm_bf16_v2"
+      ],
+      "schedule": "legacy",
+      "scope": "all stream residual/embedding norms, every row count; even width <= 6144 and 4-byte aligned BF16 pointers, else legacy",
+      "threads": 512
+    },
+    "nvfp4_a4_tile": "auto",
+    "nvfp4_down_decode": {
+      "a16_add_handle_resolved": false,
+      "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+      "requested": "off",
+      "resolved_kernel": "nvfp4_quantize+nvfp4_decode_exact+residual_add_bf16",
+      "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+      "selected_a16_add": 0
+    },
+    "nvfp4_linear_add_prefill": {
+      "env": "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE",
+      "kernel": null,
+      "schedule": "split"
+    },
+    "nvfp4_prefill_schedule": "wide",
+    "nvfp4_quantize": {
+      "env": "MESH_SPECIALIZE_NVFP4_QUANTIZE_SCHEDULE",
+      "ninfer_kernel": "nvfp4_quantize_ninfer",
+      "schedule": "ninfer"
+    },
+    "nvfp4_swiglu_prefill": {
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_PREFILL_SCHEDULE",
+      "kernel": null,
+      "schedule": "split"
+    },
+    "nvfp4_swiglu_schedule": {
+      "a16_handle_resolved": false,
+      "baseline_kernel": "nvfp4_swiglu_a16_act",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+      "kernel": "nvfp4_swiglu_a16_act",
+      "requested": "separate",
+      "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+      "selected_a16": 0
+    },
+    "paired_ab": null,
+    "per_forward_host_transfers": [
+      "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
+      "selection: 16-byte DtoH after one stream synchronize",
+      "logits: optional diagnostic DtoH of vocabulary*2 bytes",
+      "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes"
+    ],
+    "prefill_chunk_head": {
+      "env": "MESH_SPECIALIZE_PREFILL_CHUNK_HEAD",
+      "mode": "skip"
+    },
+    "prefill_dispatch": {
+      "consumed_keys": [],
+      "env": "MESH_SPECIALIZE_PREFILL_DISPATCH",
+      "overridden": false,
+      "thresholds": {
+        "fp8_a8_attention_min_rows": 12,
+        "fp8_a8_down_min_rows": 25,
+        "fp8_a8_gdn_min_rows": 11,
+        "gdn_ninfer_min_rows": 16,
+        "nvfp4_tma_linear_add_min_rows": 1024,
+        "nvfp4_tma_swiglu_min_rows": 256,
+        "prefill_max_rows": 2048,
+        "prefill_min_rows": 9
+      }
+    },
+    "prompt_attention": null,
+    "rope_positions": 512,
+    "rope_table_bytes": 65536,
+    "split_attention": null,
+    "staged_attention": {
+      "capacity": 512,
+      "kernels": [
+        "attention_staged_scores_fp64",
+        "attention_staged_coefficients_fp64",
+        "attention_staged_values_fp64"
+      ],
+      "position_abi": "by-value length/capacity; graph rejected",
+      "prefill_kernel": "causal_attention_bf16",
+      "prefill_min_rows": 2,
+      "prefix": "length=past+1; tails neither read nor written; entire initialized prefix overwritten every layer",
+      "schedule": "serial-v1",
+      "stage_order": [
+        "scores",
+        "serial coefficients",
+        "serial-per-channel values"
+      ],
+      "status": "unqualified model opt-in",
+      "workspace_bytes": 295104,
+      "workspace_layout": "f64 score/alpha/beta planes, each24*capacity, then24 normalizers"
+    },
+    "stream_max_rows": 2048,
+    "verify_graph": {
+      "mode": "off"
+    },
+    "verify_logits_enabled": false,
+    "verify_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "device_round": {
+        "env": "MESH_SPECIALIZE_MTP_DEVICE_ROUND",
+        "kernel_resolved": false,
+        "mode": "off"
+      },
+      "env": "MESH_SPECIALIZE_VERIFY_SCHEDULE",
+      "fallback_in_range": 0,
+      "fp8_pair": {
+        "env": "MESH_SPECIALIZE_VERIFY_FP8_PAIR",
+        "kernel": "fp8_a16_small_t_w16s1_pair",
+        "launches": 0,
+        "resolved": false
+      },
+      "handles_resolved": false,
+      "kernels": [
+        "fp8_a16_small_t_w16s1",
+        "fp8_a16_small_t_w8s2",
+        "nvfp4_a16_small_t_w4s2",
+        "nvfp4_swiglu_small_t_w8s2",
+        "fp8_a16_simt_r2v16s_t2",
+        "fp8_a16_simt_r2v16s_t3",
+        "fp8_a16_simt_r2v16s_t4",
+        "fp8_a16_simt_r2v16p_t2",
+        "fp8_a16_simt_r2v8p_t4",
+        "fp8_a16_simt_r1v16p_t2",
+        "fp8_a16_simt_r1v16p_t3",
+        "fp8_a16_simt_r1v16p_t4"
+      ],
+      "requested": "baseline",
+      "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+      "selected_fp8_simt": {
+        "fp8_a16_simt_r1v16p_t2": 0,
+        "fp8_a16_simt_r1v16p_t3": 0,
+        "fp8_a16_simt_r1v16p_t4": 0,
+        "fp8_a16_simt_r2v16p_t2": 0,
+        "fp8_a16_simt_r2v16s_t2": 0,
+        "fp8_a16_simt_r2v16s_t3": 0,
+        "fp8_a16_simt_r2v16s_t4": 0,
+        "fp8_a16_simt_r2v8p_t4": 0
+      },
+      "selected_fp8_w16s1": 0,
+      "selected_fp8_w8s2": 0,
+      "selected_nvfp4_down": 0,
+      "selected_nvfp4_swiglu": 0
+    },
+    "weight_representations": {
+      "dispatch": "verified logical tensor dtype, independent of source container",
+      "embedding": "fp8_e4m3 + bf16 row scale",
+      "embedding_norm_input": "bf16",
+      "full_ninfer_arithmetic_parity": false,
+      "gdn_parameters": [
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 0
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 1
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 2
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 4
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 5
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 6
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 8
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 9
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 10
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 12
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 13
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 14
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 16
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 17
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 18
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 20
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 21
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 22
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 24
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 25
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 26
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 28
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 29
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 30
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 32
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 33
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 34
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 36
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 37
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 38
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 40
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 41
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 42
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 44
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 45
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 46
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 48
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 49
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 50
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 52
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 53
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 54
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 56
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 57
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 58
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 60
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 61
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 62
+        }
+      ]
+    }
+  },
+  "planner": {
+    "prefill_targets": 1,
+    "remaining_targets": 510,
+    "full_m5_forwards": 0,
+    "m1_forwards": 511,
+    "tails": 0
+  },
+  "dispatch_scope": "source-bound host enqueue selections in successful eager scoring, not independent CUDA tracing"
+}

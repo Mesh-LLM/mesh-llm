@@ -1,0 +1,33 @@
+{
+  "CUDA_VISIBLE_DEVICES": "0",
+  "argv": [
+    "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/bundle/xtask",
+    "specialize",
+    "qwen-model-score",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--streams",
+    "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/slice.json",
+    "--context",
+    "512",
+    "--stride",
+    "256",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/m5-admission-20261018.0v2KtJ/candidate"
+  ],
+  "control_quality_qualified": false,
+  "selectors": {
+    "MESH_SPECIALIZE_DECODE_GRAPH": "off",
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_SCORE_FORWARD_ROWS": "1",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on",
+    "MESH_SPECIALIZE_SCORE_MODE": "verify",
+    "MESH_SPECIALIZE_VERIFY_GRAPH": "off"
+  },
+  "timeout_seconds": 900
+}

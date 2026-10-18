@@ -1,0 +1,8 @@
+{
+  "domain": "english_reference",
+  "id": "wikitext-00",
+  "input_tokens": 512,
+  "original_corpus_id": "ninfer-ppl-1m-v1-slice12k",
+  "original_sha256": "c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70",
+  "slice_le_u32_sha256": "82b7eb36de1a1abfb415972f86c9b7b3e31cc9f176c38a2d13ae2a4711665f6c"
+}

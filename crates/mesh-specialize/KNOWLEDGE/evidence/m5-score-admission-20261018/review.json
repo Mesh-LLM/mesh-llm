@@ -1,0 +1,15 @@
+{
+  "reviewer": "GENERAL",
+  "task_id": "bg_af15e2e7",
+  "session_id": "ses_eb22ae7aeffe0kRU7Q6itiLuAz",
+  "scope": "Scorer admission independently verified; overall review blocked on historical cleanup ordering.",
+  "status": "BLOCKED_CLEANUP_PROOF",
+  "admission_verified": true,
+  "lifecycle_order_verified": false,
+  "cross_engine_qualified": false,
+  "campaign_status": "BLOCKED",
+  "blocker": "Both complete process groups were not proven absent before service restoration. run.py overwrites owned-groups.json for each command, retaining only candidate PGID 3452237 rather than baseline PGID 3451653 as well. Cleanup sends SIGKILL then restores immediately without waiting or checking complete group membership. owned-groups.reaped.json records an action, not confirmed group absence. seal.py checks only leader PIDs after restoration. Fresh current absence cannot prove historical ordering.",
+  "unit_release": "Exit 1 is reset-failed on an already-unloaded unit, not workload failure; original receipts remain unchanged.",
+  "limits": "Source-bound full-logit digests have no archived preimages or repeat. Dispatch counters are host selections, not independent CUDA tracing. Quality, native, recorded, graph, safety, and performance qualifications remain false or NOTRUN.",
+  "archive_correction": "Local metadata, documentation, verifier, and tests only. No inference, service actions, collection, or original script execution. verification.json is an unchanged historical validation snapshot, not current review status. Historical finalize.py resets PENDING and must not be rerun for this archive."
+}
