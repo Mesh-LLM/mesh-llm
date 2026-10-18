@@ -357,6 +357,21 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         }
     }
 
+    pub(super) fn recovery_projected(
+        enqueue: &Enqueue<'_, '_, '_, '_>,
+        observed: (u64, usize, bool),
+    ) -> Result<()> {
+        let Some((record, ordinal)) = enqueue.record else {
+            return Ok(());
+        };
+        let capture = record.capture.borrow();
+        let Some(capture) = capture.as_ref() else {
+            return Ok(());
+        };
+        let (address, rows, fused_conv) = observed;
+        capture.projected(enqueue, (ordinal, address, rows, fused_conv))
+    }
+
     /// Launch the live `gdn_recurrent_ninfer_record` for one layer. `recurrence` is the
     /// complete `gdn_recurrent_ninfer` argument list; grid and block are its own.
     pub(super) fn launch_fused(

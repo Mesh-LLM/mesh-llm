@@ -1,6 +1,6 @@
 use super::{Capture, Report, Session, StreamForward, retention, state};
 use crate::kernels::stream_verify_check::{
-    recovery_capture_contract::{NAMES, SIZES, finite},
+    recovery_capture_contract::{SIZES, finite},
     recovery_expectations::{self as expected, fbytes, field, hbytes},
     recovery_report::{behavior::failed, hash},
 };
@@ -14,12 +14,13 @@ pub(super) fn endpoint(
 ) -> Result<()> {
     for ordinal in 0..48 {
         let result: Result<()> = (|| {
+            let width = capture.layout.width;
             let bytes = capture
                 .layer(ordinal)
                 .with_context(|| format!("layer{ordinal} capture"))?;
             report.captured_layers.push(json!({"physical_layer": capture.layers[ordinal].physical,
-            "ordinal": ordinal, "fields": NAMES.iter().enumerate().map(|(index, name)| json!({
-                "name": name, "bytes": SIZES[index], "sha256": hash(field(&capture.layout, &bytes, index))
+            "ordinal": ordinal, "fields": width.names().iter().enumerate().map(|(index, name)| json!({
+                "name": name, "bytes": width.sizes()[index], "sha256": hash(field(&capture.layout, &bytes, index))
             })).collect::<Vec<_>>()}));
             let reference = expected::derive(&capture.layout, &bytes)
                 .with_context(|| format!("layer{ordinal} independent reference"))?;
@@ -27,7 +28,7 @@ pub(super) fn endpoint(
                 .record
                 .as_ref()
                 .context("missing record")?
-                .recovery_payload(ordinal)?;
+                .recovery_payload(ordinal, width)?;
             let layer = &capture.layers[ordinal];
             report.compare(
                 format!("layer{}/independent_base_S0", layer.physical),
@@ -55,10 +56,10 @@ pub(super) fn endpoint(
                     false,
                 )?;
             }
-            report.compare(
-                format!("layer{}/record_projected_rows", layer.physical),
-                (&field(&capture.layout, &bytes, 7)[20480..], &record[5]),
-                false,
+            expected::compare_projected(
+                report,
+                (&capture.layout, &bytes, layer.physical),
+                &record[5],
             )?;
             report.compare(
                 format!("layer{}/independent_delta", layer.physical),
@@ -88,12 +89,12 @@ pub(super) fn endpoint(
                 ),
                 (
                     "full_final_state",
-                    fbytes(&reference.recurrent.states[2]),
+                    fbytes(&reference.recurrent.states[width.rows()]),
                     state::read(session, &layer.recurrent_name, 0..SIZES[0])?,
                 ),
                 (
                     "full_final_history",
-                    hbytes(&reference.history[2]),
+                    hbytes(&reference.history[width.rows()]),
                     state::read(session, &layer.history_name, 0..SIZES[1])?,
                 ),
             ] {

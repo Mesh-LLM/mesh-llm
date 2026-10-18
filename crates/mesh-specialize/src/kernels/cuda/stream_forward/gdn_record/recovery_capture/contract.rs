@@ -1,5 +1,12 @@
 use anyhow::{Context as _, Result, ensure};
 
+#[path = "width.rs"]
+mod width;
+pub(crate) use width::Width;
+
+#[path = "projected.rs"]
+pub(crate) mod projected;
+
 pub(crate) const LAYERS: usize = 48;
 pub(crate) const STATE: usize = 48 * 128 * 128 * 4;
 pub(crate) const HISTORY: usize = 3 * 20480;
@@ -105,16 +112,21 @@ pub(crate) fn mapping(layers: &[Layer], session: Span) -> Result<()> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Layout {
-    pub(crate) offsets: [usize; 10],
+    pub(crate) width: Width,
+    pub(crate) offsets: Vec<usize>,
     pub(crate) stride: usize,
     pub(crate) bytes: usize,
 }
 
 impl Layout {
     pub(crate) fn new() -> Result<Self> {
+        Self::for_width(Width::Two)
+    }
+
+    pub(crate) fn for_width(width: Width) -> Result<Self> {
         let mut cursor = 0_usize;
-        let mut offsets = [0; 10];
-        for (offset, size) in offsets.iter_mut().zip(SIZES) {
+        let mut offsets = vec![0; width.sizes().len()];
+        for (offset, &size) in offsets.iter_mut().zip(width.sizes()) {
             *offset = cursor
                 .checked_add(GUARD)
                 .context("capture guard overflow")?;
@@ -130,8 +142,12 @@ impl Layout {
         let bytes = stride
             .checked_mul(LAYERS)
             .context("capture layer extent overflow")?;
-        ensure!(bytes <= LIMIT, "capture exceeds 192 MiB");
+        ensure!(
+            bytes + width.poison_bytes() <= LIMIT,
+            "capture exceeds 192 MiB"
+        );
         Ok(Self {
+            width,
             offsets,
             stride,
             bytes,
@@ -141,14 +157,14 @@ impl Layout {
     pub(crate) fn check_layer(&self, bytes: &[u8]) -> Result<()> {
         ensure!(bytes.len() == self.stride, "partial capture layer");
         let mut cursor = 0;
-        for (index, size) in SIZES.into_iter().enumerate() {
+        for (index, &size) in self.width.sizes().iter().enumerate() {
             let offset = self.offsets[index];
             ensure!(
                 bytes[cursor..offset].iter().all(|&value| value == 255),
                 "capture guard/padding changed"
             );
-            finite(&bytes[offset..offset + size], WORDS[index])
-                .with_context(|| format!("capture {}", NAMES[index]))?;
+            finite(&bytes[offset..offset + size], self.width.words()[index])
+                .with_context(|| format!("capture {}", self.width.names()[index]))?;
             cursor = offset + size;
         }
         ensure!(
@@ -181,24 +197,28 @@ pub(crate) fn finite(bytes: &[u8], width: usize) -> Result<()> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
     Pre,
+    Projected,
     Inputs,
     Readout,
 }
 
 #[derive(Default)]
 pub(crate) struct Sequence {
+    width: Width,
     next: usize,
 }
 
 impl Sequence {
+    pub(crate) fn new(width: Width) -> Self {
+        Self { width, next: 0 }
+    }
+
     pub(crate) fn accept(&mut self, ordinal: usize, phase: Phase) -> Result<()> {
-        let step = match phase {
-            Phase::Pre => 0,
-            Phase::Inputs => 1,
-            Phase::Readout => 2,
-        };
+        let phases = self.width.phases();
         ensure!(
-            ordinal < LAYERS && self.next == ordinal * 3 + step,
+            ordinal < LAYERS
+                && ordinal == self.next / phases.len()
+                && phases.get(self.next % phases.len()) == Some(&phase),
             "missing, duplicate or out-of-order capture: layer {ordinal}, {phase:?}"
         );
         self.next += 1;
@@ -207,14 +227,23 @@ impl Sequence {
 
     pub(crate) fn complete(&self) -> Result<()> {
         ensure!(
-            self.next == LAYERS * 3,
-            "incomplete capture: {} of 144 boundaries",
-            self.next
+            self.next == LAYERS * self.width.phases().len(),
+            "incomplete capture: {} of {} boundaries",
+            self.next,
+            LAYERS * self.width.phases().len()
         );
         Ok(())
+    }
+
+    pub(crate) fn ordinal(&self) -> usize {
+        (self.next / self.width.phases().len()).min(LAYERS - 1)
     }
 }
 
 #[cfg(test)]
 #[path = "contract_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "five_tests.rs"]
+mod five_tests;

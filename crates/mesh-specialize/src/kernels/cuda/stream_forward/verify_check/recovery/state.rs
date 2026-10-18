@@ -1,6 +1,7 @@
 use super::{Report, StreamForward};
 use crate::kernels::cuda::resident_model::Session;
 use crate::kernels::stream_verify_check::{
+    recovery_capture_contract::Width,
     recovery_lease::Completion,
     recovery_report::{behavior::observed, hash},
 };
@@ -17,23 +18,36 @@ impl<'a, 'm, 'w, 'ctx> Trial<'a, 'm, 'w, 'ctx> {
     pub(super) fn fork(
         stream: &'a StreamForward<'m, 'w, 'ctx>,
         base: &Session<'ctx>,
+        (report, capture): (&mut Report, Option<&super::Capture<'ctx>>),
     ) -> Result<Self> {
         stream.drain()?;
         let session = base.fork(stream.context)?;
-        let trial = Self {
+        let mut trial = Self {
             stream,
             session,
             completion: Completion::default(),
         };
         if let Err(error) = stream.context.synchronize() {
-            return trial.finish(Err(error));
+            return trial.finish(Err(error), (report, capture));
         }
         Ok(trial)
     }
 
-    pub(super) fn finish<T>(mut self, operation: Result<T>) -> Result<T> {
-        let drained = super::super::super::gdn_record::recovery_capture::drain(self.stream);
-        self.completion.finish(operation, drained)
+    pub(super) fn finish<T>(
+        &mut self,
+        operation: Result<T>,
+        (report, capture): (&mut Report, Option<&super::Capture<'ctx>>),
+    ) -> Result<T> {
+        let sources = super::retention::TrialSources {
+            stream: self.stream,
+            session: &self.session,
+            capture,
+        };
+        crate::kernels::stream_verify_check::recovery_report::failure::finalization::finish_trial(
+            &mut self.completion,
+            operation,
+            (report, &sources),
+        )
     }
 }
 
@@ -118,9 +132,13 @@ pub(super) fn hidden(stream: &StreamForward<'_, '_, '_>) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn exports(stream: &StreamForward<'_, '_, '_>, hidden: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn exports(
+    stream: &StreamForward<'_, '_, '_>,
+    hidden: &[u8],
+    width: Width,
+) -> Result<Vec<u8>> {
     let mut combined = Vec::new();
-    for rows in [1, 2] {
+    for rows in 1..=width.rows() {
         let buffer = stream
             .verify_hidden(rows)
             .map_err(crate::kernels::stream_verify_check::recovery_report::behavior::failed)?;
@@ -138,7 +156,7 @@ pub(super) fn exports(stream: &StreamForward<'_, '_, '_>, hidden: &[u8]) -> Resu
 pub(super) fn kv_retention(
     report: &mut Report,
     sessions: (&Session<'_>, &Session<'_>, &Session<'_>),
-    prefix: usize,
+    (prefix, width): (usize, Width),
 ) -> Result<()> {
     let (base, full, folded) = sessions;
     observed(
@@ -155,8 +173,8 @@ pub(super) fn kv_retention(
                 (&before, &preserved),
                 false,
             )?;
-            let endpoint = read(full, &name, 0..108 * 2048)?;
-            let actual = read(folded, &name, 0..108 * 2048)?;
+            let endpoint = read(full, &name, 0..width.capacity() * 2048)?;
+            let actual = read(folded, &name, 0..width.capacity() * 2048)?;
             let split = (106 + prefix) * 2048;
             report.compare(
                 format!("prefix{prefix}/{name}/committed"),

@@ -1,6 +1,6 @@
 use super::super::{Dims, GdnRecord};
 use crate::kernels::stream_verify_check::{
-    recovery_capture_contract::SIZES, recovery_record_payload,
+    recovery_capture_contract::Width, recovery_record_payload,
 };
 use anyhow::{Result, ensure};
 
@@ -17,7 +17,7 @@ impl GdnRecord<'_, '_> {
                 }
     }
 
-    pub(crate) fn recovery_payload(&self, ordinal: usize) -> Result<[Vec<u8>; 6]> {
+    pub(crate) fn recovery_payload(&self, ordinal: usize, width: Width) -> Result<[Vec<u8>; 6]> {
         let layout = &self.layout;
         let offsets = [
             layout.pre_state,
@@ -27,7 +27,7 @@ impl GdnRecord<'_, '_> {
             layout.delta,
             layout.qkv,
         ];
-        let sizes = [SIZES[0], SIZES[1], SIZES[3], SIZES[6], 49152, 40960];
+        let sizes = width.record_sizes();
         let bytes = self.raw_recovery_payload(ordinal)?;
         recovery_record_payload::check(&bytes, &offsets, &sizes)?;
         Ok(std::array::from_fn(|index| {

@@ -1,6 +1,6 @@
 use crate::{
     gdn_selected_recurrent_reference as reference,
-    kernels::stream_verify_check::recovery_capture_contract::{Layout, SIZES, finite},
+    kernels::stream_verify_check::recovery_capture_contract::{Layout, Width, finite},
 };
 use anyhow::{Result, ensure};
 
@@ -44,7 +44,27 @@ pub(crate) fn hbytes(values: &[u16]) -> Vec<u8> {
 }
 
 pub(crate) fn field<'a>(layout: &Layout, bytes: &'a [u8], index: usize) -> &'a [u8] {
-    &bytes[layout.offsets[index]..layout.offsets[index] + SIZES[index]]
+    &bytes[layout.offsets[index]..layout.offsets[index] + layout.width.sizes()[index]]
+}
+
+pub(crate) fn projected<'a>(layout: &Layout, bytes: &'a [u8]) -> &'a [u8] {
+    match layout.width {
+        Width::Two => &field(layout, bytes, 7)[20480..],
+        Width::Five => field(layout, bytes, 10),
+    }
+}
+
+pub(crate) fn compare_projected(
+    report: &mut crate::kernels::stream_verify_check::recovery_report::Report,
+    capture: (&Layout, &[u8], usize),
+    actual: &[u8],
+) -> Result<()> {
+    let (layout, bytes, physical) = capture;
+    report.compare(
+        format!("layer{physical}/record_projected_rows"),
+        (projected(layout, bytes), actual),
+        false,
+    )
 }
 
 pub(crate) fn derive(layout: &Layout, bytes: &[u8]) -> Result<Expected> {
@@ -56,17 +76,25 @@ pub(crate) fn derive(layout: &Layout, bytes: &[u8]) -> Result<Expected> {
     let convolved = bf16(field(layout, bytes, 4))?;
     let beta = bf16(field(layout, bytes, 5))?;
     let decay = fp32(field(layout, bytes, 6))?;
-    let prepared = bf16(field(layout, bytes, 7))?;
-    ensure!(
-        initial[20480..] == prepared[..10240],
-        "post-preparation history lost H0 last row"
-    );
+    if layout.width == Width::Two {
+        ensure!(
+            field(layout, bytes, 1)[40960..] == field(layout, bytes, 7)[..20480],
+            "post-preparation history lost H0 last row"
+        );
+    }
+    let projected = bf16(projected(layout, bytes))?;
     let history = reference::history_prefixes(&reference::HistoryInput {
         initial: &initial,
-        projected: &prepared[10240..],
-        rows: 2,
+        projected: &projected,
+        rows: layout.width.rows(),
         width: 10240,
     })?;
+    if layout.width == Width::Five {
+        crate::kernels::stream_verify_check::recovery_report::behavior::observed(
+            hbytes(&history[layout.width.rows()]) == field(layout, bytes, 7),
+            "prepared history differs from independent last three projected rows",
+        )?;
+    }
     let recurrent = reference::run(
         &reference::Input {
             q: &query,
@@ -77,7 +105,7 @@ pub(crate) fn derive(layout: &Layout, bytes: &[u8]) -> Result<Expected> {
         },
         &state,
         &reference::Shape {
-            rows: 2,
+            rows: layout.width.rows(),
             key_heads: 16,
             value_heads: 48,
             width: 128,
@@ -89,3 +117,7 @@ pub(crate) fn derive(layout: &Layout, bytes: &[u8]) -> Result<Expected> {
 #[cfg(test)]
 #[path = "expectations_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "five_expectations_tests.rs"]
+mod five_tests;

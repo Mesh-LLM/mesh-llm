@@ -125,6 +125,7 @@ pub(super) fn gdn(
             e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
         }
     }
+    gdn_record::GdnRecord::recovery_projected(e, (g.qkv.values, rows, fused_conv))?;
     let ninfer_gating = !fused_gating
         && w.f32_params
         && s.gdn_gating.is_some()

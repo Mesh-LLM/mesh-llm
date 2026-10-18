@@ -3,10 +3,12 @@ use super::{GdnRecord, Mode};
 use crate::kernels::stream_verify_check::recovery_lease::Completion;
 use crate::kernels::{
     cuda::{driver::Buffer, resident_model::Session},
-    stream_verify_check::recovery_capture_contract::{Layer, Layout, Phase, SIZES, Sequence, Span},
+    stream_verify_check::recovery_capture_contract::{
+        Layer, Layout, Phase, Sequence, Span, Width, projected,
+    },
 };
 use anyhow::{Context as _, Result, ensure};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 mod binding;
 mod record;
@@ -32,7 +34,9 @@ pub(crate) struct Capture<'ctx> {
     pub(crate) layers: Vec<Layer>,
     poison: Buffer<'ctx>,
     sources: [Span; 8],
+    projected: projected::Source,
     sequence: RefCell<Sequence>,
+    failure_layer: Cell<usize>,
 }
 
 impl Capture<'_> {
@@ -46,6 +50,7 @@ impl Capture<'_> {
             1 | 7 => layer.history,
             2..=6 => self.sources[field - 2],
             8 | 9 => self.sources[field - 3],
+            10 => self.projected.projected,
             _ => anyhow::bail!("unknown capture field"),
         };
         let offset = ordinal * self.layout.stride + self.layout.offsets[field];
@@ -54,7 +59,26 @@ impl Capture<'_> {
             .pointer()
             .checked_add(u64::try_from(offset)?)
             .context("capture destination overflow")?;
-        enqueue.copy(destination, source.start, SIZES[field])
+        enqueue.copy(destination, source.start, self.layout.width.sizes()[field])
+    }
+
+    pub(super) fn projected(
+        &self,
+        enqueue: &Enqueue<'_, '_, '_, '_>,
+        observed: (usize, u64, usize, bool),
+    ) -> Result<()> {
+        let (ordinal, address, rows, fused_conv) = observed;
+        self.failure_layer.set(self.sequence.borrow().ordinal());
+        self.projected.validate((address, rows, fused_conv))?;
+        match self.layout.width {
+            Width::Two => Ok(()),
+            Width::Five => {
+                self.sequence
+                    .borrow_mut()
+                    .accept(ordinal, Phase::Projected)?;
+                self.copy(enqueue, ordinal, 10)
+            }
+        }
     }
 
     pub(super) fn pre(
@@ -63,6 +87,7 @@ impl Capture<'_> {
         observed: (usize, [u64; 2], Mode),
     ) -> Result<()> {
         let (ordinal, pointers, mode) = observed;
+        self.failure_layer.set(self.sequence.borrow().ordinal());
         let layer = self.layers.get(ordinal).context("capture layer missing")?;
         ensure!(
             pointers == [layer.history.start, layer.recurrent.start] && mode == Mode::Fused,
@@ -79,8 +104,9 @@ impl Capture<'_> {
         observed: (usize, &GdnSlots, usize),
     ) -> Result<()> {
         let (ordinal, slots, rows) = observed;
+        self.failure_layer.set(self.sequence.borrow().ordinal());
         ensure!(
-            rows == 2
+            rows == self.layout.width.rows()
                 && [
                     slots.q,
                     slots.k,
@@ -101,6 +127,7 @@ impl Capture<'_> {
     }
 
     pub(super) fn readout(&self, enqueue: &Enqueue<'_, '_, '_, '_>, ordinal: usize) -> Result<()> {
+        self.failure_layer.set(self.sequence.borrow().ordinal());
         self.sequence.borrow_mut().accept(ordinal, Phase::Readout)?;
         self.copy(enqueue, ordinal, 8)?;
         self.copy(enqueue, ordinal, 9)
@@ -135,6 +162,10 @@ impl Capture<'_> {
             .download_at(ordinal * self.layout.stride, &mut bytes)?;
         Ok(bytes)
     }
+
+    pub(crate) fn failure_ordinal(&self) -> usize {
+        self.failure_layer.get()
+    }
 }
 
 pub(crate) struct Lease<'a, 'm, 'w, 'ctx> {
@@ -148,6 +179,7 @@ impl<'a, 'm, 'w, 'ctx> Lease<'a, 'm, 'w, 'ctx> {
     pub(crate) fn new(
         stream: &'a StreamForward<'m, 'w, 'ctx>,
         session: &'a mut Session<'ctx>,
+        width: Width,
     ) -> Result<Self> {
         let record = stream
             .record
@@ -157,7 +189,7 @@ impl<'a, 'm, 'w, 'ctx> Lease<'a, 'm, 'w, 'ctx> {
             record.capture.borrow().is_none(),
             "capture lease already active"
         );
-        let capture = bind(stream, session)?;
+        let capture = bind(stream, session, width)?;
         *record.capture.borrow_mut() = Some(capture);
         Ok(Self {
             stream,
@@ -173,7 +205,7 @@ impl<'a, 'm, 'w, 'ctx> Lease<'a, 'm, 'w, 'ctx> {
         crate::kernels::stream_verify_check::recovery_lease::drained(result, (stream_drain, Ok(())))
     }
 
-    pub(crate) fn finish<T>(mut self, operation: Result<T>) -> Result<(T, Capture<'ctx>)> {
+    pub(crate) fn finish<T>(mut self, operation: Result<T>) -> Result<(Result<T>, Capture<'ctx>)> {
         let result = self.completion.finish(operation, drain(self.stream));
         let capture = self
             .record
@@ -181,7 +213,15 @@ impl<'a, 'm, 'w, 'ctx> Lease<'a, 'm, 'w, 'ctx> {
             .borrow_mut()
             .take()
             .context("capture lease disappeared");
-        result.and_then(|output| Ok((output, capture?)))
+        match capture {
+            Ok(capture) => Ok((result, capture)),
+            Err(retention) => match result {
+                Ok(_) => Err(retention),
+                Err(primary) => {
+                    Err(primary.context(format!("capture retention failed: {retention:#}")))
+                }
+            },
+        }
     }
 }
 

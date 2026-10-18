@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernels::stream_verify_check::recovery_capture_contract::SIZES;
 
 fn fixture(layout: &Layout) -> Vec<u8> {
     let mut bytes = vec![255; layout.stride];

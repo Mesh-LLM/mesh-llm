@@ -266,3 +266,221 @@ GPU, service, or benchmark run is part of integration.
 General source review `bg_6c5a49df`, session `ses_eb2e272aeffeYnO1MXhL60rz22`,
 covered the three repaired blockers. Approval is diagnostic-only and retains
 independent numerical/model-quality gates and every original legacy failure.
+
+## Physical N5 diagnostic implementation, 2026-10-18
+
+Historical local implementation checkpoint against `b8a58f629ed6a321edcbe53f572927c8747ba3ce`.
+At that checkpoint GPU execution and qualification were NOTRUN. This extends only the check-owned
+gate; the original serial-M1 checker, cases, top-level `all_passed`, CLI failure
+decision, native-admission flag, device arithmetic, and late production raw-QKV
+record copy remain unchanged. No inference fix or default change follows.
+
+An explicit physical-width enum admits N2 and N5 only. N2 retains ten planes,
+144 capture boundaries, capacity108 and192 required comparisons. N5 admits the
+frozen story106/depth4 accepted0 case from the original report, not a newly
+prepared greedy sequence. The retained
+`stream-verify-graph-20261005/verify-vgb-off-20261005-k/depth4.json` case was read
+and is tested through the actual admission helper: `[760,9663,9663,9663,9663]`.
+That old report binds token inputs only, not current N5 fidelity or arithmetic.
+The runtime gate checks its own original pending and greedy values, capacity111
+matching RoPE, BF16 eager execution, effective selected recurrence, fused record,
+batched FMA fold, and frozen norm/projection/gating preparation without fallback.
+
+One optional call follows the complete QKV/Z projection block, before gating-dot
+work. With no capture lease it performs no device allocation, copy, launch, wait,
+or synchronization. The active N5 lease binds source address/extent, row count,
+arena and context, rejects fused-M1 convolution before reading raw QKV, and copies
+all five projected rows on the same enqueue stream into an owned guarded plane.
+N5 requires Pre, Projected, Inputs, Readout exactly once for each of48 ordinals.
+Readout poisoning checks still-live Q/K/full-conv/beta/decay/Z/hidden/row-ID
+disjointness. The expired raw projection does not acquire a later liveness rule.
+
+Independent expectations use captured S0/Q/K/full-conv/beta/decay and unchanged
+selected-reference arithmetic. Histories use H0 and the early plane. Prepared
+history must equal its final three rows, and all five late record rows must equal
+the early rows. Finite altered p0/p1 cannot hide behind unchanged p2..p4.
+Observed mismatches remain FAIL; invalid capture/reference remains INVALID.
+Required nonfinite actuals count attempted+failed with the remainder NOTRUN.
+
+U/R/C use the same immutable full-width input. R closes before C; every folded C
+closes before replacement. Prefix1 folds C, and prefixes2..5 each regenerate the
+same full N5 from base, recheck endpoint/hidden/exports/defined record payload,
+then fold. The ordered requirement is480 state/history comparisons, prefix first,
+then48 physical GDN ordinals, then state/history. All16 attention layers retain
+base/committed/uncommitted full-width KV; cursor, poison, marker consumption,
+wrong-session/stale rejection and hidden isolation remain checked.
+
+Capture errors now return the drained capture owner alongside the operation
+result so the first failing boundary can retain raw evidence before release.
+Initialization errors also drain with allocations still owned. Trial/Lease
+success-path cleanup is fallible; both-drains-failed exit70 remains unchanged.
+Retention failures stay secondary. No generic callback or observer was added.
+
+### Bounds
+
+N5 plane bytes are `[3145728,61440,40960,40960,102400,480,960,61440,61440,122880,102400]`;
+word widths are `[4,2,4,4,2,2,4,2,2,4,2]`. With256-byte guards/alignment,
+`3744256 * 48 + 122880 = 179847168 < 201326592` bytes. N2 remains164192256 bytes
+including49152 poison. The production record remains170105856 bytes.
+Capacity111 session payload is161218560 bytes, two extra sessions322437120.
+
+Independent six states, outputs and histories retain19550208 bytes per layer;
+decoded inputs total3495328 bytes. Derivation inputs and the reference working
+state drop on return before endpoint arrays expand. Endpoint numeric/byte payload
+is about39966208 bytes, below43 MiB; bounded hidden/export buffers fit the64 MiB
+working cap. First-failure raw retention remains capped at32 MiB. These are
+payload/allocation estimates, not measured RSS or device peaks.
+
+### Local validation and limitations
+
+Cargo ran serially through `MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`, offline.
+
+| Command after prefix | Exit and result |
+| --- | --- |
+| `cargo test --offline -p mesh-specialize --all-features --lib recovery_` | 0,76 passed; baseline51 preserved |
+| `cargo test --offline -p mesh-specialize --all-features --lib gdn_selected_recurrent_reference` | 0,21 passed |
+| `cargo test --offline -p mesh-specialize --all-features --lib -- --quiet` | 0,881 passed |
+| `cargo test --offline -p xtask stream_verify -- --quiet` | 0,3 passed |
+| `cargo check --offline -p mesh-specialize -p xtask --all-targets --all-features` | 0 |
+| matching host `cargo clippy ... -- -D warnings` | 0 on corrected retry |
+| Linux all-feature library `cargo check` | 0,four baseline warnings |
+| Linux default-feature `cargo check --tests` | 0,baseline from_environment warning |
+| Linux all-feature `cargo check --tests` | 101,existing validator crate::kernels imports |
+| Linux all-feature library strict Clippy | 101,the same13 baseline errors; gdn complexity remains21/20 |
+| changed-file default Rust2024 fmt check and `git diff --check` | 0 |
+| `MACOSX_DEPLOYMENT_TARGET=26.0 just no-console-print` | 1,exactly the three archived originals/main.rs println sites78,266,284 |
+
+Receipts are under the approved temporary `opencode/` directory with the prefix
+`five-row-`. The first strict host attempt after expanded tests exited101 on a
+constant-only cap assertion; the test now calculates payload from actual reference
+output and layout. The failed receipt is retained. An intermediate Linux check
+reported a removed unused import; intermediate host tests reported fields not yet
+exercised by N5 tests. The first hook form raised existing gdn complexity21 to22;
+the final single-call form leaves it21. No baseline warning was exempted.
+
+Diagnostics were requested on all24 changed Rust files. macOS rust-analyzer
+reports unlinked Linux modules and spurious ordinary indexing/slice-coercion
+errors despite compiler/test success. Analyzer-clean and Linux strict-green are
+not claimed. In tmux, the rebuilt xtask retained help usage exit1 and rejected
+depth2 with exit1 before file access. The temporary tmux session was closed.
+The disabled CUDA hook cannot be instantiated in a host-only test without fake
+driver objects; its zero-device-operation property is source-reviewed, not a
+simulated device-count claim. Real capture, fault injection, N5 fidelity and all
+GPU/sanitizer/performance/model/native qualification remain NOTRUN.
+
+All check-owned source modules remain below250 pure lines under default rustfmt;
+only the approved narrow attachments touch the existing larger production files.
+No new unsafe block, pointer cast, dependency, lint exemption, reference arithmetic,
+CLI, or production-record repair was introduced. No historical evidence changed.
+
+## Trial first-failure retention repair, 2026-10-18
+
+The N5 source review found a remaining evidence gap after the implementation
+above. Trial completion returned errors but released its Session without retaining
+raw bytes. This affected the captured Trial's final drain, recorded and
+regenerated forward/finalization errors, and the outer full Trial. Lease cleanup
+alone did not cover these exits. The review was blocked on this criterion;
+the earlier implementation completion statement did not establish coverage here.
+
+Trial now uses one check-owned `finish_trial` helper. It runs the existing
+completion handling before error-only raw retention, while Session and optional
+Capture owners still exist. Recorded, captured and regenerated owners close
+before replacement; the outer caller retains the Capture until full Trial
+completion and the existing final drain/base-isolation check finish. Fork
+synchronization errors also use this helper, including available capture data.
+There are no additional waits or raw readbacks on a successful path.
+
+The production drain remains unchanged: it always attempts stream and context
+completion, and exits70 without unwinding when both fail. A returning drain error
+therefore still has one successful boundary permitting best-effort readback.
+Retention attempts capture, state, history and record independently, preserving
+unavailable-read errors as secondary metadata. The first existing evidence skips
+later reads and cannot be replaced. Finalization evidence includes Session and
+capture extents plus the available record marker, so regenerated/outer samples
+do not imply that all owners are the same Session. Raw-byte caps remain unchanged.
+Primary operation errors, cleanup causes, classification and comparison counts
+still use the existing Completion/report implementation.
+
+Six tests execute the actual shared helper used by Trial. The first red run had
+three failures and two passing controls. After adding a no-return drain control
+and testing the regenerated error with an unclassified driver-like error, a
+second toggle retained three failures and three passing controls. Restoring the
+error-only retention branch passed all six. The observed failing order was
+`stream drain, context drain, owner release`; the repaired order includes
+`raw retention` before release. Tests cover480 completed comparisons followed by
+cleanup failure yielding FAIL, partial read failure preserving the primary error,
+first-evidence immutability, and unchanged N2/N5 successful report fields.
+The no-return control uses a caught host panic at the release-policy boundary,
+not real CUDA faults or an observation of production exit70.
+
+Receipts, exact commands, before/after source hashes, the red source archive and
+repair-only patch are retained under the approved temporary directory:
+`opencode/five-row-retention-repair.l2ZPTv/`. No failed receipt was removed.
+
+All Cargo checks ran serially through
+`MACOSX_DEPLOYMENT_TARGET=26.0 just with-lld`, offline:
+
+| Check | Result |
+| --- | --- |
+| `cargo test -p mesh-specialize --all-features --lib trial_finalization` | red101,3 failed/3 passed; green0,6 passed |
+| `cargo test -p mesh-specialize --all-features --lib recovery_` | 0,82 passed |
+| `cargo test -p mesh-specialize --all-features --lib gdn_selected_recurrent_reference` | 0,21 passed |
+| `cargo test -p mesh-specialize --all-features --lib -- --quiet` | 0,887 passed |
+| `cargo test -p xtask stream_verify -- --quiet` | 0,3 passed |
+| host mesh-specialize/xtask all-target/all-feature check and strict Clippy | both0 |
+| Linux all-feature library and default-feature test typechecks | both0,known warnings |
+| Linux all-feature tests | 101,unchanged validator crate::kernels imports |
+| Linux all-feature library strict Clippy | 101,same13 baseline errors |
+| changed-file default Rust2024 formatting and diff whitespace | both0 |
+| `just no-console-print` | 1,exactly archived originals/main.rs sites78,266,284 |
+
+LSP diagnostics ran on all seven changed Rust files. Three host-linked helper
+files returned no diagnostics; four Linux-only files remain unlinked on macOS.
+The new modules have22 and237 pure lines under default rustfmt. The test module
+is in the200..250 warning band; split its owner fixture before further growth.
+The repair adds no unsafe code, numeric cast, production log, dependency, selector,
+arithmetic change or observer registry. Original strict-M1 cases, top-level
+all_passed, CLI behavior and native-admission false remain unchanged. GPU execution,
+real CUDA fault behavior and N5 qualification remain NOTRUN.
+
+## Bounded physical N5 observation, 2026-10-18
+
+The independently reviewed diagnostic ran once on frozen story106/depth4,
+BF16 eager execution, base106/capacity111, with actual accepted0 input
+`W=[760,9663,9663,9663,9663]`. The new gate recorded PASS for480 ordered required
+state/history comparisons,3296 total comparisons,48 captures and528 fields.
+Prefix1 folds the captured physical N5; before each prefix2..5 the same physical
+N5 is regenerated from the unchanged base. No shorter-width preparation substitutes
+for a full-width verify. The earlier NOTRUN statements are dated implementation
+and repair checkpoints, not claims that this later observation was never run.
+
+All five original legacy cases, `all_passed=false`, CLI failure and
+`native_mtp_admitted=false` remain unchanged. Accepted0..4 fold mismatch counts
+are127,126,127,127,0. The passing full-width fold does not make any legacy case
+pass. Workload/legacy-check/new-observation/orchestration exits remain1/1/0/0.
+Same-run legacy snapshot exactness is retained. The frozen prior N2 invocation
+is provenance only, not an exact depth4 baseline.
+
+Evidence is sealed in `../evidence/n5-verify-recovery-20261018/`. The omitted
+111057856-byte raw report remains at
+`/home/ndizazzo/dev/mesh/worktrees/n5-verify-observation-20261018.BsN9Ha/depth4-off.json`,
+SHA256 `fb6896c55429a84c1a0dd5f23e0b789ff89ab40bc5431c54cf7ec50298f9d1ed`.
+The parent independently checked the raw report, hashes, ordered480 requirements,
+3296 comparisons and528 fields. Passing arrays were not retained, so independent
+all-layer arithmetic replay remains NOTRUN. The package preserves historical
+source/finding bindings without rebinding those originals to this updated finding.
+
+Actual Linux107 distinct tests across113 executions passed. Candidate and fresh
+baseline all-target checks and warning-denying/strict/library Clippy retain
+matching exit101 failures. Global no-console-print remains exit1 for the three
+OLD archived `selected-recurrence-reference-20261017/originals/main.rs` println
+sites78,266,284. No failure is relabeled green or bypassed.
+
+General review `bg_bdb31ffd`, session `ses_eb25ecc91ffemu4YE2w4xiz1KV`, and parent
+review independently APPROVED this bounded diagnostic only. This does not qualify
+numerical/model quality, safety, performance, general native admission, all item24,
+graph mode, real CUDA faults, or first-failure retention on the passing device run.
+No Rust byte, arithmetic, default, selector, oracle or CLI changes in integration.
+Integration repeats only package integrity verification, all25 rejected tamper
+mutations and Python syntax checks, including AST-extracted embedded REMOTE code.
+The verifier checks integrity; it neither grants approval nor reruns arithmetic.

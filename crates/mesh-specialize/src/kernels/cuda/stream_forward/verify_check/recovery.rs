@@ -25,12 +25,19 @@ pub(super) fn attach<'ctx>(
 ) {
     let mut report = Report::default();
     let result = (|| {
-        crate::kernels::stream_verify_check::recovery_request::admit(summary)?;
-        admission::admit(stream, base)?;
+        use crate::kernels::stream_verify_check::recovery_request;
+        report = Report::for_width(recovery_request::physical_width(summary)?);
+        let request = recovery_request::admit(summary)?;
+        admission::admit(stream, base, request.width)?;
         let base_digest = state::digest(base)?;
-        let mut full = state::Trial::fork(stream, base)?;
-        let operation = trajectory::run((stream, base, &mut full.session), &mut report);
-        let outcome = full.finish(operation);
+        let mut full = state::Trial::fork(stream, base, (&mut report, None))?;
+        let mut capture = None;
+        let operation = trajectory::run(
+            (stream, base, &mut full.session),
+            &request,
+            (&mut report, &mut capture),
+        );
+        let outcome = full.finish(operation, (&mut report, capture.as_ref()));
         let completion = super::super::gdn_record::recovery_capture::drain(stream);
         let isolated = (|| {
             observed(
@@ -40,7 +47,14 @@ pub(super) fn attach<'ctx>(
                 "immutable base changed",
             )
         })();
-        drained(outcome, (completion, isolated))
+        let outcome = drained(outcome, (completion, isolated));
+        outcome.map_err(|primary| {
+            retention::failed(
+                &mut report,
+                primary,
+                (stream, &full.session, capture.as_ref(), 0),
+            )
+        })
     })();
     report.finish(result);
     recovery_report::attach(summary, &report);
@@ -54,13 +68,21 @@ fn fold(
 ) -> Result<()> {
     let (base, full, candidate) = sessions;
     let (capture, prefix) = capture;
-    let payload_before = retention::record_hashes((stream, candidate), Some(capture), report)?;
+    let payload_before = retention::record_hashes(
+        (stream, candidate),
+        (Some(capture), capture.layout.width),
+        report,
+    )?;
     stream.fold_gdn(candidate, prefix)?;
     observed(
         stream.recorded.get().is_none(),
         "fold did not consume record",
     )?;
-    let payload_after = retention::record_hashes((stream, candidate), Some(capture), report)?;
+    let payload_after = retention::record_hashes(
+        (stream, candidate),
+        (Some(capture), capture.layout.width),
+        report,
+    )?;
     report.compare(
         format!("fold{prefix}/defined_record_hashes"),
         (
@@ -70,7 +92,11 @@ fn fold(
         false,
     )?;
     layers::prefix((stream, candidate), (capture, prefix), report)?;
-    state::kv_retention(report, (base, full, candidate), prefix)?;
+    state::kv_retention(
+        report,
+        (base, full, candidate),
+        (prefix, capture.layout.width),
+    )?;
     rejection(stream, candidate, report)
 }
 

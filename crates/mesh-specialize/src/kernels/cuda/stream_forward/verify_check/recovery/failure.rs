@@ -2,6 +2,9 @@ use super::Report;
 use anyhow::{Error, Result};
 use serde_json::Value;
 
+#[path = "finalization.rs"]
+pub(crate) mod finalization;
+
 pub(crate) fn retain(report: &mut Report, primary: Error, evidence: Result<Value>) -> Error {
     if report.first_failure.is_some() {
         return primary;

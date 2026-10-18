@@ -70,3 +70,73 @@ fn repair_operation_and_drain_failures_survive_later_success() {
         ["stream failed", "context completed", "release"]
     );
 }
+
+#[test]
+fn n5_each_capture_boundary_keeps_owners_through_drain_and_primary_through_retention() {
+    use crate::kernels::stream_verify_check::{
+        recovery_capture_contract::{Sequence, Width},
+        recovery_report::failure,
+    };
+    for boundary in 0..192 {
+        let mut sequence = Sequence::new(Width::Five);
+        for completed in 0..boundary {
+            sequence
+                .accept(completed / 4, Width::Five.phases()[completed % 4])
+                .unwrap();
+        }
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let owner = Owner(Rc::clone(&events));
+        let mut completion = Completion::default();
+        let mut report = Report::for_width(Width::Five);
+        let primary = sequence.complete().unwrap_err();
+        let original = primary.to_string();
+        events
+            .borrow_mut()
+            .extend(["stream failed", "context completed"]);
+        let result = completion.finish::<()>(
+            Err(primary),
+            drained(Ok(()), (Err(anyhow::anyhow!("stream failed")), Ok(()))),
+        );
+        let error = failure::retain(
+            &mut report,
+            result.unwrap_err(),
+            Err(anyhow::anyhow!("raw read failed")),
+        );
+        report.finish(Err(error));
+        drop(owner);
+        assert_eq!(
+            *events.borrow(),
+            ["stream failed", "context completed", "release"]
+        );
+        assert!(report.cause.as_ref().unwrap().contains(&original));
+        assert!(report.cause.as_ref().unwrap().contains("stream failed"));
+        assert_eq!(report.retention_error.as_deref(), Some("raw read failed"));
+        assert_eq!(report.not_run, 480);
+    }
+}
+
+#[test]
+fn n5_complete_comparisons_still_fail_on_cleanup() {
+    use crate::kernels::stream_verify_check::recovery_capture_contract::Width;
+    let mut report = Report::for_width(Width::Five);
+    for prefix in 1..=5 {
+        for ordinal in 0..48 {
+            for component in ["state", "history"] {
+                report
+                    .compare(
+                        format!("prefix{prefix}/layer{}/{component}", ordinal + ordinal / 3),
+                        (&[1], &[1]),
+                        true,
+                    )
+                    .unwrap();
+            }
+        }
+    }
+    let mut completion = Completion::default();
+    report.finish(completion.finish(Ok(()), Err(anyhow::anyhow!("context drain failed"))));
+    assert_eq!(report.status, Status::Fail);
+    assert_eq!(
+        (report.attempted, report.passed, report.not_run),
+        (480, 480, 0)
+    );
+}

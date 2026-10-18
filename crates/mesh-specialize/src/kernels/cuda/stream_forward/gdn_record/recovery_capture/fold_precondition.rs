@@ -77,4 +77,21 @@ mod tests {
         let results = [1, 2].map(|prefix| plan_fold(recorded, prefix, 108, 256).unwrap());
         assert_eq!(results, [107, 108]);
     }
+
+    #[test]
+    fn n5_prefixes_use_full_width_marker_and_reject_wrong_or_stale_sessions() {
+        let recorded = Some(Recorded {
+            rows: 5,
+            base_past: 106,
+            state: 256,
+        });
+        for prefix in 1..=5 {
+            assert_eq!(plan_fold(recorded, prefix, 111, 256).unwrap(), 106 + prefix);
+        }
+        for (prefix, past, state) in [(1, 111, 512), (1, 110, 256), (0, 111, 256), (6, 111, 256)] {
+            let before = recorded;
+            assert!(plan_fold(recorded, prefix, past, state).is_err());
+            assert_eq!(recorded, before);
+        }
+    }
 }

@@ -1,5 +1,6 @@
-use anyhow::{Result, ensure};
-use serde_json::{Value, json};
+use crate::kernels::stream_verify_check::recovery_capture_contract::Width;
+use anyhow::{Context as _, Result, ensure};
+use serde_json::Value;
 
 pub(crate) const STORY: [u32; 106] = [
     248045, 846, 198, 7734, 264, 1248, 11, 11346, 3255, 883, 264, 324, 55965, 51624, 852, 49296,
@@ -11,27 +12,53 @@ pub(crate) const STORY: [u32; 106] = [
     248045, 74455, 198, 248068, 271, 248069, 271,
 ];
 
-pub(crate) fn admit(summary: &Value) -> Result<()> {
-    ensure!(
-        summary["depth"] == 1,
-        "same-verify gate supports depth1 only"
-    );
+pub(crate) struct Request {
+    pub(crate) width: Width,
+    pub(crate) tokens: Vec<u32>,
+}
+
+pub(crate) fn physical_width(summary: &Value) -> Result<Width> {
+    match summary["depth"].as_u64() {
+        Some(1) => Ok(Width::Two),
+        Some(4) => Ok(Width::Five),
+        _ => anyhow::bail!("same-verify gate supports depth1 or depth4 only"),
+    }
+}
+
+pub(crate) fn admit(summary: &Value) -> Result<Request> {
+    let width = physical_width(summary)?;
+    let tokens: Vec<u32> = serde_json::from_value(summary["cases"][0]["verify_input"].clone())?;
     ensure!(
         summary["cases"][0]["accepted"] == 0
-            && summary["cases"][0]["verify_input"] == json!([760, 9663]),
-        "same-verify gate requires actual accepted0 W=[760,9663]"
+            && tokens.len() == width.rows()
+            && tokens.first() == Some(&760)
+            && tokens[1..].iter().all(|&token| token == 9663),
+        "same-verify gate requires frozen actual accepted0 verify input"
     );
+    if width == Width::Five {
+        let pending = summary["pending_token"]
+            .as_u64()
+            .context("missing original pending token")?;
+        let greedy = summary["reference_greedy"][0]
+            .as_u64()
+            .context("missing original greedy token")?;
+        ensure!(
+            pending == u64::from(tokens[0]) && greedy == 9662,
+            "N5 verify input does not match original Case pending/wrong suffix"
+        );
+    }
     let prompt: Vec<u32> = serde_json::from_value(summary["prompt_token_ids"].clone())?;
     ensure!(
         prompt == STORY,
         "recovery gate requires frozen story106 token IDs"
     );
-    Ok(())
+    Ok(Request { width, tokens })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn fixture() -> Value {
         json!({"depth": 1, "cases": [{"accepted": 0, "verify_input": [760,9663]}], "prompt_token_ids": STORY.to_vec()})
@@ -39,8 +66,9 @@ mod tests {
 
     #[test]
     fn original_wrong_suffix_is_admitted() {
-        let result = admit(&fixture());
-        assert!(result.is_ok());
+        let result = admit(&fixture()).unwrap();
+        assert_eq!(result.width, Width::Two);
+        assert_eq!(result.tokens, [760, 9663]);
     }
 
     #[test]
@@ -53,5 +81,51 @@ mod tests {
         variants[4]["cases"][0]["accepted"] = json!(1);
         let results = variants.map(|summary| admit(&summary));
         assert!(results.iter().all(Result::is_err));
+    }
+
+    #[test]
+    fn frozen_n5_is_read_from_the_retained_original_case() {
+        let original: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/KNOWLEDGE/evidence/stream-verify-graph-20261005/verify-vgb-off-20261005-k/depth4.json"
+        )))
+        .unwrap();
+        let result = admit(&original).unwrap();
+        assert_eq!(result.width, Width::Five);
+        assert_eq!(result.tokens, [760, 9663, 9663, 9663, 9663]);
+        assert_eq!(
+            serde_json::to_value(result.tokens).unwrap(),
+            original["cases"][0]["verify_input"]
+        );
+    }
+
+    #[test]
+    fn n5_rejects_unbound_pending_greedy_width_suffix_and_acceptance() {
+        let original = json!({"depth": 4, "pending_token": 760, "reference_greedy": [9662],
+            "prompt_token_ids": STORY.to_vec(), "cases": [{"accepted": 0,
+                "verify_input": [760,9663,9663,9663,9663]}]});
+        for (path, value) in [
+            ("/pending_token", json!(761)),
+            ("/reference_greedy/0", json!(9663)),
+            ("/cases/0/verify_input", json!([760, 9663])),
+            ("/cases/0/verify_input/1", json!(9662)),
+            ("/cases/0/accepted", json!(1)),
+            ("/depth", json!(2)),
+            ("/prompt_token_ids/0", json!(0)),
+        ] {
+            let mut changed = original.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert!(admit(&changed).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn invalid_n5_case_reports_all_480_as_not_run() {
+        use crate::kernels::stream_verify_check::recovery_report::{Report, Status};
+        let summary = json!({"depth": 4, "cases": []});
+        let mut report = Report::for_width(physical_width(&summary).unwrap());
+        report.finish(admit(&summary).map(drop));
+        assert_eq!(report.status, Status::Invalid);
+        assert_eq!((report.attempted, report.not_run), (0, 480));
     }
 }

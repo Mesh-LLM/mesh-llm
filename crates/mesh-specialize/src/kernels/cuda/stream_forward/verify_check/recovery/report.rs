@@ -1,3 +1,4 @@
+use crate::kernels::stream_verify_check::recovery_capture_contract::Width;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -69,6 +70,14 @@ impl Default for Report {
 }
 
 impl Report {
+    pub(crate) fn for_width(width: Width) -> Self {
+        Self {
+            required: width.required(),
+            not_run: width.required(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn compare_finite(
         &mut self,
         name: String,
@@ -208,3 +217,7 @@ mod tests;
 #[cfg(test)]
 #[path = "repair_tests.rs"]
 mod repair_tests;
+
+#[cfg(test)]
+#[path = "five_report_tests.rs"]
+mod five_tests;
