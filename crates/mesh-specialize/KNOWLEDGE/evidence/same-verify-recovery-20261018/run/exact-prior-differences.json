@@ -1,0 +1,21 @@
+{
+  "metadata_exclusions": [
+    "/request/ptx_path",
+    "/model_source/startup_verification_seconds"
+  ],
+  "new_section_exclusion": "/same_verify_recovery",
+  "differences": [
+    {
+      "path": "/model_source/startup_verification_seconds",
+      "prior": 29.408352455,
+      "current": 29.900891587
+    },
+    {
+      "path": "/request/ptx_path",
+      "prior": "/home/ndizazzo/dev/mesh/worktrees/suffix-causality-20261017.9Y5sJp/bundle/probes.ptx",
+      "current": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle/probes.ptx"
+    }
+  ],
+  "unexpected": [],
+  "legacy_exact": true
+}

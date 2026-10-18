@@ -1,0 +1,6 @@
+Running as unit: same-verify-observation-PJdhdM.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 1min 36.698s
+             CPU time consumed: 1min 27.056s
+                   Memory peak: 23.1G (swap: 0B)

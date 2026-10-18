@@ -1,0 +1,1 @@
+just with-lld cargo clippy --offline --locked -p mesh-specialize -p xtask --all-targets --all-features -- -D warnings 

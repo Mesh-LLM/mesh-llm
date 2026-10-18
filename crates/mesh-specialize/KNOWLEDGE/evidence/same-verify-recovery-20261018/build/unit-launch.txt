@@ -1,0 +1,5 @@
+RuntimeMaxUSec=3h
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/build.sh ; ignore_errors=no ; start_time=[Sat 2026-10-17 23:18:10 EDT] ; stop_time=[n/a] ; pid=1392265 ; code=(null) ; status=0/0 }
+MemoryMax=42949672960
+Environment=CUDA_VISIBLE_DEVICES= NVIDIA_VISIBLE_DEVICES=void
+PrivateDevices=yes

@@ -1,0 +1,1 @@
+closeout v1 failed metadata-only tar comparison; v2 body comparison passed, receipt tar returned 1 because its open log/root changed during packing. Both failures retained.

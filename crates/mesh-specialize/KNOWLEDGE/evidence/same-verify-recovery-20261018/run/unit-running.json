@@ -1,0 +1,4 @@
+{
+  "show": "MainPID=1555103\nExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/runner.py ; ignore_errors=no ; start_time=[Sat 2026-10-17 23:36:57 EDT] ; stop_time=[n/a] ; pid=1555103 ; code=(null) ; status=0/0 }\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/same-verify-observation-PJdhdM.service\nMemoryMax=51539607552\nKillMode=control-group\n",
+  "self_cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/same-verify-observation-PJdhdM.service\n"
+}

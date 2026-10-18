@@ -1,0 +1,2937 @@
+{
+  "schema": 1,
+  "review": "APPROVED diagnostic-only",
+  "host": "carrack.patio51.com",
+  "entries": [
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/artifact-bindings.json",
+      "bytes": 443,
+      "sha256": "c2e70891c76dc5376f0fc436ff49cbfaa5996c75287b6821da8df810ff63d475",
+      "retained": true,
+      "copy": "run/artifact-bindings.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cleanup-pgid-1555311.json",
+      "bytes": 62,
+      "sha256": "c81a518f0b4cf3f6ee414d3bab35d54faa400bf7f8b4572c10d57a709b2afa3e",
+      "retained": true,
+      "copy": "run/cleanup-pgid-1555311.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cleanup.json",
+      "bytes": 215,
+      "sha256": "e160342d1927243adc313ecd1eefff776562aeaffc9c4e149dbaf2467ac391d5",
+      "retained": true,
+      "copy": "run/cleanup.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cleared-inherited-selectors.json",
+      "bytes": 3,
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "retained": true,
+      "copy": "run/cleared-inherited-selectors.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cpu-checker-tests.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "run/cpu-checker-tests.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cpu-checker-tests.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/cpu-checker-tests.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/cpu-checker-tests.stdout",
+      "bytes": 144,
+      "sha256": "b591440c4032f55a3e2b259016c4e2453c7a920371692924bebde48558dc9e9f",
+      "retained": true,
+      "copy": "run/cpu-checker-tests.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/depth1-off.invocation.json",
+      "bytes": 2583,
+      "sha256": "282195ea47cb6deb95dc75d6326255b081a414818ac63659125c094b74af2472",
+      "retained": true,
+      "copy": "run/depth1-off.invocation.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/depth1-off.json",
+      "bytes": 110521558,
+      "sha256": "72a3e3156b8ade6538ec8a57782e991e88da43860b6c5fd148ac29f1d20e811b",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/depth1-off.stderr",
+      "bytes": 56,
+      "sha256": "8b7de075394c5d2e7b1919dac81dda9c4764896f4ea1291ca82e213177ba3a8e",
+      "retained": true,
+      "copy": "run/depth1-off.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/depth1-off.stdout",
+      "bytes": 131,
+      "sha256": "036681717611f426e49e11968ef487af7ac3ed4ae1d2a0e3408959704522cbb8",
+      "retained": true,
+      "copy": "run/depth1-off.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/exact-prior-differences.json",
+      "bytes": 619,
+      "sha256": "c9307274b5779b16d98d9e0975f0bd5ba91f05c731f894212fe734f8cbdb74fe",
+      "retained": true,
+      "copy": "run/exact-prior-differences.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/final-cpu-audit.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "run/final-cpu-audit.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/final-cpu-audit.json",
+      "bytes": 862,
+      "sha256": "3554e3da2b34223bb374103599199dff13d17fa5299a3b8fce4c8fdacdebe626",
+      "retained": true,
+      "copy": "run/final-cpu-audit.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/final-cpu-audit.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/final-cpu-audit.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/final-cpu-audit.stdout",
+      "bytes": 862,
+      "sha256": "3554e3da2b34223bb374103599199dff13d17fa5299a3b8fce4c8fdacdebe626",
+      "retained": true,
+      "copy": "run/final-cpu-audit.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/final-preservation.json",
+      "bytes": 59,
+      "sha256": "6dabfb7638854ca0a46a08225b18d611fd80276bf2cb1eec1da4e53718dfca6c",
+      "retained": true,
+      "copy": "run/final-preservation.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/frozen-invocation.json",
+      "bytes": 2566,
+      "sha256": "e9fbe15882102f2066296978c31a16baf3b08488a410f65b69e366d2cd60088b",
+      "retained": true,
+      "copy": "run/frozen-invocation.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/gpu-before.json",
+      "bytes": 14,
+      "sha256": "2f58579d56acaec07d403c7144ebf22bd9053fea0c452e6c939c677928fd80f8",
+      "retained": true,
+      "copy": "run/gpu-before.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/gpu-exclusive.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "retained": true,
+      "copy": "run/gpu-exclusive.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/gpu-identity.csv",
+      "bytes": 217,
+      "sha256": "f93cb99f9d9cc9d8b80e997c922555f53899d94de0213d022118747e711b2096",
+      "retained": true,
+      "copy": "run/gpu-identity.csv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-after-00.json",
+      "bytes": 141,
+      "sha256": "f00f809c7313ddf4b926731772a4c7378318eec583e7c360e886d82ff98d37b2",
+      "retained": true,
+      "copy": "run/health-after-00.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-after-01.body",
+      "bytes": 15,
+      "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+      "retained": true,
+      "copy": "run/health-after-01.body",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-after-01.json",
+      "bytes": 54,
+      "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+      "retained": true,
+      "copy": "run/health-after-01.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-before.body",
+      "bytes": 15,
+      "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+      "retained": true,
+      "copy": "run/health-before.body",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-before.json",
+      "bytes": 54,
+      "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+      "retained": true,
+      "copy": "run/health-before.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-final.body",
+      "bytes": 15,
+      "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+      "retained": true,
+      "copy": "run/health-final.body",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/health-final.json",
+      "bytes": 54,
+      "sha256": "6cdcbdb0df5f2117ce986e2e17f2d50d2d705bc8f93b05a0e15443185b6e2856",
+      "retained": true,
+      "copy": "run/health-final.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/independent-observation.json",
+      "bytes": 1233,
+      "sha256": "224f9dcb295c8d9e5e84f41499215ab928225e277f3f13d591a676066be888fe",
+      "retained": true,
+      "copy": "run/independent-observation.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/ninfer-qwen38.service.process.json",
+      "bytes": 774,
+      "sha256": "c88949a7fc25841c0885b37cc75907e2f33f9fd6a4ba7b1554a996fae113774e",
+      "retained": true,
+      "copy": "run/ninfer-qwen38.service.process.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observation-check-exit.json",
+      "bytes": 34,
+      "sha256": "647dac38dceb50824071508bb8dcbce385c9060e3d5d2e586ab8f51586f58218",
+      "retained": true,
+      "copy": "run/observation-check-exit.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observation-check.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/observation-check.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observation-check.stdout",
+      "bytes": 1208,
+      "sha256": "a43d8c5a0f1d78f3b38e00c78ba04f5e78fa9180cf5dbcd309c23b3dcdb1911a",
+      "retained": true,
+      "copy": "run/observation-check.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observer-exit.txt",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "run/observer-exit.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observer-exited",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/observer-exited",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/observer.log",
+      "bytes": 297,
+      "sha256": "4e9e0ffdf5fa635f368653d64bee42d50983311c57ed4d2cff499fe1fb028767",
+      "retained": true,
+      "copy": "run/observer.log",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/orchestration-exit.json",
+      "bytes": 61,
+      "sha256": "7b52a456a4d22c392a21d9eebbd3ab146360abe3aeadae03757111ba34c6807e",
+      "retained": true,
+      "copy": "run/orchestration-exit.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/orchestrator.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/orchestrator.log",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/owned-pgids-final.json",
+      "bytes": 52,
+      "sha256": "9ba72ef688b36f41851d4ca5d6a7c4b0cfbd6299c5d22c1c74657b49a9144dfd",
+      "retained": true,
+      "copy": "run/owned-pgids-final.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/owned-pgids.json",
+      "bytes": 14,
+      "sha256": "1a3ec56c60b35fb1158d64dd02b970013542dc9d44b297baa9ae00442a1c2c24",
+      "retained": true,
+      "copy": "run/owned-pgids.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/preservation-after.json",
+      "bytes": 6208241,
+      "sha256": "4d00a51d5145ba3349cf3a792484b3531c4edf82ff2788ee2bad1626ff44db94",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/preservation-before.json",
+      "bytes": 6208241,
+      "sha256": "4d00a51d5145ba3349cf3a792484b3531c4edf82ff2788ee2bad1626ff44db94",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/preservation-check.json",
+      "bytes": 39,
+      "sha256": "a472ae7886bf16f540ad218481898bc66dcb9cca16a79c0de0c2408f6bc1d034",
+      "retained": true,
+      "copy": "run/preservation-check.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/prompt.json",
+      "bytes": 821,
+      "sha256": "6f730b2fca39bb3c2b8676b298f1e4ca92aa2e2f608b5be76787f3f7c457c9e3",
+      "retained": true,
+      "copy": "run/prompt.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/receipt.sha256",
+      "bytes": 5582,
+      "sha256": "a8fe0d25d1d75f10d525ce4b3d6d1713813233d83a94412f7f60271dfb55bbb5",
+      "retained": true,
+      "copy": "run/receipt.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/recovery-check-test.py",
+      "bytes": 2331,
+      "sha256": "2c85432f26276190566f0b1e9139d461cbc33a546211ad8d5cd11f34c395ec93",
+      "retained": true,
+      "copy": "run/recovery-check-test.py",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/recovery-check.py",
+      "bytes": 9923,
+      "sha256": "d534be6cabf5cb9417e63182a317b184e0e8fb7c4558ddb2929f4e6d1edb100e",
+      "retained": true,
+      "copy": "run/recovery-check.py",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/recovery-final-audit.py",
+      "bytes": 3348,
+      "sha256": "53431c0526d00d2c551da2241b63ba5ab0c8cfaf3f0df635ad58d2c57cd4bf13",
+      "retained": true,
+      "copy": "run/recovery-final-audit.py",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/recovery-observer.sh",
+      "bytes": 631,
+      "sha256": "6d206dcb4127edfe8a5449c79674efb402b76f13fa0b833fe1c3edfc13566f06",
+      "retained": true,
+      "copy": "run/recovery-observer.sh",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/recovery-seal-observation.py",
+      "bytes": 3370,
+      "sha256": "70865fb6661f2a4508696771614bc78f545e5a3402244e6cbc0cb639c1ee18ab",
+      "retained": true,
+      "copy": "run/recovery-seal-observation.py",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/runner.py",
+      "bytes": 13266,
+      "sha256": "089fe549d937e9e7d5be1d57c6381313fe18aa3874238e4b83aba366853a540b",
+      "retained": true,
+      "copy": "run/runner.py",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/services-after.json",
+      "bytes": 481,
+      "sha256": "2efd455a260e31750cb4eaa8dd3ceef5ee1196e402b0e3d6eb08636f05d7aedf",
+      "retained": true,
+      "copy": "run/services-after.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/services-before.json",
+      "bytes": 481,
+      "sha256": "939ad0c5659c90f762e14dff34902b38ac9e531c1f814c74bc54901658f9e2a7",
+      "retained": true,
+      "copy": "run/services-before.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/services-final.txt",
+      "bytes": 151,
+      "sha256": "039da427ecaccf9c0bb8e0516c6e52acc3e5f2041e3aa75a893224e2a4aa52a7",
+      "retained": true,
+      "copy": "run/services-final.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/source-bindings.json",
+      "bytes": 4529,
+      "sha256": "897c85a8fdb63b434093473389232ba681102f53806af3fb74b6ef86a436ba65",
+      "retained": true,
+      "copy": "run/source-bindings.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/strict-check-exit.json",
+      "bytes": 34,
+      "sha256": "7ba3c15dcbbe103f4ef1f6b06e43821676e4c3e5a18d69f0090b8905b91b1bd7",
+      "retained": true,
+      "copy": "run/strict-check-exit.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/strict-check.json",
+      "bytes": 7319,
+      "sha256": "055f54191fb8b2f0a090f2aefaae5529dddbfc8c8793df4a636fc8878872f158",
+      "retained": true,
+      "copy": "run/strict-check.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/strict-check.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "run/strict-check.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/unit-final.txt",
+      "bytes": 77,
+      "sha256": "9493173433b2e966be4eee1cfe611aae24f189faf169649b3521a09d290f9077",
+      "retained": true,
+      "copy": "run/unit-final.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/unit-running.json",
+      "bytes": 581,
+      "sha256": "4107cb354a7ae742e197d3f9d7a13123942b96922602ad23fcb9a0e8a459abd9",
+      "retained": true,
+      "copy": "run/unit-running.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/unit-terminal.txt",
+      "bytes": 77,
+      "sha256": "9493173433b2e966be4eee1cfe611aae24f189faf169649b3521a09d290f9077",
+      "retained": true,
+      "copy": "run/unit-terminal.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/workload-exit.json",
+      "bytes": 56,
+      "sha256": "6e854b02703517007dfc946e621b52d45215ca1b3dcedca444239528908de753",
+      "retained": true,
+      "copy": "run/workload-exit.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/workload-process.json",
+      "bytes": 155,
+      "sha256": "8fe38f09897613dcb95035f07676f8404c4991ae72910f8cd226219c23bf42b9",
+      "retained": true,
+      "copy": "run/workload-process.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/workload-started.json",
+      "bytes": 54,
+      "sha256": "c77051f9f7eac0c9b91a36abac2ff6babf6e931917b10ef237d1474e745ea696",
+      "retained": true,
+      "copy": "run/workload-started.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/workload-verdict.json",
+      "bytes": 100,
+      "sha256": "62b38ce90c18a3e3ec804284be4768f81ec233ddebbd06d0c67c978561169ca3",
+      "retained": true,
+      "copy": "run/workload-verdict.json",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/HEAD",
+      "bytes": 41,
+      "sha256": "ba56d8ef23c77bb673c0b850796b3292c9ebe2ebc63e28387fcbd116597f8ca2",
+      "retained": true,
+      "copy": "build/HEAD",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.argv",
+      "bytes": 227,
+      "sha256": "b438c1982abcbcf1ea2d90894cd8ee2d13f90ed9c84a82f193d2d5d86fa9f935",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.end",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.processes",
+      "bytes": 37503,
+      "sha256": "07c74ca7773f5634a687c03d83bba20075c2893fba90d0419674068e9eaad06d",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.start",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check-equivalence.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/all-target-check-equivalence.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.argv",
+      "bytes": 102,
+      "sha256": "e8f916dbd04ef024a5c07233355dd2f65afb27470f809e379e8fd8b8be8d11e2",
+      "retained": true,
+      "copy": "build/all-target-check.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/all-target-check.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.end",
+      "bytes": 26,
+      "sha256": "c5127954303b6335f97745411137930c7911c504eabe695fca78ec00254dad1d",
+      "retained": true,
+      "copy": "build/all-target-check.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/all-target-check.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.processes",
+      "bytes": 37631,
+      "sha256": "5ba56cde365a46e3ed15e4497fcbdc54c3bbb171e6676451e81264d931b43d57",
+      "retained": true,
+      "copy": "build/all-target-check.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.start",
+      "bytes": 26,
+      "sha256": "1be9ffe367bda99c78bd318f2d05cdfafd102be78dd8d3326ab325b9e493f0ae",
+      "retained": true,
+      "copy": "build/all-target-check.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.stderr",
+      "bytes": 7123,
+      "sha256": "5b615db235b7bc2745a90603b08777e92795ee539f50083d70a88e38f01d3e09",
+      "retained": true,
+      "copy": "build/all-target-check.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/all-target-check.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/all-target-check.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.argv",
+      "bytes": 102,
+      "sha256": "e8f916dbd04ef024a5c07233355dd2f65afb27470f809e379e8fd8b8be8d11e2",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.diagnostics",
+      "bytes": 545,
+      "sha256": "da23eb3f866ddfae2f5771ed8e8a3ad9b24167c4633e7409ddbb78ba3f2f47bd",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.end",
+      "bytes": 26,
+      "sha256": "1fbf2d68bad8ac2173348b4983d090edb7634fc13363a659cc77d8e3d0bbfd68",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.processes",
+      "bytes": 37473,
+      "sha256": "69107d8f43e70f97f75e0ac49743b1fdd166eab9ce0bc344388dd44a6588be41",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.start",
+      "bytes": 26,
+      "sha256": "1b6dca40e52002c25daa96e9f6efbbfddbc7378bbaccb90bea412dc599aaf78c",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.stderr",
+      "bytes": 7415,
+      "sha256": "78f44c43abeac85e752fd2b307d3122e907f7b8ee8be9832859639fcf5889517",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-all-target-check.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-all-target-check.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-archive-compare.txt",
+      "bytes": 8365760,
+      "sha256": "15d15bc9a5f321ee77f2b6489385340d2ebac90cd1730958cd5fbb40925b9675",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-body-equivalence.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/baseline-body-equivalence.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-body.sha256",
+      "bytes": 4045939,
+      "sha256": "033cbbc7bb7b777ddd913c4c88d221c6843860e664d6c2bd399807ee8544245b",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.argv",
+      "bytes": 101,
+      "sha256": "e0b0e54ebec6a6509065a3adc51eb1d06fd70a807048559290ab127e7bf560be",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.diagnostics",
+      "bytes": 7474,
+      "sha256": "68a72620fb47cfbf4ee7a6ac46ca01662a8722af02e323390cc809ccd677e94e",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.end",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.processes",
+      "bytes": 37537,
+      "sha256": "d80f30d8e1e22239729bbeeb44e0e5a214b95c0427577e18ce0fea767af4eab3",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.start",
+      "bytes": 26,
+      "sha256": "6fca16ee56707173639a285d2d429f4512a41713397779fd52480ad118ee81f3",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.stderr",
+      "bytes": 8037,
+      "sha256": "8a78131e939d517cf000e480b95d9de8aa3766f7b99d88fe08e1c65712d829bf",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-library-clippy.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-library-clippy.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.argv",
+      "bytes": 85,
+      "sha256": "47f42112d38dd7ee7204a22ff3703b431348b6c703fafe8e69afa64e8c4e4a33",
+      "retained": true,
+      "copy": "build/baseline-linux-library.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-linux-library.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.end",
+      "bytes": 26,
+      "sha256": "1b6dca40e52002c25daa96e9f6efbbfddbc7378bbaccb90bea412dc599aaf78c",
+      "retained": true,
+      "copy": "build/baseline-linux-library.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/baseline-linux-library.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.processes",
+      "bytes": 37462,
+      "sha256": "635064f672fef37c401264743417f8080934396bf662d707e03a3d37e670611b",
+      "retained": true,
+      "copy": "build/baseline-linux-library.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.start",
+      "bytes": 26,
+      "sha256": "3afb41fc2baf6f1d715987edaeb60361a5f5428aa03475cd5bba26872ec0e544",
+      "retained": true,
+      "copy": "build/baseline-linux-library.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.stderr",
+      "bytes": 3846,
+      "sha256": "cad57a4274dea99356fe3dc09120b197c9914a7430a27aab3df9d14e9c34ba87",
+      "retained": true,
+      "copy": "build/baseline-linux-library.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-linux-library.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-linux-library.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-paths.txt",
+      "bytes": 2542253,
+      "sha256": "bc88ca6c8420a8d6dc50a291673d96808353b793ae1ad056b0e2842a87c3b32c",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-pristine-body.sha256",
+      "bytes": 4045939,
+      "sha256": "033cbbc7bb7b777ddd913c4c88d221c6843860e664d6c2bd399807ee8544245b",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.argv",
+      "bytes": 118,
+      "sha256": "a7e1215d25db7ef72c3172800aeb3d2b84ec0426023768d18b1e2068d3ef941b",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.diagnostics",
+      "bytes": 9831,
+      "sha256": "a6ec23b0192a84db466edb66d2dd0f55889cc969b25f8cbc03221e2e101d8fd4",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.end",
+      "bytes": 26,
+      "sha256": "6fca16ee56707173639a285d2d429f4512a41713397779fd52480ad118ee81f3",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.processes",
+      "bytes": 37467,
+      "sha256": "fffa331f974ae87c6d5e0578b516bc268c341ccb3df07a40ecfb8c2c93c8a534",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.start",
+      "bytes": 26,
+      "sha256": "1fbf2d68bad8ac2173348b4983d090edb7634fc13363a659cc77d8e3d0bbfd68",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.stderr",
+      "bytes": 11124,
+      "sha256": "0d1c5aa014e56289addec17a3464c3c6ec33ea69b4473ad24af2a82734ffccd7",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline-strict-clippy.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/baseline-strict-clippy.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline.tar.gz",
+      "bytes": 93648193,
+      "sha256": "7a98f6c99721aabc1d7ddf74a90f72fe3f956f3d9e958e3b5ab9bef2b59c7fc4",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/build-lock.txt",
+      "bytes": 49,
+      "sha256": "0acde0a4ebf01352f1b556397733ab8fce71b2a774b8a75b1a9dd05a3a428c7b",
+      "retained": true,
+      "copy": "build/build-lock.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/build.sh",
+      "bytes": 5762,
+      "sha256": "023f110f26adaf478c4665a1b39076cb599b6e157007635d25edc7b0155b67da",
+      "retained": true,
+      "copy": "build/build.sh",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle.sha256",
+      "bytes": 456,
+      "sha256": "0f7455dc059cafdb2e25b3e048e335a29bd76d9ae111cfbc3fa5682dd234b0a6",
+      "retained": true,
+      "copy": "build/bundle.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle.tar.gz",
+      "bytes": 7545030,
+      "sha256": "0ba135016d16bad8c1b7a0d40a03ad17779cdbc2f553a0e92441d415242fd329",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/candidate-all-target-check.diagnostics",
+      "bytes": 545,
+      "sha256": "da23eb3f866ddfae2f5771ed8e8a3ad9b24167c4633e7409ddbb78ba3f2f47bd",
+      "retained": true,
+      "copy": "build/candidate-all-target-check.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/candidate-library-clippy.diagnostics",
+      "bytes": 7474,
+      "sha256": "68a72620fb47cfbf4ee7a6ac46ca01662a8722af02e323390cc809ccd677e94e",
+      "retained": true,
+      "copy": "build/candidate-library-clippy.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/candidate-strict-clippy.diagnostics",
+      "bytes": 9831,
+      "sha256": "a6ec23b0192a84db466edb66d2dd0f55889cc969b25f8cbc03221e2e101d8fd4",
+      "retained": true,
+      "copy": "build/candidate-strict-clippy.diagnostics",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/candidate.tar.gz",
+      "bytes": 95285673,
+      "sha256": "b7e417a09b7f599e72f5f073f6f14c4d852da1c8921c5500d51716e855771b16",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/closeout-v2.log",
+      "bytes": 165,
+      "sha256": "7e4ef73ca3d63e44dd3102224e3f0ea4d93e689d7e42c20d466939b8a1ba53d8",
+      "retained": true,
+      "copy": "build/closeout-v2.log",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/closeout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/closeout.log",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/completed.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/completed.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/execution.env",
+      "bytes": 1242,
+      "sha256": "c2a77d6b71c54d7036d69abed2ff540019df1ae65543811c18b5ad6a28e2ef7d",
+      "retained": true,
+      "copy": "build/execution.env",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/execution.log",
+      "bytes": 541,
+      "sha256": "83080c2ba3d283870daf3e0c78e7b0fa3f0126162ed5f669f7289ae6e924c3f9",
+      "retained": true,
+      "copy": "build/execution.log",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/exitcodes.tsv",
+      "bytes": 540,
+      "sha256": "b403723a40af6d8a81323fbd8f165b049610c862e54fa73ad8702ecc6bc962e9",
+      "retained": true,
+      "copy": "build/exitcodes.tsv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/failed-receipts.sha256",
+      "bytes": 82,
+      "sha256": "0b1b7e80cacb9611f5656577e440eff5a4cc509bed9b44272dd5e8a7abecfb50",
+      "retained": true,
+      "copy": "build/failed-receipts.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/final-processes.txt",
+      "bytes": 40469,
+      "sha256": "f55c1f7b5e22470d2084a8c91705df2d87edc36e212680261ecebee1468cf606",
+      "retained": true,
+      "copy": "build/final-processes.txt.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/health-after.body",
+      "bytes": 15,
+      "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+      "retained": true,
+      "copy": "build/health-after.body",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/health-after.code",
+      "bytes": 4,
+      "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+      "retained": true,
+      "copy": "build/health-after.code",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/health-before.body",
+      "bytes": 15,
+      "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+      "retained": true,
+      "copy": "build/health-before.body",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/health-before.code",
+      "bytes": 4,
+      "sha256": "c11e3f4837efde2441e23a7b9da02131f53bf59fddeb7147c4ab81afe400460f",
+      "retained": true,
+      "copy": "build/health-before.code",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/health-closeout.txt",
+      "bytes": 11,
+      "sha256": "6a73f2f2d7bdfb1cacd71dcbdac71655da044dc923b295d443c26f8ccb5662de",
+      "retained": true,
+      "copy": "build/health-closeout.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/index-before.sha256",
+      "bytes": 143,
+      "sha256": "053bca77dba519fe2d1130b220c1dd6b9bc6a1d00f152a89744f7ddb09e56564",
+      "retained": true,
+      "copy": "build/index-before.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/index-final.sha256",
+      "bytes": 143,
+      "sha256": "053bca77dba519fe2d1130b220c1dd6b9bc6a1d00f152a89744f7ddb09e56564",
+      "retained": true,
+      "copy": "build/index-final.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/index-snapshot-after.sha256",
+      "bytes": 143,
+      "sha256": "053bca77dba519fe2d1130b220c1dd6b9bc6a1d00f152a89744f7ddb09e56564",
+      "retained": true,
+      "copy": "build/index-snapshot-after.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/inputs.sha256",
+      "bytes": 827,
+      "sha256": "6ae0b41da58dca00286ead018cfc4c22dbe81d8a022a86bf8e8be013cc6fc170",
+      "retained": true,
+      "copy": "build/inputs.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.argv",
+      "bytes": 223,
+      "sha256": "cf9bdd14b8e7e2f0450592fec16a1f492250d231753b756a6c5069a641effd43",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.end",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.processes",
+      "bytes": 37509,
+      "sha256": "d028072ffb996d5680c35e51b4cf0c7504a6f70f264307de138e11bcc571e3d6",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.start",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy-equivalence.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/library-clippy-equivalence.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.argv",
+      "bytes": 101,
+      "sha256": "e0b0e54ebec6a6509065a3adc51eb1d06fd70a807048559290ab127e7bf560be",
+      "retained": true,
+      "copy": "build/library-clippy.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/library-clippy.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.end",
+      "bytes": 26,
+      "sha256": "53128d60acbc83c81c0951f9a069bb91e436c1e0315a0017970f5310fe8e3742",
+      "retained": true,
+      "copy": "build/library-clippy.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/library-clippy.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.processes",
+      "bytes": 37451,
+      "sha256": "1fb010dbe3e18a59098c8079e00a3ae2fc6dcd6288bde804de397607c2ee0aef",
+      "retained": true,
+      "copy": "build/library-clippy.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.start",
+      "bytes": 26,
+      "sha256": "935559ad38faf12cf5b2a029685eaa29ff1504f49073959e70fadcb4fab12108",
+      "retained": true,
+      "copy": "build/library-clippy.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.stderr",
+      "bytes": 8027,
+      "sha256": "ac1a1cd4911e2f81bc5eb88585c21c576a70a3068cd8b5ef96f1f42d3b1f2056",
+      "retained": true,
+      "copy": "build/library-clippy.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/library-clippy.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/library-clippy.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.argv",
+      "bytes": 85,
+      "sha256": "47f42112d38dd7ee7204a22ff3703b431348b6c703fafe8e69afa64e8c4e4a33",
+      "retained": true,
+      "copy": "build/linux-library.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/linux-library.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.end",
+      "bytes": 26,
+      "sha256": "1be9ffe367bda99c78bd318f2d05cdfafd102be78dd8d3326ab325b9e493f0ae",
+      "retained": true,
+      "copy": "build/linux-library.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/linux-library.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.processes",
+      "bytes": 37525,
+      "sha256": "c9da69e1c82848ae02c6f77d84c6ed4f84d71657daea4d10055ae2c3f9ca36e8",
+      "retained": true,
+      "copy": "build/linux-library.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.start",
+      "bytes": 26,
+      "sha256": "db2653e3a8541639474fc6e2ed924f9d3fcbf721ed62657ea71551c4102da43f",
+      "retained": true,
+      "copy": "build/linux-library.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.stderr",
+      "bytes": 3614,
+      "sha256": "a6852fe91a7d68510408a8a06c9bb4c32c1993f44b0afc2605e024686efb8509",
+      "retained": true,
+      "copy": "build/linux-library.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/linux-library.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/linux-library.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.argv",
+      "bytes": 22,
+      "sha256": "b042fe19887a1b2541effdb7b72df5aa902f386f845a177502697d284f12667d",
+      "retained": true,
+      "copy": "build/no-console-print.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/no-console-print.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.end",
+      "bytes": 26,
+      "sha256": "3afb41fc2baf6f1d715987edaeb60361a5f5428aa03475cd5bba26872ec0e544",
+      "retained": true,
+      "copy": "build/no-console-print.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.exit",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "retained": true,
+      "copy": "build/no-console-print.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.processes",
+      "bytes": 37518,
+      "sha256": "040e26e433f2bdd177276b84724e5558b46607daed5ac5810d9e208ef22d1fd9",
+      "retained": true,
+      "copy": "build/no-console-print.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.start",
+      "bytes": 26,
+      "sha256": "53128d60acbc83c81c0951f9a069bb91e436c1e0315a0017970f5310fe8e3742",
+      "retained": true,
+      "copy": "build/no-console-print.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.stderr",
+      "bytes": 3885,
+      "sha256": "914a52f59865326ae7449814611c6502d613394f35f81260f3e6611621e499e1",
+      "retained": true,
+      "copy": "build/no-console-print.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/no-console-print.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/no-console-print.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/owned-after.sha256",
+      "bytes": 4330,
+      "sha256": "ce845fd882a4aad8523faf1fe997c4e0d41331fdc76d3637fb4eb3dab52e1356",
+      "retained": true,
+      "copy": "build/owned-after.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/owned-before.sha256",
+      "bytes": 4330,
+      "sha256": "ce845fd882a4aad8523faf1fe997c4e0d41331fdc76d3637fb4eb3dab52e1356",
+      "retained": true,
+      "copy": "build/owned-before.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/owned-final.sha256",
+      "bytes": 4330,
+      "sha256": "ce845fd882a4aad8523faf1fe997c4e0d41331fdc76d3637fb4eb3dab52e1356",
+      "retained": true,
+      "copy": "build/owned-final.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/owned-paths.nul",
+      "bytes": 2482,
+      "sha256": "f04720aca0c5e515c64918317d48355b842fc8ffa5a269b9ef451681f1ff5967",
+      "retained": true,
+      "copy": "build/owned-paths.nul",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/packaging-limitations.txt",
+      "bytes": 173,
+      "sha256": "0d657d6714301a13217df636480dcba982bd4a75b074ae888efafe88163e926c",
+      "retained": true,
+      "copy": "build/packaging-limitations.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/paths.nul",
+      "bytes": 2401325,
+      "sha256": "64be0a75973324445a712342cd970ef9875411543bba368db9926ad76a0ee424",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/postcompletion-other-builds.txt",
+      "bytes": 15374,
+      "sha256": "ec41f7dadaa0570e9dcb87beeb0721090b5b679982e41541905009e59a6af720",
+      "retained": true,
+      "copy": "build/postcompletion-other-builds.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/prelaunch-processes.txt",
+      "bytes": 41312,
+      "sha256": "325af5ec429803cf12d1efcbbdd29b76d921d2d16cbde3ce4134759a150a16f4",
+      "retained": true,
+      "copy": "build/prelaunch-processes.txt.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.argv",
+      "bytes": 20,
+      "sha256": "45eb097cf762243651cfce798c79b065ee4c33f8ea4367a292006fd2729a0514",
+      "retained": true,
+      "copy": "build/ptx-build.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/ptx-build.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.end",
+      "bytes": 26,
+      "sha256": "ec041a6553759320b56c98e5a8da31710f8f7fc6794bbaa959f0c9f9367a4d16",
+      "retained": true,
+      "copy": "build/ptx-build.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/ptx-build.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.processes",
+      "bytes": 38337,
+      "sha256": "8e72d7fd5f6729971a13e3d6b744b8335a5ef660619f7eb57a13c08241747c31",
+      "retained": true,
+      "copy": "build/ptx-build.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.start",
+      "bytes": 26,
+      "sha256": "6108b492bcb750720ab824e5519af86d18576a260c786f055a6a867b4923e584",
+      "retained": true,
+      "copy": "build/ptx-build.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.stderr",
+      "bytes": 2793,
+      "sha256": "c259aaef80c15a55c3d9228884283e7c7f8a858ba2caf27716d05551d6cb206b",
+      "retained": true,
+      "copy": "build/ptx-build.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-build.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/ptx-build.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/ptx-pinned.txt",
+      "bytes": 33,
+      "sha256": "4b99b3a6a645d48e737ad83e0e7066c11f84ee0cd0849c13c18c005070406f08",
+      "retained": true,
+      "copy": "build/ptx-pinned.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/receipts-final.sha256",
+      "bytes": 88,
+      "sha256": "3513a8f0cd8c460e29633f6983f087c608d2a298429312670036e5ab815a3fe7",
+      "retained": true,
+      "copy": "build/receipts-final.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/receipts-final.tar.gz",
+      "bytes": 6913471,
+      "sha256": "b49ae8d9113d10c273c23b8bffa22f9a6c0598338059b4aca72db0553f6d66e3",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/receipts.tar.gz",
+      "bytes": 6915659,
+      "sha256": "667e8722b9ed38c54b0ec4152422076af8286fd3ba178f393e2e324ccfe2a3a9",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery-closeout-v2.sh",
+      "bytes": 2282,
+      "sha256": "5c3d932d18bc2603f85663630b4432cce06289a42081ccdfdad82853d6270fac",
+      "retained": true,
+      "copy": "build/recovery-closeout-v2.sh",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery-closeout.sh",
+      "bytes": 2029,
+      "sha256": "fcc790e97a847f8b17aff5e874e42e45ed1c04c6341a4756be559dd0f75797a2",
+      "retained": true,
+      "copy": "build/recovery-closeout.sh",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery-repair-overlap.count",
+      "bytes": 102,
+      "sha256": "696b0e0bd5bba3161e56115ba85957ef244f55da9acdd4c346c32161451fe223",
+      "retained": true,
+      "copy": "build/recovery-repair-overlap.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery-repair-overlap.txt",
+      "bytes": 1332,
+      "sha256": "486254fef3f2853aa2c63fdc81fe8d28f57b2228adc881804d6f81e2d4353a21",
+      "retained": true,
+      "copy": "build/recovery-repair-overlap.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery-seal.sh",
+      "bytes": 795,
+      "sha256": "de6b4ef24417ba0ea614f5390fbe8b6668cf38e15d8ce237e39977500f1c81dd",
+      "retained": true,
+      "copy": "build/recovery-seal.sh",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.argv",
+      "bytes": 114,
+      "sha256": "3735f3c9540bdd71231824ef2a0c23d029eaf78f70695e3fa63d02d565e1954b",
+      "retained": true,
+      "copy": "build/recovery.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/recovery.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.count",
+      "bytes": 98,
+      "sha256": "8b19116bb3f397ddc3db66c50a227767f7ad753b3d64e673909b0ddfb47f39a3",
+      "retained": true,
+      "copy": "build/recovery.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.end",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/recovery.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/recovery.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.processes",
+      "bytes": 37474,
+      "sha256": "66baa7a58d5946198e2bba9823e78c0d5afd37a9aabf53646cea2ce4e5a4e450",
+      "retained": true,
+      "copy": "build/recovery.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.start",
+      "bytes": 26,
+      "sha256": "ec041a6553759320b56c98e5a8da31710f8f7fc6794bbaa959f0c9f9367a4d16",
+      "retained": true,
+      "copy": "build/recovery.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.stderr",
+      "bytes": 2598,
+      "sha256": "899632374982f763c2f98b436409f207b94f3dde2a50b3180de02d1079623c74",
+      "retained": true,
+      "copy": "build/recovery.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/recovery.stdout",
+      "bytes": 6615,
+      "sha256": "b9e6751707018947a49da1b8d2ac8d301970f0986fbd65da560d07934fd856cb",
+      "retained": true,
+      "copy": "build/recovery.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/remote-inputs.sha256",
+      "bytes": 1070,
+      "sha256": "65efb19825da8e8ee073be1c4aa5f6c627cbadeae03b4db980eb7d2442069ec3",
+      "retained": true,
+      "copy": "build/remote-inputs.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.argv",
+      "bytes": 112,
+      "sha256": "d2dcad6dd72eb30bf0e5a27a1a2a0577054cd86df07f0a05a033f617b6c1283c",
+      "retained": true,
+      "copy": "build/repair.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/repair.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.count",
+      "bytes": 98,
+      "sha256": "bcd264849d1b02f5807194b221126954b04581911ea3fe23f02a31a7912effd9",
+      "retained": true,
+      "copy": "build/repair.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.end",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/repair.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/repair.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.processes",
+      "bytes": 37565,
+      "sha256": "8e29665db3971ca5c53c3e2c9b5ab316787cb5b3490aa0b89feb9f894479e740",
+      "retained": true,
+      "copy": "build/repair.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.start",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/repair.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.stderr",
+      "bytes": 1055,
+      "sha256": "20dce9a88a56127b4bc6ec007f205d5968626a6098e622e589248f0efc980a75",
+      "retained": true,
+      "copy": "build/repair.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/repair.stdout",
+      "bytes": 1450,
+      "sha256": "31af4b8cbb70cc2efce691113b81efe111ec7a0181011b3a7ad473318723e896",
+      "retained": true,
+      "copy": "build/repair.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/rustup-shim",
+      "bytes": 388,
+      "sha256": "b75cf7f3eb8ecf01d9f87416fd92ce1658c1db6b098e95a74fbf690c3d7309bc",
+      "retained": true,
+      "copy": "build/rustup-shim",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/sandbox.txt",
+      "bytes": 1207,
+      "sha256": "de4f36d6df1a8c91c30fc4a5f4fe1a7f37891d08b814f2a13de88ddbc2d409b0",
+      "retained": true,
+      "copy": "build/sandbox.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/seal.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/seal.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.argv",
+      "bytes": 127,
+      "sha256": "898db077539fc27a448a10abd00d6dd826acbd425e7481cf60e88d2a389eda2d",
+      "retained": true,
+      "copy": "build/selected-reference.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/selected-reference.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.count",
+      "bytes": 98,
+      "sha256": "99137d3ea9b2244d06bd520d41489d3a697051632c33f0e7154d93f0c7503331",
+      "retained": true,
+      "copy": "build/selected-reference.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.end",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/selected-reference.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/selected-reference.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.processes",
+      "bytes": 37603,
+      "sha256": "9699d4ee627983e8733114e04497cc94975d967e80464742f892d54f2d2a0945",
+      "retained": true,
+      "copy": "build/selected-reference.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.start",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/selected-reference.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.stderr",
+      "bytes": 1055,
+      "sha256": "20dce9a88a56127b4bc6ec007f205d5968626a6098e622e589248f0efc980a75",
+      "retained": true,
+      "copy": "build/selected-reference.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/selected-reference.stdout",
+      "bytes": 2686,
+      "sha256": "8c2cfaa78d2de3e02a15a2d46121d6d08ae7bb6bc56458849f11b8eec70f10e6",
+      "retained": true,
+      "copy": "build/selected-reference.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/services-after.txt",
+      "bytes": 151,
+      "sha256": "cbd96253a8baa5eb574fa04c43b0f82d6313b71a1701fb0f3649cb6900f9a1b3",
+      "retained": true,
+      "copy": "build/services-after.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/services-before.txt",
+      "bytes": 151,
+      "sha256": "cbd96253a8baa5eb574fa04c43b0f82d6313b71a1701fb0f3649cb6900f9a1b3",
+      "retained": true,
+      "copy": "build/services-before.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/services-closeout.txt",
+      "bytes": 151,
+      "sha256": "cbd96253a8baa5eb574fa04c43b0f82d6313b71a1701fb0f3649cb6900f9a1b3",
+      "retained": true,
+      "copy": "build/services-closeout.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/services.diff",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/services.diff",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-after.sha256",
+      "bytes": 4049873,
+      "sha256": "f695e28c34bc06e9102a09a555038557bcaed65fdb7f85399aba039d2c95cd02",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-before.sha256",
+      "bytes": 4049873,
+      "sha256": "f695e28c34bc06e9102a09a555038557bcaed65fdb7f85399aba039d2c95cd02",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-bindings.sha256",
+      "bytes": 786,
+      "sha256": "d6eed4e910a6296c4eea4dfc57fb731305730c81a2473e8ebf81923f1d3270ca",
+      "retained": true,
+      "copy": "build/source-bindings.sha256",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-final.sha256",
+      "bytes": 4049873,
+      "sha256": "f695e28c34bc06e9102a09a555038557bcaed65fdb7f85399aba039d2c95cd02",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-snapshot-after.sha256",
+      "bytes": 4049873,
+      "sha256": "f695e28c34bc06e9102a09a555038557bcaed65fdb7f85399aba039d2c95cd02",
+      "retained": false,
+      "copy": null,
+      "reason": "oversized original; hash-bound omission, no numerical replay"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/status-before.txt",
+      "bytes": 2566,
+      "sha256": "6ebb5ab8f966b867e11beb4ef2f25ecdb7fc58f5f67bff8f56ff15fff3f02db9",
+      "retained": true,
+      "copy": "build/status-before.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/status-final.txt",
+      "bytes": 2566,
+      "sha256": "6ebb5ab8f966b867e11beb4ef2f25ecdb7fc58f5f67bff8f56ff15fff3f02db9",
+      "retained": true,
+      "copy": "build/status-final.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.argv",
+      "bytes": 221,
+      "sha256": "440862ee5cac2e86a9767758f3d1d1a081f0c887665ff79ed2124890f4814104",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.end",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.processes",
+      "bytes": 37508,
+      "sha256": "6b70a4fe70780301389a4e6019f4ac1a8fdf8ed19fb9c2cd9807de94ffd0a28b",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.start",
+      "bytes": 26,
+      "sha256": "b94debf3cb7622ef96f308a8bee41b9b8afa83ac656a6817339371f4fd9fe2c0",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy-equivalence.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-clippy-equivalence.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.argv",
+      "bytes": 118,
+      "sha256": "a7e1215d25db7ef72c3172800aeb3d2b84ec0426023768d18b1e2068d3ef941b",
+      "retained": true,
+      "copy": "build/strict-clippy.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-clippy.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.end",
+      "bytes": 26,
+      "sha256": "935559ad38faf12cf5b2a029685eaa29ff1504f49073959e70fadcb4fab12108",
+      "retained": true,
+      "copy": "build/strict-clippy.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.exit",
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "retained": true,
+      "copy": "build/strict-clippy.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.processes",
+      "bytes": 37346,
+      "sha256": "77d396b879227352ed6a7ad70633d9d0a9934cb2670da0123fd2abea51401ccc",
+      "retained": true,
+      "copy": "build/strict-clippy.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.start",
+      "bytes": 26,
+      "sha256": "c5127954303b6335f97745411137930c7911c504eabe695fca78ec00254dad1d",
+      "retained": true,
+      "copy": "build/strict-clippy.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.stderr",
+      "bytes": 11104,
+      "sha256": "bda75aece1f367181ec604eb9010557b2ccf3ff8b53124a8217f0f5f6b8547e3",
+      "retained": true,
+      "copy": "build/strict-clippy.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-clippy.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-clippy.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.argv",
+      "bytes": 162,
+      "sha256": "7ab3a82a574053f7cbf3b88412d257af174afc2f3d29eeb5fe300ea69b5001d4",
+      "retained": true,
+      "copy": "build/strict-preservation.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/strict-preservation.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.count",
+      "bytes": 97,
+      "sha256": "f7545f2e09e2ebb546614ae9007a4b65f32933a894a9ae93f99d2d85818f9441",
+      "retained": true,
+      "copy": "build/strict-preservation.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.end",
+      "bytes": 26,
+      "sha256": "db2653e3a8541639474fc6e2ed924f9d3fcbf721ed62657ea71551c4102da43f",
+      "retained": true,
+      "copy": "build/strict-preservation.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/strict-preservation.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.processes",
+      "bytes": 37338,
+      "sha256": "b870571533d8e5b0aed12904f9a0b6d83eda13c7ec8f0dae2ee0f6d0426d6ee7",
+      "retained": true,
+      "copy": "build/strict-preservation.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.start",
+      "bytes": 26,
+      "sha256": "db2653e3a8541639474fc6e2ed924f9d3fcbf721ed62657ea71551c4102da43f",
+      "retained": true,
+      "copy": "build/strict-preservation.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.stderr",
+      "bytes": 1055,
+      "sha256": "20dce9a88a56127b4bc6ec007f205d5968626a6098e622e589248f0efc980a75",
+      "retained": true,
+      "copy": "build/strict-preservation.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/strict-preservation.stdout",
+      "bytes": 257,
+      "sha256": "a2dc10ef016a4f9b0506386e4a2517fc4e4250f7e326eb24a4706849acf1ac30",
+      "retained": true,
+      "copy": "build/strict-preservation.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/toolchain.txt",
+      "bytes": 516,
+      "sha256": "8bea815a3922a5ff60f5c50f3a73c533ad43f8253c6bf48bf02dbb5b79d4c259",
+      "retained": true,
+      "copy": "build/toolchain.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.argv",
+      "bytes": 28,
+      "sha256": "e646aff7001748c361baeb33930d91f018e96876e40b79b4c4bb6c7948345218",
+      "retained": true,
+      "copy": "build/tools-build.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/tools-build.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.end",
+      "bytes": 26,
+      "sha256": "6108b492bcb750720ab824e5519af86d18576a260c786f055a6a867b4923e584",
+      "retained": true,
+      "copy": "build/tools-build.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/tools-build.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.processes",
+      "bytes": 40041,
+      "sha256": "9c4a7e7a2759305916268bc5d08cb4681a39ce06c0f141a7e286da2f29c89834",
+      "retained": true,
+      "copy": "build/tools-build.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.start",
+      "bytes": 26,
+      "sha256": "208f28dbd4fd1bd9434971d08a8120587d43cad999965da14245798c02b48106",
+      "retained": true,
+      "copy": "build/tools-build.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.stderr",
+      "bytes": 7317,
+      "sha256": "8b87e0e5facb74f55ab6f205e27744b44a2d7a2ef6e175d5e7e90f3f207f82e7",
+      "retained": true,
+      "copy": "build/tools-build.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tools-build.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/tools-build.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tracked.diff",
+      "bytes": 6184,
+      "sha256": "a45142fe6783eef12258e52d7109874dbf0ca51241022207abc17d797fc43c89",
+      "retained": true,
+      "copy": "build/tracked.diff",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/unique-count.txt",
+      "bytes": 91,
+      "sha256": "cf51a58596248b04ffadc003352e57b2d40b2a51ddb43d2c0d43f95f6ac9766a",
+      "retained": true,
+      "copy": "build/unique-count.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/unique-tests.txt",
+      "bytes": 9508,
+      "sha256": "5fabb55b844e96ec23814cd05f74fa084ef4ffb7c5bf74f56219f2d1aca83e16",
+      "retained": true,
+      "copy": "build/unique-tests.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/unit-final.txt",
+      "bytes": 97,
+      "sha256": "ef283b667e1bf30024fda25014863303a63e555e774ced8c0e838b3a875d8ff8",
+      "retained": true,
+      "copy": "build/unit-final.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/unit-launch.txt",
+      "bytes": 370,
+      "sha256": "29b77cc92a52f01f5cc852d59b0492e912b21141f9241a6514f90f99691d6d04",
+      "retained": true,
+      "copy": "build/unit-launch.txt",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.argv",
+      "bytes": 99,
+      "sha256": "8ffe362120308d13e0042868a6f093ce5fd0c6f4680f5f0bd5b0919f3ad0ab64",
+      "retained": true,
+      "copy": "build/xtask-parser.argv",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.conflicts",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "retained": true,
+      "copy": "build/xtask-parser.conflicts",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.count",
+      "bytes": 96,
+      "sha256": "51361b81407ebfb051016ba6cd4c523a630a2c24bc3395689aa0c3f1db8b424b",
+      "retained": true,
+      "copy": "build/xtask-parser.count",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.end",
+      "bytes": 26,
+      "sha256": "db2653e3a8541639474fc6e2ed924f9d3fcbf721ed62657ea71551c4102da43f",
+      "retained": true,
+      "copy": "build/xtask-parser.end",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.exit",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "retained": true,
+      "copy": "build/xtask-parser.exit",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.processes",
+      "bytes": 37579,
+      "sha256": "1948b50a6d1754950f9ae7cc9505d4f26ec67c0358e535d0392c6cb41a0014ab",
+      "retained": true,
+      "copy": "build/xtask-parser.processes.gz",
+      "reason": "exact receipt",
+      "encoding": "gzip"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.start",
+      "bytes": 26,
+      "sha256": "19031c8a519899ea0f0dea5873f569dff66b112a870224971976e046777a2d1a",
+      "retained": true,
+      "copy": "build/xtask-parser.start",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.stderr",
+      "bytes": 6659,
+      "sha256": "6498cbc703e98dcfcbf3886beb0705600eb0de2c07f7b8c06c325046b1406d20",
+      "retained": true,
+      "copy": "build/xtask-parser.stderr",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/xtask-parser.stdout",
+      "bytes": 416,
+      "sha256": "0233f6e6afc6aa4235e14c5268e557e278b3be6ff3f58f50d5d7572bbdb8e13f",
+      "retained": true,
+      "copy": "build/xtask-parser.stdout",
+      "reason": "exact receipt",
+      "encoding": "identity"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle/xtask",
+      "bytes": 15359248,
+      "sha256": "cf4a51267b3bf4cef91c45f4f9c6de804feef0d7c488d5a16d41b4f55ba0866e",
+      "retained": false,
+      "copy": null,
+      "reason": "binary/PTX bound by artifact-bindings.json; not copied"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle/probes.ptx",
+      "bytes": 10193803,
+      "sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+      "retained": false,
+      "copy": null,
+      "reason": "binary/PTX bound by artifact-bindings.json; not copied"
+    },
+    {
+      "original": "/home/ndizazzo/dev/mesh/worktrees/suffix-causality-observation-20261017.MwlMc8/depth1-off.json",
+      "bytes": 109867547,
+      "sha256": "91228d5d9dcd3c9ed6ff97bb18bb8721775ffccad2314c5fcafbe08338b8ea8b",
+      "retained": false,
+      "copy": null,
+      "reason": "prior full report omitted; exact-prior-differences receipt retained"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md",
+      "bytes": 14584,
+      "sha256": "61513e60b3981d95911848837fa7a9f17b1880146f339eddbc7e97d76f4d6320",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md",
+      "encoding": "identity",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs",
+      "bytes": 6770,
+      "sha256": "5296f5795710c7e9259e7b75958ddd7cfb86e6bcdd71fa1c20e3f314f1a93f46",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/binding.rs",
+      "bytes": 3600,
+      "sha256": "42446671000afc463240147269ec443109e990e47da7e5e93fd7fdd325a327ec",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/binding.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/cleanup_tests.rs",
+      "bytes": 2390,
+      "sha256": "ca40cc41a1dc49fba91be0a8d2894c542d8dbd750fc6eccbfd27012802ac884b",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/cleanup_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract.rs",
+      "bytes": 6566,
+      "sha256": "140b11b52c68d7f51a89d4797d2bda4b933bdd9e8b775d1db480a10c797d9f7f",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract_tests.rs",
+      "bytes": 5574,
+      "sha256": "df3c41789e309c98c69db3a409f43c1dc19e1f44eeb868f350d670b3315ae129",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs",
+      "bytes": 2200,
+      "sha256": "92b0a1359be2547d33095af195a416c3870b9ae7294be8a0bf25b44299d20cd4",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/lease.rs",
+      "bytes": 4248,
+      "sha256": "7d4aad5759ff6affa05adfb401a7e1195dc93bf9620b1ccaf580fc8f8a062a19",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/lease.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/payload.rs",
+      "bytes": 2165,
+      "sha256": "08c7af05933264d3e9f30c4417165cda0bbcaeb2ce8d4286f1789e0bff1c69b2",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/payload.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/record.rs",
+      "bytes": 1896,
+      "sha256": "bc757ae6e00a6156583a17e4d6d507481928d3f7e483b8b3a942bcba9d945336",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/record.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery.rs",
+      "bytes": 3317,
+      "sha256": "d085be0c02190ba79472b669a1ca694fd140cdfa2323c9b0585cab630ba647e2",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/admission.rs",
+      "bytes": 3557,
+      "sha256": "fdf3d1709af81a894caa16c5894cb3b56d4017c396e6d1cede16330185814f97",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/admission.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/behavior.rs",
+      "bytes": 689,
+      "sha256": "ca3025f400cacf80b968ebd957cb807b4f0464bd732e6d97089310cd1a5e6964",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/behavior.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations.rs",
+      "bytes": 2448,
+      "sha256": "b566f14f6fc6dfc0267a020b77bc087be2a86f6194f52b89c943479c2bccecd5",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations_tests.rs",
+      "bytes": 3284,
+      "sha256": "fa2f1919a69dd579561f161cb5e02fc05128db10f6cfa8a5d649248c230e022a",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/failure.rs",
+      "bytes": 2174,
+      "sha256": "c7fb626cf8ccd1f946fed816ba744a7c1ccab63d1c03ebd26626b7a1d82b4435",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/failure.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/layers.rs",
+      "bytes": 6018,
+      "sha256": "e449f90db8427b56d23d28f5e5834fa7b53cca41400408314bb4c42afd1e247b",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/layers.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/repair_tests.rs",
+      "bytes": 4169,
+      "sha256": "5f508ac5392cd16c880dc3d314bac3a687be2d31cafd7303620a8a7bfde1d03a",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/repair_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report.rs",
+      "bytes": 6862,
+      "sha256": "2571a0f24e900e326859800449e5561a9cdc997a7debfa4ea1d061ad63e0f38e",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report_tests.rs",
+      "bytes": 3309,
+      "sha256": "7a5e197a30f0a6c871c54d15c087b03130d528882d551db3063a247d21c4ce72",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/request.rs",
+      "bytes": 2203,
+      "sha256": "8b832666933ba803c008d2b5dab2623cb9de89eef02ecda85caae79b684893ff",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/request.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention.rs",
+      "bytes": 2367,
+      "sha256": "5e45aeaf64153410cd021b279dd19602a7e97675e8ee012c522ad651959ad682",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention_tests.rs",
+      "bytes": 4222,
+      "sha256": "ce1f6c4d89243a1cd9a91edabeadda22e8aa4fe41e67c2be1845e8d8ddd8fefb",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention_tests.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/state.rs",
+      "bytes": 5411,
+      "sha256": "41ae0b46e8e6ef06d6959c420345acf572a409828cafb21e9607259294bdfbff",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/state.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/trajectory.rs",
+      "bytes": 5174,
+      "sha256": "c2b786c842d356b8ae004e948180297181d4fa5cf778357609e0ef0e671a7f59",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/trajectory.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record.rs",
+      "bytes": 25016,
+      "sha256": "4f0e8f66c264e1e9759dbec97233222be6415251d0318dad15ced7c34f0014e5",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs",
+      "bytes": 18110,
+      "sha256": "e47426f99d6f026390e6be2176ef7de3a19d533f06437972579936bdc0aa384a",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/src/kernels/stream_verify_check.rs",
+      "bytes": 4680,
+      "sha256": "1733a47a62655ba63ca402d5148cf1b7e07515247220bf607bc500d95b31d088",
+      "retained": true,
+      "copy": "sources/crates/mesh-specialize/src/kernels/stream_verify_check.rs.gz",
+      "encoding": "gzip",
+      "reason": "current local source matches frozen remote source binding"
+    },
+    {
+      "original": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+      "bytes": 23719715844,
+      "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+      "retained": false,
+      "copy": null,
+      "reason": "23GB model artifact omitted; report binding rehashed read-only after collection"
+    }
+  ],
+  "boundary": "All immediate regular files of the two named roots, two bundle artifacts, prior report, and bound current local sources. No recursion into src, baseline, baseline-pristine, baseline-target, tooling, bundle or generated caches/targets. Source archives and original manifests bind those trees; their contents are not independently inventoried here. Model artifact identity additionally bound by original report and read-only after-collection rehash; before model identity is the original diagnostic receipt, not a new pre-collection model read.",
+  "derived": {
+    "gate": "exact raw JSON value of /same_verify_recovery; DERIVED extract, not original full-array evidence",
+    "legacy": "all top-level fields except /same_verify_recovery and /layer00_diagnostic; reserialized DERIVED",
+    "original": "/home/ndizazzo/dev/mesh/worktrees/same-verify-observation-20261018.PJdhdM/depth1-off.json",
+    "sha256": "72a3e3156b8ade6538ec8a57782e991e88da43860b6c5fd148ac29f1d20e811b",
+    "bytes": 110521558
+  }
+}

@@ -1,0 +1,95 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+    Checking cfg-if v1.0.4
+    Checking typenum v1.20.1
+    Checking serde_core v1.0.229
+    Checking once_cell v1.21.4
+    Checking zmij v1.0.23
+    Checking libc v0.2.189
+    Checking linux-raw-sys v0.12.1
+    Checking bitflags v2.13.1
+    Checking hybrid-array v0.4.14
+    Checking itoa v1.0.18
+    Checking memchr v2.8.3
+    Checking const-oid v0.10.2
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+    Checking getrandom v0.4.3
+    Checking rustix v1.1.4
+    Checking allocator-api2 v0.2.21
+    Checking serde_json v1.0.151
+    Checking digest v0.11.3
+    Checking serde v1.0.229
+    Checking foldhash v0.2.0
+    Checking cpufeatures v0.3.1
+    Checking equivalent v1.0.2
+    Checking fastrand v2.5.0
+    Checking sha2 v0.11.0
+    Checking hashbrown v0.16.1
+    Checking anyhow v1.0.104
+    Checking tracing-core v0.1.36
+    Checking tempfile v3.27.0
+    Checking pin-project-lite v0.2.17
+    Checking hex v0.4.3
+    Checking libloading v0.9.0
+    Checking tracing v0.1.44
+    Checking safetensors v0.8.0
+    Checking mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-llm-native-runtime)
+    Checking mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-specialize)
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.87s

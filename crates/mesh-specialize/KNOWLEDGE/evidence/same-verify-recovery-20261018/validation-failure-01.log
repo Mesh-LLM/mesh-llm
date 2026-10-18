@@ -1,0 +1,7 @@
+Command: python3 -B local syntax/verification driver
+Interpreter: Python 3.9.6
+Exit: 1
+SyntaxError: invalid syntax at verify.py match entry["encoding"]
+Cause: system python3 predates declared Python >=3.12 requirement.
+No diagnostic originals were executed or modified.
+Subsequent validation uses installed python3.12 explicitly.

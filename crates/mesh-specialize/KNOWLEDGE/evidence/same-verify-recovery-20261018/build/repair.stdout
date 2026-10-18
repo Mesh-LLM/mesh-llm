@@ -1,0 +1,15 @@
+
+running 10 tests
+test kernels::stream_verify_check::recovery_lease::cleanup_tests::repair_operation_and_drain_failures_survive_later_success ... ok
+test kernels::stream_verify_check::recovery_lease::cleanup_tests::repair_successful_operation_propagates_cleanup_failure_before_release ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_all_observed_invariants_use_fail_classification ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_invalid_admission_remains_invalid_without_attempts ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_nonfinite_history_counts_after_passing_state_and_stops_remaining_work ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_nonfinite_reference_is_invalid_and_never_attempts_actual ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_nonfinite_required_actual_counts_attempted_failure ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_observed_behavior_failure_is_not_invalid_admission ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_retention_error_preserves_early_invalid_primary ... ok
+test kernels::stream_verify_check::recovery_report::repair_tests::repair_retention_preserves_first_failure_exactly ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1431 filtered out; finished in 0.00s
+

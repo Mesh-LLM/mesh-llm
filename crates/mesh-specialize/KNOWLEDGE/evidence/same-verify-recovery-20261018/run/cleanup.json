@@ -1,0 +1,12 @@
+{
+  "owned_groups_reaped_before_restore": true,
+  "restored": {
+    "ninfer-qwen38.service": {
+      "rc": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "health200": true,
+  "exact_states_restored": true
+}

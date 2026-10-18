@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "review": "APPROVED diagnostic-only",
+  "date": "2026-10-18",
+  "general_source_review": {
+    "task": "bg_6c5a49df",
+    "session": "ses_eb2e272aeffeYnO1MXhL60rz22",
+    "scope": "Reviewed capture/reference/check/test unit including three repaired blockers; integration leaves all 27 Rust files unchanged."
+  },
+  "parent_independent_checks": {
+    "scope": "Parent verified original source/device raw hashes and independently read the raw GPU report before delegation; not rerun during integration.",
+    "raw_report_bytes": 110521558,
+    "raw_report_sha256": "72a3e3156b8ade6538ec8a57782e991e88da43860b6c5fd148ac29f1d20e811b"
+  },
+  "current_metadata_binding_separate_from_historical_sources": {
+    "path": "crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md",
+    "bytes": 17360,
+    "sha256": "9025d4a0e60da7c66312aa58265707ead48ee7b8015ea7256f42f4894ab76af3"
+  },
+  "preservation": "All 306 retained originals, inventory original/source hashes, and historical finding copy remain unchanged. Current metadata binding does not replace them.",
+  "limitations": "One story106/depth1 BF16 eager capacity108 case only. Legacy workload/strict checker exit1 and all_passed=false remain. Observation/orchestration exit0 mean evidence/cleanup success only. Passing arrays were not retained; independently_replayable_all_layers=false. Arithmetic is source/reference-execution bound, not replayed from this package. First-failure retention and real cleanup faults were not exercised. Model-quality, safety, native-admission, performance and full item24/25 qualification remain unclaimed. Known strict check/Clippy exit101 and old archived print guard exit1 remain without bypass or deletion."
+}

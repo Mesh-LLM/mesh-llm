@@ -1,0 +1,20 @@
+tools-build exit=0
+ptx-build exit=0
+recovery exit=0
+repair exit=0
+selected-reference exit=0
+xtask-parser exit=0
+strict-preservation exit=0
+linux-library exit=0
+all-target-check exit=101
+strict-clippy exit=101
+library-clippy exit=101
+no-console-print exit=1
+baseline-linux-library exit=0
+baseline-all-target-check exit=101
+baseline-strict-clippy exit=101
+baseline-library-clippy exit=101
+all-target-check-equivalence exit=0
+strict-clippy-equivalence exit=0
+library-clippy-equivalence exit=0
+BUILD_ONLY_COMPLETE; strict failures are not green

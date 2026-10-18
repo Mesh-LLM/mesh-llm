@@ -1,0 +1,15 @@
+{"case": "comparison", "exit": 1, "stdout": "FAIL InvalidEvidence comparison hash agreement\n", "stderr": ""}
+{"case": "count", "exit": 1, "stdout": "FAIL InvalidEvidence observed counters\n", "stderr": ""}
+{"case": "legacy-relabel", "exit": 1, "stdout": "FAIL InvalidEvidence legacy FAIL preserved\n", "stderr": ""}
+{"case": "capture-map", "exit": 1, "stdout": "FAIL InvalidEvidence 48-layer bijection\n", "stderr": ""}
+{"case": "field-size", "exit": 1, "stdout": "FAIL InvalidEvidence ten-field mapping\n", "stderr": ""}
+{"case": "ordered-requirement", "exit": 1, "stdout": "FAIL InvalidEvidence exact observed ordered comparison identities\n", "stderr": ""}
+{"case": "limitation", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: independently_replayable_all_layers\n", "stderr": ""}
+{"case": "missing", "exit": 1, "stdout": "FAIL InvalidEvidence exact package membership\n", "stderr": ""}
+{"case": "extra", "exit": 1, "stdout": "FAIL InvalidEvidence exact package membership\n", "stderr": ""}
+{"case": "extra-bytes", "exit": 1, "stdout": "FAIL InvalidEvidence size/hash: run/workload-exit.json\n", "stderr": ""}
+{"case": "unsafe-path", "exit": 1, "stdout": "FAIL InvalidEvidence exact package membership\n", "stderr": ""}
+{"case": "symlink", "exit": 1, "stdout": "FAIL InvalidEvidence symlink: /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/same-verify-tamper-qbf1xhhn/package/link\n", "stderr": ""}
+{"case": "duplicate-json", "exit": 1, "stdout": "FAIL InvalidEvidence duplicate JSON key\n", "stderr": ""}
+{"case": "nonfinite-json", "exit": 1, "stdout": "FAIL InvalidEvidence nonfinite JSON: NaN\n", "stderr": ""}
+{"tamper_cases": 14, "rejected": 14, "owned_temp_only": true}

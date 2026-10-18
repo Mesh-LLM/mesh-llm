@@ -1,0 +1,2 @@
+Prior tar metadata comparison failed on archive uid/gid/mode differences; retained unchanged. Compare bodies independently below.
+tar: .: file changed as we read it

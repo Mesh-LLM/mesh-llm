@@ -1,0 +1,7 @@
+7a98f6c99721aabc1d7ddf74a90f72fe3f956f3d9e958e3b5ab9bef2b59c7fc4  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/baseline.tar.gz
+b7e417a09b7f599e72f5f073f6f14c4d852da1c8921c5500d51716e855771b16  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/candidate.tar.gz
+a45142fe6783eef12258e52d7109874dbf0ca51241022207abc17d797fc43c89  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tracked.diff
+f695e28c34bc06e9102a09a555038557bcaed65fdb7f85399aba039d2c95cd02  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/source-before.sha256
+ce845fd882a4aad8523faf1fe997c4e0d41331fdc76d3637fb4eb3dab52e1356  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/owned-before.sha256
+023f110f26adaf478c4665a1b39076cb599b6e157007635d25edc7b0155b67da  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/build.sh
+b75cf7f3eb8ecf01d9f87416fd92ce1658c1db6b098e95a74fbf690c3d7309bc  /home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/tooling/rustup

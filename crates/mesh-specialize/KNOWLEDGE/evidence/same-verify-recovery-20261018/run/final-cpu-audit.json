@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "gpu_invocations": 1,
+  "gate_status": "PASS",
+  "required_counts": {
+    "NOTRUN": 0,
+    "attempted": 192,
+    "fail": 0,
+    "pass": 192,
+    "required": 192
+  },
+  "all_comparisons": 1806,
+  "capture_layers": 48,
+  "capture_fields": 480,
+  "endpoint_checks": 672,
+  "case_passed": [
+    false,
+    false
+  ],
+  "legacy_all_passed": false,
+  "first_failure": null,
+  "retention_error": null,
+  "independent_numeric_replay": "NOTRUN: passing arrays are not serialized",
+  "cleanup": {
+    "owned_groups_reaped_before_restore": true,
+    "restored": {
+      "ninfer-qwen38.service": {
+        "rc": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    "health200": true,
+    "exact_states_restored": true
+  },
+  "report_bytes": 110521558,
+  "report_sha256": "72a3e3156b8ade6538ec8a57782e991e88da43860b6c5fd148ac29f1d20e811b"
+}

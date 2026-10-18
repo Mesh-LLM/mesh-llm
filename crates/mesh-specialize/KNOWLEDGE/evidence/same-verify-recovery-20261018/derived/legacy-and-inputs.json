@@ -1,0 +1,1465 @@
+{
+  "all_passed": false,
+  "cases": [
+    {
+      "accepted": 0,
+      "candidate_past": 107,
+      "cursor_equal": true,
+      "fold": {
+        "cursor_equal": true,
+        "gdn_state_bytes_equal": false,
+        "kv_committed_bytes_equal": false,
+        "mismatched_regions": [
+          "layers.00.gdn.recurrent",
+          "layers.01.gdn.history",
+          "layers.01.gdn.recurrent",
+          "layers.02.gdn.history",
+          "layers.02.gdn.recurrent",
+          "layers.03.attention.k",
+          "layers.03.attention.v",
+          "layers.04.gdn.history",
+          "layers.04.gdn.recurrent",
+          "layers.05.gdn.history",
+          "layers.05.gdn.recurrent",
+          "layers.06.gdn.history",
+          "layers.06.gdn.recurrent",
+          "layers.07.attention.k",
+          "layers.07.attention.v",
+          "layers.08.gdn.history",
+          "layers.08.gdn.recurrent",
+          "layers.09.gdn.history",
+          "layers.09.gdn.recurrent",
+          "layers.10.gdn.history",
+          "layers.10.gdn.recurrent",
+          "layers.11.attention.k",
+          "layers.11.attention.v",
+          "layers.12.gdn.history",
+          "layers.12.gdn.recurrent",
+          "layers.13.gdn.history",
+          "layers.13.gdn.recurrent",
+          "layers.14.gdn.history",
+          "layers.14.gdn.recurrent",
+          "layers.15.attention.k",
+          "layers.15.attention.v",
+          "layers.16.gdn.history",
+          "layers.16.gdn.recurrent",
+          "layers.17.gdn.history",
+          "layers.17.gdn.recurrent",
+          "layers.18.gdn.history",
+          "layers.18.gdn.recurrent",
+          "layers.19.attention.k",
+          "layers.19.attention.v",
+          "layers.20.gdn.history",
+          "layers.20.gdn.recurrent",
+          "layers.21.gdn.history",
+          "layers.21.gdn.recurrent",
+          "layers.22.gdn.history",
+          "layers.22.gdn.recurrent",
+          "layers.23.attention.k",
+          "layers.23.attention.v",
+          "layers.24.gdn.history",
+          "layers.24.gdn.recurrent",
+          "layers.25.gdn.history",
+          "layers.25.gdn.recurrent",
+          "layers.26.gdn.history",
+          "layers.26.gdn.recurrent",
+          "layers.27.attention.k",
+          "layers.27.attention.v",
+          "layers.28.gdn.history",
+          "layers.28.gdn.recurrent",
+          "layers.29.gdn.history",
+          "layers.29.gdn.recurrent",
+          "layers.30.gdn.history",
+          "layers.30.gdn.recurrent",
+          "layers.31.attention.k",
+          "layers.31.attention.v",
+          "layers.32.gdn.history",
+          "layers.32.gdn.recurrent",
+          "layers.33.gdn.history",
+          "layers.33.gdn.recurrent",
+          "layers.34.gdn.history",
+          "layers.34.gdn.recurrent",
+          "layers.35.attention.k",
+          "layers.35.attention.v",
+          "layers.36.gdn.history",
+          "layers.36.gdn.recurrent",
+          "layers.37.gdn.history",
+          "layers.37.gdn.recurrent",
+          "layers.38.gdn.history",
+          "layers.38.gdn.recurrent",
+          "layers.39.attention.k",
+          "layers.39.attention.v",
+          "layers.40.gdn.history",
+          "layers.40.gdn.recurrent",
+          "layers.41.gdn.history",
+          "layers.41.gdn.recurrent",
+          "layers.42.gdn.history",
+          "layers.42.gdn.recurrent",
+          "layers.43.attention.k",
+          "layers.43.attention.v",
+          "layers.44.gdn.history",
+          "layers.44.gdn.recurrent",
+          "layers.45.gdn.history",
+          "layers.45.gdn.recurrent",
+          "layers.46.gdn.history",
+          "layers.46.gdn.recurrent",
+          "layers.47.attention.k",
+          "layers.47.attention.v",
+          "layers.48.gdn.history",
+          "layers.48.gdn.recurrent",
+          "layers.49.gdn.history",
+          "layers.49.gdn.recurrent",
+          "layers.50.gdn.history",
+          "layers.50.gdn.recurrent",
+          "layers.51.attention.k",
+          "layers.51.attention.v",
+          "layers.52.gdn.history",
+          "layers.52.gdn.recurrent",
+          "layers.53.gdn.history",
+          "layers.53.gdn.recurrent",
+          "layers.54.gdn.history",
+          "layers.54.gdn.recurrent",
+          "layers.55.attention.k",
+          "layers.55.attention.v",
+          "layers.56.gdn.history",
+          "layers.56.gdn.recurrent",
+          "layers.57.gdn.history",
+          "layers.57.gdn.recurrent",
+          "layers.58.gdn.history",
+          "layers.58.gdn.recurrent",
+          "layers.59.attention.k",
+          "layers.59.attention.v",
+          "layers.60.gdn.history",
+          "layers.60.gdn.recurrent",
+          "layers.61.gdn.history",
+          "layers.61.gdn.recurrent",
+          "layers.62.gdn.history",
+          "layers.62.gdn.recurrent",
+          "layers.63.attention.k",
+          "layers.63.attention.v"
+        ],
+        "other_state_bytes_equal": true,
+        "passed": false,
+        "rows": 1,
+        "verify_rows_equal_fresh_tokens": true
+      },
+      "gdn_restore_equal": true,
+      "gdn_state_bytes_equal": true,
+      "hidden_export": {
+        "accepted_row_equal": true,
+        "all_rows_equal": true,
+        "dtype": "bf16",
+        "passed": true,
+        "shape": [
+          2,
+          5120
+        ]
+      },
+      "kv_committed_bytes_equal": true,
+      "mismatched_regions": [],
+      "other_state_bytes_equal": true,
+      "passed": false,
+      "per_row_tokens_equal": [
+        true
+      ],
+      "reference_past": 107,
+      "reference_tokens": [
+        9662
+      ],
+      "reference_top2_margins": [
+        1.0
+      ],
+      "replay_token_mismatches": 0,
+      "replay_tokens": [
+        9662
+      ],
+      "verify_input": [
+        760,
+        9663
+      ],
+      "verify_past": 108,
+      "verify_row_token_equal": true,
+      "verify_tokens": [
+        9662,
+        3571
+      ]
+    },
+    {
+      "accepted": 1,
+      "candidate_past": 108,
+      "cursor_equal": true,
+      "fold": {
+        "cursor_equal": true,
+        "gdn_state_bytes_equal": true,
+        "kv_committed_bytes_equal": true,
+        "mismatched_regions": [],
+        "other_state_bytes_equal": true,
+        "passed": true,
+        "rows": 2,
+        "verify_rows_equal_fresh_tokens": true
+      },
+      "gdn_restore_equal": true,
+      "gdn_state_bytes_equal": false,
+      "hidden_export": {
+        "accepted_row_equal": true,
+        "all_rows_equal": true,
+        "dtype": "bf16",
+        "passed": true,
+        "shape": [
+          2,
+          5120
+        ]
+      },
+      "kv_committed_bytes_equal": false,
+      "mismatched_regions": [
+        "layers.00.gdn.history",
+        "layers.00.gdn.recurrent",
+        "layers.01.gdn.history",
+        "layers.01.gdn.recurrent",
+        "layers.02.gdn.history",
+        "layers.02.gdn.recurrent",
+        "layers.03.attention.k",
+        "layers.03.attention.v",
+        "layers.04.gdn.history",
+        "layers.04.gdn.recurrent",
+        "layers.05.gdn.history",
+        "layers.05.gdn.recurrent",
+        "layers.06.gdn.history",
+        "layers.06.gdn.recurrent",
+        "layers.07.attention.k",
+        "layers.07.attention.v",
+        "layers.08.gdn.history",
+        "layers.08.gdn.recurrent",
+        "layers.09.gdn.history",
+        "layers.09.gdn.recurrent",
+        "layers.10.gdn.history",
+        "layers.10.gdn.recurrent",
+        "layers.11.attention.k",
+        "layers.11.attention.v",
+        "layers.12.gdn.history",
+        "layers.12.gdn.recurrent",
+        "layers.13.gdn.history",
+        "layers.13.gdn.recurrent",
+        "layers.14.gdn.history",
+        "layers.14.gdn.recurrent",
+        "layers.15.attention.k",
+        "layers.15.attention.v",
+        "layers.16.gdn.history",
+        "layers.16.gdn.recurrent",
+        "layers.17.gdn.history",
+        "layers.17.gdn.recurrent",
+        "layers.18.gdn.history",
+        "layers.18.gdn.recurrent",
+        "layers.19.attention.k",
+        "layers.19.attention.v",
+        "layers.20.gdn.history",
+        "layers.20.gdn.recurrent",
+        "layers.21.gdn.history",
+        "layers.21.gdn.recurrent",
+        "layers.22.gdn.history",
+        "layers.22.gdn.recurrent",
+        "layers.23.attention.k",
+        "layers.23.attention.v",
+        "layers.24.gdn.history",
+        "layers.24.gdn.recurrent",
+        "layers.25.gdn.history",
+        "layers.25.gdn.recurrent",
+        "layers.26.gdn.history",
+        "layers.26.gdn.recurrent",
+        "layers.27.attention.k",
+        "layers.27.attention.v",
+        "layers.28.gdn.history",
+        "layers.28.gdn.recurrent",
+        "layers.29.gdn.history",
+        "layers.29.gdn.recurrent",
+        "layers.30.gdn.history",
+        "layers.30.gdn.recurrent",
+        "layers.31.attention.k",
+        "layers.31.attention.v",
+        "layers.32.gdn.history",
+        "layers.32.gdn.recurrent",
+        "layers.33.gdn.history",
+        "layers.33.gdn.recurrent",
+        "layers.34.gdn.history",
+        "layers.34.gdn.recurrent",
+        "layers.35.attention.k",
+        "layers.35.attention.v",
+        "layers.36.gdn.history",
+        "layers.36.gdn.recurrent",
+        "layers.37.gdn.history",
+        "layers.37.gdn.recurrent",
+        "layers.38.gdn.history",
+        "layers.38.gdn.recurrent",
+        "layers.39.attention.k",
+        "layers.39.attention.v",
+        "layers.40.gdn.history",
+        "layers.40.gdn.recurrent",
+        "layers.41.gdn.history",
+        "layers.41.gdn.recurrent",
+        "layers.42.gdn.history",
+        "layers.42.gdn.recurrent",
+        "layers.43.attention.k",
+        "layers.43.attention.v",
+        "layers.44.gdn.history",
+        "layers.44.gdn.recurrent",
+        "layers.45.gdn.history",
+        "layers.45.gdn.recurrent",
+        "layers.46.gdn.history",
+        "layers.46.gdn.recurrent",
+        "layers.47.attention.k",
+        "layers.47.attention.v",
+        "layers.48.gdn.history",
+        "layers.48.gdn.recurrent",
+        "layers.49.gdn.history",
+        "layers.49.gdn.recurrent",
+        "layers.50.gdn.history",
+        "layers.50.gdn.recurrent",
+        "layers.51.attention.k",
+        "layers.51.attention.v",
+        "layers.52.gdn.history",
+        "layers.52.gdn.recurrent",
+        "layers.53.gdn.history",
+        "layers.53.gdn.recurrent",
+        "layers.54.gdn.history",
+        "layers.54.gdn.recurrent",
+        "layers.55.attention.k",
+        "layers.55.attention.v",
+        "layers.56.gdn.history",
+        "layers.56.gdn.recurrent",
+        "layers.57.gdn.history",
+        "layers.57.gdn.recurrent",
+        "layers.58.gdn.history",
+        "layers.58.gdn.recurrent",
+        "layers.59.attention.k",
+        "layers.59.attention.v",
+        "layers.60.gdn.history",
+        "layers.60.gdn.recurrent",
+        "layers.61.gdn.history",
+        "layers.61.gdn.recurrent",
+        "layers.62.gdn.history",
+        "layers.62.gdn.recurrent",
+        "layers.63.attention.k",
+        "layers.63.attention.v"
+      ],
+      "other_state_bytes_equal": true,
+      "passed": false,
+      "per_row_tokens_equal": [
+        true,
+        true
+      ],
+      "reference_past": 108,
+      "reference_tokens": [
+        9662,
+        383
+      ],
+      "reference_top2_margins": [
+        1.0,
+        1.625
+      ],
+      "replay_token_mismatches": 0,
+      "replay_tokens": [
+        9662,
+        383
+      ],
+      "verify_input": [
+        760,
+        9662
+      ],
+      "verify_past": 108,
+      "verify_row_token_equal": true,
+      "verify_tokens": [
+        9662,
+        383
+      ]
+    }
+  ],
+  "cursor_equal": [
+    true,
+    true
+  ],
+  "depth": 1,
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "fold_record_bytes": 170105856,
+  "fold_state_bytes_equal_fresh": [
+    {
+      "cursor_equal": true,
+      "gdn_state_bytes_equal": false,
+      "kv_committed_bytes_equal": false,
+      "mismatched_regions": [
+        "layers.00.gdn.recurrent",
+        "layers.01.gdn.history",
+        "layers.01.gdn.recurrent",
+        "layers.02.gdn.history",
+        "layers.02.gdn.recurrent",
+        "layers.03.attention.k",
+        "layers.03.attention.v",
+        "layers.04.gdn.history",
+        "layers.04.gdn.recurrent",
+        "layers.05.gdn.history",
+        "layers.05.gdn.recurrent",
+        "layers.06.gdn.history",
+        "layers.06.gdn.recurrent",
+        "layers.07.attention.k",
+        "layers.07.attention.v",
+        "layers.08.gdn.history",
+        "layers.08.gdn.recurrent",
+        "layers.09.gdn.history",
+        "layers.09.gdn.recurrent",
+        "layers.10.gdn.history",
+        "layers.10.gdn.recurrent",
+        "layers.11.attention.k",
+        "layers.11.attention.v",
+        "layers.12.gdn.history",
+        "layers.12.gdn.recurrent",
+        "layers.13.gdn.history",
+        "layers.13.gdn.recurrent",
+        "layers.14.gdn.history",
+        "layers.14.gdn.recurrent",
+        "layers.15.attention.k",
+        "layers.15.attention.v",
+        "layers.16.gdn.history",
+        "layers.16.gdn.recurrent",
+        "layers.17.gdn.history",
+        "layers.17.gdn.recurrent",
+        "layers.18.gdn.history",
+        "layers.18.gdn.recurrent",
+        "layers.19.attention.k",
+        "layers.19.attention.v",
+        "layers.20.gdn.history",
+        "layers.20.gdn.recurrent",
+        "layers.21.gdn.history",
+        "layers.21.gdn.recurrent",
+        "layers.22.gdn.history",
+        "layers.22.gdn.recurrent",
+        "layers.23.attention.k",
+        "layers.23.attention.v",
+        "layers.24.gdn.history",
+        "layers.24.gdn.recurrent",
+        "layers.25.gdn.history",
+        "layers.25.gdn.recurrent",
+        "layers.26.gdn.history",
+        "layers.26.gdn.recurrent",
+        "layers.27.attention.k",
+        "layers.27.attention.v",
+        "layers.28.gdn.history",
+        "layers.28.gdn.recurrent",
+        "layers.29.gdn.history",
+        "layers.29.gdn.recurrent",
+        "layers.30.gdn.history",
+        "layers.30.gdn.recurrent",
+        "layers.31.attention.k",
+        "layers.31.attention.v",
+        "layers.32.gdn.history",
+        "layers.32.gdn.recurrent",
+        "layers.33.gdn.history",
+        "layers.33.gdn.recurrent",
+        "layers.34.gdn.history",
+        "layers.34.gdn.recurrent",
+        "layers.35.attention.k",
+        "layers.35.attention.v",
+        "layers.36.gdn.history",
+        "layers.36.gdn.recurrent",
+        "layers.37.gdn.history",
+        "layers.37.gdn.recurrent",
+        "layers.38.gdn.history",
+        "layers.38.gdn.recurrent",
+        "layers.39.attention.k",
+        "layers.39.attention.v",
+        "layers.40.gdn.history",
+        "layers.40.gdn.recurrent",
+        "layers.41.gdn.history",
+        "layers.41.gdn.recurrent",
+        "layers.42.gdn.history",
+        "layers.42.gdn.recurrent",
+        "layers.43.attention.k",
+        "layers.43.attention.v",
+        "layers.44.gdn.history",
+        "layers.44.gdn.recurrent",
+        "layers.45.gdn.history",
+        "layers.45.gdn.recurrent",
+        "layers.46.gdn.history",
+        "layers.46.gdn.recurrent",
+        "layers.47.attention.k",
+        "layers.47.attention.v",
+        "layers.48.gdn.history",
+        "layers.48.gdn.recurrent",
+        "layers.49.gdn.history",
+        "layers.49.gdn.recurrent",
+        "layers.50.gdn.history",
+        "layers.50.gdn.recurrent",
+        "layers.51.attention.k",
+        "layers.51.attention.v",
+        "layers.52.gdn.history",
+        "layers.52.gdn.recurrent",
+        "layers.53.gdn.history",
+        "layers.53.gdn.recurrent",
+        "layers.54.gdn.history",
+        "layers.54.gdn.recurrent",
+        "layers.55.attention.k",
+        "layers.55.attention.v",
+        "layers.56.gdn.history",
+        "layers.56.gdn.recurrent",
+        "layers.57.gdn.history",
+        "layers.57.gdn.recurrent",
+        "layers.58.gdn.history",
+        "layers.58.gdn.recurrent",
+        "layers.59.attention.k",
+        "layers.59.attention.v",
+        "layers.60.gdn.history",
+        "layers.60.gdn.recurrent",
+        "layers.61.gdn.history",
+        "layers.61.gdn.recurrent",
+        "layers.62.gdn.history",
+        "layers.62.gdn.recurrent",
+        "layers.63.attention.k",
+        "layers.63.attention.v"
+      ],
+      "other_state_bytes_equal": true,
+      "passed": false,
+      "rows": 1,
+      "verify_rows_equal_fresh_tokens": true
+    },
+    {
+      "cursor_equal": true,
+      "gdn_state_bytes_equal": true,
+      "kv_committed_bytes_equal": true,
+      "mismatched_regions": [],
+      "other_state_bytes_equal": true,
+      "passed": true,
+      "rows": 2,
+      "verify_rows_equal_fresh_tokens": true
+    }
+  ],
+  "gdn_restore_equal": [
+    true,
+    true
+  ],
+  "gdn_snapshot": {
+    "bytes": 153944064,
+    "regions": 96
+  },
+  "gdn_state_bytes_equal": [
+    true,
+    false
+  ],
+  "hidden_export": [
+    {
+      "accepted_row_equal": true,
+      "all_rows_equal": true,
+      "dtype": "bf16",
+      "passed": true,
+      "shape": [
+        2,
+        5120
+      ]
+    },
+    {
+      "accepted_row_equal": true,
+      "all_rows_equal": true,
+      "dtype": "bf16",
+      "passed": true,
+      "shape": [
+        2,
+        5120
+      ]
+    }
+  ],
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "kind": "stream-native-mtp-verify-check",
+  "kv_committed_bytes_equal": [
+    true,
+    false
+  ],
+  "kv_dtype": "bf16",
+  "model_executable": false,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 29.900891587,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "native_mtp_admitted": false,
+  "pending_token": 760,
+  "per_row_tokens_equal": [
+    [
+      true
+    ],
+    [
+      true,
+      true
+    ]
+  ],
+  "profile_env": {
+    "MESH_SPECIALIZE_DECODE_GRAPH": "off",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_VERIFY_GRAPH": "off"
+  },
+  "prompt_token_ids": [
+    248045,
+    846,
+    198,
+    7734,
+    264,
+    1248,
+    11,
+    11346,
+    3255,
+    883,
+    264,
+    324,
+    55965,
+    51624,
+    852,
+    49296,
+    421,
+    279,
+    27056,
+    682,
+    20720,
+    87748,
+    310,
+    17199,
+    421,
+    635,
+    524,
+    2905,
+    13,
+    58737,
+    279,
+    12552,
+    11,
+    279,
+    51624,
+    579,
+    7071,
+    13618,
+    11,
+    279,
+    1118,
+    14457,
+    8028,
+    11,
+    321,
+    1204,
+    279,
+    21831,
+    86582,
+    888,
+    264,
+    12050,
+    13,
+    5272,
+    40630,
+    46368,
+    7472,
+    321,
+    20623,
+    13,
+    18037,
+    6849,
+    440,
+    279,
+    3255,
+    26,
+    635,
+    524,
+    884,
+    264,
+    2192,
+    466,
+    866,
+    829,
+    1509,
+    13,
+    561,
+    3255,
+    1220,
+    381,
+    506,
+    3140,
+    1330,
+    15706,
+    4105,
+    1248,
+    321,
+    1220,
+    809,
+    440,
+    279,
+    51624,
+    3154,
+    449,
+    89013,
+    5307,
+    13,
+    248046,
+    198,
+    248045,
+    74455,
+    198,
+    248068,
+    271,
+    248069,
+    271
+  ],
+  "prompt_tokens": 106,
+  "ptx_sha256": "0dd8e1fd2c04372423587e20c79b2145a71c70dffe05791e5055f5f3534b828e",
+  "reference_greedy": [
+    9662,
+    383
+  ],
+  "replay_token_mismatch": 0,
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "depth": 1,
+    "device": 0,
+    "prompt_tokens": 106,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/bundle/probes.ptx"
+  },
+  "schema_version": 1,
+  "source_arithmetic_qualified": false,
+  "stream_forward": {
+    "ab_decode": {
+      "kernel": "bf16_ab_decode_fp64",
+      "launches_per_gdn_layer": 1,
+      "requested": "paired-fp64",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "paired-fp64",
+      "shape": [
+        1,
+        48,
+        5120
+      ]
+    },
+    "ab_max_rows": {
+      "kernel": "bf16_linear_decode",
+      "launches_per_gdn_layer": 2,
+      "requested": "paired-fp64",
+      "scope": "shape-selected A/B only; FP64 reassociation; not a qualification claim",
+      "selected": "baseline",
+      "shape": [
+        106,
+        48,
+        5120
+      ]
+    },
+    "ab_schedule": "paired-fp64",
+    "arena_bytes": 33324800,
+    "arena_peak_live_bytes": 33324360,
+    "attention_profile": "bf16-split-decode-fp32-exact-prefill-v1",
+    "attention_unrolled_fp64_handle_resolved": false,
+    "attention_warp_fp64_handle_resolved": false,
+    "attention_workspace_bytes": 1387008,
+    "decode_graph": {
+      "mode": "off"
+    },
+    "decode_norm": {
+      "env": "MESH_SPECIALIZE_DECODE_NORM",
+      "kernel": "embedding_norm_bf16_wide",
+      "schedule": "wide"
+    },
+    "fp8_decode_schedule": {
+      "a16_handle_resolved": true,
+      "a16_kernel": "fp8_a16_decode",
+      "baseline_pair_kernel": "fp8_a16_decode_pair",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "fallback_alignment": 0,
+      "fallback_width": 0,
+      "ineligible_profile_or_rows": 0,
+      "pair_handle_resolved": true,
+      "pair_kernel": "fp8_a16_decode_pair_loads_first",
+      "requested": "a16",
+      "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+      "selected_a16": 256,
+      "selected_baseline": 0,
+      "selected_vector16": 0,
+      "vector16_handle_resolved": false,
+      "vector16_kernel": "fp8_linear_exact_vector16"
+    },
+    "fp8_prefill_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a8_prefill_ninfer",
+      "profile_compatible": true,
+      "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+      "requested": "ninfer",
+      "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+      "selected_ninfer": 216
+    },
+    "fp8_prefill_tma_resources": [
+      [
+        80,
+        0
+      ],
+      [
+        78,
+        0
+      ]
+    ],
+    "fp8_quantize_schedule": "baseline",
+    "fp8_residual_schedule": {
+      "add_decode": "static",
+      "add_decode_env": "MESH_SPECIALIZE_FP8_ADD_DECODE",
+      "baseline_kernel": "fp8_a16_linear_add_decode",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_linear_add_decode",
+      "requested": "fused",
+      "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+      "selected_fused": 288,
+      "selected_static": 288,
+      "static_handles_resolved": true,
+      "static_kernels": [
+        "fp8_a16_linear_add_decode_k6144",
+        "fp8_a16_linear_add_decode_k17408"
+      ]
+    },
+    "fp8_swiglu_prefill": {
+      "env": "MESH_SPECIALIZE_FP8_SWIGLU_PREFILL_SCHEDULE",
+      "kernel": "fp8_a8_swiglu_prefill_mxf8",
+      "mma": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_MMA",
+        "mode": "mxf8"
+      },
+      "schedule": "ninfer",
+      "tma": {
+        "env": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+        "kernel": null,
+        "mode": "off"
+      }
+    },
+    "gdn_chunked": null,
+    "gdn_chunked_ninfer": {
+      "applies_to": "forward rows >= 16; shorter forwards keep gdn_recurrent",
+      "arithmetic": "NInfer chunk form: BF16/TF32 MMA, BF16 Q/K; not bit-identical to gdn_recurrent",
+      "chunk_rows": 16,
+      "kernels": [
+        "gdn_chunk_ninfer_prepare",
+        "gdn_chunk_ninfer_recurrence"
+      ],
+      "recurrence_shared_bytes": 61952,
+      "state": "persistent recurrent slot updated in place",
+      "value_tile": 64
+    },
+    "gdn_conv_prefill": {
+      "env": "MESH_SPECIALIZE_GDN_CONV_PREFILL_SCHEDULE",
+      "kernel": "causal_conv4_ninfer_prefill",
+      "schedule": "ninfer"
+    },
+    "gdn_decode_schedule": "ninfer",
+    "gdn_fusion_schedule": {
+      "baseline_conv_kernel": "fp8_a16_gdn_conv_decode",
+      "conv_handle_resolved": true,
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+      "kernels": [
+        "gdn_norm_gating_ninfer",
+        "fp8_a16_gdn_conv_decode_ninfer_silu"
+      ],
+      "norm_gating_handle_resolved": true,
+      "requested": "ninfer",
+      "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+      "selected_conv": 192,
+      "selected_norm_gating": 192
+    },
+    "gdn_gated_norm_prefill": {
+      "decode_env": "MESH_SPECIALIZE_GATED_RMSNORM",
+      "decode_gated_rmsnorm": true,
+      "env": "MESH_SPECIALIZE_GDN_NORM_PREFILL_SCHEDULE",
+      "kernel": "gdn_gated_rms_norm_ninfer",
+      "schedule": "ninfer"
+    },
+    "gdn_gating": {
+      "ninfer": {
+        "applies_to": "forward rows 2..=2048, hidden 5120, 48 value heads, FP32 a_log/dt_bias",
+        "arithmetic": "BF16 MMA, FP32 split-K partials reduced in fixed order; gate reads FP32 a/b",
+        "kernels": [
+          "gdn_gating_ninfer_partial_split8",
+          "gdn_gating_ninfer_partial_split4",
+          "gdn_gating_ninfer_finish",
+          "gdn_gating_small_t_partial"
+        ],
+        "schedule": "ninfer",
+        "splits": "10 (warp dot product) up to 8 rows when admitted, 8 (MMA) up to 1024, else 4"
+      },
+      "schedule": "ninfer"
+    },
+    "gdn_prefill_schedule": "ninfer",
+    "head_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_head_mma",
+      "requested": "batched",
+      "rows_handle_resolved": true,
+      "rows_kernel": "fp8_a16_head_mma_rows",
+      "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
+      "selected_mma": 11
+    },
+    "kernels": [
+      "fp8_embedding_gather",
+      "embedding_norm_bf16",
+      "residual_norm_bf16",
+      "residual_add_bf16",
+      "fp8_quantize_bf16",
+      "fp8_linear_exact",
+      "fp8_linear_exact4",
+      "fp8_verify_exact",
+      "fp8_prefill_exact",
+      "nvfp4_quantize_bf16",
+      "nvfp4_decode_exact",
+      "nvfp4_linear",
+      "bf16_linear_decode",
+      "causal_conv4_bf16",
+      "gdn_qk_norm",
+      "gdn_gates",
+      "gdn_gates_f32_params",
+      "gdn_recurrent",
+      "gdn_gated_rms_norm",
+      "attention_qk_prepare",
+      "attention_kv_append",
+      "causal_attention_bf16",
+      "attention_gate_bf16",
+      "mlp_silu_product",
+      "greedy_bf16_tiles",
+      "greedy_bf16_finish"
+    ],
+    "kv_dtype": "bf16",
+    "kv_fp8": null,
+    "kv_fp8_decode_launches": 0,
+    "kv_fp8_direct": null,
+    "kv_fp8_direct_launches": 0,
+    "kv_fp8_encode_launches": 0,
+    "max_rows": 106,
+    "norm_kernel": {
+      "arithmetic": "sum-of-squares reduction order differs from legacy; normalized output not bit-identical; FP32 raw slot not written",
+      "env": "MESH_SPECIALIZE_NORM_KERNEL",
+      "kernels": [
+        "residual_norm_bf16_v2",
+        "embedding_norm_bf16_v2"
+      ],
+      "schedule": "v2",
+      "scope": "all stream residual/embedding norms, every row count; even width <= 6144 and 4-byte aligned BF16 pointers, else legacy",
+      "threads": 512
+    },
+    "nvfp4_a4_tile": "auto",
+    "nvfp4_down_decode": {
+      "a16_add_handle_resolved": true,
+      "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+      "requested": "default",
+      "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+      "selected_a16_add": 224
+    },
+    "nvfp4_linear_add_prefill": {
+      "env": "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE",
+      "kernel": "nvfp4_a4_linear_add_prefill",
+      "schedule": "ninfer"
+    },
+    "nvfp4_prefill_schedule": "ninfer",
+    "nvfp4_quantize": {
+      "env": "MESH_SPECIALIZE_NVFP4_QUANTIZE_SCHEDULE",
+      "ninfer_kernel": "nvfp4_quantize_ninfer",
+      "schedule": "ninfer"
+    },
+    "nvfp4_swiglu_prefill": {
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_PREFILL_SCHEDULE",
+      "kernel": "nvfp4_a4_swiglu_prefill",
+      "schedule": "ninfer"
+    },
+    "nvfp4_swiglu_schedule": {
+      "a16_handle_resolved": true,
+      "baseline_kernel": "nvfp4_swiglu_a16_act",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+      "kernel": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+      "requested": "a16",
+      "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+      "selected_a16": 224
+    },
+    "paired_ab": {
+      "additional_buffers": 0,
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "graph_capture": "admitted: fixed pointers and dimensions at M=1",
+      "grid": [
+        48,
+        2,
+        1
+      ],
+      "kernel": "bf16_ab_decode_fp64",
+      "liveness": "four A/B outputs overlap both original A/B op steps; normalized input covers both",
+      "merged_template_steps": [
+        7,
+        8
+      ],
+      "other_rows": "unchanged two bf16_linear_decode launches",
+      "shape": [
+        1,
+        48,
+        5120
+      ],
+      "static_shared_bytes": 32
+    },
+    "per_forward_host_transfers": [
+      "token IDs: stream-ordered pageable HtoD, 4 bytes per row",
+      "selection: 16-byte DtoH after one stream synchronize",
+      "logits: optional diagnostic DtoH of vocabulary*2 bytes",
+      "verify logits: opt-in scoring DtoH of rows*vocabulary*2 bytes"
+    ],
+    "prefill_chunk_head": {
+      "env": "MESH_SPECIALIZE_PREFILL_CHUNK_HEAD",
+      "mode": "skip"
+    },
+    "prefill_dispatch": {
+      "consumed_keys": [],
+      "env": "MESH_SPECIALIZE_PREFILL_DISPATCH",
+      "overridden": false,
+      "thresholds": {
+        "fp8_a8_attention_min_rows": 12,
+        "fp8_a8_down_min_rows": 25,
+        "fp8_a8_gdn_min_rows": 11,
+        "gdn_ninfer_min_rows": 16,
+        "nvfp4_tma_linear_add_min_rows": 1024,
+        "nvfp4_tma_swiglu_min_rows": 256,
+        "prefill_max_rows": 2048,
+        "prefill_min_rows": 9
+      }
+    },
+    "prompt_attention": {
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "dynamic_shared_bytes": 98304,
+      "env": "MESH_SPECIALIZE_PROMPT_ATTENTION",
+      "kernel": "attention_prompt_bf16_tiled",
+      "min_rows": 9,
+      "pipeline": true,
+      "pipeline_env": "MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE",
+      "raw": false,
+      "schedule": "ninfer",
+      "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
+      "status": "default; qualification evidence 15f65bfbe",
+      "tiled": true,
+      "tiled_env": null
+    },
+    "rope_positions": 108,
+    "rope_table_bytes": 13824,
+    "split_attention": {
+      "baseline_kernels": [
+        "attention_split_decode_bf16",
+        "attention_split_bf16",
+        "attention_split_reduce_bf16"
+      ],
+      "capacity": 108,
+      "decode": {
+        "dimensions_at_past_zero": [
+          1,
+          24,
+          4,
+          256,
+          0,
+          108,
+          7
+        ],
+        "env": "MESH_SPECIALIZE_DECODE_ATTENTION_KERNEL",
+        "kernel": "v2",
+        "partial_block": [
+          192,
+          1,
+          1
+        ],
+        "partial_kernels": [
+          "attention_split_fine_bf16_v2",
+          "attention_split_fine_bf16_v2_position"
+        ],
+        "qualification": "BF16 v2 M1 default promoted with user approval 2026-10-16; bounded decode quality and speed evidence recorded",
+        "reduce_block": [
+          256,
+          1,
+          1
+        ],
+        "reduce_kernel": "attention_split_reduce_bf16",
+        "workspace_bytes": 173376
+      },
+      "fine_kernels": [
+        "attention_split_fine_bf16",
+        "attention_split_fine_bf16_position"
+      ],
+      "fine_keys_per_split": 16,
+      "max_rows": 8,
+      "position_abi": "by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
+      "prefill_kernel": "causal_attention_bf16",
+      "prefill_min_rows": 9,
+      "split_slots": 2,
+      "status": "unqualified model opt-in",
+      "v2_kernels": [
+        "attention_split_fine_bf16_v2",
+        "attention_split_fine_bf16_v2_position"
+      ],
+      "verify_attention_kernel": "v2",
+      "verify_attention_mma": {
+        "dispatch_count": 0,
+        "dispatch_count_scope": "enqueues that launched or captured the MMA partial; graph replays are not counted",
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+        "kernels": [
+          "attention_split_fine_bf16_mma",
+          "attention_split_fine_bf16_mma_position"
+        ],
+        "other_rows": "keep the selected v2/v1 partial",
+        "rows": [
+          2,
+          5
+        ],
+        "selected": false,
+        "threads": 128
+      },
+      "verify_attention_qcache": {
+        "dynamic_shared_bytes": 73728,
+        "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE",
+        "graph": "replay only at past >= min_past; shorter forwards run eagerly on v2",
+        "kernels": [
+          "attention_split_fine_bf16_v2_qcache",
+          "attention_split_fine_bf16_v2_qcache_position"
+        ],
+        "min_past": 4096,
+        "selected": false
+      },
+      "verify_schedule": "fine",
+      "workspace_bytes": 1387008
+    },
+    "staged_attention": null,
+    "stream_max_rows": 2048,
+    "verify_graph": {
+      "mode": "off"
+    },
+    "verify_logits_enabled": false,
+    "verify_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "device_round": {
+        "env": "MESH_SPECIALIZE_MTP_DEVICE_ROUND",
+        "kernel_resolved": false,
+        "mode": "off"
+      },
+      "env": "MESH_SPECIALIZE_VERIFY_SCHEDULE",
+      "fallback_in_range": 0,
+      "fp8_pair": {
+        "env": "MESH_SPECIALIZE_VERIFY_FP8_PAIR",
+        "kernel": "fp8_a16_small_t_w16s1_pair",
+        "launches": 0,
+        "resolved": true
+      },
+      "handles_resolved": true,
+      "kernels": [
+        "fp8_a16_small_t_w16s1",
+        "fp8_a16_small_t_w8s2",
+        "nvfp4_a16_small_t_w4s2",
+        "nvfp4_swiglu_small_t_w8s2",
+        "fp8_a16_simt_r2v16s_t2",
+        "fp8_a16_simt_r2v16s_t3",
+        "fp8_a16_simt_r2v16s_t4",
+        "fp8_a16_simt_r2v16p_t2",
+        "fp8_a16_simt_r2v8p_t4",
+        "fp8_a16_simt_r1v16p_t2",
+        "fp8_a16_simt_r1v16p_t3",
+        "fp8_a16_simt_r1v16p_t4"
+      ],
+      "requested": "ninfer",
+      "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+      "selected_fp8_simt": {
+        "fp8_a16_simt_r1v16p_t2": 432,
+        "fp8_a16_simt_r1v16p_t3": 0,
+        "fp8_a16_simt_r1v16p_t4": 0,
+        "fp8_a16_simt_r2v16p_t2": 288,
+        "fp8_a16_simt_r2v16s_t2": 672,
+        "fp8_a16_simt_r2v16s_t3": 0,
+        "fp8_a16_simt_r2v16s_t4": 0,
+        "fp8_a16_simt_r2v8p_t4": 0
+      },
+      "selected_fp8_w16s1": 0,
+      "selected_fp8_w8s2": 0,
+      "selected_nvfp4_down": 336,
+      "selected_nvfp4_swiglu": 336
+    },
+    "weight_representations": {
+      "dispatch": "verified logical tensor dtype, independent of source container",
+      "embedding": "fp8_e4m3 + bf16 row scale",
+      "embedding_norm_input": "bf16",
+      "full_ninfer_arithmetic_parity": false,
+      "gdn_parameters": [
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 0
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 1
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 2
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 4
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 5
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 6
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 8
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 9
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 10
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 12
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 13
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 14
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 16
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 17
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 18
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 20
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 21
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 22
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 24
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 25
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 26
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 28
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 29
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 30
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 32
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 33
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 34
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 36
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 37
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 38
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 40
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 41
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 42
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 44
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 45
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 46
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 48
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 49
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 50
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 52
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 53
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 54
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 56
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 57
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 58
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 60
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 61
+        },
+        {
+          "a_log_dt_bias": "f32",
+          "beta": "bf16",
+          "layer": 62
+        }
+      ]
+    }
+  },
+  "timing_claim": false,
+  "verify_rows": 2
+}

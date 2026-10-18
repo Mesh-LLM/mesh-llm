@@ -1,0 +1,21 @@
+[
+  {
+    "command": "python3.12 -B verify.py",
+    "phase": "initial",
+    "exit": 0
+  },
+  {
+    "command": "python3.12 -B test_verify.py",
+    "exit": 0
+  },
+  {
+    "command": "python3.12 -B test_verify.py",
+    "phase": "final inventory",
+    "exit": 0
+  },
+  {
+    "command": "python3.12 -B verify.py",
+    "phase": "final",
+    "exit": 0
+  }
+]

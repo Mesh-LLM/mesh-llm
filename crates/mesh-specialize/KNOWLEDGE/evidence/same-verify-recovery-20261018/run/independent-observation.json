@@ -1,0 +1,41 @@
+{
+  "status": "PASS",
+  "cause": null,
+  "counts": {
+    "NOTRUN": 0,
+    "attempted": 192,
+    "fail": 0,
+    "pass": 192,
+    "required": 192
+  },
+  "checker_errors": [],
+  "legacy_exact": true,
+  "unexpected_prior_differences": 0,
+  "comparison_count": 1806,
+  "last_comparison": {
+    "actual": "ba7c588fd9c137e03e05945962f898fda396f71e9c2f94553d5a101f7537f975",
+    "bytes": 1085440,
+    "expected": "ba7c588fd9c137e03e05945962f898fda396f71e9c2f94553d5a101f7537f975",
+    "first_byte": null,
+    "name": "fold2/hidden isolation",
+    "passed": true
+  },
+  "captured_layers_validated": 48,
+  "first_failure": null,
+  "retention_error": null,
+  "retained_arrays": [],
+  "resources": {
+    "capture_bytes": 164192256,
+    "capture_limit_bytes": 201326592,
+    "existing_record_bytes": 170105856,
+    "extra_session_bytes_peak": 322043904,
+    "extra_sessions_peak": 2,
+    "first_failure_raw_limit_bytes": 33554432,
+    "host_layer_working_payload_limit_bytes": 67108864,
+    "independent_S0_bytes": 150994944
+  },
+  "raw_report_sha256": "72a3e3156b8ade6538ec8a57782e991e88da43860b6c5fd148ac29f1d20e811b",
+  "expected_arrays_not_serialized_by_product": true,
+  "passing_arrays_not_retained": true,
+  "native_mtp_admitted": false
+}

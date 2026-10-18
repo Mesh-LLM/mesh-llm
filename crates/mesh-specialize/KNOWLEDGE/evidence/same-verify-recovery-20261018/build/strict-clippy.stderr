@@ -1,0 +1,219 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling aws-lc-rs v1.18.1
+    Checking aws-lc-sys v0.45.0
+    Checking mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-llm-native-runtime)
+    Checking mesh-llm-release-footer v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-llm-release-footer)
+   Compiling rustls v0.23.43
+    Checking mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-specialize)
+    Checking mesh-llm-hardware-profile v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/same-verify-recovery-20261018.qRl47J/src/crates/mesh-llm-hardware-profile)
+    Checking rustls-webpki v0.103.15
+    Checking tokio-rustls v0.26.4
+    Checking rustls-platform-verifier v0.7.0
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.13.4
+error: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: using `contains()` instead of `iter().any()` is more efficient
+   --> crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs:169:12
+    |
+169 |         || saved.iter().any(|candidate| *candidate == view)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `saved.contains(&view)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_contains
+    = note: `-D clippy::manual-contains` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_contains)]`
+
+error: deref which would be done by auto-deref
+   --> crates/mesh-specialize/src/kernels/cuda/driver_current_context.rs:115:37
+    |
+115 |                 .map(|mut mirror| f(&mut *mirror))
+    |                                     ^^^^^^^^^^^^ help: try: `&mut mirror`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#explicit_auto_deref
+    = note: `-D clippy::explicit-auto-deref` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::explicit_auto_deref)]`
+
+error: draining all elements of a collection into a new collection of the same type
+   --> crates/mesh-specialize/src/kernels/cuda/driver_pool.rs:147:9
+    |
+147 |         state.free.drain(..).collect()
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use `mem::take` to avoid creating a new allocation: `std::mem::take(&mut state.free)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#drain_collect
+    = note: `-D clippy::drain-collect` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::drain_collect)]`
+
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/mesh-specialize/src/kernels/cuda/driver_function_cache.rs:16:33
+   |
+16 | pub(super) struct FunctionCache(RefCell<HashMap<Box<str>, (CuFunction, Rc<CStr>)>>);
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+   = note: `-D clippy::type-complexity` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: this `if` statement can be collapsed
+   --> crates/mesh-specialize/src/kernels/cuda/driver.rs:389:9
+    |
+389 | /         if !parked.is_empty() {
+390 | |             if let Ok(_current_context) = self.activate() {
+391 | |                 for (bytes, pointer) in parked {
+...   |
+401 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+389 ~         if !parked.is_empty()
+390 ~             && let Ok(_current_context) = self.activate() {
+391 |                 for (bytes, pointer) in parked {
+...
+399 |                 }
+400 ~             }
+    |
+
+error: manual implementation of `.is_multiple_of()`
+   --> crates/mesh-specialize/src/kernels/cuda/resident_attention_prepare.rs:242:9
+    |
+242 |         table_offset % 2 == 0,
+    |         ^^^^^^^^^^^^^^^^^^^^^ help: replace with: `table_offset.is_multiple_of(2)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_is_multiple_of
+    = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: using `chunks_exact_mut` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs:336:32
+    |
+336 |     for (slot, token) in bytes.chunks_exact_mut(4).zip(tokens) {
+    |                                ^^^^^^^^^^^^^^^^^^^ help: consider using `as_chunks_mut` instead: `as_chunks_mut::<4>().0.iter_mut()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+    = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+
+error: the loop variable `row` is only used to index `kept`
+   --> crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide_project.rs:173:28
+    |
+173 |                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
+    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+help: consider using an iterator
+    |
+173 -                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
+173 +                 for <item> in kept.iter_mut().skip(planned.first_kept()).take(planned.keep) {
+    |
+
+error: using `chunks_exact_mut` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/resident_speculation/device_round.rs:176:36
+    |
+176 |         for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
+    |                                    ^^^^^^^^^^^^^^^^^^^ help: consider using `as_chunks_mut` instead: `as_chunks_mut::<4>().0.iter_mut()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+
+error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+error: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8.rs:60:20
+   |
+60 |     status_planes: RefCell<Option<((u64, usize), Vec<StatusPlane>)>>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+
+error: the function has a cognitive complexity of (21/20)
+  --> crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs:71:15
+   |
+71 | pub(super) fn gdn(
+   |               ^^^
+   |
+   = help: you could split it up into multiple smaller functions
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#cognitive_complexity
+   = note: `-D clippy::cognitive-complexity` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::cognitive_complexity)]`
+
+error: could not compile `mesh-specialize` (lib) due to 13 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: using `chunks_exact` with a constant chunk size
+   --> crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fold.rs:291:14
+    |
+291 |             .chunks_exact(8)
+    |              ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<8>().0.iter()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+
+error: could not compile `mesh-specialize` (lib test) due to 13 previous errors
+error: recipe `with-lld` failed with exit code 101
