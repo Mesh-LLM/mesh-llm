@@ -36,6 +36,8 @@ pub mod gated_norm_reference;
 pub mod gdn_prepare_reference;
 #[path = "../reference/gdn_recurrent.rs"]
 pub mod gdn_recurrent_reference;
+#[path = "../reference/gdn_selected_recurrent.rs"]
+pub mod gdn_selected_recurrent_reference;
 #[path = "../reference/projections.rs"]
 pub mod projection_reference;
 #[path = "../reference/residual_norm.rs"]
