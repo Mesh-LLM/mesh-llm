@@ -1,0 +1,18 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+    Checking mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/src/crates/mesh-specialize)
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mesh-specialize` (lib test) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.32s

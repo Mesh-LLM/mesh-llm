@@ -1,0 +1,6 @@
+Running as unit: n5-verify-observation-BsN9Ha.service
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 1min 53.845s
+             CPU time consumed: 1min 40.950s
+                   Memory peak: 1.8G (swap: 0B)

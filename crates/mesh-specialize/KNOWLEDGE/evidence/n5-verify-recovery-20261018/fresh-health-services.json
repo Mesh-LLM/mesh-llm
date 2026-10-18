@@ -1,0 +1,44 @@
+{
+  "utc": "2026-10-18T06:13:05.990703+00:00",
+  "read_only": true,
+  "services": {
+    "ninfer-qwen38.service": {
+      "argv": [
+        "systemctl",
+        "--user",
+        "show",
+        "ninfer-qwen38.service",
+        "--property=Id,ActiveState,SubState,MainPID"
+      ],
+      "rc": 0,
+      "stdout": "Id=ninfer-qwen38.service\nActiveState=active\nSubState=running\nMainPID=3176368\n",
+      "stderr": ""
+    },
+    "battlecity-comfy.service": {
+      "argv": [
+        "systemctl",
+        "--user",
+        "show",
+        "battlecity-comfy.service",
+        "--property=Id,ActiveState,SubState,MainPID"
+      ],
+      "rc": 0,
+      "stdout": "Id=battlecity-comfy.service\nActiveState=inactive\nSubState=dead\nMainPID=0\n",
+      "stderr": ""
+    }
+  },
+  "health": {
+    "argv": [
+      "curl",
+      "--max-time",
+      "10",
+      "-sS",
+      "-w",
+      "\n%{http_code}",
+      "http://127.0.0.1:1235/health"
+    ],
+    "rc": 0,
+    "stdout": "{\"status\":\"ok\"}\n200",
+    "stderr": ""
+  }
+}

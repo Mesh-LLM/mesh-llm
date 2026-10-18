@@ -1,0 +1,40 @@
+{
+  "status": "PASS",
+  "cause": null,
+  "counts": {
+    "NOTRUN": 0,
+    "attempted": 480,
+    "fail": 0,
+    "pass": 480,
+    "required": 480
+  },
+  "checker_errors": [],
+  "legacy_snapshot_equal": true,
+  "legacy_all_passed": false,
+  "native_mtp_admitted": false,
+  "comparisons": 3296,
+  "captured_layers": 48,
+  "field_descriptors": 528,
+  "first_failure": null,
+  "retained_arrays": [],
+  "retention_error": null,
+  "resources": {
+    "capture_bytes": 179847168,
+    "capture_limit_bytes": 201326592,
+    "decoded_input_payload_bytes": 3495328,
+    "endpoint_working_payload_estimate_bytes": 39966208,
+    "existing_record_bytes": 170105856,
+    "extra_session_bytes_peak": 322437120,
+    "extra_sessions_peak": 2,
+    "first_failure_raw_limit_bytes": 33554432,
+    "host_layer_working_payload_limit_bytes": 67108864,
+    "independent_S0_bytes": 150994944,
+    "measured_peak": false,
+    "physical_rows": 5,
+    "reference_retained_payload_bytes": 19550208
+  },
+  "report_sha256": "fb6896c55429a84c1a0dd5f23e0b789ff89ab40bc5431c54cf7ec50298f9d1ed",
+  "report_bytes": 111057856,
+  "comparison_evidence": "source/report-bound comparisons; passing arrays not retained; not independently replayable numerical evidence",
+  "source_only_conditions": "capture guards, address/session ownership, finite inputs, prepared-history derivation, immutable base, cursor/record consumption and cleanup are enforced by the bound source; not independently replayed by this checker"
+}

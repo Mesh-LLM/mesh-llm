@@ -1,0 +1,8 @@
+error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+error: associated items `from_environment` and `storage` are never used
+error: variant `AppendFp16` is never constructed
+error: variant `PromptFp16` is never constructed
+error: could not compile `mesh-specialize` (lib) due to 4 previous errors
+error: associated function `from_environment` is never used
+error: could not compile `mesh-specialize` (lib test) due to 1 previous error
+error: recipe `with-lld` failed with exit code 101

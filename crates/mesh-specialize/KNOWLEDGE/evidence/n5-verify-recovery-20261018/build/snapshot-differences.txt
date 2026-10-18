@@ -1,0 +1,28 @@
+Files baseline/crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md and src/crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/binding.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/binding.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/cleanup_tests.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/cleanup_tests.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract.rs differ
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture: five_tests.rs
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs differ
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture: projected.rs
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/record.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/record.rs differ
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture: width.rs
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/admission.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/admission.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations_tests.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations_tests.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/failure.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/failure.rs differ
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery: finalization.rs
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery: finalization_tests.rs
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery: five_expectations_tests.rs
+Only in src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery: five_report_tests.rs
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/layers.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/layers.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/request.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/request.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention_tests.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention_tests.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/state.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/state.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/trajectory.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/trajectory.rs differ
+Files baseline/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery.rs and src/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery.rs differ

@@ -1,0 +1,66 @@
+error: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+error: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+

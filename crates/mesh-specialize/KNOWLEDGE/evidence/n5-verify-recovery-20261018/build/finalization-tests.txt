@@ -1,0 +1,6 @@
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_does_not_read_or_replace_existing_first_evidence ... ok
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_never_reads_when_both_completion_boundaries_fail ... ok
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_preserves_primary_cleanup_and_secondary_read_failure ... ok
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_retains_before_release_when_successful_work_has_drain_error ... ok
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_retains_regenerated_forward_error_without_manual_retention ... ok
+test kernels::stream_verify_check::recovery_report::failure::finalization::tests::trial_finalization_success_has_no_readback_and_preserves_report_fields ... ok

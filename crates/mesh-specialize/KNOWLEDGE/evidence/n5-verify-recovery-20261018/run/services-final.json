@@ -1,0 +1,14 @@
+{
+  "ninfer-qwen38.service": {
+    "Id": "ninfer-qwen38.service",
+    "ActiveState": "active",
+    "SubState": "running",
+    "MainPID": "3176368"
+  },
+  "battlecity-comfy.service": {
+    "Id": "battlecity-comfy.service",
+    "ActiveState": "inactive",
+    "SubState": "dead",
+    "MainPID": "0"
+  }
+}

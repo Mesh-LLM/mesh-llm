@@ -1,0 +1,13 @@
+{
+  "owned_unit_terminal": true,
+  "owned_groups_empty": true,
+  "services_exact": true,
+  "health200": true,
+  "historical_files_unchanged": 26120,
+  "source_files_match": 28,
+  "artifact_bindings_match": true,
+  "legacy_snapshot_exact": true,
+  "workload_invocations": 1,
+  "report_sha256": "fb6896c55429a84c1a0dd5f23e0b789ff89ab40bc5431c54cf7ec50298f9d1ed",
+  "report_bytes": 111057856
+}

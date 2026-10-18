@@ -1,0 +1,26 @@
+
+running 21 tests
+test gdn_selected_recurrent_reference::arithmetic_tests::butterfly_uses_previous_stage_when_large_terms_cancel ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::dependent_fma_retains_cancellation_when_separate_product_loses_it ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::fused_chain_accepts_finite_result_when_internal_product_would_overflow ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::prefix_zero_and_negative_zero_delta_preserve_sign_bits ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::recurrence_retains_subnormals_when_gradual_underflow_is_enabled ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::rne_preserves_zero_and_rounds_even_odd_ties_and_carry ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::scalar_record_and_readout_select_column_lane_not_lane_zero ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::transition_fuses_decay_but_rounds_delta_key_first ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::transition_uses_each_lane_prediction_when_predictions_differ ... ok
+test gdn_selected_recurrent_reference::layout_tests::asymmetric_heads_keys_columns_use_division_mapping_and_key_major_state ... ok
+test gdn_selected_recurrent_reference::layout_tests::full_qkv_stride_and_column_selection_are_observed_for_one_two_five_rows ... ok
+test gdn_selected_recurrent_reference::layout_tests::history_uses_projected_rows_for_every_prefix_without_arithmetic ... ok
+test gdn_selected_recurrent_reference::layout_tests::prediction_uses_undecayed_state_and_delta_residual_fma ... ok
+test gdn_selected_recurrent_reference::prefix_tests::every_prefix_follows_hand_computed_nonzero_gated_trajectory ... ok
+test gdn_selected_recurrent_reference::prefix_tests::rejects_residual_state_and_readout_overflow_at_finite_boundaries ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_delta_key_overflow_and_bf16_readout_overflow ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_fp32_chain_and_butterfly_overflow_from_finite_inputs ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_gate_values_outside_closed_unit_interval ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_invalid_history_extents_dimensions_and_nonfinite_words ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_invalid_shapes_and_every_operand_extent ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_nonfinite_inputs_even_in_unused_qkv_and_later_rows ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 1451 filtered out; finished in 0.12s
+

@@ -1,0 +1,7 @@
+ActiveState=active
+RuntimeMaxUSec=3h
+MainPID=2815417
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/build.sh ; ignore_errors=no ; start_time=[Sun 2026-10-18 01:33:59 EDT] ; stop_time=[n/a] ; pid=2815417 ; code=(null) ; status=0/0 }
+MemoryMax=42949672960
+Environment=CUDA_VISIBLE_DEVICES= NVIDIA_VISIBLE_DEVICES=void
+PrivateDevices=yes

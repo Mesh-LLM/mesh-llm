@@ -1,0 +1,26 @@
+{"case": "comparison-hash", "exit": 1, "stdout": "FAIL InvalidEvidence comparison hash agreement\n", "stderr": ""}
+{"case": "coordinated-hash-change", "exit": 1, "stdout": "FAIL InvalidEvidence all original comparison hashes/flags/extents\n", "stderr": ""}
+{"case": "counter", "exit": 1, "stdout": "FAIL InvalidEvidence observed counters\n", "stderr": ""}
+{"case": "capture-map", "exit": 1, "stdout": "FAIL InvalidEvidence 48-layer bijection\n", "stderr": ""}
+{"case": "width2-descriptor", "exit": 1, "stdout": "FAIL InvalidEvidence width5 eleven-field mapping\n", "stderr": ""}
+{"case": "missing-projected", "exit": 1, "stdout": "FAIL InvalidEvidence width5 eleven-field mapping\n", "stderr": ""}
+{"case": "ordered-membership", "exit": 1, "stdout": "FAIL InvalidEvidence exact comparison order\n", "stderr": ""}
+{"case": "prefix5-removal", "exit": 1, "stdout": "FAIL InvalidEvidence comparison count\n", "stderr": ""}
+{"case": "comparison-flag", "exit": 1, "stdout": "FAIL InvalidEvidence comparison hash agreement\n", "stderr": ""}
+{"case": "legacy-relabel", "exit": 1, "stdout": "FAIL InvalidEvidence legacy limit: all_passed\n", "stderr": ""}
+{"case": "arithmetic-claim", "exit": 1, "stdout": "FAIL InvalidEvidence legacy limit: source_arithmetic_qualified\n", "stderr": ""}
+{"case": "workload-relabel", "exit": 1, "stdout": "FAIL InvalidEvidence original copy identity\n", "stderr": ""}
+{"case": "missing", "exit": 1, "stdout": "FAIL InvalidEvidence exact membership\n", "stderr": ""}
+{"case": "extra", "exit": 1, "stdout": "FAIL InvalidEvidence exact membership\n", "stderr": ""}
+{"case": "altered-receipt", "exit": 1, "stdout": "FAIL InvalidEvidence size/hash: run/workload-exit.json\n", "stderr": ""}
+{"case": "unsafe-path", "exit": 1, "stdout": "FAIL InvalidEvidence exact membership\n", "stderr": ""}
+{"case": "symlink", "exit": 1, "stdout": "FAIL InvalidEvidence symlink: /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/n5-owned-tamper-y6v_070s/package/link\n", "stderr": ""}
+{"case": "duplicate-json", "exit": 1, "stdout": "FAIL InvalidEvidence duplicate JSON key\n", "stderr": ""}
+{"case": "nonfinite-json", "exit": 1, "stdout": "FAIL InvalidEvidence nonfinite JSON: NaN\n", "stderr": ""}
+{"case": "independently_replayable_all_layers", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: independently_replayable_all_layers\n", "stderr": ""}
+{"case": "model_quality_qualified", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: model_quality_qualified\n", "stderr": ""}
+{"case": "native_mtp_admitted", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: native_mtp_admitted\n", "stderr": ""}
+{"case": "passing_arrays_retained", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: passing_arrays_retained\n", "stderr": ""}
+{"case": "performance_claim", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: performance_claim\n", "stderr": ""}
+{"case": "safety_qualified", "exit": 1, "stdout": "FAIL InvalidEvidence limitation: safety_qualified\n", "stderr": ""}
+{"tamper_cases": 25, "rejected": 25, "owned_temp_only": true}

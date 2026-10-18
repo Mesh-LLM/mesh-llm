@@ -1,0 +1,1 @@
+just with-lld cargo test --offline --locked -p mesh-specialize --all-features --lib diagnostic_success_and_error_preserve_failed_strict_cases -- --test-threads=1 

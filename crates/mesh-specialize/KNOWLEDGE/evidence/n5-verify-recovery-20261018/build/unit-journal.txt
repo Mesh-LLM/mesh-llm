@@ -1,0 +1,2 @@
+Oct 18 01:33:59 carrack systemd[1374]: Started [systemd-run] /bin/bash /home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/build.sh.
+Oct 18 01:39:28 carrack systemd[1374]: n5-verify-recovery-1OOgEk.service: Consumed 10min 55.738s CPU time over 5min 28.951s wall clock time, 9.8G memory peak.

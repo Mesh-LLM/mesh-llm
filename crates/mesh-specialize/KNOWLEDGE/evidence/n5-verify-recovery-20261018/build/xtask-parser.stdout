@@ -1,0 +1,8 @@
+
+running 3 tests
+test specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.00s
+

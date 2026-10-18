@@ -1,0 +1,8 @@
+CPU/build only. No GPU context, inference, model loading, sanitizer, or profiler executed.
+113 selected executions, 107 unique tests; all 6 trial_finalization tests overlap recovery.
+Strict failures remain failures. Sorted diagnostic blocks match fresh baseline.
+Initial strict-clippy text equivalence exited 1 because block order differed; receipt retained.
+macOS provenance xattr extraction warnings retained in setup-extraction-warnings.log; file SHA checks pass.
+Unit-final.txt describes an unloaded transient unit, not launch settings; unit-launch.txt records MemoryMax=40G and PrivateDevices=yes.
+No source edits, formatting writes, index mutation, service changes, or evidence deletion.
+Bash LSP unavailable; temporary scripts passed bash syntax checks.

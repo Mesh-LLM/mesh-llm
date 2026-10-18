@@ -1,0 +1,1 @@
+pid=2815417 lock=/tmp/mesh-specialize-build.lock

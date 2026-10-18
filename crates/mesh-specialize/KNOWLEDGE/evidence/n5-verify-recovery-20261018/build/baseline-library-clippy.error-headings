@@ -1,0 +1,15 @@
+error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+error: associated items `from_environment` and `storage` are never used
+error: variant `AppendFp16` is never constructed
+error: variant `PromptFp16` is never constructed
+error: using `contains()` instead of `iter().any()` is more efficient
+error: deref which would be done by auto-deref
+error: draining all elements of a collection into a new collection of the same type
+error: very complex type used. Consider factoring parts into `type` definitions
+error: this `if` statement can be collapsed
+error: manual implementation of `.is_multiple_of()`
+error: using `chunks_exact_mut` with a constant chunk size
+error: very complex type used. Consider factoring parts into `type` definitions
+error: the function has a cognitive complexity of (21/20)
+error: could not compile `mesh-specialize` (lib) due to 13 previous errors
+error: recipe `with-lld` failed with exit code 101

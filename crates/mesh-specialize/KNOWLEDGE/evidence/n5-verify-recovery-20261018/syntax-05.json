@@ -1,0 +1,1 @@
+{"compiled_without_writes": ["collect.py", "collect_runner.py", "verify.py", "test_verify.py", "seal_package.py"], "lsp": "unavailable; no installation attempted", "comments": "PEP723 metadata and usage safety instructions required; collector docstring documents no archived execution"}

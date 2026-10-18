@@ -1,0 +1,28 @@
+ M crates/mesh-specialize/KNOWLEDGE/findings/same-verify-recovery-20261017.md
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/binding.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/cleanup_tests.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/contract.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/fold_precondition.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/record.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/admission.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/expectations_tests.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/failure.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/layers.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/report.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/request.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/retention_tests.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/state.rs
+ M crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/trajectory.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/five_tests.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/projected.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture/width.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/finalization.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/finalization_tests.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/five_expectations_tests.rs
+?? crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/recovery/five_report_tests.rs

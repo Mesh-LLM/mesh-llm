@@ -1,0 +1,62 @@
+--- /home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/baseline-strict-clippy.diagnostics	2026-10-18 01:39:27.522667439 -0400
++++ /home/ndizazzo/dev/mesh/worktrees/n5-verify-recovery-20261018.1OOgEk/candidate-strict-clippy.diagnostics	2026-10-18 01:39:27.521667391 -0400
+@@ -93,29 +93,6 @@
+     = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+ 
+-error: the loop variable `row` is only used to index `kept`
+-   --> crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide_project.rs:173:28
+-    |
+-173 |                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
+-    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+-    |
+-    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
+-    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+-    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+-help: consider using an iterator
+-    |
+-173 -                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
+-173 +                 for <item> in kept.iter_mut().skip(planned.first_kept()).take(planned.keep) {
+-    |
+-
+-error: using `chunks_exact_mut` with a constant chunk size
+-   --> crates/mesh-specialize/src/kernels/cuda/resident_speculation/device_round.rs:176:36
+-    |
+-176 |         for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
+-    |                                    ^^^^^^^^^^^^^^^^^^^ help: consider using `as_chunks_mut` instead: `as_chunks_mut::<4>().0.iter_mut()`
+-    |
+-    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+-
+ error: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+    |
+@@ -189,6 +166,29 @@
+    = note: `-D clippy::cognitive-complexity` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::cognitive_complexity)]`
+ 
++error: the loop variable `row` is only used to index `kept`
++   --> crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide_project.rs:173:28
++    |
++173 |                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
++    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++    |
++    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
++    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
++    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
++help: consider using an iterator
++    |
++173 -                 for row in planned.first_kept()..planned.first_kept() + planned.keep {
++173 +                 for <item> in kept.iter_mut().skip(planned.first_kept()).take(planned.keep) {
++    |
++
++error: using `chunks_exact_mut` with a constant chunk size
++   --> crates/mesh-specialize/src/kernels/cuda/resident_speculation/device_round.rs:176:36
++    |
++176 |         for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
++    |                                    ^^^^^^^^^^^^^^^^^^^ help: consider using `as_chunks_mut` instead: `as_chunks_mut::<4>().0.iter_mut()`
++    |
++    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
++
+ error: using `chunks_exact` with a constant chunk size
+    --> crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fold.rs:291:14
+     |

@@ -1,0 +1,4 @@
+{
+  "show": "MainPID=3166337\nExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -B /home/ndizazzo/dev/mesh/worktrees/n5-verify-observation-20261018.BsN9Ha/n5-runner.py ; ignore_errors=no ; start_time=[Sun 2026-10-18 01:56:11 EDT] ; stop_time=[n/a] ; pid=3166337 ; code=(null) ; status=0/0 }\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/n5-verify-observation-BsN9Ha.service\nMemoryMax=51539607552\nKillMode=control-group\n",
+  "self_cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/n5-verify-observation-BsN9Ha.service\n"
+}

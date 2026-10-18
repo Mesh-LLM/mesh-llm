@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/n5-verify-recovery-20261018/verify.py", line 16, in <module>
+    from typing import Final, TypeAlias
+ImportError: cannot import name 'TypeAlias' from 'typing' (/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/typing.py)
