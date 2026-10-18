@@ -1,0 +1,15 @@
+python3.13 py_compile collect.py verify.py test_verify.py exit=0; bytecode in owned temporary directory only
+Pure LOC: collect.py=112 verify.py=159 test_verify.py=78
+valid exit=0 PASS
+missing exit=1 PASS
+extra exit=1 PASS
+corrupt exit=1 PASS
+result exit=1 PASS
+failed-exit exit=1 PASS
+sandbox exit=1 PASS
+lock exit=1 PASS
+source exit=1 PASS
+symlink exit=1 PASS
+test_verify.py exit=0
+Verifier exited 0 before final seal. Final sealed verification reported separately.
+Architectural review: collection, package checking, and tamper testing have separate owners. JSON stays at evidence boundaries. No product API, arithmetic, fallback, or logging changed. Nine corruptions reject on isolated copies.

@@ -1,0 +1,82 @@
++ trap 'code=$?; printf "process_exit=%s\n" "$code" >> "$root/exit-codes.txt"; printf "%s\n" "$code" > "$root/completed.exit"' EXIT
++ export CUDA_VISIBLE_DEVICES=
++ CUDA_VISIBLE_DEVICES=
++ export NVIDIA_VISIBLE_DEVICES=void
++ NVIDIA_VISIBLE_DEVICES=void
++ export CARGO_HOME=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home
++ CARGO_HOME=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home
++ export CARGO_TARGET_DIR=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target
++ CARGO_TARGET_DIR=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target
++ export CARGO_BUILD_JOBS=2
++ CARGO_BUILD_JOBS=2
++ export CARGO_NET_OFFLINE=true
++ CARGO_NET_OFFLINE=true
++ export RUSTC_WRAPPER=
++ RUSTC_WRAPPER=
++ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS LD_PRELOAD LD_LIBRARY_PATH
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src
++ env
++ sort
++ rustc -vV
++ cargo -V
++ just --version
++ scripts/cargo-linker --mesh-probe
++ lscpu
++ ls -la /dev
++ test '!' -e /dev/nvidia0
++ test '!' -e /dev/nvidiactl
++ test '!' -e /dev/dri
++ systemctl --user show selected-reference-retry-YaBdDp.service -p MemoryMax -p PrivateDevices -p DevicePolicy -p Environment
++ exec
++ flock -n 9
++ date -Is
++ run_step reference-tests just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ name=reference-tests
++ shift
++ printf '%q ' just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ printf '\n'
++ set +e
++ just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ code=0
++ set -e
++ printf '%s_exit=%s\n' reference-tests 0
++ return 0
++ rg -q 'test result: ok\. 21 passed; 0 failed;' /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/reference-tests.log
++ run_step driver-build just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml
++ name=driver-build
++ shift
++ printf '%q ' just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml
++ printf '\n'
++ set +e
++ just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml
++ code=0
++ set -e
++ printf '%s_exit=%s\n' driver-build 0
++ return 0
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify
++ ldd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify
++ run_step negative /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify negative /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ name=negative
++ shift
++ printf '%q ' /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify negative /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ printf '\n'
++ set +e
++ /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify negative /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ code=0
++ set -e
++ printf '%s_exit=%s\n' negative 0
++ return 0
++ run_step qualification /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify qualify /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ name=qualification
++ shift
++ printf '%q ' /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify qualify /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ printf '\n'
++ set +e
++ /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify qualify /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner
++ code=0
++ set -e
++ printf '%s_exit=%s\n' qualification 0
++ return 0
++ code=0
++ printf 'process_exit=%s\n' 0
++ printf '%s\n' 0

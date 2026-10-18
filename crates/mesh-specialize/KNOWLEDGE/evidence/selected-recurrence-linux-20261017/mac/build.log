@@ -1,0 +1,73 @@
+     Locking 54 packages to latest Rust 1.98.0 compatible versions
+      Adding sha2 v0.10.9 (available: v0.11.1)
+   Compiling libc v0.2.191
+   Compiling typenum v1.20.1
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling version_check v0.9.5
+   Compiling cfg-if v1.0.5
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling getrandom v0.4.3
+   Compiling serde v1.0.229
+   Compiling rustix v1.1.5
+   Compiling memchr v2.8.3
+   Compiling anyhow v1.0.104
+   Compiling itoa v1.0.18
+   Compiling bitflags v2.13.2
+   Compiling const-oid v0.10.2
+   Compiling fastrand v2.5.0
+   Compiling equivalent v1.0.3
+   Compiling foldhash v0.2.0
+   Compiling once_cell v1.21.4
+   Compiling allocator-api2 v0.2.21
+   Compiling hex v0.4.3
+   Compiling generic-array v0.14.7
+   Compiling hybrid-array v0.4.15
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.3.1
+   Compiling cpufeatures v0.2.17
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling syn v3.0.9
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling hashbrown v0.16.1
+   Compiling digest v0.11.3
+   Compiling tempfile v3.27.0
+   Compiling sha2 v0.11.1
+   Compiling serde_derive v1.0.229
+   Compiling mesh-llm-native-runtime v0.77.0 (/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-llm-native-runtime)
+   Compiling safetensors v0.8.0
+   Compiling mesh-specialize v0.77.0 (/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize)
+   Compiling selected-cpu-qualification v0.0.0 (/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc)
+warning: unused import: `Value`
+ --> main.rs:9:18
+  |
+9 | use serde_json::{Value, json};
+  |                  ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0282]: type annotations needed for `BTreeMap<std::string::String, _>`
+   --> main.rs:124:9
+    |
+124 |     let mut arrays = BTreeMap::new();
+    |         ^^^^^^^^^^
+...
+172 |         manifest.push(json!({"name":name,"file":file,"bytes":bytes.len(),"sha256":hash(bytes)}));
+    |                                                              ----- type must be known at this point
+    |
+help: consider giving `arrays` an explicit type, where the placeholders `_` are specified
+    |
+124 |     let mut arrays: BTreeMap<_, V> = BTreeMap::new();
+    |                   ++++++++++++++++
+
+For more information about this error, try `rustc --explain E0282`.
+warning: `selected-cpu-qualification` (bin "qualify") generated 1 warning
+error: could not compile `selected-cpu-qualification` (bin "qualify") due to 1 previous error; 1 warning emitted
+error: recipe `with-lld` failed with exit code 101

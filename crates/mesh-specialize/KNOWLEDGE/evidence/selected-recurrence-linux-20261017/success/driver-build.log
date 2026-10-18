@@ -1,0 +1,100 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling generic-array v0.14.7
+   Compiling hybrid-array v0.4.15
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling syn v3.0.9
+   Compiling serde_json v1.0.154
+   Compiling rustix v1.1.5
+   Compiling serde_derive v1.0.229
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling bitflags v2.13.2
+   Compiling serde v1.0.229
+   Compiling digest v0.11.3
+   Compiling getrandom v0.4.3
+   Compiling syn v2.0.119
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.16.1
+   Compiling tempfile v3.27.0
+   Compiling sha2 v0.11.1
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-llm-native-runtime)
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing v0.1.44
+   Compiling digest v0.10.7
+   Compiling safetensors v0.8.0
+   Compiling libloading v0.9.0
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize)
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+   Compiling selected-cpu-qualification v0.0.0 (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `selected-cpu-qualification` (bin "qualify") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.83s

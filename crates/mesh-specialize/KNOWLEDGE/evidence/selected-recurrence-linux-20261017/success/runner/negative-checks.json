@@ -1,0 +1,85 @@
+[
+  {
+    "accepted": true,
+    "name": "valid_raw"
+  },
+  {
+    "error": "raw byte count 16380, expected 16384",
+    "name": "count",
+    "rejected": true
+  },
+  {
+    "error": "raw SHA256 mismatch expected=0000000000000000000000000000000000000000000000000000000000000000 observed=06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "name": "hash",
+    "rejected": true
+  },
+  {
+    "error": "hex parser",
+    "name": "parser",
+    "rejected": true
+  },
+  {
+    "error": "nonfinite flat=0 bits=7f800000",
+    "name": "nonfinite",
+    "rejected": true
+  },
+  {
+    "bytes": 16384,
+    "dimensions": [
+      2,
+      16,
+      128
+    ],
+    "expected_sha256": "06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "first_mismatch": {
+      "byte_offset": 29,
+      "coordinates": [
+        0,
+        0,
+        7
+      ],
+      "neighbors": [
+        {
+          "expected_bits": "b844021c",
+          "expected_value": -0.00004673200601246208,
+          "flat": 5,
+          "observed_bits": "b844021c",
+          "observed_value": -0.00004673200601246208
+        },
+        {
+          "expected_bits": "bb16f0ce",
+          "expected_value": -0.0023031714372336864,
+          "flat": 6,
+          "observed_bits": "bb16f0ce",
+          "observed_value": -0.0023031714372336864
+        },
+        {
+          "expected_bits": "3a0a106f",
+          "expected_value": 0.000526673102285713,
+          "flat": 7,
+          "observed_bits": "3a0a116f",
+          "observed_value": 0.0005266880034469068
+        },
+        {
+          "expected_bits": "381639ad",
+          "expected_value": 0.000035816501622321084,
+          "flat": 8,
+          "observed_bits": "381639ad",
+          "observed_value": 0.000035816501622321084
+        },
+        {
+          "expected_bits": "ba78f1dd",
+          "expected_value": -0.0009496489656157792,
+          "flat": 9,
+          "observed_bits": "ba78f1dd",
+          "observed_value": -0.0009496489656157792
+        }
+      ],
+      "word_offset": 7
+    },
+    "name": "negative-identical",
+    "observed_sha256": "dbbec7bc02050ab448e3c775af53e4f70c32c7b428eae02307a3e82435eeba46",
+    "status": "FAIL",
+    "words": 4096
+  }
+]

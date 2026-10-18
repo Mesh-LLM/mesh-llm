@@ -1,0 +1,17 @@
++ trap 'printf "prepare_exit=%s\n" "$?" >> "$root/exit-codes.txt"' EXIT
++ systemctl --user show ninfer-qwen38.service battlecity-comfy.service -p Id -p ActiveState -p SubState -p MainPID -p NRestarts -p ExecMainStartTimestamp
++ curl -fsS --max-time 10 http://127.0.0.1:1235/health
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json
+++ stat -c %s /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json
++ test 54350651 = 54350651
++ printf 'fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e  %s\n' /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json
++ sha256sum -c -
+/home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json: OK
++ cp /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/depth1-off.json
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/depth1-off.json
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src
++ rg --files --hidden -g '!.git' -0
++ sort -z
++ xargs -0 sha256sum
++ printf '%s\n' 44812b6570920be5d019f7457e421686bc470c81
++ printf 'prepare_exit=%s\n' 0

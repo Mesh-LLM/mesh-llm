@@ -1,0 +1,13 @@
+Id=ninfer-qwen38.service
+ActiveState=active
+SubState=running
+MainPID=3224158
+NRestarts=0
+ExecMainStartTimestamp=Sat 2026-10-17 18:22:02 EDT
+
+Id=battlecity-comfy.service
+ActiveState=inactive
+SubState=dead
+MainPID=0
+NRestarts=0
+ExecMainStartTimestamp=Thu 2026-10-08 21:30:43 EDT

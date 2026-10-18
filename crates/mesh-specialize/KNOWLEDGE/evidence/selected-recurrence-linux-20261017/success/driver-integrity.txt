@@ -1,0 +1,5 @@
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/main.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/admission.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/comparison.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.lock: OK

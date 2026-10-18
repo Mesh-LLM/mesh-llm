@@ -1,0 +1,14 @@
++ systemctl --user show ninfer-qwen38.service battlecity-comfy.service -p Id -p ActiveState -p SubState -p MainPID -p NRestarts -p ExecMainStartTimestamp
++ curl -fsS --max-time 10 http://127.0.0.1:1235/health
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/depth1-off.json
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/services-before.txt /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/services-after.txt
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/health-before.json /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/health-after.json
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-before.sha256 /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-after.sha256
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src
++ sha256sum -c /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/exported-source-before.sha256
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi
++ systemctl --user show selected-reference-PWBYYi.service -p Result -p ExecMainStatus -p ActiveState -p MemoryMax -p MemoryPeak -p PrivateDevices -p DevicePolicy -p Environment -p ExecStart
++ rg --files --hidden -g '!src/**' -g '!target/**' -g '!retained-files.sha256' -0
++ sort -z
++ xargs -0 sha256sum

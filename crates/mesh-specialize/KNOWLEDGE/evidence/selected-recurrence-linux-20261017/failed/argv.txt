@@ -1,0 +1,2 @@
+just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1 
+just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml 

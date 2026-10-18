@@ -1,0 +1,6 @@
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/main.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/admission.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/comparison.rs: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml: OK
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.lock: OK

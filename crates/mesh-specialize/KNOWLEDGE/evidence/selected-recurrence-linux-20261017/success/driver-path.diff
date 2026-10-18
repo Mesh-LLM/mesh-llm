@@ -1,0 +1,11 @@
+--- /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/Cargo.toml	2026-10-17 21:41:28.136719187 -0400
++++ /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml	2026-10-17 21:41:49.537822532 -0400
+@@ -6,7 +6,7 @@
+ [workspace]
+ 
+ [dependencies]
+-mesh-specialize = { path = "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize" }
++mesh-specialize = { path = "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize" }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ sha2 = "0.10"

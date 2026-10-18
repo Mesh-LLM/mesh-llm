@@ -1,0 +1,92 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.229
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.4
+   Compiling hybrid-array v0.4.14
+   Compiling zmij v1.0.23
+   Compiling libc v0.2.189
+   Compiling syn v3.0.4
+   Compiling serde_json v1.0.151
+   Compiling serde v1.0.229
+   Compiling getrandom v0.4.3
+   Compiling once_cell v1.21.4
+   Compiling rustix v1.1.4
+   Compiling serde_derive v1.0.229
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling itoa v1.0.18
+   Compiling anyhow v1.0.104
+   Compiling memchr v2.8.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling bitflags v2.13.1
+   Compiling const-oid v0.10.2
+   Compiling digest v0.11.3
+   Compiling syn v2.0.119
+   Compiling foldhash v0.2.0
+   Compiling cpufeatures v0.3.1
+   Compiling fastrand v2.5.0
+   Compiling equivalent v1.0.2
+   Compiling allocator-api2 v0.2.21
+   Compiling hashbrown v0.16.1
+   Compiling tempfile v3.27.0
+   Compiling sha2 v0.11.0
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing-core v0.1.36
+   Compiling hex v0.4.3
+   Compiling pin-project-lite v0.2.17
+   Compiling tracing v0.1.44
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-llm-native-runtime)
+   Compiling safetensors v0.8.0
+   Compiling libloading v0.9.0
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize)
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.18s
+     Running unittests src/lib.rs (/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/target/debug/deps/mesh_specialize-293f8396ebe829da)
+
+running 21 tests
+test gdn_selected_recurrent_reference::arithmetic_tests::butterfly_uses_previous_stage_when_large_terms_cancel ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::dependent_fma_retains_cancellation_when_separate_product_loses_it ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::fused_chain_accepts_finite_result_when_internal_product_would_overflow ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::prefix_zero_and_negative_zero_delta_preserve_sign_bits ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::recurrence_retains_subnormals_when_gradual_underflow_is_enabled ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::rne_preserves_zero_and_rounds_even_odd_ties_and_carry ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::scalar_record_and_readout_select_column_lane_not_lane_zero ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::transition_fuses_decay_but_rounds_delta_key_first ... ok
+test gdn_selected_recurrent_reference::arithmetic_tests::transition_uses_each_lane_prediction_when_predictions_differ ... ok
+test gdn_selected_recurrent_reference::layout_tests::asymmetric_heads_keys_columns_use_division_mapping_and_key_major_state ... ok
+test gdn_selected_recurrent_reference::layout_tests::full_qkv_stride_and_column_selection_are_observed_for_one_two_five_rows ... ok
+test gdn_selected_recurrent_reference::layout_tests::history_uses_projected_rows_for_every_prefix_without_arithmetic ... ok
+test gdn_selected_recurrent_reference::layout_tests::prediction_uses_undecayed_state_and_delta_residual_fma ... ok
+test gdn_selected_recurrent_reference::prefix_tests::every_prefix_follows_hand_computed_nonzero_gated_trajectory ... ok
+test gdn_selected_recurrent_reference::prefix_tests::rejects_residual_state_and_readout_overflow_at_finite_boundaries ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_delta_key_overflow_and_bf16_readout_overflow ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_fp32_chain_and_butterfly_overflow_from_finite_inputs ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_gate_values_outside_closed_unit_interval ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_invalid_history_extents_dimensions_and_nonfinite_words ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_invalid_shapes_and_every_operand_extent ... ok
+test gdn_selected_recurrent_reference::rejection_tests::rejects_nonfinite_inputs_even_in_unused_qkv_and_later_rows ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 1369 filtered out; finished in 0.11s
+

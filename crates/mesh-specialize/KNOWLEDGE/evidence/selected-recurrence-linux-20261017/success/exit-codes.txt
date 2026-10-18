@@ -1,0 +1,5 @@
+reference-tests_exit=0
+driver-build_exit=0
+negative_exit=0
+qualification_exit=0
+process_exit=0

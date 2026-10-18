@@ -1,0 +1,298 @@
+{
+  "compared_bytes": 25657344,
+  "comparison_plan": [
+    "state0 vs fixture/S0_fp32",
+    "state0 vs raw_results/recorded_prestate_fp32",
+    "state1 vs raw_results/O1/state_fp32",
+    "state1 vs raw_results/fold_prefixes/0/state_fp32",
+    "state2 vs raw_results/M2/state_fp32",
+    "state2 vs raw_results/M1_then_M1/state_fp32",
+    "state2 vs raw_results/recorded_M2/state_fp32",
+    "state2 vs raw_results/fold_prefixes/1/state_fp32",
+    "output_fp32 vs raw_results/M2/output_fp32",
+    "output_bf16 vs raw_results/M2/output_bf16",
+    "output_fp32 vs raw_results/M1_then_M1/output_fp32",
+    "output_bf16 vs raw_results/M1_then_M1/output_bf16",
+    "output_fp32 vs raw_results/recorded_M2/output_fp32",
+    "output_bf16 vs raw_results/recorded_M2/output_bf16",
+    "output_fp32 vs raw_results/O1/output_fp32",
+    "output_bf16 vs raw_results/O1/output_bf16",
+    "delta vs raw_results/recorded_delta_fp32",
+    "history0 vs fixture/H0_bf16",
+    "history1 vs raw_results/fold_prefixes/0/history_bf16",
+    "history2 vs raw_results/fold_prefixes/1/history_bf16"
+  ],
+  "comparisons": [
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+      "name": "state0 vs fixture/S0_fp32",
+      "observed_sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+      "name": "state0 vs raw_results/recorded_prestate_fp32",
+      "observed_sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+      "name": "state1 vs raw_results/O1/state_fp32",
+      "observed_sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+      "name": "state1 vs raw_results/fold_prefixes/0/state_fp32",
+      "observed_sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "name": "state2 vs raw_results/M2/state_fp32",
+      "observed_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "name": "state2 vs raw_results/M1_then_M1/state_fp32",
+      "observed_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "name": "state2 vs raw_results/recorded_M2/state_fp32",
+      "observed_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 3145728,
+      "dimensions": [
+        48,
+        128,
+        128
+      ],
+      "expected_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "name": "state2 vs raw_results/fold_prefixes/1/state_fp32",
+      "observed_sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+      "status": "PASS",
+      "words": 786432
+    },
+    {
+      "bytes": 49152,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "name": "output_fp32 vs raw_results/M2/output_fp32",
+      "observed_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 24576,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "name": "output_bf16 vs raw_results/M2/output_bf16",
+      "observed_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 49152,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "name": "output_fp32 vs raw_results/M1_then_M1/output_fp32",
+      "observed_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 24576,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "name": "output_bf16 vs raw_results/M1_then_M1/output_bf16",
+      "observed_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 49152,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "name": "output_fp32 vs raw_results/recorded_M2/output_fp32",
+      "observed_sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 24576,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "name": "output_bf16 vs raw_results/recorded_M2/output_bf16",
+      "observed_sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 24576,
+      "dimensions": [
+        1,
+        48,
+        128
+      ],
+      "expected_sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+      "name": "output_fp32 vs raw_results/O1/output_fp32",
+      "observed_sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+      "status": "PASS",
+      "words": 6144
+    },
+    {
+      "bytes": 12288,
+      "dimensions": [
+        1,
+        48,
+        128
+      ],
+      "expected_sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+      "name": "output_bf16 vs raw_results/O1/output_bf16",
+      "observed_sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+      "status": "PASS",
+      "words": 6144
+    },
+    {
+      "bytes": 49152,
+      "dimensions": [
+        2,
+        48,
+        128
+      ],
+      "expected_sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+      "name": "delta vs raw_results/recorded_delta_fp32",
+      "observed_sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+      "status": "PASS",
+      "words": 12288
+    },
+    {
+      "bytes": 61440,
+      "dimensions": [
+        3,
+        10240
+      ],
+      "expected_sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+      "name": "history0 vs fixture/H0_bf16",
+      "observed_sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+      "status": "PASS",
+      "words": 30720
+    },
+    {
+      "bytes": 61440,
+      "dimensions": [
+        3,
+        10240
+      ],
+      "expected_sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+      "name": "history1 vs raw_results/fold_prefixes/0/history_bf16",
+      "observed_sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+      "status": "PASS",
+      "words": 30720
+    },
+    {
+      "bytes": 61440,
+      "dimensions": [
+        3,
+        10240
+      ],
+      "expected_sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+      "name": "history2 vs raw_results/fold_prefixes/1/history_bf16",
+      "observed_sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+      "status": "PASS",
+      "words": 30720
+    }
+  ],
+  "executed_components": 20,
+  "input_sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+  "limitations": "Single retained layer00 two-row CPU comparison only; legacy serial-M1 failures and original all_passed=false unchanged; no GPU execution, cross-platform, model, native recovery or admission qualification",
+  "passed_components": 20,
+  "raw_arrays_admitted": 26,
+  "reference_run_calls": 1,
+  "shape": {
+    "key_heads": 16,
+    "rows": 2,
+    "value_heads": 48,
+    "width": 128
+  },
+  "status": "PASS",
+  "unexecuted": []
+}

@@ -1,0 +1,5 @@
+commit=44812b6570920be5d019f7457e421686bc470c81
+git_archive_tar_sha256=4a66cca81f631eae3fec89546b162790ee26cfc08c1b16055361cb56273ac90a
+local_worktree_before_after=clean
+original_local_driver_five_files_before_after=unchanged
+initial_short_hostname_ssh_exit=255 DNS resolution failure; corrected to inventory hostname carrack.patio51.com

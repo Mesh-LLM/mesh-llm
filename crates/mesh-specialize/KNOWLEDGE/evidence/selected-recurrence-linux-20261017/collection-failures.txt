@@ -1,0 +1,23 @@
+Collection only. These failures did not execute Cargo, arithmetic, or archived writers.
+
+Initial read-only SSH attempt, exit 255:
+ssh: Could not resolve hostname carrack: nodename nor servname provided, or not known
+
+The inventory's fully qualified hostname carrack.patio51.com succeeded.
+
+Initial local collector, system python3, exit 1:
+Traceback (most recent call last):
+  File "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-linux-20261017/collect.py", line 114, in <module>
+    collect()
+  File "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-linux-20261017/collect.py", line 98, in collect
+    before = snapshot()
+  File "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-linux-20261017/collect.py", line 90, in snapshot
+    return remote_snapshot() + mac_snapshot()
+  File "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-linux-20261017/collect.py", line 78, in mac_snapshot
+    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+AttributeError: module 'hashlib' has no attribute 'file_digest'
+
+Retried with installed python3.13. Collection exited 0.
+
+LSP requested for all three authored modules, identical response:
+LSP server 'basedpyright' (.py, .pyi) is NOT INSTALLED; user previously declined installation — proceed without LSP.

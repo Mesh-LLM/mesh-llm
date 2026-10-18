@@ -1,0 +1,9 @@
+ActiveState=failed
+Result=exit-code
+ExecMainStatus=101
+ExecStart={ path=/bin/bash ; argv[]=/bin/bash /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/run-linux.sh ; ignore_errors=no ; start_time=[Sat 2026-10-17 21:18:27 EDT] ; stop_time=[Sat 2026-10-17 21:18:48 EDT] ; pid=376987 ; code=exited ; status=101 }
+MemoryPeak=2277556224
+MemoryMax=42949672960
+DevicePolicy=closed
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+PrivateDevices=yes

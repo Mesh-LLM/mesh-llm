@@ -1,0 +1,11 @@
+--- /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml	2026-10-17 20:44:17
++++ /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-linux-PWBYYi/Cargo.toml	2026-10-17 21:17:10
+@@ -6,7 +6,7 @@
+ [workspace]
+ 
+ [dependencies]
+-mesh-specialize = { path = "/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize" }
++mesh-specialize = { path = "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize" }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ sha2 = "0.10"

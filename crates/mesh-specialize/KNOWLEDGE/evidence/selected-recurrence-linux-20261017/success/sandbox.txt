@@ -1,0 +1,4 @@
+MemoryMax=42949672960
+DevicePolicy=closed
+Environment=PATH=/usr/local/bin:/usr/bin:/bin TERM=xterm-256color
+PrivateDevices=yes

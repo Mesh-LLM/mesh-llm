@@ -1,0 +1,3012 @@
+[
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/Cargo.lock",
+    "relative": "Cargo.lock",
+    "bytes": 12397,
+    "sha256": "a7c82af1224d14d921cfac909783bd635dda102c8e18ae6cfeaaa014822a8914",
+    "retained": "success/Cargo.lock",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/Cargo.toml",
+    "relative": "Cargo.toml",
+    "bytes": 364,
+    "sha256": "20208306f27a2d6b315025b380d61ee6f0e9c20bc3beae8d5a3cb9a3b7cdc9cf",
+    "retained": "success/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/admission.rs",
+    "relative": "admission.rs",
+    "bytes": 5904,
+    "sha256": "090e48d1c72c937ffd16404509c096960d0ebf7850b9f762936f769428e3b7d7",
+    "retained": "success/admission.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/argv.txt",
+    "relative": "argv.txt",
+    "bytes": 683,
+    "sha256": "cc2d95d4e6a16cd258e43a41a585e15c9d412f4365b1cd5228b30151cb4dc0b1",
+    "retained": "success/argv.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/build-lock.txt",
+    "relative": "build-lock.txt",
+    "bytes": 26,
+    "sha256": "7f9c91249d5582b6a017b69daca692205b5d60dc7407ceeaa4672de0dca92826",
+    "retained": "success/build-lock.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/allocator-api2-0.2.21.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/allocator-api2-0.2.21.crate",
+    "bytes": 63622,
+    "sha256": "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.104.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.104.crate",
+    "bytes": 48819,
+    "sha256": "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/bitflags-2.13.2.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/bitflags-2.13.2.crate",
+    "bytes": 51678,
+    "sha256": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4.crate",
+    "bytes": 10538,
+    "sha256": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/block-buffer-0.12.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/block-buffer-0.12.1.crate",
+    "bytes": 15902,
+    "sha256": "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cfg-if-1.0.5.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cfg-if-1.0.5.crate",
+    "bytes": 9578,
+    "sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/const-oid-0.10.2.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/const-oid-0.10.2.crate",
+    "bytes": 61449,
+    "sha256": "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.2.17.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.2.17.crate",
+    "bytes": 13466,
+    "sha256": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.3.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.3.1.crate",
+    "bytes": 14272,
+    "sha256": "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/crypto-common-0.1.7.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/crypto-common-0.1.7.crate",
+    "bytes": 9619,
+    "sha256": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/crypto-common-0.2.2.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/crypto-common-0.2.2.crate",
+    "bytes": 15449,
+    "sha256": "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/digest-0.10.7.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/digest-0.10.7.crate",
+    "bytes": 19557,
+    "sha256": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/digest-0.11.3.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/digest-0.11.3.crate",
+    "bytes": 28955,
+    "sha256": "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/equivalent-1.0.3.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/equivalent-1.0.3.crate",
+    "bytes": 7495,
+    "sha256": "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/errno-0.3.14.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/errno-0.3.14.crate",
+    "bytes": 12002,
+    "sha256": "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/fastrand-2.5.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/fastrand-2.5.0.crate",
+    "bytes": 20782,
+    "sha256": "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/foldhash-0.2.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/foldhash-0.2.0.crate",
+    "bytes": 23329,
+    "sha256": "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7.crate",
+    "bytes": 15950,
+    "sha256": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3.crate",
+    "bytes": 52437,
+    "sha256": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hashbrown-0.16.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hashbrown-0.16.1.crate",
+    "bytes": 147785,
+    "sha256": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hex-0.4.3.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hex-0.4.3.crate",
+    "bytes": 13299,
+    "sha256": "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hybrid-array-0.4.15.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/hybrid-array-0.4.15.crate",
+    "bytes": 36801,
+    "sha256": "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/itoa-1.0.18.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/itoa-1.0.18.crate",
+    "bytes": 15935,
+    "sha256": "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/libc-0.2.191.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/libc-0.2.191.crate",
+    "bytes": 855401,
+    "sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/libloading-0.9.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/libloading-0.9.0.crate",
+    "bytes": 33816,
+    "sha256": "754ca22de805bb5744484a5b151a9e1a8e837d5dc232c2d7d8c2e3492edc8b60",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/linux-raw-sys-0.12.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/linux-raw-sys-0.12.1.crate",
+    "bytes": 3006116,
+    "sha256": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3.crate",
+    "bytes": 99165,
+    "sha256": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/once_cell-1.21.4.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/once_cell-1.21.4.crate",
+    "bytes": 35010,
+    "sha256": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.17.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.17.crate",
+    "bytes": 31034,
+    "sha256": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107.crate",
+    "bytes": 59588,
+    "sha256": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/quote-1.0.47.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/quote-1.0.47.crate",
+    "bytes": 31622,
+    "sha256": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/r-efi-6.0.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/r-efi-6.0.0.crate",
+    "bytes": 65303,
+    "sha256": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/rustix-1.1.5.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/rustix-1.1.5.crate",
+    "bytes": 425681,
+    "sha256": "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/safetensors-0.8.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/safetensors-0.8.0.crate",
+    "bytes": 34521,
+    "sha256": "79b079b829cb27a1c3c374341345ed2e8b2c0c839034522cee576c140bd7f846",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde-1.0.229.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde-1.0.229.crate",
+    "bytes": 83669,
+    "sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229.crate",
+    "bytes": 63100,
+    "sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_derive-1.0.229.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_derive-1.0.229.crate",
+    "bytes": 59864,
+    "sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154.crate",
+    "bytes": 158079,
+    "sha256": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9.crate",
+    "bytes": 29271,
+    "sha256": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/sha2-0.11.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/sha2-0.11.1.crate",
+    "bytes": 32748,
+    "sha256": "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/syn-2.0.119.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/syn-2.0.119.crate",
+    "bytes": 307407,
+    "sha256": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/syn-3.0.9.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/syn-3.0.9.crate",
+    "bytes": 313970,
+    "sha256": "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tempfile-3.27.0.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tempfile-3.27.0.crate",
+    "bytes": 44780,
+    "sha256": "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-0.1.44.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-0.1.44.crate",
+    "bytes": 463135,
+    "sha256": "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-attributes-0.1.31.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-attributes-0.1.31.crate",
+    "bytes": 39733,
+    "sha256": "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-core-0.1.36.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/tracing-core-0.1.36.crate",
+    "bytes": 63967,
+    "sha256": "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/typenum-1.20.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/typenum-1.20.1.crate",
+    "bytes": 105479,
+    "sha256": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.27.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.27.crate",
+    "bytes": 48807,
+    "sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/version_check-0.9.5.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/version_check-0.9.5.crate",
+    "bytes": 15554,
+    "sha256": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/windows-link-0.2.1.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/windows-link-0.2.1.crate",
+    "bytes": 6133,
+    "sha256": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/windows-sys-0.61.2.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/windows-sys-0.61.2.crate",
+    "bytes": 2517186,
+    "sha256": "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23.crate",
+    "relative": "cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23.crate",
+    "bytes": 28612,
+    "sha256": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/committed-source-binding.txt",
+    "relative": "committed-source-binding.txt",
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/comparison.rs",
+    "relative": "comparison.rs",
+    "bytes": 2597,
+    "sha256": "83d292ee56e3f3e77fb4629b27ef98c70a40fd2ddba1fdff7cac79fb6118a371",
+    "retained": "success/comparison.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/completed.exit",
+    "relative": "completed.exit",
+    "bytes": 2,
+    "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retained": "success/completed.exit",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/cpu.txt",
+    "relative": "cpu.txt",
+    "bytes": 3572,
+    "sha256": "a08c84ade24b5b2fe9207d5df9affeaa2c362d09dec0d0ed797ee66faff787f2",
+    "retained": "success/cpu.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/dependency-repair-receipt.txt",
+    "relative": "dependency-repair-receipt.txt",
+    "bytes": 5001,
+    "sha256": "f391fffcb94326f5ae97b4e80cbcbfd31423b93a1989c5a26078956fa5427660",
+    "retained": "success/dependency-repair-receipt.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/driver-before.sha256",
+    "relative": "driver-before.sha256",
+    "bytes": 827,
+    "sha256": "acb9bdb80630a39658181e3c43a166fc9f3c9c67b0cdc033bfb6baa930dc232c",
+    "retained": "success/driver-before.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/driver-build.log",
+    "relative": "driver-build.log",
+    "bytes": 4366,
+    "sha256": "16b97b9daa3f379d9512ba200122521e7b4f35887854185ab384222f5dadbcdb",
+    "retained": "success/driver-build.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/driver-integrity.txt",
+    "relative": "driver-integrity.txt",
+    "bytes": 517,
+    "sha256": "7efeeac58629c7d1c1b8638cdab7f582dafb68f9f9d107a681cc472e9d774b0b",
+    "retained": "success/driver-integrity.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/driver-path.diff",
+    "relative": "driver-path.diff",
+    "bytes": 648,
+    "sha256": "93d50a888f54eaa5ab7bd7fe655b96d794b49e148d3c6b2f386a47ac160ec002",
+    "retained": "success/driver-path.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/executable.ldd",
+    "relative": "executable.ldd",
+    "bytes": 239,
+    "sha256": "c12a79aa27e83fb91a25cd56c107f6f7310e417b27cf0b62f42c92619e00e605",
+    "retained": "success/executable.ldd",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/executable.sha256",
+    "relative": "executable.sha256",
+    "bytes": 168,
+    "sha256": "465f0a2114be78fb9a48e715d34373e1c436fbd50d36ef6a6ab733141ad1ef6c",
+    "retained": "success/executable.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/execution.env",
+    "relative": "execution.env",
+    "bytes": 1432,
+    "sha256": "92fcbfc04977019154131335419ac471289ccdd7b25294cef77caaab5490d15a",
+    "retained": "success/execution.env",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/execution.log",
+    "relative": "execution.log",
+    "bytes": 4452,
+    "sha256": "91df3d1b60ceefba0dd5af7029649168f788b762b0a584a34512f7b5f2e77427",
+    "retained": "success/execution.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/exit-codes.txt",
+    "relative": "exit-codes.txt",
+    "bytes": 95,
+    "sha256": "7282430256e97b4e51b9f350e87dd6a8f3364b00428c9f246780e1bda822c432",
+    "retained": "success/exit-codes.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/expected-manifest.json",
+    "relative": "expected-manifest.json",
+    "bytes": 1714,
+    "sha256": "c2f1f1c0c9dc55062409625c08e303125baae5409785e7829cbcc2003e9cf272",
+    "retained": "success/expected-manifest.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-after.sha256",
+    "relative": "failed-run-after.sha256",
+    "bytes": 4261818,
+    "sha256": "7108bb6ef66fd51d356b52613d195d76fc6c205b0edacef05475bba6978a1862",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-before.sha256",
+    "relative": "failed-run-before.sha256",
+    "bytes": 4261818,
+    "sha256": "7108bb6ef66fd51d356b52613d195d76fc6c205b0edacef05475bba6978a1862",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-integrity.txt",
+    "relative": "failed-run-integrity.txt",
+    "bytes": 2668760,
+    "sha256": "50d9283b43ae6b12c1728ad32f23b50af1bc58a178e974fa582e7a958bb49f7f",
+    "retained": "success/failed-run-integrity.txt.gz",
+    "encoding": "gzip",
+    "reason": "lossless integrity manifest"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run.diff",
+    "relative": "failed-run.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "success/failed-run.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/finalize.log",
+    "relative": "finalize.log",
+    "bytes": 2375,
+    "sha256": "a625306237fabced02bf4a817fed88d57ae1102c8f9162ee12e47bc85d16edbf",
+    "retained": "success/finalize.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/finalize.sh",
+    "relative": "finalize.sh",
+    "bytes": 1779,
+    "sha256": "c391a3f04a3e1560c04fb2a1be3af15c3ecd8a7bdeee7dc3766ba5eda5b5a449",
+    "retained": "success/finalize.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/fixture-after.sha256",
+    "relative": "fixture-after.sha256",
+    "bytes": 157,
+    "sha256": "38da21ea04fcfc4934de0c5ec9d20fd757d1440985e3fef1cf65be2387240157",
+    "retained": "success/fixture-after.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/fixture-before.sha256",
+    "relative": "fixture-before.sha256",
+    "bytes": 157,
+    "sha256": "38da21ea04fcfc4934de0c5ec9d20fd757d1440985e3fef1cf65be2387240157",
+    "retained": "success/fixture-before.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/fixture.diff",
+    "relative": "fixture.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "success/fixture.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/health-after.json",
+    "relative": "health-after.json",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": "success/health-after.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/health-before.json",
+    "relative": "health-before.json",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": "success/health-before.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/health.diff",
+    "relative": "health.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "success/health.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/inspect-dependencies.py",
+    "relative": "inspect-dependencies.py",
+    "bytes": 1146,
+    "sha256": "659749d1f6ec2fac7a961691bf11ec2f46f1b5c04d4f59afdc9b14382a50ac8b",
+    "retained": "success/inspect-dependencies.py",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/locked-cache.tar.gz",
+    "relative": "locked-cache.tar.gz",
+    "bytes": 10057981,
+    "sha256": "dbe768fc94f71a1b1654e40569170176c51c7bbe6041202687da41e8c426921c",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/locked-packages.tsv",
+    "relative": "locked-packages.tsv",
+    "bytes": 9118,
+    "sha256": "c2eb1fc87fb7af1aa316f06bdce9318d165ed01139047620a492bd77a702e503",
+    "retained": "success/locked-packages.tsv",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/main.rs",
+    "relative": "main.rs",
+    "bytes": 10596,
+    "sha256": "77e2ee0438ea726d1170681db39ff5962d80288cdac38cefe7426e69a556a5ee",
+    "retained": "success/main.rs.gz",
+    "encoding": "gzip",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/manifest-check.txt",
+    "relative": "manifest-check.txt",
+    "bytes": 3366,
+    "sha256": "1e83ce71494ebbdf148ec9866f73f63461c3a3a2f7e369146fbcf9e0d02e47fe",
+    "retained": "success/manifest-check.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/negative.log",
+    "relative": "negative.log",
+    "bytes": 68,
+    "sha256": "456bc20661345276c653185b4de8d1ee1b0c8115a32bc15a0020366772259f44",
+    "retained": "success/negative.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/outcome.json",
+    "relative": "outcome.json",
+    "bytes": 939,
+    "sha256": "12f9791242010d8db5cbea6d1e3173021e1e430089bf80efa89f87a6d61d3d0b",
+    "retained": "success/outcome.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/package-cache.py",
+    "relative": "package-cache.py",
+    "bytes": 1359,
+    "sha256": "ba156b7298db2c8e39fdff1ee5895728f67a591d70c22f8a4a2a17b599ecf798",
+    "retained": "success/package-cache.py",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/prepare.log",
+    "relative": "prepare.log",
+    "bytes": 2130,
+    "sha256": "da42836d3249048bdb39c2b4819d34261f474fbbe92f330c5bb87a798206f92d",
+    "retained": "success/prepare.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/prepare.sh",
+    "relative": "prepare.sh",
+    "bytes": 931,
+    "sha256": "60a43d4928602470eafc0f761b8b7f960f62de42dae91435ba75c6e34b8647e4",
+    "retained": "success/prepare.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/private-devices.txt",
+    "relative": "private-devices.txt",
+    "bytes": 1215,
+    "sha256": "ec14ae16e8cbf464df270f6c4b753e70af246ea4a3175f50d715693c6e620aa3",
+    "retained": "success/private-devices.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/qualification.log",
+    "relative": "qualification.log",
+    "bytes": 4106,
+    "sha256": "d59669fb68f1580841d91fdc7b442a2891f65678c444f4550074d96758a50c54",
+    "retained": "success/qualification.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/receipt.md",
+    "relative": "receipt.md",
+    "bytes": 3708,
+    "sha256": "86f0e7e610b3e7acd544cd858ae422ecbeea8ff1f34fed325fd4fbfe14fd949a",
+    "retained": "success/receipt.md",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/reference-tests.log",
+    "relative": "reference-tests.log",
+    "bytes": 5385,
+    "sha256": "073b9accfb95ddb0e82c21f933b93a7d452ea322a60a1e56664bdc1d6d3ad5de",
+    "retained": "success/reference-tests.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/result.json",
+    "relative": "result.json",
+    "bytes": 9517,
+    "sha256": "4b680a7d4f4d4fff5c8f16ff7d82846e995677a29439469d8835a3b0d4fcfbd9",
+    "retained": "success/result.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/retained-files.sha256",
+    "relative": "retained-files.sha256",
+    "bytes": 10186,
+    "sha256": "822ec0246766a7e051536b67cfa4e4aee3275b357b24125b8622e73ad65e2ab3",
+    "retained": "success/retained-files.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/run-retry.sh",
+    "relative": "run-retry.sh",
+    "bytes": 2044,
+    "sha256": "3025a3e373866062d921c3234b4a234f15763f2c2f97838138bc6ea8a9f888aa",
+    "retained": "success/run-retry.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.lock",
+    "relative": "runner/Cargo.lock",
+    "bytes": 12397,
+    "sha256": "a7c82af1224d14d921cfac909783bd635dda102c8e18ae6cfeaaa014822a8914",
+    "retained": "success/runner/Cargo.lock",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml",
+    "relative": "runner/Cargo.toml",
+    "bytes": 397,
+    "sha256": "e6352578d3da6f9d9a2011e369a95ef64be9bdba3e5600ffee7fb73f2449bf1f",
+    "retained": "success/runner/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/admission.rs",
+    "relative": "runner/admission.rs",
+    "bytes": 5904,
+    "sha256": "090e48d1c72c937ffd16404509c096960d0ebf7850b9f762936f769428e3b7d7",
+    "retained": "success/runner/admission.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/comparison.rs",
+    "relative": "runner/comparison.rs",
+    "bytes": 2597,
+    "sha256": "83d292ee56e3f3e77fb4629b27ef98c70a40fd2ddba1fdff7cac79fb6118a371",
+    "retained": "success/runner/comparison.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/depth1-off.json",
+    "relative": "runner/depth1-off.json",
+    "bytes": 54350651,
+    "sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-delta.bin",
+    "relative": "runner/expected-delta.bin",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-history0.bin",
+    "relative": "runner/expected-history0.bin",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-history1.bin",
+    "relative": "runner/expected-history1.bin",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-history2.bin",
+    "relative": "runner/expected-history2.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-manifest.json",
+    "relative": "runner/expected-manifest.json",
+    "bytes": 1714,
+    "sha256": "c2f1f1c0c9dc55062409625c08e303125baae5409785e7829cbcc2003e9cf272",
+    "retained": "success/runner/expected-manifest.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-output_bf16.bin",
+    "relative": "runner/expected-output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-output_fp32.bin",
+    "relative": "runner/expected-output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-projected.bin",
+    "relative": "runner/expected-projected.bin",
+    "bytes": 40960,
+    "sha256": "634d76fc4d27bccf9d82ee399074121d0533d65b7818547e6f10a2434d2afd4a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-state0.bin",
+    "relative": "runner/expected-state0.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-state1.bin",
+    "relative": "runner/expected-state1.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/expected-state2.bin",
+    "relative": "runner/expected-state2.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/main.rs",
+    "relative": "runner/main.rs",
+    "bytes": 10596,
+    "sha256": "77e2ee0438ea726d1170681db39ff5962d80288cdac38cefe7426e69a556a5ee",
+    "retained": "success/runner/main.rs.gz",
+    "encoding": "gzip",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-checks.json",
+    "relative": "runner/negative-checks.json",
+    "bytes": 2205,
+    "sha256": "b94b4c4f38f2fd3c2f3694e5287592722dff7277fdb09ece050ba5b09453b062",
+    "retained": "success/runner/negative-checks.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-count.json",
+    "relative": "runner/negative-count.json",
+    "bytes": 32882,
+    "sha256": "67532361e0a517bc4e04362f142de77d4bbe84fb19b2987f00358a5a751e0042",
+    "retained": "success/runner/negative-count.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-hash.json",
+    "relative": "runner/negative-hash.json",
+    "bytes": 32882,
+    "sha256": "5683e289e5bc29588a376c4f8d73adfd3a01dce4eb46abb01f1d3c3c2b4d5ef7",
+    "retained": "success/runner/negative-hash.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-mismatch-observed.bin",
+    "relative": "runner/negative-mismatch-observed.bin",
+    "bytes": 16384,
+    "sha256": "dbbec7bc02050ab448e3c775af53e4f70c32c7b428eae02307a3e82435eeba46",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-nonfinite.json",
+    "relative": "runner/negative-nonfinite.json",
+    "bytes": 32882,
+    "sha256": "a4896dbef507b29becff407961a07a5016fc84999b92191949ee66bfb65f61b4",
+    "retained": "success/runner/negative-nonfinite.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/negative-parser.json",
+    "relative": "runner/negative-parser.json",
+    "bytes": 32882,
+    "sha256": "98b4a5764288168e2452b8ddf10faeaaad021bcdf205282fd35e5d31dbda74a3",
+    "retained": "success/runner/negative-parser.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_B_postprep_history_bf16.bin",
+    "relative": "runner/observed-fixture_B_postprep_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_H0_bf16.bin",
+    "relative": "runner/observed-fixture_H0_bf16.bin",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_K_fp32.bin",
+    "relative": "runner/observed-fixture_K_fp32.bin",
+    "bytes": 16384,
+    "sha256": "d7e7b31895d8592b4734e5dc47bd2dd0de6ad2a9735deedcc832cb0102ef03e3",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_Q_fp32.bin",
+    "relative": "runner/observed-fixture_Q_fp32.bin",
+    "bytes": 16384,
+    "sha256": "06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_S0_fp32.bin",
+    "relative": "runner/observed-fixture_S0_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_beta_bf16.bin",
+    "relative": "runner/observed-fixture_beta_bf16.bin",
+    "bytes": 192,
+    "sha256": "ade6b95915ffdb41c6ecc3fb3ee4219b14c7e7df8b6da3773fbc3931e5676428",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "relative": "runner/observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "bytes": 40960,
+    "sha256": "6451223287d284cc85694398cf0c41f123ab8104dcca0546384cc08fce58399b",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-fixture_decay_fp32.bin",
+    "relative": "runner/observed-fixture_decay_fp32.bin",
+    "bytes": 384,
+    "sha256": "cc5602a98775eb357a8d4340c35b8579cdf4bbeedccb873a48b01f4fe9feacb0",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-manifest.json",
+    "relative": "runner/observed-manifest.json",
+    "bytes": 6582,
+    "sha256": "8fa31c1af17e130ea7a09fc9c7fcbb5ff644c3d0ffb012196338553259ce111b",
+    "retained": "success/runner/observed-manifest.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M1_then_M1_output_bf16.bin",
+    "relative": "runner/observed-raw_results_M1_then_M1_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M1_then_M1_output_fp32.bin",
+    "relative": "runner/observed-raw_results_M1_then_M1_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M1_then_M1_state_fp32.bin",
+    "relative": "runner/observed-raw_results_M1_then_M1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M2_output_bf16.bin",
+    "relative": "runner/observed-raw_results_M2_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M2_output_fp32.bin",
+    "relative": "runner/observed-raw_results_M2_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_M2_state_fp32.bin",
+    "relative": "runner/observed-raw_results_M2_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_O1_output_bf16.bin",
+    "relative": "runner/observed-raw_results_O1_output_bf16.bin",
+    "bytes": 12288,
+    "sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_O1_output_fp32.bin",
+    "relative": "runner/observed-raw_results_O1_output_fp32.bin",
+    "bytes": 24576,
+    "sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_O1_state_fp32.bin",
+    "relative": "runner/observed-raw_results_O1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "relative": "runner/observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "relative": "runner/observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "relative": "runner/observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "relative": "runner/observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_recorded_M2_output_bf16.bin",
+    "relative": "runner/observed-raw_results_recorded_M2_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_recorded_M2_output_fp32.bin",
+    "relative": "runner/observed-raw_results_recorded_M2_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_recorded_M2_state_fp32.bin",
+    "relative": "runner/observed-raw_results_recorded_M2_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_recorded_delta_fp32.bin",
+    "relative": "runner/observed-raw_results_recorded_delta_fp32.bin",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/observed-raw_results_recorded_prestate_fp32.bin",
+    "relative": "runner/observed-raw_results_recorded_prestate_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/result.json",
+    "relative": "runner/result.json",
+    "bytes": 9517,
+    "sha256": "4b680a7d4f4d4fff5c8f16ff7d82846e995677a29439469d8835a3b0d4fcfbd9",
+    "retained": "success/runner/result.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/sandbox.txt",
+    "relative": "sandbox.txt",
+    "bytes": 127,
+    "sha256": "138086a0f789a80546848525498e48f1602983d5995ec0f303f63e795e92b778",
+    "retained": "success/sandbox.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/seal-result.py",
+    "relative": "seal-result.py",
+    "bytes": 2221,
+    "sha256": "96853b820fdeb95c8c57bf036f7d7bee8b2d515a8fd0c71a1f3de71074f43d75",
+    "retained": "success/seal-result.py",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/services-after.txt",
+    "relative": "services-after.txt",
+    "bytes": 277,
+    "sha256": "c97734ea56b767209f071b883f0392c3c491f487a41f5fe3d5cd527e2bf1d126",
+    "retained": "success/services-after.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/services-before.txt",
+    "relative": "services-before.txt",
+    "bytes": 277,
+    "sha256": "c97734ea56b767209f071b883f0392c3c491f487a41f5fe3d5cd527e2bf1d126",
+    "retained": "success/services-before.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/services.diff",
+    "relative": "services.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "success/services.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/setup-attempts.txt",
+    "relative": "setup-attempts.txt",
+    "bytes": 1261,
+    "sha256": "84b9f91cf45392ce503e7021f0934e27967055abfa421d1da15be8df4cc42e04",
+    "retained": "success/setup-attempts.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/source-before.sha256",
+    "relative": "source-before.sha256",
+    "bytes": 4016240,
+    "sha256": "d816ea33e035c9b67b19d1c7e53554386a7642b35e7c52df2e62fdadb271518a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/source-integrity.txt",
+    "relative": "source-integrity.txt",
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "retained": "success/source-integrity.txt.gz",
+    "encoding": "gzip",
+    "reason": "lossless integrity manifest"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/source.tar.gz",
+    "relative": "source.tar.gz",
+    "bytes": 92929870,
+    "sha256": "a3d12d43647dedecfab0216dd0d63d868a3b28918bb893d20ae4851d9376078d",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/Cargo.toml",
+    "relative": "src/crates/mesh-specialize/Cargo.toml",
+    "bytes": 691,
+    "sha256": "20ec307a6f92adf9c7446599f775c5e0ef459bef59e5444c721645c42ab53ab2",
+    "retained": "success/src/crates/mesh-specialize/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "bytes": 2335,
+    "sha256": "3ffffe728696c14e6860d618abe4447383c74a74d1da75b018f0fdd7664f0152",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "bytes": 5417,
+    "sha256": "d617e36ffbbc28edab3a594f43ea7015aea2249ff5bec60e97ecf93fb23ab434",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "bytes": 2253,
+    "sha256": "8d965b8b8e5ba2c84a715fde3c3821803d3612f30c87c76587714b61237521dc",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "bytes": 4934,
+    "sha256": "d7b7a02d817c78a330b06cabdcbcfbb4161963938ad95f0283b9fbc5c2b49023",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "bytes": 2125,
+    "sha256": "a7c2675930424b5c788b366d95246ed3aa302038cb5d79173bfe5fda97e880ee",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "bytes": 4756,
+    "sha256": "fbf86decfc00f8ab5991a33cfd44563a58a1c124a12d4771960ba0b41870b1ff",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "bytes": 1726,
+    "sha256": "6b64a7540a64ab1f5a671577f4adb9824360535f730c5711c767ae13e3267201",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "bytes": 3544,
+    "sha256": "e63cc1244a13d412da85268e856fd68b7568492d03580f0288409ca809e0c594",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "bytes": 6049,
+    "sha256": "5d7e1a37577c86350ee623ff6c6f3c1691e040c40af4685a7a2ec6c031336ddf",
+    "retained": "success/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/deps/mesh_specialize-293f8396ebe829da",
+    "relative": "target/debug/deps/mesh_specialize-293f8396ebe829da",
+    "bytes": 73722600,
+    "sha256": "eed7905f13ba3f2b00dab1ab0895715551ff73d34b0369c523a48b36703fc594",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/deps/mesh_specialize-293f8396ebe829da.d",
+    "relative": "target/debug/deps/mesh_specialize-293f8396ebe829da.d",
+    "bytes": 129447,
+    "sha256": "97e053f4ec8dff0d3086f460927fb696010f34d9a5bacad726bb5700d5348ad2",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/deps/mesh_specialize-aa3a473fa1fc4aaa.d",
+    "relative": "target/debug/deps/mesh_specialize-aa3a473fa1fc4aaa.d",
+    "bytes": 317662,
+    "sha256": "927078e4a453ace387d23d388b7cf80e0dab8b9c32bd94dc3e19e3452a43387a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify",
+    "relative": "target/debug/qualify",
+    "bytes": 73634368,
+    "sha256": "742a718525e8c251fc1fdfd2df424146fc23e383f26d8fc65dcd5170279480b9",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/toolchain.txt",
+    "relative": "toolchain.txt",
+    "bytes": 443,
+    "sha256": "f0b25f5f2cb0cd783b4242043722b1e6e85439d24c0ed3428dda00a42d25229c",
+    "retained": "success/toolchain.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/transfers.sha256",
+    "relative": "transfers.sha256",
+    "bytes": 166,
+    "sha256": "7f85b0f127515cf2b174e9a3292fb57fe428516f82572e069ee2c0e410f4d9da",
+    "retained": "success/transfers.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "success",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/unit-after.txt",
+    "relative": "unit-after.txt",
+    "bytes": 142,
+    "sha256": "a7d2e8bbe581aa4c391cc56e29829e606f9434a698d7e3c0d179e960ffed332e",
+    "retained": "success/unit-after.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/argv.txt",
+    "relative": "argv.txt",
+    "bytes": 278,
+    "sha256": "901cc5ed6c0227245457c4d810953354a4c872ddfed83291777ba8c464bcc2fd",
+    "retained": "failed/argv.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/build-lock.txt",
+    "relative": "build-lock.txt",
+    "bytes": 40,
+    "sha256": "12604a61ec66d018f5d02419a3c087df5d088561447e4239a602eaf9350a160b",
+    "retained": "failed/build-lock.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/committed-head.txt",
+    "relative": "committed-head.txt",
+    "bytes": 41,
+    "sha256": "63137d1b033216606f427b7f52bc1a69ef7a1d88e45a09439f5123b3305e0adc",
+    "retained": "failed/committed-head.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/completed.exit",
+    "relative": "completed.exit",
+    "bytes": 4,
+    "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+    "retained": "failed/completed.exit",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/cpu.txt",
+    "relative": "cpu.txt",
+    "bytes": 3572,
+    "sha256": "d1f0fa4dfb4bc6553d3e4d89b2567fbb28a4ddf730f4a3a6566525bfe6671729",
+    "retained": "failed/cpu.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/driver-build.log",
+    "relative": "driver-build.log",
+    "bytes": 677,
+    "sha256": "9b6f373ea2905549a7f55116d100981a8b34bb6e0ee5aad3da825c86eb87b8e5",
+    "retained": "failed/driver-build.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/execution.env",
+    "relative": "execution.env",
+    "bytes": 1319,
+    "sha256": "7eb332dae8fa84aaf39ed7a1ae65bed5007a613d5bcacb8412ab89a3dd301cab",
+    "retained": "failed/execution.env",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/execution.log",
+    "relative": "execution.log",
+    "bytes": 3542,
+    "sha256": "6f1d9c82df2ca655d0b27b770948c0e8c541fea5f4eace829911f8780ab584e7",
+    "retained": "failed/execution.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/exit-codes.txt",
+    "relative": "exit-codes.txt",
+    "bytes": 77,
+    "sha256": "9f616eafbeeef0f25a25b21b0df2f5328cf25b3a8c6b1564941edcf414a8ba66",
+    "retained": "failed/exit-codes.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/export-binding.txt",
+    "relative": "export-binding.txt",
+    "bytes": 338,
+    "sha256": "dceffb667ccefcfc8b3a79942cfdd9a61e6e2534dd1c6d2d9bccf170d059b351",
+    "retained": "failed/export-binding.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/exported-source-after-check.txt",
+    "relative": "exported-source-after-check.txt",
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "retained": "failed/exported-source-after-check.txt.gz",
+    "encoding": "gzip",
+    "reason": "lossless integrity manifest"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/exported-source-before.sha256",
+    "relative": "exported-source-before.sha256",
+    "bytes": 4016240,
+    "sha256": "d816ea33e035c9b67b19d1c7e53554386a7642b35e7c52df2e62fdadb271518a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/finalize.log",
+    "relative": "finalize.log",
+    "bytes": 1608,
+    "sha256": "d0e1701a4357a40db8796993d96adc6c5d17a037d625df57c953b936081f069d",
+    "retained": "failed/finalize.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-after.sha256",
+    "relative": "fixture-after.sha256",
+    "bytes": 157,
+    "sha256": "38da21ea04fcfc4934de0c5ec9d20fd757d1440985e3fef1cf65be2387240157",
+    "retained": "failed/fixture-after.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-before.sha256",
+    "relative": "fixture-before.sha256",
+    "bytes": 157,
+    "sha256": "38da21ea04fcfc4934de0c5ec9d20fd757d1440985e3fef1cf65be2387240157",
+    "retained": "failed/fixture-before.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-copy-after.sha256",
+    "relative": "fixture-copy-after.sha256",
+    "bytes": 164,
+    "sha256": "2550740e8cdcbbd869931cc59f0107dfa1b8e78292191e72993723cab2f7443e",
+    "retained": "failed/fixture-copy-after.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture-copy.sha256",
+    "relative": "fixture-copy.sha256",
+    "bytes": 164,
+    "sha256": "2550740e8cdcbbd869931cc59f0107dfa1b8e78292191e72993723cab2f7443e",
+    "retained": "failed/fixture-copy.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/fixture.diff",
+    "relative": "fixture.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "failed/fixture.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/health-after.json",
+    "relative": "health-after.json",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": "failed/health-after.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/health-before.json",
+    "relative": "health-before.json",
+    "bytes": 15,
+    "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288",
+    "retained": "failed/health-before.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/health.diff",
+    "relative": "health.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "failed/health.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/input-final.sha256",
+    "relative": "input-final.sha256",
+    "bytes": 89,
+    "sha256": "ef99fc7065f46cc588b36c0a6fd5501c6d5e90a4cf599e074e590b5b0837eda5",
+    "retained": "failed/input-final.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/outcome.json",
+    "relative": "outcome.json",
+    "bytes": 572,
+    "sha256": "e5bbc14855fbf495e9d12b27e24cdbb302c8a8a09cff4c49276c1478e3c62c0f",
+    "retained": "failed/outcome.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/prepare.log",
+    "relative": "prepare.log",
+    "bytes": 1344,
+    "sha256": "914db596643096cefcce644ac07c1173b51dec470c2ec98335a975b30e514fe8",
+    "retained": "failed/prepare.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/private-devices.txt",
+    "relative": "private-devices.txt",
+    "bytes": 1215,
+    "sha256": "19ea4022b44ae56295f01fd9a7fc185ef0e35060748c7f4721b3eadf15f72c89",
+    "retained": "failed/private-devices.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/reference-test-executable.sha256",
+    "relative": "reference-test-executable.sha256",
+    "bytes": 117,
+    "sha256": "fae702c50bee8be9ae179ed71ae0cf49b4c6d748141031550ca0e0703f440395",
+    "retained": "failed/reference-test-executable.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/reference-tests.log",
+    "relative": "reference-tests.log",
+    "bytes": 5367,
+    "sha256": "8aae5097392b3cc28418ff287d0d1e3fbca0ab84843c7561e60f20725a2fa08b",
+    "retained": "failed/reference-tests.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/retained-files.sha256",
+    "relative": "retained-files.sha256",
+    "bytes": 4018,
+    "sha256": "0219656c1d65543c76ac58c007a83501960fef7dff07e328fea712883fe0f1b9",
+    "retained": "failed/retained-files.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.lock",
+    "relative": "runner/Cargo.lock",
+    "bytes": 12397,
+    "sha256": "a7c82af1224d14d921cfac909783bd635dda102c8e18ae6cfeaaa014822a8914",
+    "retained": "failed/runner/Cargo.lock",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml",
+    "relative": "runner/Cargo.toml",
+    "bytes": 391,
+    "sha256": "3b0b7573b8dc7c544a9442d2391177ec36b898f906e86d4bd5285c29c7774df4",
+    "retained": "failed/runner/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/admission.rs",
+    "relative": "runner/admission.rs",
+    "bytes": 5904,
+    "sha256": "090e48d1c72c937ffd16404509c096960d0ebf7850b9f762936f769428e3b7d7",
+    "retained": "failed/runner/admission.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/closeout-linux.sh",
+    "relative": "runner/closeout-linux.sh",
+    "bytes": 1258,
+    "sha256": "0062c39c0020167b92f83e6b6ab490ca813373a4d3a9524e104c00c4aa4fa50e",
+    "retained": "failed/runner/closeout-linux.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/comparison.rs",
+    "relative": "runner/comparison.rs",
+    "bytes": 2597,
+    "sha256": "83d292ee56e3f3e77fb4629b27ef98c70a40fd2ddba1fdff7cac79fb6118a371",
+    "retained": "failed/runner/comparison.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/depth1-off.json",
+    "relative": "runner/depth1-off.json",
+    "bytes": 54350651,
+    "sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/driver-path.diff",
+    "relative": "runner/driver-path.diff",
+    "bytes": 622,
+    "sha256": "4828f31290c4dcd831283f62326de7e9774fad21663f696987cf22de06632790",
+    "retained": "failed/runner/driver-path.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/finalize-linux.sh",
+    "relative": "runner/finalize-linux.sh",
+    "bytes": 1383,
+    "sha256": "ebaab680b04edfa44472d7349a62691f3e0b5f33d192a641d4948ed44dce5710",
+    "retained": "failed/runner/finalize-linux.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/main.rs",
+    "relative": "runner/main.rs",
+    "bytes": 10596,
+    "sha256": "77e2ee0438ea726d1170681db39ff5962d80288cdac38cefe7426e69a556a5ee",
+    "retained": "failed/runner/main.rs.gz",
+    "encoding": "gzip",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/original-driver.sha256",
+    "relative": "runner/original-driver.sha256",
+    "bytes": 892,
+    "sha256": "65f4fd19a9654e7daa6e4118f24294e175a0e8d8c8d8797d6281799ee623a284",
+    "retained": "failed/runner/original-driver.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/prepare-linux.sh",
+    "relative": "runner/prepare-linux.sh",
+    "bytes": 1114,
+    "sha256": "1785d4cde41518ccddfa3f03e0df962e4151d9acc61c46239c550b0d0c80284b",
+    "retained": "failed/runner/prepare-linux.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/run-linux.sh",
+    "relative": "runner/run-linux.sh",
+    "bytes": 2295,
+    "sha256": "942b9deed94a61bb39deeffebe73dc5370e2c97de00662e20af48e53f6a715c6",
+    "retained": "failed/runner/run-linux.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/services-after.txt",
+    "relative": "services-after.txt",
+    "bytes": 277,
+    "sha256": "c97734ea56b767209f071b883f0392c3c491f487a41f5fe3d5cd527e2bf1d126",
+    "retained": "failed/services-after.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/services-before.txt",
+    "relative": "services-before.txt",
+    "bytes": 277,
+    "sha256": "c97734ea56b767209f071b883f0392c3c491f487a41f5fe3d5cd527e2bf1d126",
+    "retained": "failed/services-before.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/services.diff",
+    "relative": "services.diff",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retained": "failed/services.diff",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/source-driver-after.sha256",
+    "relative": "source-driver-after.sha256",
+    "bytes": 1001,
+    "sha256": "ea64db7142faf02d4e8f7c7691aa096da190ce16061d3535348ba161223be059",
+    "retained": "failed/source-driver-after.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/source-driver-before.sha256",
+    "relative": "source-driver-before.sha256",
+    "bytes": 1001,
+    "sha256": "ea64db7142faf02d4e8f7c7691aa096da190ce16061d3535348ba161223be059",
+    "retained": "failed/source-driver-before.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/source-driver-integrity.txt",
+    "relative": "source-driver-integrity.txt",
+    "bytes": 629,
+    "sha256": "b5ce73f11c20478e23fee5196201c9e120e9d184b0d61bc9216026a18905d778",
+    "retained": "failed/source-driver-integrity.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/Cargo.toml",
+    "relative": "src/crates/mesh-specialize/Cargo.toml",
+    "bytes": 691,
+    "sha256": "20ec307a6f92adf9c7446599f775c5e0ef459bef59e5444c721645c42ab53ab2",
+    "retained": "failed/src/crates/mesh-specialize/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "bytes": 2335,
+    "sha256": "3ffffe728696c14e6860d618abe4447383c74a74d1da75b018f0fdd7664f0152",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "bytes": 5417,
+    "sha256": "d617e36ffbbc28edab3a594f43ea7015aea2249ff5bec60e97ecf93fb23ab434",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/arithmetic_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "bytes": 2253,
+    "sha256": "8d965b8b8e5ba2c84a715fde3c3821803d3612f30c87c76587714b61237521dc",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/history.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "bytes": 4934,
+    "sha256": "d7b7a02d817c78a330b06cabdcbcfbb4161963938ad95f0283b9fbc5c2b49023",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/layout_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "bytes": 2125,
+    "sha256": "a7c2675930424b5c788b366d95246ed3aa302038cb5d79173bfe5fda97e880ee",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/prefix_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "bytes": 4756,
+    "sha256": "fbf86decfc00f8ab5991a33cfd44563a58a1c124a12d4771960ba0b41870b1ff",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/rejection_tests.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "bytes": 1726,
+    "sha256": "6b64a7540a64ab1f5a671577f4adb9824360535f730c5711c767ae13e3267201",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/test_fixture.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "bytes": 3544,
+    "sha256": "e63cc1244a13d412da85268e856fd68b7568492d03580f0288409ca809e0c594",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent/validation.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "relative": "src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "bytes": 6049,
+    "sha256": "5d7e1a37577c86350ee623ff6c6f3c1691e040c40af4685a7a2ec6c031336ddf",
+    "retained": "failed/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/target/debug/deps/mesh_specialize-293f8396ebe829da",
+    "relative": "target/debug/deps/mesh_specialize-293f8396ebe829da",
+    "bytes": 73700888,
+    "sha256": "3d55a4d05be3b28c32c357c88e650c0d69bf517594c1d8af70682c169297c16a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded large archive, binary, cache or full manifest; externally hash-bound"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/toolchain.txt",
+    "relative": "toolchain.txt",
+    "bytes": 443,
+    "sha256": "f0b25f5f2cb0cd783b4242043722b1e6e85439d24c0ed3428dda00a42d25229c",
+    "retained": "failed/toolchain.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "failed",
+    "path": "/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/unit-after.txt",
+    "relative": "unit-after.txt",
+    "bytes": 471,
+    "sha256": "8892e04394c03de896916e84910d1fed158b9d613067c82db25eaac9b7d5bea9",
+    "retained": "failed/unit-after.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.lock",
+    "relative": "Cargo.lock",
+    "bytes": 12397,
+    "sha256": "a7c82af1224d14d921cfac909783bd635dda102c8e18ae6cfeaaa014822a8914",
+    "retained": "mac/Cargo.lock",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml",
+    "relative": "Cargo.toml",
+    "bytes": 364,
+    "sha256": "20208306f27a2d6b315025b380d61ee6f0e9c20bc3beae8d5a3cb9a3b7cdc9cf",
+    "retained": "mac/Cargo.toml",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/admission.rs",
+    "relative": "admission.rs",
+    "bytes": 5904,
+    "sha256": "090e48d1c72c937ffd16404509c096960d0ebf7850b9f762936f769428e3b7d7",
+    "retained": "mac/admission.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/build-final.log",
+    "relative": "build-final.log",
+    "bytes": 1256,
+    "sha256": "c5b8265913f8ca76b8e4248cb421aa23798579abf3eb096032d791d47cdaa9f4",
+    "retained": "mac/build-final.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/build.log",
+    "relative": "build.log",
+    "bytes": 2874,
+    "sha256": "ddbe19b44543d78a4f3056c99c7902db5bb19ee085fbbaf28469c7d36fe232d9",
+    "retained": "mac/build.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/commands.log",
+    "relative": "commands.log",
+    "bytes": 1798,
+    "sha256": "0959093b3ef874619247572cf6d75d9b5da74fb15cf87a71f3a0cd58cc095ff3",
+    "retained": "mac/commands.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/comparison.rs",
+    "relative": "comparison.rs",
+    "bytes": 2597,
+    "sha256": "83d292ee56e3f3e77fb4629b27ef98c70a40fd2ddba1fdff7cac79fb6118a371",
+    "retained": "mac/comparison.rs",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/depth1-off.json",
+    "relative": "depth1-off.json",
+    "bytes": 54350651,
+    "sha256": "fe173c56746b4246eaf3ce99638eb8a8b46ec3dece90393e99939006f507610e",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/exit-codes.txt",
+    "relative": "exit-codes.txt",
+    "bytes": 71,
+    "sha256": "7d2f4bc1005868529d08760b93ef61b79be2fbddbf963127468df3cbb593cd6c",
+    "retained": "mac/exit-codes.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-delta.bin",
+    "relative": "expected-delta.bin",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history0.bin",
+    "relative": "expected-history0.bin",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history1.bin",
+    "relative": "expected-history1.bin",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-history2.bin",
+    "relative": "expected-history2.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-manifest.json",
+    "relative": "expected-manifest.json",
+    "bytes": 1714,
+    "sha256": "c2f1f1c0c9dc55062409625c08e303125baae5409785e7829cbcc2003e9cf272",
+    "retained": "mac/expected-manifest.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-output_bf16.bin",
+    "relative": "expected-output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-output_fp32.bin",
+    "relative": "expected-output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-projected.bin",
+    "relative": "expected-projected.bin",
+    "bytes": 40960,
+    "sha256": "634d76fc4d27bccf9d82ee399074121d0533d65b7818547e6f10a2434d2afd4a",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state0.bin",
+    "relative": "expected-state0.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state1.bin",
+    "relative": "expected-state1.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/expected-state2.bin",
+    "relative": "expected-state2.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/main.rs",
+    "relative": "main.rs",
+    "bytes": 10596,
+    "sha256": "77e2ee0438ea726d1170681db39ff5962d80288cdac38cefe7426e69a556a5ee",
+    "retained": "mac/main.rs.gz",
+    "encoding": "gzip",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-checks.json",
+    "relative": "negative-checks.json",
+    "bytes": 2205,
+    "sha256": "b94b4c4f38f2fd3c2f3694e5287592722dff7277fdb09ece050ba5b09453b062",
+    "retained": "mac/negative-checks.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-count.json",
+    "relative": "negative-count.json",
+    "bytes": 32882,
+    "sha256": "67532361e0a517bc4e04362f142de77d4bbe84fb19b2987f00358a5a751e0042",
+    "retained": "mac/negative-count.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-hash.json",
+    "relative": "negative-hash.json",
+    "bytes": 32882,
+    "sha256": "5683e289e5bc29588a376c4f8d73adfd3a01dce4eb46abb01f1d3c3c2b4d5ef7",
+    "retained": "mac/negative-hash.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-mismatch-observed.bin",
+    "relative": "negative-mismatch-observed.bin",
+    "bytes": 16384,
+    "sha256": "dbbec7bc02050ab448e3c775af53e4f70c32c7b428eae02307a3e82435eeba46",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-nonfinite.json",
+    "relative": "negative-nonfinite.json",
+    "bytes": 32882,
+    "sha256": "a4896dbef507b29becff407961a07a5016fc84999b92191949ee66bfb65f61b4",
+    "retained": "mac/negative-nonfinite.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative-parser.json",
+    "relative": "negative-parser.json",
+    "bytes": 32882,
+    "sha256": "98b4a5764288168e2452b8ddf10faeaaad021bcdf205282fd35e5d31dbda74a3",
+    "retained": "mac/negative-parser.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/negative.log",
+    "relative": "negative.log",
+    "bytes": 387,
+    "sha256": "732cfa8344e7d2f20f712840026c969fed35183c74ca00ea57aa0ccb76b46f25",
+    "retained": "mac/negative.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_B_postprep_history_bf16.bin",
+    "relative": "observed-fixture_B_postprep_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_H0_bf16.bin",
+    "relative": "observed-fixture_H0_bf16.bin",
+    "bytes": 61440,
+    "sha256": "58346d9cdfffbf7083521c793e85334c7866ae2bb3be70b9ba177a7b64b1ef5f",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_K_fp32.bin",
+    "relative": "observed-fixture_K_fp32.bin",
+    "bytes": 16384,
+    "sha256": "d7e7b31895d8592b4734e5dc47bd2dd0de6ad2a9735deedcc832cb0102ef03e3",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_Q_fp32.bin",
+    "relative": "observed-fixture_Q_fp32.bin",
+    "bytes": 16384,
+    "sha256": "06b634e1fda15d118a66f5868a3e91368c44e5e66930cf914da8ad7b735aae3e",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_S0_fp32.bin",
+    "relative": "observed-fixture_S0_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_beta_bf16.bin",
+    "relative": "observed-fixture_beta_bf16.bin",
+    "bytes": 192,
+    "sha256": "ade6b95915ffdb41c6ecc3fb3ee4219b14c7e7df8b6da3773fbc3931e5676428",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "relative": "observed-fixture_conv_QKV_bf16_stride10240.bin",
+    "bytes": 40960,
+    "sha256": "6451223287d284cc85694398cf0c41f123ab8104dcca0546384cc08fce58399b",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-fixture_decay_fp32.bin",
+    "relative": "observed-fixture_decay_fp32.bin",
+    "bytes": 384,
+    "sha256": "cc5602a98775eb357a8d4340c35b8579cdf4bbeedccb873a48b01f4fe9feacb0",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-manifest.json",
+    "relative": "observed-manifest.json",
+    "bytes": 6582,
+    "sha256": "8fa31c1af17e130ea7a09fc9c7fcbb5ff644c3d0ffb012196338553259ce111b",
+    "retained": "mac/observed-manifest.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_output_bf16.bin",
+    "relative": "observed-raw_results_M1_then_M1_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_output_fp32.bin",
+    "relative": "observed-raw_results_M1_then_M1_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M1_then_M1_state_fp32.bin",
+    "relative": "observed-raw_results_M1_then_M1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_output_bf16.bin",
+    "relative": "observed-raw_results_M2_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_output_fp32.bin",
+    "relative": "observed-raw_results_M2_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_M2_state_fp32.bin",
+    "relative": "observed-raw_results_M2_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_output_bf16.bin",
+    "relative": "observed-raw_results_O1_output_bf16.bin",
+    "bytes": 12288,
+    "sha256": "3f42f4e6ffb0cb6c955e469b6df92c2608ad99f866767acaae399778783846b3",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_output_fp32.bin",
+    "relative": "observed-raw_results_O1_output_fp32.bin",
+    "bytes": 24576,
+    "sha256": "175495063942dc31780de2796d0538825e26875f469b9b16def215caf26b78c7",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_O1_state_fp32.bin",
+    "relative": "observed-raw_results_O1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "relative": "observed-raw_results_fold_prefixes_0_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "0677fa418ba01177e222aa8e66b8f12b13de85db0faf7609e068c259a9974d06",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "relative": "observed-raw_results_fold_prefixes_0_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "7ff2a4ecf99ba1c3021fd2e4690679369af536965d8beb007b8c85aa278b19fa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "relative": "observed-raw_results_fold_prefixes_1_history_bf16.bin",
+    "bytes": 61440,
+    "sha256": "c9d8de362ba96e66bf795e3db81f972cd2e623578925a132ce82c6136cdcf699",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "relative": "observed-raw_results_fold_prefixes_1_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_output_bf16.bin",
+    "relative": "observed-raw_results_recorded_M2_output_bf16.bin",
+    "bytes": 24576,
+    "sha256": "f707c9a4c530ce7158cfbf97d854130b89582ac8b814ff5cd723ea1c817d1011",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_output_fp32.bin",
+    "relative": "observed-raw_results_recorded_M2_output_fp32.bin",
+    "bytes": 49152,
+    "sha256": "4e49504d291f9117fa2127515dc76c389c8b2a188b1e28bb4cf0c1e238044969",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_M2_state_fp32.bin",
+    "relative": "observed-raw_results_recorded_M2_state_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "2696a22ac5514d4b4bcf09fea5effa58980cdcc72d7492c50503315f51ff2ac1",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_delta_fp32.bin",
+    "relative": "observed-raw_results_recorded_delta_fp32.bin",
+    "bytes": 49152,
+    "sha256": "9c3308993c37e2a0124cc86ed11277c38022ecc51bec41fcc2a2d4ae6ca08356",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/observed-raw_results_recorded_prestate_fp32.bin",
+    "relative": "observed-raw_results_recorded_prestate_fp32.bin",
+    "bytes": 3145728,
+    "sha256": "62c204ba18026782e6dd9d94a2c73499a365e53e16869bd6a7a5b8bac50c5eaa",
+    "retained": null,
+    "encoding": "identity",
+    "reason": "excluded arithmetic array or full report"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/qualification.log",
+    "relative": "qualification.log",
+    "bytes": 4424,
+    "sha256": "132bca5b4989c02f122e548a54db35d7b8be57c563dcfcd35114c8c931dfa833",
+    "retained": "mac/qualification.log",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/receipt.md",
+    "relative": "receipt.md",
+    "bytes": 4353,
+    "sha256": "04de7ac569896ae14e2ac60d3922bbdefa3a8fbd6467aeff6aad841d349fd7a6",
+    "retained": "mac/receipt.md",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/remote-after.txt",
+    "relative": "remote-after.txt",
+    "bytes": 257,
+    "sha256": "869d3de464b9dafef26156d47fbc9e78f9e522b319f29dd7815101717ffb14dc",
+    "retained": "mac/remote-after.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/result.json",
+    "relative": "result.json",
+    "bytes": 9517,
+    "sha256": "4b680a7d4f4d4fff5c8f16ff7d82846e995677a29439469d8835a3b0d4fcfbd9",
+    "retained": "mac/result.json",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/retained-files.sha256",
+    "relative": "retained-files.sha256",
+    "bytes": 1779,
+    "sha256": "720d4b4d83a266df858427157c25194b3bbb8a89bffe25fda256259c0cc21ad6",
+    "retained": "mac/retained-files.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/run.sh",
+    "relative": "run.sh",
+    "bytes": 928,
+    "sha256": "757638097b6b38e935bf28fe0524e682582fa474a7a0bf87e827f9a16f98e4d9",
+    "retained": "mac/run.sh",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/source-after.sha256",
+    "relative": "source-after.sha256",
+    "bytes": 1666,
+    "sha256": "be13d503100076fedf9b5cffc5f6698c65a947d77c3e36590c5891e23a92d334",
+    "retained": "mac/source-after.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/source-before.sha256",
+    "relative": "source-before.sha256",
+    "bytes": 1666,
+    "sha256": "be13d503100076fedf9b5cffc5f6698c65a947d77c3e36590c5891e23a92d334",
+    "retained": "mac/source-before.sha256",
+    "encoding": "identity",
+    "reason": "original bytes"
+  },
+  {
+    "root": "mac",
+    "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/toolchain.txt",
+    "relative": "toolchain.txt",
+    "bytes": 417,
+    "sha256": "3f73b9fd6738a10d3427a1a954cf31f938e9259cf6fa70689bc30dc40de699d9",
+    "retained": "mac/toolchain.txt",
+    "encoding": "identity",
+    "reason": "original bytes"
+  }
+]

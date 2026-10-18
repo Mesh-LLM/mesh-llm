@@ -1,0 +1,25 @@
++ export MACOSX_DEPLOYMENT_TARGET=26.0
++ MACOSX_DEPLOYMENT_TARGET=26.0
++ export CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/target
++ CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/target
++ just with-lld cargo build --offline --manifest-path /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml
++ code=101
++ printf 'build_exit=%s\n' 101
++ '[' 101 -ne 0 ']'
++ exit 101
++ export MACOSX_DEPLOYMENT_TARGET=26.0
++ MACOSX_DEPLOYMENT_TARGET=26.0
++ export CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/target
++ CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/target
++ just with-lld cargo build --offline --manifest-path /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml
++ code=0
++ printf 'build_final_exit=%s\n' 0
++ '[' 0 -ne 0 ']'
++ just with-lld cargo run --offline --manifest-path /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml -- negative /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc
++ code=0
++ printf 'negative_exit=%s\n' 0
++ '[' 0 -ne 0 ']'
++ just with-lld cargo run --offline --manifest-path /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc/Cargo.toml -- qualify /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/selected-cpu-qualification-20261017.UdJqjc
++ code=0
++ printf 'qualification_exit=%s\n' 0
++ exit 0

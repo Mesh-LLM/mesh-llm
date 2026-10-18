@@ -1,0 +1,4 @@
+prepare_exit=0
+reference-tests_exit=0
+driver-build_exit=101
+process_exit=101

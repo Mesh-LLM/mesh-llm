@@ -1,0 +1,4 @@
+just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1 
+just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner/Cargo.toml 
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify negative /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner 
+/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/target/debug/qualify qualify /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/runner 

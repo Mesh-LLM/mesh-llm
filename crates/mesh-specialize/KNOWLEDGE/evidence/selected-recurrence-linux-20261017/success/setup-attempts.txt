@@ -1,0 +1,20 @@
+Initial local dependency inspection exited 1 before inspecting packages:
+ModuleNotFoundError: No module named 'tomllib'
+Retried using lockfile package records and hashlib; all 52 exact cache archives verified.
+
+Initial remote preparation SSH command exited 2 before executing its body:
+bash: -c: line 1: syntax error near unexpected token `('
+Replaced nested command quoting with retained prepare.sh and inspect-dependencies.py.
+Preparation then exited 0. No Cargo or qualification ran in the failed attempt.
+
+Held foreground launch command, exit 0:
+ssh -tt carrack.patio51.com /bin/zsh -ilc 'systemd-run --user --unit=selected-reference-retry-YaBdDp --wait --pipe -p MemoryMax=40G -p PrivateDevices=yes -p DevicePolicy=closed -p Environment=PATH=/usr/local/bin:/usr/bin:/bin /bin/bash /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/run-retry.sh'
+Running as unit: selected-reference-retry-YaBdDp.service
+Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+Service runtime: 53.205s
+CPU time consumed: 1min 14.797s
+Memory peak: 1.8G (swap: 14.7M)
+
+LSP for temporary Python helpers unavailable:
+LSP server 'basedpyright' (.py, .pyi) is NOT INSTALLED; user previously declined installation.

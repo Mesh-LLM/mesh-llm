@@ -1,0 +1,22 @@
++ systemctl --user show ninfer-qwen38.service battlecity-comfy.service -p Id -p ActiveState -p SubState -p MainPID -p NRestarts -p ExecMainStartTimestamp
++ curl -fsS --max-time 10 http://127.0.0.1:1235/health
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/same-operand-observation-20261017.2blOQe/depth1-off.json
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/services-before.txt /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/services-after.txt
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/health-before.json /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/health-after.json
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/fixture-before.sha256 /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/fixture-after.sha256
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi
++ sha256sum -c /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-before.sha256
++ rg --files --hidden -0
++ sort -z
++ xargs -0 sha256sum
++ diff -u /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-before.sha256 /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/failed-run-after.sha256
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/src
++ sha256sum -c /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/source-before.sha256
++ sha256sum -c /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/driver-before.sha256
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp
++ systemctl --user show selected-reference-retry-YaBdDp.service -p Result -p ExecMainStatus -p ActiveState -p MemoryMax -p MemoryPeak -p PrivateDevices -p DevicePolicy -p Environment -p ExecStart
++ python3 /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-retry-20261017.YaBdDp/seal-result.py
+21 tests, 20 exact retained comparisons, 26 arrays; original plan, reports and expected hashes identical
++ rg --files --hidden -g '!src/**' -g '!target/**' -g '!cargo-home/**' -g '!retained-files.sha256' -0
++ sort -z
++ xargs -0 sha256sum

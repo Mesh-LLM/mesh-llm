@@ -1,0 +1,58 @@
+{
+  "success/source-before.sha256": {
+    "bytes": 4016240,
+    "sha256": "d816ea33e035c9b67b19d1c7e53554386a7642b35e7c52df2e62fdadb271518a",
+    "lines": 24782,
+    "all_ok": null
+  },
+  "success/source-integrity.txt": {
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "lines": 24782,
+    "all_ok": true
+  },
+  "success/committed-source-binding.txt": {
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "lines": 24782,
+    "all_ok": true
+  },
+  "success/failed-run-before.sha256": {
+    "bytes": 4261818,
+    "sha256": "7108bb6ef66fd51d356b52613d195d76fc6c205b0edacef05475bba6978a1862",
+    "lines": 25695,
+    "all_ok": null
+  },
+  "success/failed-run-after.sha256": {
+    "bytes": 4261818,
+    "sha256": "7108bb6ef66fd51d356b52613d195d76fc6c205b0edacef05475bba6978a1862",
+    "lines": 25695,
+    "all_ok": null
+  },
+  "success/failed-run-integrity.txt": {
+    "bytes": 2668760,
+    "sha256": "50d9283b43ae6b12c1728ad32f23b50af1bc58a178e974fa582e7a958bb49f7f",
+    "lines": 25695,
+    "all_ok": true
+  },
+  "success/selected-source-binding": {
+    "files": 10,
+    "all_match": true
+  },
+  "failed/exported-source-before.sha256": {
+    "bytes": 4016240,
+    "sha256": "d816ea33e035c9b67b19d1c7e53554386a7642b35e7c52df2e62fdadb271518a",
+    "lines": 24782,
+    "all_ok": null
+  },
+  "failed/exported-source-after-check.txt": {
+    "bytes": 2479788,
+    "sha256": "1cc5706d9afe8a2a99706ea1d5b44d088da3c14c3adf24225e1d0dc18ecc6995",
+    "lines": 24782,
+    "all_ok": true
+  },
+  "failed/selected-source-binding": {
+    "files": 10,
+    "all_match": true
+  }
+}

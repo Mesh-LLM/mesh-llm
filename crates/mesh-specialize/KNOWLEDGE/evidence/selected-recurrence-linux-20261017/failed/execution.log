@@ -1,0 +1,59 @@
++ trap finish EXIT
++ export CUDA_VISIBLE_DEVICES=
++ CUDA_VISIBLE_DEVICES=
++ export NVIDIA_VISIBLE_DEVICES=void
++ NVIDIA_VISIBLE_DEVICES=void
++ export CARGO_TARGET_DIR=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/target
++ CARGO_TARGET_DIR=/home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/target
++ export CARGO_BUILD_JOBS=2
++ CARGO_BUILD_JOBS=2
++ export CARGO_NET_OFFLINE=true
++ CARGO_NET_OFFLINE=true
++ export RUSTC_WRAPPER=
++ RUSTC_WRAPPER=
++ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS LD_PRELOAD LD_LIBRARY_PATH
++ cd /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src
++ env
++ sort
++ rustc -vV
++ cargo -V
++ just --version
++ scripts/cargo-linker --mesh-probe
++ lscpu
++ ls -la /dev
++ test '!' -e /dev/nvidia0
++ test '!' -e /dev/nvidiactl
++ test '!' -e /dev/dri
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/main.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/admission.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/comparison.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.lock
++ exec
++ flock -n 9
+++ date -Is
++ printf 'lock_acquired=%s\n' 2026-10-17T21:18:27-04:00
++ run_step reference-tests just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ name=reference-tests
++ shift
++ printf '%q ' just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ printf '\n'
++ set +e
++ just with-lld cargo test --offline --locked -p mesh-specialize --lib gdn_selected_recurrent_reference -- --test-threads=1
++ code=0
++ set -e
++ printf '%s_exit=%s\n' reference-tests 0
++ return 0
++ rg -q 'test result: ok\. 21 passed; 0 failed;' /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/reference-tests.log
++ run_step driver-build just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml
++ name=driver-build
++ shift
++ printf '%q ' just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml
++ printf '\n'
++ set +e
++ just with-lld cargo build --offline --locked --manifest-path /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml
++ code=101
++ set -e
++ printf '%s_exit=%s\n' driver-build 101
++ return 101
++ finish
++ code=101
++ printf 'process_exit=%s\n' 101
++ sha256sum /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/src/crates/mesh-specialize/reference/gdn_selected_recurrent.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/main.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/admission.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/comparison.rs /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.toml /home/ndizazzo/dev/mesh/worktrees/selected-reference-linux-20261017.PWBYYi/runner/Cargo.lock
++ printf '%s\n' 101
