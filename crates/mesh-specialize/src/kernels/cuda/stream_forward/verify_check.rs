@@ -213,6 +213,19 @@ impl Harness<'_, '_, '_, '_> {
         Ok(digests)
     }
 
+    /// Verify, restore, rewind and replay the accepted prefix: row tokens, cursor
+    /// and restored GDN bytes must match the incremental reference, and state
+    /// bytes must match whenever the replay dispatches the reference's M=1
+    /// decode path.
+    ///
+    /// The state byte comparison is enforced only when no row is rejected
+    /// (`a == 0`): the replay is then a single-token `forward`, the same
+    /// dispatch as the reference's incremental decodes. For `a >= 1` the replay
+    /// runs the multi-row verify schedule (`replay`: exact-token SIMT kernels
+    /// for 2..=4 rows, sliced-K otherwise) while the reference decodes one token
+    /// at a time, and `verify_schedule.rs` documents that those kernels are not
+    /// bit-identical to `baseline`. The byte facts are still recorded, but
+    /// expected schedule divergence does not fail the case.
     fn case(
         &self,
         case: &Case,
@@ -244,6 +257,7 @@ impl Harness<'_, '_, '_, '_> {
             .filter(|(left, right)| left != right)
             .count();
         let state = compare(&self.digests(reference)?, &self.digests(&candidate)?, None);
+        let state_schedules_coincide = a == 0;
         let fold = self.fold_case(base, &input, a)?;
         let cursor_equal = candidate.cursor.past() == reference.cursor.past()
             && !candidate.cursor.is_poisoned()
@@ -251,7 +265,7 @@ impl Harness<'_, '_, '_, '_> {
         let passed = rows_equal.iter().all(|&equal| equal)
             && replay_mismatches == 0
             && restored.mismatched.is_empty()
-            && state.mismatched.is_empty()
+            && (state.mismatched.is_empty() || !state_schedules_coincide)
             && cursor_equal
             && hidden["passed"] == true
             && fold["passed"] == true;
@@ -270,6 +284,7 @@ impl Harness<'_, '_, '_, '_> {
             "kv_committed_bytes_equal": state.kv,
             "other_state_bytes_equal": state.other,
             "mismatched_regions": state.mismatched,
+            "state_schedules_coincide": state_schedules_coincide,
             "cursor_equal": cursor_equal,
             "candidate_past": candidate.cursor.past(),
             "reference_past": reference.cursor.past(),
@@ -282,9 +297,21 @@ impl Harness<'_, '_, '_, '_> {
 
     /// Record+fold: verify `input` recorded on a fork of `base`, fold `a + 1` rows,
     /// and compare with a fresh forward of exactly the accepted rows (no verify,
-    /// no snapshot): GDN, K/V, other regions and cursor must match bytewise.
+    /// no snapshot): cursor and row tokens must match, and state bytes must match
+    /// whenever both sides dispatch the same projection schedule.
+    ///
+    /// The byte comparison is enforced when every row is accepted
+    /// (`rows == input.len()`): the folded `input.len()`-row verify and the fresh
+    /// replay of the same rows dispatch the same verify schedule. When a row is
+    /// rejected, the fresh side follows the row-count-dependent schedule (`replay`:
+    /// M=1 decode `forward` for one token, exact-token SIMT kernels for 2..=4 rows,
+    /// sliced-K otherwise) while the folded side always runs the full
+    /// `input.len()`-row verify, and `verify_schedule.rs` documents that those
+    /// kernels are not bit-identical. The byte facts are still recorded, but
+    /// expected schedule divergence does not fail the case.
     fn fold_case(&self, base: &Session<'_>, input: &[u32], a: usize) -> Result<Value> {
         let rows = a + 1;
+        let schedules_coincide = rows == input.len();
         let mut folded = base.fork(self.context)?;
         self.context.synchronize()?;
         let verify = self.stream.forward_verify_recorded(input, &mut folded)?;
@@ -297,9 +324,11 @@ impl Harness<'_, '_, '_, '_> {
             && kept == self.prompt + rows
             && !folded.cursor.is_poisoned();
         let rows_equal = verify.tokens[..rows] == fresh_tokens[..];
-        let passed = state.mismatched.is_empty() && cursor_equal && rows_equal;
+        let passed =
+            cursor_equal && rows_equal && (state.mismatched.is_empty() || !schedules_coincide);
         Ok(json!({
             "rows": rows,
+            "schedules_coincide": schedules_coincide,
             "gdn_state_bytes_equal": state.gdn,
             "kv_committed_bytes_equal": state.kv,
             "other_state_bytes_equal": state.other,

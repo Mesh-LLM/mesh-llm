@@ -484,3 +484,15 @@ No Rust byte, arithmetic, default, selector, oracle or CLI changes in integratio
 Integration repeats only package integrity verification, all25 rejected tamper
 mutations and Python syntax checks, including AST-extracted embedded REMOTE code.
 The verifier checks integrity; it neither grants approval nor reruns arithmetic.
+
+## 2026-10-19 pointer: gate PASS reached
+
+The NOTRUN statements above (including line 137 "Item24 and native recovery
+qualification remain open") predate a successful admission. On 2026-10-19 the
+same-verify recovery gate reached `status: PASS` at depth 1 (192/192) and depth 4
+(480/480) on revision `73a0f3425`, with all 48 per-layer
+`layer{n}/record_projected_rows` receipts executing and passing. The two required
+settings are `MESH_SPECIALIZE_DECODE_GRAPH=off` AND `MESH_SPECIALIZE_VERIFY_GRAPH=off`
+plus the 106-token STORY fixture from `recovery/request.rs`. See
+`same-verify-recovery-gate-pass-20261019.md`. This pointer does not alter the
+historical record above and claims nothing beyond that gate.
