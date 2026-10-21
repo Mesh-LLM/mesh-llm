@@ -10,6 +10,7 @@
 mod accounting;
 mod bench;
 mod decode;
+mod reuse;
 
 pub(in crate::kernels::cuda) use bench::{SpeculativeDecode, Speculator};
 

@@ -92,10 +92,11 @@ pub(super) fn run(
     memory.reset_peak(context, "after_native_mtp_loaded");
     let draft = NativeModel::new(weights, &native, config)?;
     let stream = recorded_stream(weights, module, config, request.tokens.len())?;
-    let speculator = Speculator::new(&stream, &draft, config);
+    let speculator = Speculator::new(&stream, &draft, config)?;
 
     let warmup_tokens = OutputTokens::try_from(request.output_tokens.min(depth.get() + 2))?;
     let warm = speculator.decode(request.tokens, depth, warmup_tokens, Stop::None)?;
+    speculator.warm_reuse_graphs(request.tokens, depth)?;
     let warmup = json!({
         "protocol": "full-requested-prompt-plus-one-short-speculative-decode-v1",
         "input_token_ids": request.tokens,

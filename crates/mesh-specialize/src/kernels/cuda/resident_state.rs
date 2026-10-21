@@ -84,6 +84,21 @@ impl<'ctx> ResidentState<'ctx> {
         (self.arena.pointer(), self.arena.len())
     }
 
+    /// Reset recurrence after a completed request. KV rows are overwritten before
+    /// the new cursor exposes them; keeping the arena preserves graph bindings.
+    pub(super) fn reset_mtp_request(&mut self) -> Result<()> {
+        let zeroes = vec![0_u8; TRANSFER_CHUNK_BYTES];
+        for region in crate::kernels::mtp_session_reuse::reset_regions(&self.layout) {
+            let first = usize::try_from(region.offset)?;
+            let bytes = usize::try_from(region.length)?;
+            for offset in (0..bytes).step_by(zeroes.len()) {
+                let length = (bytes - offset).min(zeroes.len());
+                self.arena.upload_at(first + offset, &zeroes[..length])?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn pointer(&self, name: &str, bytes: usize) -> Result<u64> {
         let region = self.layout.region(name)?;
         ensure!(

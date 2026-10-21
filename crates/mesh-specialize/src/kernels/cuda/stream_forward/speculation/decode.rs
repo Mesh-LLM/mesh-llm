@@ -39,7 +39,10 @@ use crate::kernels::{
     },
 };
 use anyhow::{Context as _, Result, ensure};
-use std::time::Instant;
+use std::{
+    cell::{Cell, RefCell},
+    time::Instant,
+};
 
 const SERIAL_DRAFT_ROWS: usize = 2048;
 
@@ -49,6 +52,9 @@ pub(super) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) stream: &'a StreamForward<'m, 'w, 'ctx>,
     pub(super) draft: Draft<'a, 'dw, 'ctx>,
     pub(super) config: &'a DecoderConfig,
+    pub(super) reuse: RefCell<Option<super::reuse::Storage<'ctx>>>,
+    pub(super) reused_requests: Cell<usize>,
+    pub(super) reuse_enabled: bool,
 }
 
 /// Prefilled target: session at the prompt length, its greedy token, and the
@@ -58,6 +64,7 @@ pub(super) struct Prefilled<'ctx> {
     pub(super) pending: u32,
     pub(super) hidden: Buffer<'ctx>,
     pub(super) seconds: f64,
+    pub(super) reused: Option<(resident_mtp::Session<'ctx>, DraftCache<'ctx>)>,
 }
 
 pub(super) struct Decoded {
@@ -84,12 +91,12 @@ pub(super) struct Speculated {
 }
 
 /// The draft's next proposal and the hidden row it came from.
-struct HostCache<'ctx> {
+pub(super) struct HostCache<'ctx> {
     token: u32,
     last_hidden: Buffer<'ctx>,
 }
 
-enum DraftCache<'ctx> {
+pub(super) enum DraftCache<'ctx> {
     Host {
         ready: Option<HostCache<'ctx>>,
     },
@@ -123,11 +130,11 @@ impl<'ctx> DraftCache<'ctx> {
     }
 }
 
-struct State<'ctx> {
-    target: Session<'ctx>,
-    draft: resident_mtp::Session<'ctx>,
+pub(super) struct State<'ctx> {
+    pub(super) target: Session<'ctx>,
+    pub(super) draft: resident_mtp::Session<'ctx>,
     pending: u32,
-    cache: DraftCache<'ctx>,
+    pub(super) cache: DraftCache<'ctx>,
 }
 
 fn seconds_since(start: Instant) -> f64 {
@@ -176,12 +183,20 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
             stream,
             draft,
             config,
+            reuse: RefCell::new(None),
+            reused_requests: Cell::new(0),
+            reuse_enabled: false,
         }
     }
 }
 
 impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
     pub(super) fn prefill(&self, prompt: &[u32]) -> Result<Prefilled<'ctx>> {
+        if self.reuse_enabled
+            && let Some(storage) = self.take_reused(prompt)?
+        {
+            return self.prefill_reused(prompt, storage);
+        }
         let mut target = Session::new(self.context, self.config)?;
         self.context.synchronize()?;
         let start = Instant::now();
@@ -201,6 +216,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             pending: output.token,
             hidden,
             seconds,
+            reused: None,
         })
     }
 
@@ -257,24 +273,29 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
 
     pub(super) fn speculate(
         &self,
-        base: Prefilled<'ctx>,
+        mut base: Prefilled<'ctx>,
         prompt: &[u32],
         depth: usize,
         output_tokens: usize,
         stop: &[u32],
     ) -> Result<Speculated> {
-        let draft = resident_mtp::Session::new(self.context, self.config)?;
         let token_mode = self.draft.token_mode();
-        let cache = match token_mode {
-            TokenMode::DeviceSeed => DraftCache::DeviceSeed {
-                chain: self.draft.token_chain(self.context, depth)?,
-                last_hidden: None,
-            },
-            TokenMode::HostSeedDeviceSuffix => DraftCache::HostSeedDeviceSuffix {
-                chain: self.draft.token_chain(self.context, depth)?,
-                ready: None,
-            },
-            TokenMode::Host => DraftCache::Host { ready: None },
+        let (draft, cache) = if let Some(reused) = base.reused.take() {
+            reused
+        } else {
+            let draft = resident_mtp::Session::new(self.context, self.config)?;
+            let cache = match token_mode {
+                TokenMode::DeviceSeed => DraftCache::DeviceSeed {
+                    chain: self.draft.token_chain(self.context, depth)?,
+                    last_hidden: None,
+                },
+                TokenMode::HostSeedDeviceSuffix => DraftCache::HostSeedDeviceSuffix {
+                    chain: self.draft.token_chain(self.context, depth)?,
+                    ready: None,
+                },
+                TokenMode::Host => DraftCache::Host { ready: None },
+            };
+            (draft, cache)
         };
         let device_tokens = token_mode.uses_chain();
         let state = State {
@@ -283,17 +304,20 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             pending: base.pending,
             cache,
         };
-        let mut host_state;
+        let mut host_state = None;
         let mut request = None;
         // Both native chain modes need whole-context request ownership.
         // Install all owners before normalization, prefill or round initialization.
         let state = if device_tokens {
-            &mut request
-                .insert(Pending::new(state, || drain_chain_context(self.context)))
+            request
+                .insert(Pending::new(Some(state), || {
+                    drain_chain_context(self.context)
+                }))
                 .value
+                .as_mut()
+                .context("request state missing")?
         } else {
-            host_state = state;
-            &mut host_state
+            host_state.insert(state)
         };
         self.context.synchronize()?;
         let start = Instant::now();
@@ -351,6 +375,14 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         };
         super::super::complete(looped, completed)?;
         let seconds = seconds_since(start);
+        if self.reuse_enabled {
+            let state = match &mut request {
+                Some(request) => request.value.take(),
+                None => host_state.take(),
+            }
+            .context("completed MTP state missing")?;
+            self.retain_request(state, base.hidden);
+        }
         Ok(Speculated {
             committed_output_timing: committed_output_timing.report(),
             tokens,

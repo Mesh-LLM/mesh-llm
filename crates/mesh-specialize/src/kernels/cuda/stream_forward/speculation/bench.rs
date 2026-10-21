@@ -43,10 +43,11 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         stream: &'a StreamForward<'m, 'w, 'ctx>,
         draft: &'a NativeModel<'dw, 'ctx>,
         config: &'a DecoderConfig,
-    ) -> Self {
-        Self {
-            engines: Engines::for_stream(stream, Draft::Native(draft), config),
-        }
+    ) -> Result<Self> {
+        let mut engines = Engines::for_stream(stream, Draft::Native(draft), config);
+        engines.reuse_enabled = crate::kernels::mtp_session_reuse::current()?
+            == crate::kernels::mtp_session_reuse::Mode::On;
+        Ok(Self { engines })
     }
 
     pub(in crate::kernels::cuda) fn decode(
@@ -103,6 +104,31 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
     }
 
     pub(in crate::kernels::cuda) fn report(&self) -> Value {
-        self.engines.stream.report()
+        let mut report = self.engines.stream.report();
+        report["mtp_session_reuse"] = json!({
+            "env": crate::kernels::mtp_session_reuse::ENV,
+            "selected": if self.engines.reuse_enabled {
+                crate::kernels::mtp_session_reuse::Mode::On.name()
+            } else {
+                crate::kernels::mtp_session_reuse::Mode::Off.name()
+            },
+            "reused_requests": self.engines.reused_requests.get(),
+        });
+        report
+    }
+
+    /// Warm every possible tail row count and the M=1 final step outside the
+    /// repetition timer. The ordinary warmup covers the full verify window.
+    pub(in crate::kernels::cuda) fn warm_reuse_graphs(
+        &self,
+        prompt: &[u32],
+        depth: VerifyDepth,
+    ) -> Result<()> {
+        if self.engines.reuse_enabled {
+            for outputs in 2..=depth.get() + 1 {
+                self.decode(prompt, depth, OutputTokens::try_from(outputs)?, Stop::None)?;
+            }
+        }
+        Ok(())
     }
 }

@@ -26,6 +26,8 @@ pub(crate) mod kv_v_format;
 mod model_bench_request;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_q8_prefill_schedule;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod mtp_session_reuse;
 #[cfg(test)]
 #[path = "kernels/mtp_target_chunk_plan.rs"]
 mod mtp_target_chunk_plan;
