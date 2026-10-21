@@ -99,6 +99,15 @@ pub(super) fn verify_attention_mma(args: &[String]) -> DynResult<()> {
     })
 }
 
+pub(super) fn kv_fp8_verify_mma(args: &[String]) -> DynResult<()> {
+    let shape = verify_mma_shape(args)?;
+    run_probe(&args[..6], |ptx, device| {
+        mesh_specialize::kernels::kv_fp8_verify_mma_check::kv_fp8_verify_mma_trial(
+            ptx, device, shape,
+        )
+    })
+}
+
 pub(super) fn run_probe<E: std::fmt::Display>(
     args: &[String],
     probe: impl FnOnce(&str, i32) -> Result<serde_json::Value, E>,

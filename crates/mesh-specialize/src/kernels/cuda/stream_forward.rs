@@ -258,6 +258,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let kv_direct = kv_dtype::direct_active(kv_dtype, split_profile)?
             .then(|| Direct::new(context, module, &shapes, (max_rows, config.capacity)))
             .transpose()?;
+        ensure!(
+            kv_direct.is_some()
+                || crate::kernels::kv_fp8_verify_mma::from_env()?
+                    == crate::kernels::kv_fp8_verify_mma::Mode::Off,
+            "{}=on requires direct FP8 split-decode attention",
+            crate::kernels::kv_fp8_verify_mma::ENV
+        );
         let bound = ModelWeights::bind(weights, config)?;
         let mut specs = forward_program_with(
             &shapes,

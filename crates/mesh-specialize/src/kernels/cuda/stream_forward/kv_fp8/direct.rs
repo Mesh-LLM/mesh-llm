@@ -26,6 +26,7 @@ use crate::kernels::{
     },
     cuda::driver::{Buffer, Context, Function, Module},
     kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS, DIRECT_SPLIT_KERNELS},
+    kv_fp8_verify_mma as mma,
 };
 use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
@@ -46,6 +47,8 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     capacity: usize,
     fine: bool,
     launches: Cell<usize>,
+    mma: Option<[Function<'m, 'ctx>; 2]>,
+    mma_enqueues: Cell<u64>,
 }
 
 fn resolve<'m, 'ctx, const N: usize>(
@@ -81,6 +84,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
         let fine = fine_requested(std::env::var(FINE_ENV).ok().as_deref())?;
         let verify = verify::Verify::new(module, fine)?;
+        let mma = (mma::from_env()? == mma::Mode::On)
+            .then(|| {
+                mma::ensure_prerequisites(kv_dtype::current()?, fine, true)?;
+                resolve(module, &mma::KERNELS)
+            })
+            .transpose()?;
         let rows = max_rows.min(DIRECT_MAX_ROWS);
         let mut bytes = persistent_workspace_bytes(rows, capacity)?;
         if fine {
@@ -101,6 +110,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             capacity,
             fine,
             launches: Cell::new(0),
+            mma,
+            mma_enqueues: Cell::new(0),
         })
     }
 
@@ -114,10 +125,16 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     }
 
     pub(in super::super) fn graph_admits(&self, step: &Step) -> bool {
+        if self.mma.is_some() && mma::uses(step.rows) {
+            return true;
+        }
         self.verify.graph_admits(step.rows, step.past)
     }
 
     pub(in super::super) fn capture_past(&self, rows: usize, past: usize) -> usize {
+        if self.mma.is_some() && mma::uses(rows) {
+            return past;
+        }
         self.verify.capture_past(rows, past)
     }
 
@@ -183,6 +200,14 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     ) -> Result<()> {
         let plan = self.plan(step)?;
         self.validate_input(pointers[0], step)?;
+        let grouped = self.mma.as_ref().filter(|_| mma::uses(step.rows));
+        if grouped.is_some() {
+            mma::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
+            ensure!(
+                pointers[0].is_multiple_of(16),
+                "FP8 MMA Q must be 16-byte aligned"
+            );
+        }
         let fine = self.fine && step.rows > 1;
         let position = e.position;
         let planes = [
@@ -201,15 +226,28 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let selected = self
             .verify
             .partial(step.rows, step.past, position.is_some())?;
-        let function =
-            selected.unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
+        let function = grouped
+            .map(|handles| &handles[usize::from(position.is_some())])
+            .or(selected)
+            .unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
         e.launch(
             function,
             plan.partial_grid,
-            [SPLIT_THREADS, 1, 1],
+            [
+                if grouped.is_some() {
+                    mma::THREADS
+                } else {
+                    SPLIT_THREADS
+                },
+                1,
+                1,
+            ],
             args.f32(SCALE),
         )?;
-        if selected.is_some() {
+        if grouped.is_some() {
+            self.mma_enqueues
+                .set(self.mma_enqueues.get().saturating_add(1));
+        } else if selected.is_some() {
             self.verify.record_selected();
         }
         let reduce = Args::new()
@@ -231,6 +269,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             "append_kernels": DIRECT_APPEND_KERNELS,
             "split_kernels": DIRECT_SPLIT_KERNELS,
             "verify_kernel": self.verify.report(),
+            "kv_fp8_verify_mma": {
+                "env": mma::ENV, "selected": self.mma.is_some(),
+                "kernels": mma::KERNELS, "rows": [mma::MIN_ROWS, mma::MAX_ROWS],
+                "threads": mma::THREADS, "dispatch_count": self.mma_enqueues.get(),
+                "dispatch_count_scope": "host enqueues including capture, excluding graph replays"
+            },
             "reduce_kernel": REDUCE_KERNEL,
             "rows": format!("1..={}; larger chunks use stage 1", self.max_rows),
             "verify_schedule": if self.fine { "fine" } else { "split" },

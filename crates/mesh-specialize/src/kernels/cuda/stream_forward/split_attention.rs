@@ -148,6 +148,15 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         );
         validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
         let fine_value = std::env::var(ENV).ok();
+        if crate::kernels::kv_fp8_verify_mma::from_env()?
+            == crate::kernels::kv_fp8_verify_mma::Mode::On
+        {
+            crate::kernels::kv_fp8_verify_mma::ensure_prerequisites(
+                kv_dtype::current()?,
+                fine_requested(fine_value.as_deref())?,
+                kv_dtype::direct_requested()?,
+            )?;
+        }
         let fine = fine_requested(fine_value.as_deref())?
             .then(|| -> Result<_> {
                 Ok([
