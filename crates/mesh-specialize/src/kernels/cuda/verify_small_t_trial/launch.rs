@@ -12,31 +12,31 @@ const POISON: u8 = 0xff;
 const POISON_BF16: u16 = 0xffff;
 const POISON_F32: u32 = u32::MAX;
 
-pub(super) struct Launch<'a> {
-    pub(super) kernel: &'static str,
-    pub(super) grid: u32,
-    pub(super) threads: u32,
+pub(in crate::kernels::cuda) struct Launch<'a> {
+    pub(in crate::kernels::cuda) kernel: &'static str,
+    pub(in crate::kernels::cuda) grid: u32,
+    pub(in crate::kernels::cuda) threads: u32,
     /// Device inputs in kernel parameter order.
-    pub(super) inputs: &'a [&'a [u8]],
+    pub(in crate::kernels::cuda) inputs: &'a [&'a [u8]],
     /// Output elements, `tokens * n`.
-    pub(super) outputs: usize,
+    pub(in crate::kernels::cuda) outputs: usize,
     /// The kernel takes an FP32 raw plane after the BF16 plane.
-    pub(super) raw: bool,
+    pub(in crate::kernels::cuda) raw: bool,
     /// Trailing 32-bit parameters: `u32` dimensions, then `f32` bits.
-    pub(super) scalars: &'a [u32],
+    pub(in crate::kernels::cuda) scalars: &'a [u32],
 }
 
-pub(super) struct Planes {
-    pub(super) values: Vec<u16>,
+pub(in crate::kernels::cuda) struct Planes {
+    pub(in crate::kernels::cuda) values: Vec<u16>,
     /// Empty when the kernel has no raw plane.
-    pub(super) raw: Vec<f32>,
+    pub(in crate::kernels::cuda) raw: Vec<f32>,
     /// No guard word past either plane was written.
-    pub(super) guard_intact: bool,
+    pub(in crate::kernels::cuda) guard_intact: bool,
 }
 
 impl Planes {
     /// Output words still bitwise equal to the poison.
-    pub(super) fn unwritten(&self) -> usize {
+    pub(in crate::kernels::cuda) fn unwritten(&self) -> usize {
         let values = self.values.iter().filter(|&&w| w == POISON_BF16).count();
         let raw = self
             .raw
@@ -47,7 +47,11 @@ impl Planes {
     }
 }
 
-pub(super) fn run(context: &Context, module: &Module<'_>, launch: &Launch<'_>) -> Result<Planes> {
+pub(in crate::kernels::cuda) fn run(
+    context: &Context,
+    module: &Module<'_>,
+    launch: &Launch<'_>,
+) -> Result<Planes> {
     let extent = launch.outputs + GUARD_WORDS;
     let inputs = launch
         .inputs

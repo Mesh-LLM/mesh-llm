@@ -97,6 +97,8 @@ pub mod gdn_conv_loads_first_reference;
 pub mod nvfp4_swiglu_loads_first_reference;
 #[path = "../reference/stream_verify_small_t.rs"]
 pub mod stream_verify_small_t_reference;
+#[path = "../reference/verify_epilogues.rs"]
+pub mod verify_epilogues_reference;
 
 #[path = "../reference/fp8_native_prefill.rs"]
 pub mod fp8_native_prefill_reference;

@@ -145,6 +145,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
             probe::feature_gdn_ninfer(rest)
         }
         [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
+        [command, rest @ ..] if command == "verify-down-add-check" || command == "verify-fp8-swiglu-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::verify_epilogues::check)
+        }
         [command, rest @ ..] if command == "feature-gdn-replay-check" => {
             probe::feature_gdn_replay(rest)
         }

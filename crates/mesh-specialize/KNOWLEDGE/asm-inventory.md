@@ -8,6 +8,19 @@
 | `attention_split_fp8_mma.rs` reused `attention_prompt_ops` sites | BF16 m16n8k16 MMA, normal/transposed ldmatrix.x4, BF16 pair packing, quad shuffle/max/sum, exp2, CTA barrier | SM120a | Same oracle; private fragment mapping duplicated from BF16 grouped MMA | GPU correctness, sanitizer and NLL NOTRUN |
 | `attention_split_fp8_mma.rs::stage_tile` reused codec/math sites | E4M3FN decode, FP16 conversion, explicit FP32 multiply RNE, BF16 RNE, shared word stores; coordinates via split math | SM120a | `reference/kv_fp8.rs` independent logical code-times-scale decode | Matches current BF16 staging contract; GPU NOTRUN |
 
+## Verify epilogue candidates, 2026-10-21
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `a16_verify/down_add.rs::weights` | `ld.global.nc.v2.u32` codes, `ld.global.nc.u8` K16 scale | SM120a | `stream_verify_small_t_reference::nvfp4_projection` plus `verify_epilogues_reference::residual_bound` | Default off; GPU NOTRUN |
+| `a16_verify/down_add.rs::decode_scale` | E4M3x2 to FP16x2 to FP32 conversions | SM120a | Same decoded FP64 oracle | Default off; GPU NOTRUN |
+| `a16_verify/down_add.rs::activation` | Two aligned `ld.global.v4.u32` BF16 packs | SM120a | Same oracle, signed multi-token fixtures | Default off; GPU NOTRUN |
+| `a16_verify/fp8_swiglu.rs::shared` | 8192-byte CTA-local shared allocation and address | SM120a | `stream_verify_small_t_reference::fp8_projection` plus `verify_epilogues_reference::swiglu_bound` | Default off; GPU NOTRUN |
+| Both entries, reused wrappers | Coordinates, FP32 mul/FMA/add, BF16 RNE, shuffle reduction; FP8 also cp.async ca/cg, wait/commit/barrier, ldmatrix.x2, BF16 m16n8k16 MMA, E4M3 widening, FP32 SiLU ex2/div | SM120a | Independent decoded FP64 oracle, guarded poisoned/repeated operator checks | Reused asm sites unchanged; new compositions unqualified |
+
+All paths above are relative to `kernels/nvptx/`. See
+`findings/verify-epilogues-20261021.md`. PTX emission is not GPU qualification.
+
 | Source symbol | Operation | Required target | Reference | Status |
 | --- | --- | --- | --- | --- |
 | `kernels/nvptx/probes.rs:probe_nvfp4_mma`, lane read | Thread identity | NVPTX | Lane-indexed input/output contract | Qualified within the 32-case probe |

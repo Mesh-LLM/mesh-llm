@@ -9,18 +9,18 @@
 use crate::stream_verify_small_t_reference::{Nvfp4Projection, Shape};
 
 /// SplitMix64; one draw per encoded value.
-pub(super) struct Stream(u64);
+pub(in crate::kernels::cuda) struct Stream(u64);
 
 /// One NVFP4 matrix: `[n][k / 2]` codes, `[n][k / 16]` E4M3 group scales, reciprocal
 /// weight divisor.
-pub(super) struct Nvfp4Matrix {
-    pub(super) codes: Vec<u8>,
-    pub(super) scales: Vec<u8>,
-    pub(super) alpha: f32,
+pub(in crate::kernels::cuda) struct Nvfp4Matrix {
+    pub(in crate::kernels::cuda) codes: Vec<u8>,
+    pub(in crate::kernels::cuda) scales: Vec<u8>,
+    pub(in crate::kernels::cuda) alpha: f32,
 }
 
 impl Stream {
-    pub(super) fn new(seed: u64) -> Self {
+    pub(in crate::kernels::cuda) fn new(seed: u64) -> Self {
         Self(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) ^ 0x5be7_a2c1_0f3e_9d41)
     }
 
@@ -39,15 +39,15 @@ impl Stream {
         sign | (u16::from(exponent0 + (b1 & 0x7f) % span) << 7) | u16::from(b0 & 0x7f)
     }
 
-    pub(super) fn activations(&mut self, count: usize) -> Vec<u16> {
+    pub(in crate::kernels::cuda) fn activations(&mut self, count: usize) -> Vec<u16> {
         (0..count).map(|_| self.bf16(124, 5)).collect()
     }
 
-    pub(super) fn bf16_scales(&mut self, count: usize) -> Vec<u16> {
+    pub(in crate::kernels::cuda) fn bf16_scales(&mut self, count: usize) -> Vec<u16> {
         (0..count).map(|_| self.bf16(120, 4)).collect()
     }
 
-    pub(super) fn e4m3_weights(&mut self, count: usize) -> Vec<u8> {
+    pub(in crate::kernels::cuda) fn e4m3_weights(&mut self, count: usize) -> Vec<u8> {
         (0..count)
             .map(|_| {
                 let [b0, ..] = self.bytes();
@@ -56,7 +56,11 @@ impl Stream {
             .collect()
     }
 
-    pub(super) fn nvfp4_matrix(&mut self, [n, k]: [usize; 2], alpha: f32) -> Nvfp4Matrix {
+    pub(in crate::kernels::cuda) fn nvfp4_matrix(
+        &mut self,
+        [n, k]: [usize; 2],
+        alpha: f32,
+    ) -> Nvfp4Matrix {
         let codes = (0..n * k / 2).map(|_| self.bytes()[0]).collect();
         let scales = (0..n * k / 16)
             .map(|_| 0x20 + self.bytes()[0] % 0x28)
@@ -70,7 +74,11 @@ impl Stream {
 }
 
 impl Nvfp4Matrix {
-    pub(super) fn projection<'a>(&'a self, input: &'a [u16], shape: Shape) -> Nvfp4Projection<'a> {
+    pub(in crate::kernels::cuda) fn projection<'a>(
+        &'a self,
+        input: &'a [u16],
+        shape: Shape,
+    ) -> Nvfp4Projection<'a> {
         Nvfp4Projection {
             input,
             codes: &self.codes,

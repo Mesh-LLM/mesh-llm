@@ -494,7 +494,10 @@ pub(super) fn mlp(
         && (e.nvfp4_swiglu_a16(w, s.post_x, m, rows)?
             || e.nvfp4_swiglu_verify(w, s.post_x, m, rows)?
             || e.nvfp4_swiglu_prefill(w, s.post_x, m, rows)?);
-    if !w.nvfp4 && e.fp8_swiglu_prefill(w, s.post_x, m, rows)? {
+    if !w.nvfp4
+        && (e.verify_fp8_swiglu(w, s.post_x, m, rows)?
+            || e.fp8_swiglu_prefill(w, s.post_x, m, rows)?)
+    {
         if e.fp8_linear_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
             return Ok(());
         }
@@ -502,6 +505,9 @@ pub(super) fn mlp(
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }
     if fused {
+        if e.verify_down_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+            return Ok(());
+        }
         if e.nvfp4_linear_add_decode(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
             return Ok(());
         }

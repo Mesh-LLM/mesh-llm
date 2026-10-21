@@ -13,6 +13,7 @@
 //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
 //! not bit-identical to `baseline`.
 
+mod epilogues;
 mod fp8_pair;
 mod round_control;
 
@@ -306,6 +307,7 @@ struct Handles<'m, 'ctx>([Function<'m, 'ctx>; KERNELS.len()]);
 
 /// Selector state and dispatch counters held by `Functions`.
 pub(super) struct Verify<'m, 'ctx> {
+    epilogues: epilogues::Epilogues<'m, 'ctx>,
     schedule: Schedule,
     handles: Option<Handles<'m, 'ctx>>,
     selected: [Cell<usize>; KERNELS.len()],
@@ -344,6 +346,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             None
         };
         Ok(Self {
+            epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
             schedule,
             handles,
             selected: Default::default(),
@@ -384,6 +387,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({
             "requested": self.schedule.name(),
+            "epilogues": self.epilogues.report(),
             "env": ENV,
             "kernels": KERNELS.map(Kernel::name),
             "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
@@ -568,6 +572,7 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
     if current()?.is_ninfer() {
         super::nvfp4_swiglu_a16::extend_lifetimes(specs)?;
         extend_down_input(specs)?;
+        epilogues::prepare_selected(specs)?;
     }
     Ok(())
 }

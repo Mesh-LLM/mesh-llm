@@ -27,8 +27,8 @@
 //! change, and the two launches must be bitwise identical.
 
 mod bound;
-mod fixture;
-mod launch;
+pub(super) mod fixture;
+pub(super) mod launch;
 
 use super::driver::{Context, Module};
 use crate::{

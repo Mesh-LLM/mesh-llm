@@ -17,7 +17,9 @@
 mod ptx;
 
 mod common;
+mod down_add;
 mod extra_ptx;
 mod fp8;
+mod fp8_swiglu;
 mod nvfp4;
 mod simt;
