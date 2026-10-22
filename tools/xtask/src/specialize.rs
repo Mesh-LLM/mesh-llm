@@ -141,6 +141,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "kv-fp8-grouped-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_dtype::grouped_check::run)
         }
+        [command, rest @ ..] if command == "kv-fp8-prompt-mma-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_check::run)
+        }
         [command, rest @ ..] if command == "fp8-verify-path-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
         }

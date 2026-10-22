@@ -336,6 +336,7 @@ pub(super) mod fp8_verify_path_check;
 pub(crate) mod kv_fp8_grouped_trial;
 pub(super) mod kv_fp8_hw_decode_trial;
 pub(super) mod kv_fp8_prompt_direct_trial;
+pub(super) mod kv_fp8_prompt_mma_trial;
 pub(super) mod kv_fp8_verify_mma_trial;
 pub(super) mod mtp_draft_prefill_wide_check;
 pub(super) mod session_zero_trial;
