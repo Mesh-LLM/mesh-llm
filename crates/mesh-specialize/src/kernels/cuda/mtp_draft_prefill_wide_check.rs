@@ -34,7 +34,11 @@ pub(in crate::kernels) const CAPACITY: usize = 4_096;
 /// Runs per schedule; the first absorbs JIT and allocation warmup.
 const REPEATS: usize = 2;
 const MEAN_RELATIVE_LIMIT: f64 = 1e-3;
-const MAX_ABS_LIMIT: f64 = 3e-2;
+/// Per-value bound in BF16 ordinal steps. The stored K/V rows pass through two BF16
+/// roundings (projection output, then key/value prep), so a different FP32 accumulation
+/// order may move a value by up to one step at each. An absolute bound is wrong here:
+/// one step is 0.0625 for |x| in [8, 16).
+const MAX_ULP_LIMIT: u32 = 2;
 const SEED: u64 = 0x6d35_6472_6166_7471;
 
 pub(in crate::kernels) struct Request<'a> {
@@ -105,7 +109,7 @@ pub(in crate::kernels) fn run(request: Request<'_>) -> Result<Value> {
         "candidate": {"fc": FC_WIDE, "kv": KV_PAIR},
         "chunks": CHUNKS,
         "seed": SEED,
-        "limits": {"mean_abs_over_reference_rms": MEAN_RELATIVE_LIMIT, "max_abs": MAX_ABS_LIMIT},
+        "limits": {"mean_abs_over_reference_rms": MEAN_RELATIVE_LIMIT, "max_bf16_ulp": MAX_ULP_LIMIT},
         "key_cache": key,
         "value_cache": value,
         "repeat_bit_identical": repeat_identical,
@@ -228,14 +232,18 @@ fn compare(reference: &[u16], candidate: &[u16]) -> Value {
     }
     let (mut max_abs, mut sum_abs, mut sum_square, mut nonfinite, mut differing) =
         (0.0_f64, 0.0_f64, 0.0_f64, 0_usize, 0_usize);
-    for (&expected, &observed) in reference.iter().zip(candidate) {
-        let (expected, observed) = (widen(expected), widen(observed));
+    let (mut max_ulp, mut ulp_histogram) = (0_u32, [0_usize; 4]);
+    for (&expected_bits, &observed_bits) in reference.iter().zip(candidate) {
+        let (expected, observed) = (widen(expected_bits), widen(observed_bits));
         if !expected.is_finite() || !observed.is_finite() {
             nonfinite += 1;
             continue;
         }
         let error = (observed - expected).abs();
         differing += usize::from(error != 0.0);
+        let ulp = ulp_distance(expected_bits, observed_bits);
+        max_ulp = max_ulp.max(ulp);
+        ulp_histogram[ulp.min(3) as usize] += 1;
         max_abs = max_abs.max(error);
         sum_abs += error;
         sum_square += expected * expected;
@@ -249,19 +257,34 @@ fn compare(reference: &[u16], candidate: &[u16]) -> Value {
         "differing_values": differing,
         "nonfinite_values": nonfinite,
         "max_abs": max_abs,
+        "max_bf16_ulp": max_ulp,
+        "bf16_ulp_histogram_0_1_2_3plus": ulp_histogram,
         "mean_abs": mean_abs,
         "reference_rms": reference_rms,
         "mean_abs_over_reference_rms": mean_relative,
         "passed": nonfinite == 0
             && reference_rms > 0.0
             && mean_relative <= MEAN_RELATIVE_LIMIT
-            && max_abs <= MAX_ABS_LIMIT,
+            && max_ulp <= MAX_ULP_LIMIT,
     })
+}
+
+/// Distance between two finite BF16 values in representable steps (signed zeros equal).
+fn ulp_distance(a: u16, b: u16) -> u32 {
+    let ordinal = |bits: u16| {
+        let magnitude = i32::from(bits & 0x7fff);
+        if bits & 0x8000 == 0 {
+            magnitude
+        } else {
+            -magnitude
+        }
+    };
+    ordinal(a).abs_diff(ordinal(b))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{bf16, compare, widen};
+    use super::{bf16, compare, ulp_distance, widen};
 
     #[test]
     fn bf16_rounds_to_nearest_even() {
@@ -279,5 +302,19 @@ mod tests {
         let shifted = [bf16(1.5), bf16(-1.0), bf16(0.5), bf16(2.0)];
         assert_eq!(compare(&reference, &shifted)["passed"], false);
         assert_eq!(compare(&reference, &reference[..3])["passed"], false);
+    }
+
+    #[test]
+    fn bf16_steps_bound_each_value() {
+        assert_eq!(ulp_distance(bf16(8.0), bf16(8.0625)), 1);
+        assert_eq!(ulp_distance(0x0000, 0x8000), 0);
+        assert_eq!(ulp_distance(0x0001, 0x8001), 2);
+        let reference = [bf16(8.0), bf16(-1.0), bf16(0.5), bf16(2.0)];
+        let one_step = [bf16(8.0625), bf16(-1.0), bf16(0.5), bf16(2.0)];
+        let result = compare(&reference, &one_step);
+        assert_eq!(result["passed"], true);
+        assert_eq!(result["max_bf16_ulp"], 1);
+        let three_steps = [bf16(8.1875), bf16(-1.0), bf16(0.5), bf16(2.0)];
+        assert_eq!(compare(&reference, &three_steps)["max_bf16_ulp"], 3);
     }
 }

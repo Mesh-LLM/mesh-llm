@@ -76,3 +76,18 @@ Timing is synthetic: it covers one KV-only chunk call per entry and is not model
 
 No device run yet. Correctness, tolerance and the draft-prefill speedup (measured baseline
 2.4 / 7.8 / 29 / 113 ms at 512 / 2K / 8K / 32K) still need to be checked on Carrack.
+
+
+## Carrack operator check, 2026-10-22 (batch gap-wave-20261022, source 5a53ef7bb)
+
+`mtp-draft-prefill-wide-check` exited 1. K and V each had mean_abs / reference RMS of
+1.76e-5 / 1.15e-5 (limit 1e-3), repeats were bit-identical and nothing was non-finite.
+About 0.95% of values differed (29,485 K and 30,089 V of 3,121,152), with max_abs 0.0625,
+over the 0.03 absolute limit. 0.0625 is one BF16 step for |x| in [8, 16), so the absolute
+limit was mis-set for BF16 cache storage. The check now bounds each value at 2 BF16 steps
+(two BF16 roundings sit between the projection accumulator and the cache) and reports a
+0/1/2/3+ step histogram. Rerun pending.
+
+The same report's synthetic chunk timing, which is one KV-only chunk call and not model prefill,
+was wide 9.02 / 8.95 ms vs window 6.91 / 6.82 ms at 2048 rows, and 3.26 / 3.27 vs
+3.35 / 3.31 ms at 1000 rows. The wide entries are slower at 2048 rows on this path.
