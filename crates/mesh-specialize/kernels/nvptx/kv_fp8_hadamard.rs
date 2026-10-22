@@ -1,6 +1,10 @@
 //! CTA Hadamard and FP8 conversion primitives for grouped KV attention.
 use super::{attention_prompt_ops as ops, attention_split_math as math, kv_fp8 as codec};
-use core::arch::asm;
+use core::arch::{asm, global_asm};
+
+// One module-scope CTA workspace. Declaring it inside `scratch()`'s inline asm emitted a
+// `.shared` definition at every inlined call site, which ptxas rejects as a duplicate.
+global_asm!(".shared .align 16 .b8 kv_fp8_hadamard_scratch[1024];");
 
 #[inline(always)]
 pub(super) fn store(address: u32, value: u32) {
@@ -87,7 +91,7 @@ pub(super) fn dequant_pair(codes: u16, scale: f32) -> u32 {
 fn scratch() -> u32 {
     let base: u32;
     // SAFETY: A CTA-private 1024-byte transform workspace, reused after barriers.
-    unsafe { asm!(".shared .align 16 .b8 kv_fp8_hadamard_scratch[1024];", "mov.u32 {b}, kv_fp8_hadamard_scratch;", b=out(reg32)base, options(nostack)); }
+    unsafe { asm!("mov.u32 {b}, kv_fp8_hadamard_scratch;", b=out(reg32)base, options(pure, nomem, nostack)); }
     base
 }
 

@@ -43,3 +43,13 @@ The build retains seven pre-existing warnings in TMA/native-MTP sources.
 There is no local CUDA GPU. PTX emission alone
 cannot establish fragment mapping, synchronization safety, output accuracy,
 model quality, or performance. No model throughput claim is made.
+
+
+## Integration fix, 2026-10-22: duplicate shared declaration
+
+The first Carrack bundle failed `ptxas` with "Duplicate definition of variable
+'kv_fp8_hadamard_scratch'". `kv_fp8_hadamard.rs` declared its 1 KiB CTA workspace in the
+inline asm of the `#[inline(always)]` `scratch()` helper, so every inlined call site emitted
+its own `.shared` definition. The local NVPTX build does not run `ptxas`, so no lane check
+caught it. The workspace is now declared once with `global_asm!` at module scope, and
+`scratch()` only takes its address. The local PTX now holds exactly one definition.
