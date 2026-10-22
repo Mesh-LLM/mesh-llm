@@ -178,18 +178,21 @@ mod gdn_replay;
 
 mod attention_split;
 mod attention_split_fp8;
+mod attention_split_fp8_mma;
 mod attention_split_fp8_v2;
 mod attention_split_math;
 mod attention_split_mma;
-mod attention_split_fp8_mma;
 mod attention_split_reduce;
 mod attention_split_v2;
 mod attention_verify_qcache;
 mod kv_fp8_append;
 
 mod attention_prompt;
+mod attention_prompt_fp8_mma;
+mod attention_prompt_fp8_mma_ops;
 mod attention_prompt_ops;
 mod attention_prompt_pipelined;
 mod attention_prompt_tiled;
 mod attention_prompt_tiled_fp8;
 mod attention_v_fp16;
+mod kv_fp8_hadamard_prompt;

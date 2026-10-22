@@ -51,6 +51,7 @@ type CachedStatusPlanes = Option<((u64, usize), Vec<StatusPlane>)>;
 /// `Functions`. Every forward synchronizes its stream before these buffers are
 /// reused or released.
 pub(super) struct KvFp8<'ctx> {
+    prompt_mma_workspace: Option<Buffer<'ctx>>,
     key_scratch: Buffer<'ctx>,
     value_scratch: Buffer<'ctx>,
     decode_status: Buffer<'ctx>,
@@ -114,6 +115,16 @@ impl<'ctx> KvFp8<'ctx> {
             .checked_mul(BF16_ROW_BYTES)
             .context("FP8 KV scratch extent overflows usize")?;
         Ok(Self {
+            prompt_mma_workspace: (crate::kernels::kv_fp8_prompt_mma::from_env()?
+                == crate::kernels::kv_fp8_prompt_mma::Mode::On)
+                .then(|| {
+                    Buffer::new_tagged(
+                        context,
+                        crate::kernels::kv_fp8_prompt_mma::workspace_bytes(2048),
+                        crate::kernels::driver_memory::Category::Arena,
+                    )
+                })
+                .transpose()?,
             key_scratch: Buffer::new_tagged(
                 context,
                 scratch_bytes,
@@ -267,7 +278,10 @@ impl<'ctx> KvFp8<'ctx> {
     }
 
     pub(super) fn workspace_bytes(&self) -> usize {
-        self.key_scratch.len() + self.value_scratch.len() + self.decode_status.len()
+        self.key_scratch.len()
+            + self.value_scratch.len()
+            + self.decode_status.len()
+            + self.prompt_mma_workspace.as_ref().map_or(0, Buffer::len)
     }
 
     pub(super) fn report(&self) -> Value {
@@ -298,6 +312,26 @@ impl<'ctx> KvFp8<'ctx> {
 }
 
 impl Binding<'_, '_> {
+    pub(super) fn mma_workspace(&self) -> Result<u64> {
+        Ok(self
+            .kv
+            .prompt_mma_workspace
+            .as_ref()
+            .context("FP8 prompt MMA workspace missing")?
+            .pointer())
+    }
+
+    pub(super) fn rotated_prompt_args(&self, step: &Step) -> Result<Args> {
+        let first = self.kv.rows(step.past)?;
+        Ok(Args::new()
+            .ptrs(&[
+                offset(self.key_scratch(), first, BF16_ROW_BYTES)?,
+                offset(self.key.codes, first, CODE_ROW_BYTES)?,
+                offset(self.key.scales, first, SCALE_BYTES)?,
+                offset(self.key.status, first, STATUS_BYTES)?,
+            ])
+            .u32(to_u32(self.kv.rows(step.rows)?)?))
+    }
     pub(super) fn key_scratch(&self) -> u64 {
         self.kv.key_scratch.pointer()
     }
@@ -347,7 +381,14 @@ impl Enqueue<'_, '_, '_, '_> {
             (kv.key_scratch.pointer(), binding.key),
             (kv.value_scratch.pointer(), binding.value),
         ];
-        for (scratch, planes) in caches {
+        let mma = prompt_direct
+            && crate::kernels::kv_fp8_prompt_mma::from_env()?
+                == crate::kernels::kv_fp8_prompt_mma::Mode::On;
+        for (index, (scratch, planes)) in caches.into_iter().enumerate() {
+            if mma && index == 0 {
+                // The prompt dispatcher encodes rotated K with its lane-local entry.
+                continue;
+            }
             let args = Args::new()
                 .ptrs(&[
                     offset(scratch, first, BF16_ROW_BYTES)?,

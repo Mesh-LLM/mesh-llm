@@ -8,6 +8,7 @@ use super::{
     prompt_attention_tiled_schedule as tiled_schedule,
 };
 use crate::kernels::kv_fp8_prompt_direct as fp8;
+use crate::kernels::kv_fp8_prompt_mma as mma;
 use crate::kernels::{
     cuda::driver::{Function, Module},
     kv_v_format::{CacheAccess, Reader, SessionVFormat},
@@ -85,6 +86,7 @@ fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
 }
 
 pub(super) struct PromptAttention<'m, 'ctx> {
+    mma: Option<[Function<'m, 'ctx>; 3]>,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -106,6 +108,15 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         let tiled_choice = tiled_schedule::current()?;
         let prompt_schedule = schedule::current()?;
         let fp8_selected = fp8::from_env()? == fp8::Mode::On;
+        let mma_selected = mma::from_env()? == mma::Mode::On;
+        if mma_selected {
+            mma::ensure_prerequisites(
+                crate::kernels::kv_dtype::current()?,
+                std::env::var_os(mma::GROUPED_ENV).as_deref() == Some(std::ffi::OsStr::new("on")),
+                fp8_selected,
+                prompt_schedule == Schedule::Ninfer,
+            )?;
+        }
         if prompt_schedule != Schedule::Ninfer {
             if fp8_selected {
                 fp8::ensure_prerequisites(crate::kernels::kv_dtype::current()?, false)?;
@@ -121,6 +132,23 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         let raw = parse_raw(std::env::var(RAW_ENV).ok().as_deref())?;
         let pipeline = parse_pipeline(std::env::var(PIPELINE_ENV).ok().as_deref())?;
         let tiled = tiled_choice.resolve(prompt_schedule, pipeline)?;
+        let mma = if mma_selected {
+            mma::ensure_prerequisites(
+                crate::kernels::kv_dtype::current()?,
+                true,
+                fp8_selected,
+                tiled,
+            )?;
+            let partial = module.function(mma::KERNEL)?;
+            partial.set_max_dynamic_shared(mma::SHARED)?;
+            Some([
+                partial,
+                module.function(mma::MERGE)?,
+                module.function(mma::APPEND)?,
+            ])
+        } else {
+            None
+        };
         let kernel = v_format.entry(CacheAccess::Read(reader(pipeline, tiled)?))?;
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
@@ -133,6 +161,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             })
             .transpose()?;
         Ok(Some(Self {
+            mma,
             function,
             raw,
             pipeline,
@@ -154,7 +183,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     }
 
     pub(super) fn fp8_direct(&self, rows: usize) -> bool {
-        self.fp8.is_some() && fp8::uses(rows)
+        (self.fp8.is_some() || self.mma.is_some()) && fp8::uses(rows)
     }
 
     /// Encoded K/V include the new chunk, ordered after its encode on this stream.
@@ -170,6 +199,43 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             e.position.is_none(),
             "FP8 prompt attention has no graph position variant"
         );
+        if let Some([partial, merge, append]) = &self.mma {
+            let splits = mma::splits(step.rows, step.past + step.rows);
+            let workspace = binding.mma_workspace()?;
+            e.launch(
+                append,
+                [to_u32(step.rows * 4)?, 1, 1],
+                [32, 1, 1],
+                binding.rotated_prompt_args(step)?,
+            )?;
+            let args = Args::new()
+                .ptr(q)
+                .ptrs(&binding.prompt_planes())
+                .ptr(workspace)
+                .u32(to_u32(step.rows)?)
+                .u32(to_u32(step.past)?)
+                .u32(to_u32(step.capacity)?)
+                .u32(to_u32(splits)?)
+                .f32(self.scale);
+            e.launch_shared(
+                partial,
+                [
+                    [to_u32(step.rows.div_ceil(128))?, 24, to_u32(splits)?],
+                    [256, 1, 1],
+                ],
+                mma::SHARED,
+                args,
+            )?;
+            let args = Args::new()
+                .ptrs(&[workspace, output, if self.raw { raw } else { 0 }])
+                .u32(to_u32(step.rows)?)
+                .u32(to_u32(splits)?)
+                .f32(self.scale);
+            e.launch(merge, [to_u32(step.rows)?, 24, 1], [256, 1, 1], args)?;
+            self.fp8_enqueues
+                .set(self.fp8_enqueues.get().saturating_add(1));
+            return Ok(());
+        }
         let function = self
             .fp8
             .as_ref()
@@ -228,6 +294,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 "env": fp8::ENV, "selected": self.fp8.is_some(), "kernel": fp8::KERNEL,
                 "rows": [9, 2048], "dispatch_count": self.fp8_enqueues.get(),
                 "dispatch_count_scope": "host enqueues including capture, excluding graph replays"
+            },
+            "kv_fp8_prompt_mma": {
+                "env": mma::ENV, "selected": self.mma.is_some(),
+                "kernel": mma::KERNEL, "merge": mma::MERGE, "append": mma::APPEND,
+                "k_rotated": true, "class": "CHANGED", "dynamic_shared_bytes": mma::SHARED,
+                "partition_target_sms": 170, "qualification": "Carrack pending"
             },
             "status": "default; qualification evidence 15f65bfbe"})
     }

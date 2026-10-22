@@ -1,5 +1,26 @@
 # Assembly inventory
 
+## FP8 rotated prompt MMA candidate, 2026-10-22
+
+All entries are default off, CHANGED, SM120a, Carrack qualification pending.
+Independent reference: `kv_fp8_prompt_mma_check::reference`, scalar host FP64
+inverse-H256 cache, dot products, softmax and PV; guarded CUDA operator check.
+
+| Source symbol | New inline PTX site | Reference |
+| --- | --- | --- |
+| `attention_prompt_fp8_mma_ops::store` | `st.shared.b32` | Guarded operator allocations |
+| `attention_prompt_fp8_mma_ops::load` | `ld.shared.b32` | Independent FP64 attention |
+| `attention_prompt_fp8_mma_ops::shuffle` | `shfl.sync.bfly.b32` | Scalar H256 and inverse identity test |
+| `attention_prompt_fp8_mma_ops::quantize` | `cvt.rn.satfinite.e4m3x2.f32` | Independent dequantization and FP64 oracle |
+| `attention_prompt_fp8_mma_ops::dequantize` | `cvt.u16.u32`, `cvt.rn.f16x2.e4m3x2`, `mov.b32`, `cvt.f32.f16` | Scalar E4M3/FP16 decoder |
+| `attention_prompt_fp8_mma_ops::split_id` | `%ctaid.z` | All partitions 1, selected and 8 checked |
+| `kv_fp8_hadamard_prompt::scale_bits` | `cvt.rn.f16.f32` | Represented FP16 scale host decoder |
+| `attention_kv_append_fp8_hadamard_prompt` | `redux.sync.or.b32` | Append status checked before scoring |
+
+Reused sites: `fp8_a8_prefill::instructions::mma_mxf8` (unit UE8M0
+block-scaled E4M3 m16n8k32), prompt `ldmatrix.x4`, `cp.async`, barriers,
+online softmax, FP16 m16n8k16 PV and BF16 packing. No K decode is performed.
+
 ## FP8 direct tiled prompt candidate, 2026-10-22
 
 | Source symbol | Operation | Required target | Independent reference | Status |
