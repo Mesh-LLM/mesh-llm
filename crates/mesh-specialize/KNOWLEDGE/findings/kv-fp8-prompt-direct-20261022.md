@@ -79,5 +79,7 @@ once per layer per chunk, and the tiled kernel then reads BF16. The tile-local s
 more than the scratch write and reread it removes.
 
 Next design: decode each K/V tile once and share it across query tiles (a key-major persistent CTA
-that walks query tiles), or keep the scratch path and make only the prefix decode incremental
-(decode only rows appended since the previous chunk).
+that walks query tiles). An incremental scratch decode, where each chunk decodes only newly appended
+rows, would need a BF16 scratch per attention layer instead of the one shared scratch. At capacity
+40960 that is 16 layers x 2 x 40960 x 4 x 256 x 2 B, about 2.7 GB, which defeats FP8 KV's memory
+purpose, so it is not pursued.
