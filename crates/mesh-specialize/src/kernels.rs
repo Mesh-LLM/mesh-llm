@@ -32,6 +32,9 @@ pub(crate) mod kv_fp8_verify_mma;
 pub(crate) mod kv_v_format;
 mod model_bench_request;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod mtp_draft_graph;
+pub mod mtp_draft_graph_check;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_q8_prefill_schedule;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_session_reuse;

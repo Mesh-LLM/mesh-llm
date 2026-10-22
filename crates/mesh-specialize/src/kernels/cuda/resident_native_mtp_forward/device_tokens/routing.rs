@@ -41,6 +41,17 @@ impl<'m, 'c, 'w, 'ctx, 'chain> ChainRoutes<'m, 'c, 'w, 'ctx, 'chain> {
         self.chain.progress.complete(self.plan);
         self.completed = true;
     }
+
+    /// Checked predecessor ID and destination record, ID and status lanes.
+    pub(in crate::kernels::cuda) fn recursive_addresses(&self) -> Result<[u64; 4]> {
+        let previous = self
+            .plan
+            .input
+            .ok_or_else(|| anyhow::anyhow!("recursive route has no predecessor"))?;
+        let input = self.chain.slot(previous)?;
+        let output = self.chain.slot(self.plan.output)?;
+        Ok([input.id, output.record, output.id, output.flag])
+    }
 }
 
 impl Drop for ChainRoutes<'_, '_, '_, '_, '_> {
@@ -143,16 +154,25 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         session: &mut resident_mtp::Session<'_>,
         chain: &mut TokenChain<'_>,
     ) -> Result<(Buffer<'a>, usize)> {
+        let routes = self.route_chain_recursive(context, chain)?;
+        let output = self.forward(context, module, &[0], normalized_target_hidden, session)?;
+        routes.complete();
+        Ok((output.hidden, output.past))
+    }
+
+    /// Reserve a recursive transaction; dropping an unsubmitted route poisons and drains.
+    pub(in crate::kernels::cuda) fn route_chain_recursive<'m, 'c, 'chain>(
+        &'m self,
+        context: &Context,
+        chain: &'c mut TokenChain<'chain>,
+    ) -> Result<ChainRoutes<'m, 'c, 'w, 'ctx, 'chain>> {
         let plan = chain.progress.recursive(self.chain.get().is_some())?;
         self.validate_chain_context(context)?;
         ensure!(
             chain.belongs_to(context),
             "device token chain belongs to another context"
         );
-        let routes = ChainRoutes::set(self, chain, plan)?;
-        let output = self.forward(context, module, &[0], normalized_target_hidden, session)?;
-        routes.complete();
-        Ok((output.hidden, output.past))
+        ChainRoutes::set(self, chain, plan)
     }
 
     /// Read exactly the produced prefix once. Only a fully validated generation

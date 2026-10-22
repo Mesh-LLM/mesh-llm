@@ -10,6 +10,7 @@ mod model_bench;
 mod model_profile;
 mod model_score;
 mod mtp;
+mod mtp_draft_graph;
 mod mtp_draft_prefill_wide;
 mod native_mtp_activation;
 mod native_mtp_fc_resident;
@@ -33,6 +34,7 @@ use crate::command::DynResult;
 
 pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
+        [command, rest @ ..] if command == "mtp-draft-graph-check" => mtp_draft_graph::run(rest),
         [command, rest @ ..] if command == "native-mtp-forward-check" => {
             native_mtp_forward::run(rest)
         }

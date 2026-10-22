@@ -4,6 +4,7 @@ use crate::kernels::cuda::{
     resident_mtp,
     resident_native_mtp_forward::{ChainCompletion, TokenChain, drain_chain_context},
 };
+use crate::kernels::cuda::{native_draft_graph::DraftGraph, resident_speculation::Draft};
 use anyhow::{Result, ensure};
 
 trait SuffixDraft {
@@ -41,6 +42,7 @@ struct NativeSuffix<'run, 'a, 'm, 'w, 'dw, 'ctx> {
     chain: &'run mut TokenChain<'ctx>,
     cached: &'run Buffer<'ctx>,
     scratch: Vec<Buffer<'ctx>>,
+    graph: Option<&'run mut DraftGraph<'m, 'a, 'ctx>>,
 }
 
 impl SuffixDraft for NativeSuffix<'_, '_, '_, '_, '_, '_> {
@@ -54,10 +56,22 @@ impl SuffixDraft for NativeSuffix<'_, '_, '_, '_, '_, '_> {
             self.chain,
         )?;
         self.scratch.push(hidden);
+        if let Some(graph) = &mut self.graph {
+            graph.begin_round(
+                self.session.cursor.past(),
+                self.scratch.last().unwrap_or(self.cached),
+            )?;
+        }
         Ok(())
     }
 
     fn recurse(&mut self) -> Result<()> {
+        if let Some(graph) = &mut self.graph {
+            let Draft::Native(model) = &self.engines.draft else {
+                anyhow::bail!("draft graph requires native MTP");
+            };
+            return graph.recurse(model, self.session, self.chain);
+        }
         let hidden = self.scratch.last().unwrap_or(self.cached);
         let (hidden, _) = self.engines.draft.forward_chained(
             self.engines.context,
@@ -71,17 +85,21 @@ impl SuffixDraft for NativeSuffix<'_, '_, '_, '_, '_, '_> {
     }
 
     fn read(&mut self, count: usize) -> Result<Vec<u32>> {
+        if let Some(graph) = &self.graph {
+            graph.finish_round()?;
+        }
         self.engines.draft.read_chain(self.chain, count)
     }
 }
 
-impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
     pub(super) fn propose_suffix(
         &self,
         session: &mut resident_mtp::Session<'ctx>,
         chain: &mut TokenChain<'ctx>,
         cache: &HostCache<'ctx>,
         count: usize,
+        graph: Option<&mut DraftGraph<'m, 'a, 'ctx>>,
     ) -> Result<Vec<u32>> {
         chain.validate_suffix_round(count)?;
         let base = session.cursor.past();
@@ -91,6 +109,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             chain,
             cached: &cache.last_hidden,
             scratch: Vec::with_capacity(count - 1),
+            graph,
         };
         let completion = ChainCompletion::new(|| drain_chain_context(self.context));
         let proposals = propose(cache.token, count, &mut draft)?;
