@@ -14,7 +14,7 @@ ninfer=${NINFER:-/home/ndizazzo/dev/oss/ninfer}
 ninfer_serve=$ninfer/build/apps/ninfer-serve
 ninfer_xtask=${NINFER_XTASK:-/home/ndizazzo/dev/mesh/mesh-llm/target/release/xtask}
 model=${MODEL:-/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer}
-expected_head=d44ab58408aa389728cd8b1ee50179527e1f3e0d
+expected_head=${EXPECTED_NINFER_HEAD:-d44ab58408aa389728cd8b1ee50179527e1f3e0d}
 expected_model_sha=74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82
 
 mkdir -p "$out"
