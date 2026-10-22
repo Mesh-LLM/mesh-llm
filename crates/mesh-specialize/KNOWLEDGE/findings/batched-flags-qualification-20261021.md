@@ -209,10 +209,11 @@ instead resets 154 MB of recurrent state and keeps the previous request's KV, st
 and prompt-hidden buffer. The extra 3 ms is a residency effect (L2, TLB and allocator page
 state); there is no added work.
 
-Decision: accept it as a trade-off and keep the flag. Reuse adds about 3 ms of prefill at 8K
-(and comparably small amounts elsewhere) but removes the fresh-session setup, so whole-request
-time improves in every MTP4 cell (the 512-row cells, where setup dominates, gain most). It
-stays default-off and opt-in. A follow-up could zero-touch the retained KV before the timer
+Decision: accept it as a trade-off and keep the flag. Reuse adds about 3 ms of prefill at 8K,
+but it removes the per-request target and draft session construction that lane L1 measured
+at about 125 ms. In the batched run, with every flag on, full request improves in all six MTP4
+cells. That run cannot say how much of the gain is reuse's own; this isolation timed prefill
+only. The flag stays default-off and opt-in. A follow-up could zero-touch the retained KV before the timer
 to see whether that recovers the 3 ms, but no change is made here.
 
 ## Matched NInfer comparison
