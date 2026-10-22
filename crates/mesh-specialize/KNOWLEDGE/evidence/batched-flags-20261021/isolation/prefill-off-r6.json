@@ -1,0 +1,7 @@
+{
+  "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+  "completed": false,
+  "error": "native source SHA256 differs from pinned artifact",
+  "harness_elapsed_seconds": 76.584226945,
+  "ptx_sha256": "2132563ad16cd10be2921a45133009e5abbf87f8caf82bda16195e9b7918724f"
+}

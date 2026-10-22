@@ -179,7 +179,43 @@ was 1.620777). FP8 mean NLL is 1.620859 (was 1.621410). `compare_scores` against
 BF16 PASS and FP8 PASS: the ON arm sits 0.42% below NInfer for BF16 and 0.38% below for FP8.
 Receipts are in `evidence/batched-flags-20261021/followup/`.
 
-## Prefill isolation, matched NInfer comparison
+## Prefill isolation (each flag alone vs all off)
+
+Setup: BF16 KV, MTP4, 8K prompt (`pg19-8k`), 2 output tokens, 7 repetitions in alternating
+order, measured on the `ebb488ba0` bundle. Receipts are in `evidence/batched-flags-20261021/isolation/`.
+
+| Flag alone | On median ms | Off median ms | Median ratio | 95% CI |
+| --- | --- | --- | --- | --- |
+| MTP_SESSION_REUSE | 639.37 | 636.28 | 1.0055 | [1.0038, 1.0062] |
+| VERIFY_ATTENTION_MMA | 636.25 | 636.28 | 0.9997 | [0.9990, 1.0007] |
+| VERIFY_DOWN_ADD | 636.51 | 636.28 | 1.0004 | [0.9995, 1.0008] |
+| VERIFY_FP8_SWIGLU | 636.13 | 636.28 | 1.0003 | [0.9995, 1.0008] |
+
+Six pairs are counted, not seven. OFF repetition 6 aborted before running because the
+artifact pin check reported "native source SHA256 differs from pinned artifact". A re-hash
+of `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer` straight afterward matched the pin
+(`74d2c571...`, 23,719,715,844 bytes, unmodified since 2026-09-19). That points to a
+transient read error, not corruption. The other 34 runs hashed the same file cleanly.
+
+Attribution: the whole batched prefill delta (+0.2..0.7%) comes from `MTP_SESSION_REUSE`.
+The three epilogue and MMA flags are neutral, with every CI spanning 1.0. Each reuse-arm
+receipt reports `reused_requests: 5` (the warmups), so the timed prefill runs on a retained
+arena.
+
+Mechanism: the timed span is identical on both paths. It runs `synchronize`, starts the
+timer, then forwards the chunks. Only the state the forward meets differs. A fresh session
+allocates and zero-uploads its 2.8 GB arena right before the timer starts. A reused session
+instead resets 154 MB of recurrent state and keeps the previous request's KV, stream regions
+and prompt-hidden buffer. The extra 3 ms is a residency effect (L2, TLB and allocator page
+state); there is no added work.
+
+Decision: accept it as a trade-off and keep the flag. Reuse adds about 3 ms of prefill at 8K
+(and comparably small amounts elsewhere) but removes the fresh-session setup, so whole-request
+time improves in every MTP4 cell (the 512-row cells, where setup dominates, gain most). It
+stays default-off and opt-in. A follow-up could zero-touch the retained KV before the timer
+to see whether that recovers the 3 ms, but no change is made here.
+
+## Matched NInfer comparison
 
 PENDING.
 
