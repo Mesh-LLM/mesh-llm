@@ -1,6 +1,6 @@
 # Batched default-off flag qualification, 2026-10-21
 
-Status: IN PROGRESS. One Carrack window qualifies five default-off flags together
+Status: IN PROGRESS (operator, selection, identity, quality and paired timing complete; prefill isolation and the matched NInfer comparison pending). One Carrack window qualifies five default-off flags together
 (ALL-ON against ALL-OFF), and isolates only the flags that fail. No default changes.
 
 ## Stack
@@ -136,7 +136,50 @@ and 0.42% (FP8). The ON arm is 1.613778 vs NInfer 1.620777 (BF16), and
 (updated 2026-10-21); `followup.sh` regenerates both references at
 `64d10fbf` and reruns this row.
 
-## Paired timing, prefill profile
+## Paired timing (7 AB/BA pairs per cell, all applicable flags ON vs OFF)
+
+Receipts: `evidence/batched-flags-20261021/run/{samples.jsonl,report.json,gate.json}`. Each cell
+shows OFF -> ON medians, the median paired ratio with a log-t 95% CI, and the gate verdict
+(`+` means improvement supported).
+
+| Cell | Full request ms | Decode tok/s | Target prefill ms |
+| --- | --- | --- | --- |
+| MTP4 BF16 512 | 1491.1 -> 1458.2, 0.978 [0.976, 0.979] PASS+ | 193.7 -> 181.1, 0.935 FAIL | 43.7 -> 43.6, 0.999 PASS+ |
+| MTP4 BF16 8K | 2559.1 -> 2238.1, 0.874 [0.874, 0.875] PASS+ | 142.2 -> 160.3, 1.127 PASS+ | 635.1 -> 640.2, 1.007 FAIL |
+| MTP4 BF16 32K | 4993.2 -> 4821.2, 0.965 [0.964, 0.966] PASS+ | 174.2 -> 180.6, 1.037 PASS+ | 3396.5 -> 3401.3, 1.002 FAIL |
+| MTP4 FP8 512 | 1502.7 -> 1413.6, 0.941 [0.940, 0.941] PASS+ | 184.3 -> 187.1, 1.015 PASS+ | 44.1 -> 43.9, 0.997 PASS+ |
+| MTP4 FP8 8K | 3033.7 -> 2237.0, 0.737 [0.736, 0.738] PASS+ | 110.0 -> 160.8, 1.462 PASS+ | 640.8 -> 644.0, 1.005 FAIL |
+| MTP4 FP8 32K | 7197.6 -> 5156.7, 0.716 [0.716, 0.717] PASS+ | 69.3 -> 149.4, 2.156 PASS+ | 3442.6 -> 3442.6, 0.999 PASS |
+| MTP0 BF16 512 (null control) | 3380.2 -> 3380.8, parity | 76.4 -> 76.4, parity | 43.6 -> 43.6, PASS |
+
+Full request improves with CI support in all six MTP4 cells. MTP0 is an exact null control:
+every flag acts only on verify/MTP and records 0 dispatches in plain decode.
+
+The overall gate verdict is FAIL because of two kinds of row:
+
+1. BF16 512 decode, 0.935. This is not a slower round: median MTP4 round cost is 17.57 vs
+   17.52 ms. Draft acceptance fell from 0.602 to 0.554 because the CHANGED arithmetic shifts
+   the greedy text, which identity diverges from at token 28. At 8K acceptance rose instead,
+   from 0.431 to 0.503. Where acceptance is identical (32K, both KV dtypes) every round is
+   cheaper: BF16 -3.9%, FP8 -55.4%.
+2. Target prefill +0.2..0.7% at BF16 8K, BF16 32K and FP8 8K. None of these flags runs in
+   prefill. A host probe ruled out arena layout: with both epilogue lifetime extensions
+   applied, 0 of 121 buffers move and the arena size is identical at 2048/512/5 rows.
+   Per-flag isolation (prefill-only, BF16 MTP4 8K, 7 pairs) is in progress.
+
+The `profile` phase (current-default prefill attribution) did not run. Its runner requested 1
+output token and the benchmark requires 2..=512, so the request was rejected. This is a runner
+defect, not a product one.
+
+## NInfer `64d10fbf` quality references
+
+`ninfer-perplexity` was built out-of-tree at `64d10fbf` (sha256 `6c7112fb...`) and run on the
+same corpus at 512/256 with 49,148 targets. BF16 mean NLL is 1.620572 (the e31bc99b reference
+was 1.620777). FP8 mean NLL is 1.620859 (was 1.621410). `compare_scores` against these gives
+BF16 PASS and FP8 PASS: the ON arm sits 0.42% below NInfer for BF16 and 0.38% below for FP8.
+Receipts are in `evidence/batched-flags-20261021/followup/`.
+
+## Prefill isolation, matched NInfer comparison
 
 PENDING.
 
