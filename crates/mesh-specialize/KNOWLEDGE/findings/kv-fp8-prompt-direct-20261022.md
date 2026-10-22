@@ -59,19 +59,41 @@ are NOTRUN in this lane because the shared brief forbids GPU and SSH use.
 Local test, clippy and PTX receipts are recorded in the external `lanes/L6.md`.
 
 
-## Carrack result, 2026-10-22: NEGATIVE, keep default off
+## Carrack result, 2026-10-22: correct (EXACT) but 2.7-4.0x slower per call; keep default off
 
 Run root `~/dev/mesh/worktrees/batch-l6-20261022-0d5971458` (source `0d5971458`, RTX 5090).
 Base stack for both arms: FP8 KV with session reuse, FP8-KV verify MMA, down-add and FP8 SwiGLU all on.
 
 - Selection: dispatched only when ON (`run/selection.json`).
 - Identity: tokens are bit-identical to OFF in the cells measured so far, consistent with EXACT.
-- Operator check: the first run hit the 1800 s timeout in the host FP64 oracle (single thread,
-  every row of the 2048-row x 30719-past case). The GPU work had finished. `c5f7acce5` samples
-  114 of the 2048 rows for that case while keeping full coverage at <= 512 rows. Every output bit
-  is still compared with the scratch control. The rerun result is recorded below when available.
-- Prefill, MTP4 FP8 8K, two repetitions per arm: OFF 644.9 / 641.3 ms, ON 836.1 / 837.1 ms
-  (+30%). Decode is unchanged (163.6 tok/s). Full request rises about 193 ms.
+- Operator check: PASS (`evidence/batched-flags-20261021/l6/op-kv_fp8_prompt_direct-opfix.json`,
+  exit 0, `all_passed: true`, class EXACT). All 12 correctness cases are bit-identical to the
+  scratch-decode control in both the BF16 output and the raw plane. These cover rows {64, 512, 2048}
+  x past {0, 2048, 30719}, plus ragged cases (9 rows at past 0, 65 at 2048, 513 at 30719).
+  - The first run hit the 1800 s timeout in the host FP64 oracle, which ran single-threaded over
+    every row of the 2048 x 30719 case; the GPU work had finished.
+  - `c5f7acce5` limits only the 2048-row cases to 114 sampled rows: the first and last 16, both
+    rows at every 64-row tile edge, and a stride-97 sweep. Cases of 512 rows or fewer keep full
+    coverage, and every output bit is still compared with the scratch control.
+  - The rerun used a check-only xtask built from the patched source. The kernel PTX is unchanged
+    (hashes in `l6/opfix-xtask-hashes.txt`).
+- Kernel timing in the same receipt (median ms, scratch decode plus tiled vs direct):
+
+  | Rows x past | Scratch + tiled | Direct | Direct / scratch |
+  | --- | --- | --- | --- |
+  | 64 x 8128 | 0.524 | 1.399 | 2.67 |
+  | 512 x 7680 | 0.959 | 2.619 | 2.73 |
+  | 2048 x 6144 | 2.137 | 6.174 | 2.89 |
+  | 64 x 32703 | 2.098 | 5.567 | 2.65 |
+  | 512 x 32255 | 3.887 | 10.487 | 2.70 |
+  | 2048 x 30719 | 9.149 | 36.679 | 4.01 |
+
+- Paired timing, MTP4 FP8, 7 AB/BA pairs on top of the full FP8 stack (`l6/{samples.jsonl,gate.json}`):
+
+  | Cell | Prefill OFF -> ON ms (ratio) | Full request OFF -> ON ms (ratio) | Decode |
+  | --- | --- | --- | --- |
+  | 8K | 644.1 -> 836.3 (1.298) | 2238.4 -> 2429.6 (1.085) | 160.7 -> 160.7 |
+  | 32K | 3445.4 -> 7267.1 (2.110) | 5160.1 -> 8981.5 (1.741) | 149.2 -> 149.3 |
 
 Cause: the kernel decodes every K/V tile again inside each 64-row query tile. A 2048-row chunk
 has 32 query tiles, so the live prefix is decoded 32 times per layer. The scratch path decodes it

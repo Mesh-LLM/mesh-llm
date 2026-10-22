@@ -1,0 +1,18 @@
+[
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  }
+]

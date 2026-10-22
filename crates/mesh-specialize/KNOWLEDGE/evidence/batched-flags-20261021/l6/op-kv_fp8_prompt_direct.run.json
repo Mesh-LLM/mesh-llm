@@ -1,0 +1,19 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/batch-l6-20261022-0d5971458/bundle/xtask",
+    "specialize",
+    "kv-fp8-prompt-direct-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-l6-20261022-0d5971458/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-l6-20261022-0d5971458/run/op-kv_fp8_prompt_direct.json"
+  ],
+  "rc": 124,
+  "seconds": 1800.2905802726746,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16"
+  }
+}

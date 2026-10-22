@@ -1,0 +1,80 @@
+[
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp1",
+    "prompt": "pg19-512",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  },
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp1",
+    "prompt": "pg19-8k",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  },
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp1",
+    "prompt": "wiki-32k",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  },
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp4",
+    "prompt": "pg19-512",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  },
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp4",
+    "prompt": "pg19-8k",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  },
+  {
+    "set": "exact",
+    "kv": "fp8",
+    "mode": "mtp4",
+    "prompt": "wiki-32k",
+    "first_divergence": null,
+    "per_repetition_divergence": [
+      null,
+      null
+    ],
+    "repeat_stable": true,
+    "identical": true
+  }
+]
