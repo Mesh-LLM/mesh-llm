@@ -116,7 +116,9 @@ struct Api {
     cu_mem_free_v2: CuMemFreeV2Fn,
     cu_memcpy_htod_v2: CuMemcpyHtoDV2Fn,
     cu_memcpy_dtoh_v2: CuMemcpyDtoHV2Fn,
-    cu_memset_d8_v2: CuMemsetD8V2Fn,
+    /// Optional: only `MESH_SPECIALIZE_SESSION_ZERO=device` needs it, so a driver
+    /// without the symbol still loads in the default host mode.
+    cu_memset_d8_v2: Option<CuMemsetD8V2Fn>,
     cu_memcpy_dtod_v2: CuMemcpyDtoDV2Fn,
     cu_module_load_data_ex: CuModuleLoadDataExFn,
     cu_module_unload: CuModuleUnloadFn,
@@ -157,7 +159,7 @@ impl Api {
             cu_mem_free_v2: load_symbol(&library, b"cuMemFree_v2\0")?,
             cu_memcpy_htod_v2: load_symbol(&library, b"cuMemcpyHtoD_v2\0")?,
             cu_memcpy_dtoh_v2: load_symbol(&library, b"cuMemcpyDtoH_v2\0")?,
-            cu_memset_d8_v2: load_symbol(&library, b"cuMemsetD8_v2\0")?,
+            cu_memset_d8_v2: load_symbol(&library, b"cuMemsetD8_v2\0").ok(),
             cu_memcpy_dtod_v2: load_symbol(&library, b"cuMemcpyDtoD_v2\0")?,
             cu_module_load_data_ex: load_symbol(&library, b"cuModuleLoadDataEx\0")?,
             cu_module_unload: load_symbol(&library, b"cuModuleUnload\0")?,
@@ -542,11 +544,16 @@ impl<'ctx> Buffer<'ctx> {
         if bytes == 0 {
             return Ok(());
         }
+        let memset = self
+            .context
+            .api
+            .cu_memset_d8_v2
+            .ok_or_else(|| anyhow!("CUDA driver does not export cuMemsetD8_v2"))?;
         let destination = checked_device_pointer_offset(self.pointer, offset, "zero")?;
         let _current_context = self.context.activate()?;
         // SAFETY: The validated range and checked device pointer lie inside this live allocation.
         check_cuda(
-            unsafe { (self.context.api.cu_memset_d8_v2)(destination, 0, bytes) },
+            unsafe { memset(destination, 0, bytes) },
             "cuMemsetD8_v2",
         )
     }
