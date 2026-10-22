@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA";
-pub(crate) const GROUPED_ENV: &str = "MESH_SPECIALIZE_KV_FP8_GROUPED";
+pub(crate) const GROUPED_ENV: &str = super::kv_dtype::grouped::ENV;
 pub(crate) const KERNEL: &str = "attention_prompt_fp8_mma_k_rotated";
 pub(crate) const MERGE: &str = "attention_prompt_fp8_mma_merge";
 pub(crate) const APPEND: &str = "attention_kv_append_fp8_hadamard_prompt";

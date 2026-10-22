@@ -86,7 +86,7 @@ fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
 }
 
 pub(super) struct PromptAttention<'m, 'ctx> {
-    mma: Option<[Function<'m, 'ctx>; 3]>,
+    mma: Option<[Function<'m, 'ctx>; 2]>,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -112,7 +112,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         if mma_selected {
             mma::ensure_prerequisites(
                 crate::kernels::kv_dtype::current()?,
-                std::env::var_os(mma::GROUPED_ENV).as_deref() == Some(std::ffi::OsStr::new("on")),
+                crate::kernels::kv_dtype::grouped::from_env()?
+                    == crate::kernels::kv_dtype::grouped::Mode::On,
                 fp8_selected,
                 prompt_schedule == Schedule::Ninfer,
             )?;
@@ -141,11 +142,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             )?;
             let partial = module.function(mma::KERNEL)?;
             partial.set_max_dynamic_shared(mma::SHARED)?;
-            Some([
-                partial,
-                module.function(mma::MERGE)?,
-                module.function(mma::APPEND)?,
-            ])
+            Some([partial, module.function(mma::MERGE)?])
         } else {
             None
         };
@@ -199,15 +196,11 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             e.position.is_none(),
             "FP8 prompt attention has no graph position variant"
         );
-        if let Some([partial, merge, append]) = &self.mma {
+        if let Some([partial, merge]) = &self.mma {
+            // Rotated K for this chunk was already written once by the grouped
+            // (m3) scratch encoder in `kv_fp8_store`; prompt_direct skips its decode.
             let splits = mma::splits(step.rows, step.past + step.rows);
             let workspace = binding.mma_workspace()?;
-            e.launch(
-                append,
-                [to_u32(step.rows * 4)?, 1, 1],
-                [32, 1, 1],
-                binding.rotated_prompt_args(step)?,
-            )?;
             let args = Args::new()
                 .ptr(q)
                 .ptrs(&binding.prompt_planes())
@@ -297,7 +290,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             },
             "kv_fp8_prompt_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),
-                "kernel": mma::KERNEL, "merge": mma::MERGE, "append": mma::APPEND,
+                "kernel": mma::KERNEL, "merge": mma::MERGE,
+                "append": crate::kernels::kv_dtype::grouped::ENCODE,
                 "k_rotated": true, "class": "CHANGED", "dynamic_shared_bytes": mma::SHARED,
                 "partition_target_sms": 170, "qualification": "Carrack pending"
             },

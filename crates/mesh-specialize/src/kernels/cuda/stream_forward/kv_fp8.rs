@@ -348,17 +348,6 @@ impl Binding<'_, '_> {
             .pointer())
     }
 
-    pub(super) fn rotated_prompt_args(&self, step: &Step) -> Result<Args> {
-        let first = self.kv.rows(step.past)?;
-        Ok(Args::new()
-            .ptrs(&[
-                offset(self.key_scratch(), first, BF16_ROW_BYTES)?,
-                offset(self.key.codes, first, CODE_ROW_BYTES)?,
-                offset(self.key.scales, first, SCALE_BYTES)?,
-                offset(self.key.status, first, STATUS_BYTES)?,
-            ])
-            .u32(to_u32(self.kv.rows(step.rows)?)?))
-    }
     pub(super) fn key_scratch(&self) -> u64 {
         self.kv.key_scratch.pointer()
     }
