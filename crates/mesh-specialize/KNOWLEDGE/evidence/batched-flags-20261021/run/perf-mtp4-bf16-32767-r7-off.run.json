@@ -1,0 +1,34 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/wiki-32k.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "1",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/perf-mtp4-bf16-32767-r7-off.json",
+    "--capacity",
+    "40960"
+  ],
+  "rc": 0,
+  "seconds": 75.02313303947449,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_SPECULATION": "mtp4",
+    "MESH_SPECIALIZE_MTP_SESSION_REUSE": "off",
+    "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA": "off",
+    "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "off",
+    "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "off"
+  }
+}

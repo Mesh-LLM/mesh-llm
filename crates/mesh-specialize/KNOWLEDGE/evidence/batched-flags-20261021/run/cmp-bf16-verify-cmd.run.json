@@ -1,0 +1,19 @@
+{
+  "command": [
+    "python3",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/compare_scores.py",
+    "--control",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/score-bf16-verify-off",
+    "--candidate",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/score-bf16-verify-on",
+    "--repeat",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/score-bf16-verify-on-rep",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/cmp-bf16-verify.json",
+    "--ninfer",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/ninfer/ppl-bf16-c512-s256/report.json"
+  ],
+  "rc": 0,
+  "seconds": 4.4198737144470215,
+  "env": {}
+}

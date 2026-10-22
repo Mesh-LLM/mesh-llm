@@ -1,0 +1,160 @@
+{
+ "schema_version": 2,
+ "thresholds": {
+  "nll_overall": 0.005,
+  "nll_domain": 0.01,
+  "tail_loss_nats": 2.0,
+  "tail_fraction": 0.001,
+  "ninfer_margin": 0.001
+ },
+ "control": "run/score-fp8-verify-off",
+ "candidate": "run/score-fp8-verify-on",
+ "repeat": null,
+ "score_record_repeatable": null,
+ "control_profiles": {
+  "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+  "fp8": "native-fp8-prefill-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "candidate_profiles": {
+  "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+  "fp8": "native-fp8-prefill-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "forward_rows": 512,
+ "score_mode": "verify",
+ "overall": {
+  "scored_tokens": 49148,
+  "control_mean_nll": 1.6147036470806804,
+  "candidate_mean_nll": 1.614629594569207,
+  "nll_relative_increase": -4.586136385285514e-05,
+  "tail_loss_fraction": 0.0,
+  "top1_agreement": 0.9901928867909172,
+  "mean_kl": 0.0006223024308401264,
+  "p999_kl": 0.016769346837335403,
+  "max_kl": 1.6362602237806787,
+  "mean_union_estimate_kl": 0.000623221872149333,
+  "p999_union_estimate_kl": 0.016857205089370386
+ },
+ "domains": {
+  "chinese_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.9370192403389783,
+   "candidate_mean_nll": 1.9370507575084885,
+   "nll_relative_increase": 1.6270963578402346e-05,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.9879547489216245,
+   "mean_kl": 0.0005890058060849032,
+   "p999_kl": 0.025575335217985776,
+   "max_kl": 0.06590753055834538,
+   "mean_union_estimate_kl": 0.0005901396015611111,
+   "p999_union_estimate_kl": 0.025575851622899687
+  },
+  "english_long_form": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.9304466419718045,
+   "candidate_mean_nll": 1.9305118241320292,
+   "nll_relative_increase": 3.3765326017032624e-05,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.9879547489216245,
+   "mean_kl": 0.0005948729231644642,
+   "p999_kl": 0.007173686421151626,
+   "max_kl": 0.03889750945823385,
+   "mean_union_estimate_kl": 0.0005955447636426988,
+   "p999_union_estimate_kl": 0.007173686421151626
+  },
+  "english_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.8864691035476784,
+   "candidate_mean_nll": 1.8865650471591264,
+   "nll_relative_increase": 5.0858830005545976e-05,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.9894197118906161,
+   "mean_kl": 0.0006242824009146208,
+   "p999_kl": 0.013547886892308658,
+   "max_kl": 0.18135045758814058,
+   "mean_union_estimate_kl": 0.0006250221629509242,
+   "p999_union_estimate_kl": 0.013547955634905982
+  },
+  "ninfer_code": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 0.7048796024642604,
+   "candidate_mean_nll": 0.7043907494771844,
+   "nll_relative_increase": -0.0006935269305098135,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.9954423374298038,
+   "mean_kl": 0.0006810485931965176,
+   "p999_kl": 0.020125066633696634,
+   "max_kl": 1.6362602237806787,
+   "mean_union_estimate_kl": 0.000682180960442598,
+   "p999_union_estimate_kl": 0.02012669672626556
+  }
+ },
+ "gates": [
+  {
+   "gate": "NLL increase overall",
+   "value": -4.586136385285514e-05,
+   "op": "<=",
+   "threshold": 0.005,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase chinese_reference",
+   "value": 1.6270963578402346e-05,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_long_form",
+   "value": 3.3765326017032624e-05,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_reference",
+   "value": 5.0858830005545976e-05,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase ninfer_code",
+   "value": -0.0006935269305098135,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "Targets losing > 2.0 nats",
+   "value": 0.0,
+   "op": "<",
+   "threshold": 0.001,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL vs Ninfer",
+   "value": null,
+   "op": "<=",
+   "threshold": 0.001,
+   "status": "NOT RUN"
+  },
+  {
+   "gate": "Full-logit determinism",
+   "value": null,
+   "op": "==",
+   "threshold": true,
+   "status": "NOT RUN"
+  }
+ ],
+ "verdict": "INCOMPLETE"
+}

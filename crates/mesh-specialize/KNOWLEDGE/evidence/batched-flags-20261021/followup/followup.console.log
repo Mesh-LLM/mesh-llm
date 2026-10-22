@@ -1,0 +1,9 @@
+FOLLOWUP_WAIT 2026-10-21T19:48:40-04:00
+FOLLOWUP2_WAIT 2026-10-21T22:15:10-04:00
+BATCH_DONE BATCH_EXIT=2 (appended by operator: launch.sh set -e stopped after batch-full.py returned 2; GPU lock free, services restored) 2026-10-21T23:16:41-04:00
+PPL bf16 rc=0
+PPL fp8 rc=0
+CMP bf16 rc=0 verdict=PASS
+CMP fp8 rc=0 verdict=PASS
+PPL_PHASE_DONE 2026-10-21T23:17:31-04:00
+L6_BUILD_EXIT=0

@@ -1,0 +1,828 @@
+{
+  "promotion": false,
+  "flags": [
+    {
+      "env": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+      "on": "on",
+      "off": "off",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": "mtp_session_reuse",
+      "op_check": null
+    },
+    {
+      "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "bf16",
+      "report_key": "verify_attention_mma",
+      "op_check": [
+        "verify-attention-mma-check"
+      ]
+    },
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "fp8",
+      "report_key": "kv_fp8_verify_mma",
+      "op_check": [
+        "kv-fp8-verify-mma-check"
+      ]
+    },
+    {
+      "env": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "any",
+      "report_key": "down_add",
+      "op_check": [
+        "verify-down-add-check"
+      ]
+    },
+    {
+      "env": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "any",
+      "report_key": "fp8_swiglu",
+      "op_check": [
+        "verify-fp8-swiglu-check"
+      ]
+    }
+  ],
+  "phases": [
+    "identity",
+    "op",
+    "perf",
+    "profile",
+    "quality",
+    "selection"
+  ],
+  "outcomes": {
+    "op": true,
+    "selection": true,
+    "identity": true,
+    "quality": true,
+    "perf": false,
+    "profile": false
+  },
+  "operator": [
+    {
+      "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_attention_mma.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-kv_fp8_verify_mma.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_down_add.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_fp8_swiglu.json"
+    }
+  ],
+  "selection": [
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    }
+  ],
+  "identity": [
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": 89,
+      "per_repetition_divergence": [
+        89,
+        89
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": 28,
+      "per_repetition_divergence": [
+        28,
+        28
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": 79,
+      "per_repetition_divergence": [
+        79,
+        79
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": 134,
+      "per_repetition_divergence": [
+        134,
+        134
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": 31,
+      "per_repetition_divergence": [
+        31,
+        31
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": 227,
+      "per_repetition_divergence": [
+        227,
+        227
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": 118,
+      "per_repetition_divergence": [
+        118,
+        118
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": 4,
+      "per_repetition_divergence": [
+        4,
+        4
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": 227,
+      "per_repetition_divergence": [
+        227,
+        227
+      ],
+      "repeat_stable": true,
+      "identical": false
+    }
+  ],
+  "quality": [
+    {
+      "kv": "bf16",
+      "mode": "verify",
+      "rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "PASS",
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/cmp-bf16-verify.json"
+    },
+    {
+      "kv": "fp8",
+      "mode": "verify",
+      "rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "PASS",
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/cmp-fp8-verify.json"
+    }
+  ],
+  "performance": {
+    "gate_rc": 1,
+    "gate": {
+      "schema": "matched-semantic-gate-v1",
+      "verdict": "FAIL",
+      "complete": true,
+      "required_pairs": 7,
+      "expected_cells": [
+        "mtp4-bf16,in=512",
+        "mtp4-bf16,in=8192",
+        "mtp4-bf16,in=32767",
+        "mtp4-fp8,in=512",
+        "mtp4-fp8,in=8192",
+        "mtp4-fp8,in=32767",
+        "mtp0-bf16,in=512"
+      ],
+      "reasons": [],
+      "cells": [
+        {
+          "cell": "mtp0-bf16,in=512",
+          "verdict": "parity",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "PASS",
+              "improvement_supported": false
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "PASS",
+              "improvement_supported": false
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "parity",
+              "improvement_supported": false
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "parity",
+              "improvement_supported": false
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-bf16,in=32767",
+          "verdict": "FAIL",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-bf16,in=512",
+          "verdict": "FAIL",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-bf16,in=8192",
+          "verdict": "FAIL",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-fp8,in=32767",
+          "verdict": "PASS",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "PASS",
+              "improvement_supported": false
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "PASS",
+              "improvement_supported": false
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-fp8,in=512",
+          "verdict": "PASS",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        },
+        {
+          "cell": "mtp4-fp8,in=8192",
+          "verdict": "FAIL",
+          "complete": true,
+          "reasons": [],
+          "metrics": [
+            {
+              "metric": "target_prefill_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "ttft_ms",
+              "verdict": "FAIL",
+              "improvement_supported": false
+            },
+            {
+              "metric": "decode_tok_s",
+              "verdict": "PASS",
+              "improvement_supported": true
+            },
+            {
+              "metric": "full_request_ms",
+              "verdict": "PASS",
+              "improvement_supported": true
+            }
+          ]
+        }
+      ],
+      "capacity_verification": "NOT VERIFIED",
+      "provenance_verification": "NOT VERIFIED"
+    }
+  },
+  "profile": [
+    {
+      "prompt": "pg19-8k",
+      "rep": 1,
+      "rc": 1,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-8192-r1.json"
+    },
+    {
+      "prompt": "pg19-8k",
+      "rep": 2,
+      "rc": 1,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-8192-r2.json"
+    },
+    {
+      "prompt": "wiki-32k",
+      "rep": 1,
+      "rc": 1,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-32767-r1.json"
+    },
+    {
+      "prompt": "wiki-32k",
+      "rep": 2,
+      "rc": 1,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-32767-r2.json"
+    }
+  ],
+  "cleanup": {
+    "before": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "after": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restore_rc": {},
+    "restored": true,
+    "health_code": 0
+  }
+}

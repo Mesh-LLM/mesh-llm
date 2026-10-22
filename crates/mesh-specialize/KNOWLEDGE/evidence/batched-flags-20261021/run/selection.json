@@ -1,0 +1,130 @@
+[
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+    "rc": 0,
+    "dispatched": false,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+    "rc": 0,
+    "dispatched": true,
+    "ok": true
+  }
+]

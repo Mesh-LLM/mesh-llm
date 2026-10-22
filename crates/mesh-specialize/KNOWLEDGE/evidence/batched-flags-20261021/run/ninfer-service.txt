@@ -1,0 +1,2 @@
+# ninfer-qwen38.service serving flags at batch start (paths and EnvironmentFile removed)
+--host 0.0.0.0 --port 1235 --device 0 --max-context 131072 --kv-capacity 262144 --kv-dtype fp8 --max-concurrency 2 --max-pending-requests 16 --pending-timeout-ms 1800000 --prefill-chunk 2048 --default-max-tokens 16384 --spec mtp --draft-tokens 4 --lm-head-draft --api-key <redacted>

@@ -1,0 +1,3 @@
+f66b279c0c6b083dcfa1f5822ec3aeb42b0e83b30e855df90f81a028be227b0c  /home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/source.tar.gz
+4835495a57fc5b89c27a0a2469954cc8bf281139c8cd6755363641508078317d  /home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/xtask
+2132563ad16cd10be2921a45133009e5abbf87f8caf82bda16195e9b7918724f  /home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/probes.ptx

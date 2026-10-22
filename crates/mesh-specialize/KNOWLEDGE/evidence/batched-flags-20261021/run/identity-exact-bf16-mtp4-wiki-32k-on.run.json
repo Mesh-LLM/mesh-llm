@@ -1,0 +1,31 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/wiki-32k.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "2",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/identity-exact-bf16-mtp4-wiki-32k-on.json",
+    "--capacity",
+    "40960"
+  ],
+  "rc": 0,
+  "seconds": 92.36584901809692,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_SPECULATION": "mtp4",
+    "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on"
+  }
+}

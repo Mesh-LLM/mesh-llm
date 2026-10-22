@@ -1,0 +1,59 @@
+{
+ "flags": [
+  {
+   "env": "MESH_SPECIALIZE_MTP_SESSION_REUSE",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": "mtp_session_reuse",
+   "op_check": null
+  },
+  {
+   "env": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "bf16",
+   "report_key": "verify_attention_mma",
+   "op_check": [
+    "verify-attention-mma-check"
+   ]
+  },
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": "kv_fp8_verify_mma",
+   "op_check": [
+    "kv-fp8-verify-mma-check"
+   ]
+  },
+  {
+   "env": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "any",
+   "report_key": "down_add",
+   "op_check": [
+    "verify-down-add-check"
+   ]
+  },
+  {
+   "env": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "any",
+   "report_key": "fp8_swiglu",
+   "op_check": [
+    "verify-fp8-swiglu-check"
+   ]
+  }
+ ],
+ "ninfer_bf16_report": "ninfer/ppl-bf16-c512-s256/report.json",
+ "ninfer_fp8_report": "ninfer/ppl-fp8-c512-s256/report.json"
+}

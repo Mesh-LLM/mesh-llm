@@ -1,0 +1,395 @@
+Running as unit: run-p2157664-i69253812.scope; invocation ID: 221625a8598149608abc4c57e7f91b37
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.189
+   Compiling stable_deref_trait v1.2.1
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling itoa v1.0.18
+   Compiling pkg-config v0.3.34
+   Compiling pin-project-lite v0.2.17
+   Compiling fs_extra v1.3.0
+   Compiling cfg-if v1.0.4
+   Compiling dunce v1.0.5
+   Compiling typenum v1.20.1
+   Compiling zeroize v1.9.0
+   Compiling memchr v2.8.3
+   Compiling bytes v1.12.1
+   Compiling rand_core v0.10.1
+   Compiling once_cell v1.21.4
+   Compiling futures-core v0.3.34
+   Compiling serde_core v1.0.229
+   Compiling aws-lc-rs v1.18.1
+   Compiling writeable v0.6.4
+   Compiling smallvec v1.16.0
+   Compiling litemap v0.8.3
+   Compiling icu_normalizer_data v2.3.0
+   Compiling utf8_iter v1.0.4
+   Compiling icu_properties_data v2.3.0
+   Compiling const-oid v0.10.2
+   Compiling zmij v1.0.23
+   Compiling futures-sink v0.3.34
+   Compiling serde_json v1.0.151
+   Compiling rustls-pki-types v1.15.1
+   Compiling serde v1.0.229
+   Compiling subtle v2.6.1
+   Compiling cpufeatures v0.3.1
+   Compiling percent-encoding v2.3.2
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling bitflags v2.13.1
+   Compiling untrusted v0.9.0
+   Compiling httparse v1.10.1
+   Compiling rustls v0.23.43
+   Compiling tracing-core v0.1.36
+   Compiling anyhow v1.0.104
+   Compiling tower-service v0.3.3
+   Compiling rustix v1.1.4
+   Compiling semver v1.0.28
+   Compiling try-lock v0.2.5
+   Compiling getrandom v0.4.3
+   Compiling futures-channel v0.3.34
+   Compiling hex v0.4.3
+   Compiling atomic-waker v1.1.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling form_urlencoded v1.2.2
+   Compiling want v0.3.1
+   Compiling sync_wrapper v1.0.2
+   Compiling openssl-probe v0.2.1
+   Compiling tower-layer v0.3.3
+   Compiling foldhash v0.2.0
+   Compiling rustc_version v0.4.1
+   Compiling equivalent v1.0.2
+   Compiling fastrand v2.5.0
+   Compiling ipnet v2.12.1
+   Compiling base64 v0.22.1
+   Compiling allocator-api2 v0.2.21
+   Compiling signature v3.0.0
+   Compiling http v1.5.0
+   Compiling log v0.4.34
+   Compiling getrandom v0.3.4
+   Compiling libloading v0.9.0
+   Compiling hybrid-array v0.4.14
+   Compiling rustls-native-certs v0.8.4
+   Compiling curve25519-dalek v5.0.0
+   Compiling ed25519 v3.0.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+   Compiling futures-util v0.3.34
+   Compiling jobserver v0.1.35
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.3
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling cc v1.4.4
+   Compiling tokio v1.53.1
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.0
+   Compiling cmake v0.1.58
+   Compiling http-body v1.1.0
+   Compiling http-body-util v0.1.5
+   Compiling aws-lc-sys v0.45.0
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling serde_derive v1.0.229
+   Compiling hashbrown v0.16.1
+   Compiling mesh-llm-release-footer v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-llm-release-footer)
+   Compiling tempfile v3.27.0
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-llm-native-runtime)
+   Compiling safetensors v0.8.0
+   Compiling synstructure v0.13.2
+   Compiling tracing-attributes v0.1.31
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling tracing v0.1.44
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.3
+   Compiling zerovec v0.11.8
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.3.0
+   Compiling icu_locale_core v2.3.0
+   Compiling ed25519-dalek v3.0.0
+   Compiling hyper v1.11.1
+   Compiling tower v0.5.3
+   Compiling icu_provider v2.3.1
+   Compiling hyper-util v0.1.20
+   Compiling icu_normalizer v2.3.0
+   Compiling icu_properties v2.3.0
+   Compiling mesh-llm-hardware-profile v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-llm-hardware-profile)
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-specialize)
+   Compiling rustls-webpki v0.103.15
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.8
+   Compiling tower-http v0.6.11
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.4
+warning: variants `PromptOnly`, `DecodeGraph`, `VerifyGraph`, and `Diagnostics` are never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:65:5
+   |
+63 | pub(crate) enum SessionScope {
+   |                 ------------ variants in this enum
+64 |     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+65 |     PromptOnly,
+   |     ^^^^^^^^^^
+...
+70 |     DecodeGraph,
+   |     ^^^^^^^^^^^
+71 |     VerifyGraph,
+   |     ^^^^^^^^^^^
+72 |     Diagnostics,
+   |     ^^^^^^^^^^^
+   |
+   = note: `SessionScope` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated items `from_environment` and `storage` are never used
+   --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+    |
+ 90 | impl SessionVFormat {
+    | ------------------- associated items in this implementation
+ 91 |     #[cfg(target_os = "linux")]
+ 92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+    |                   ^^^^^^^^^^^^^^^^
+...
+144 |     pub(crate) const fn storage(&self) -> VStorage {
+    |                         ^^^^^^^
+
+warning: variant `AppendFp16` is never constructed
+ --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:9:5
+  |
+6 | pub(crate) enum Writer {
+  |                 ------ variant in this enum
+...
+9 |     AppendFp16,
+  |     ^^^^^^^^^^
+  |
+  = note: `Writer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variant `PromptFp16` is never constructed
+  --> crates/mesh-specialize/src/kernels/kv_v_format/access.rs:21:5
+   |
+17 | pub(crate) enum Reader {
+   |                 ------ variant in this enum
+...
+21 |     PromptFp16,
+   |     ^^^^^^^^^^
+   |
+   = note: `Reader` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: `mesh-specialize` (lib) generated 4 warnings
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 1m 15s
+   Compiling compiler_builtins v0.1.160 (/home/ndizazzo/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/home/ndizazzo/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling mesh-specialize-nvptx v0.1.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-specialize/kernels/nvptx)
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:53:9
+   |
+53 |         unsafe { ptx::ldmatrix_x4(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+   |
+   = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:63:9
+   |
+63 |         unsafe { ptx::ldmatrix_x2(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+
+warning: function `load_scale` is never used
+  --> native_mtp_q8_projection/instructions.rs:57:15
+   |
+57 | pub(super) fn load_scale(address: u32) -> u32 {
+   |               ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `add` is never used
+   --> native_mtp_q8_projection/instructions.rs:161:15
+    |
+161 | pub(super) fn add(left: f32, right: f32) -> f32 {
+    |               ^^^
+
+warning: function `partial` is never used
+   --> native_mtp_q8_projection/instructions.rs:172:15
+    |
+172 | pub(super) fn partial(address: u32) -> [f32; 4] {
+    |               ^^^^^^^
+
+warning: function `store_odd_partial_barrier` is never used
+   --> native_mtp_q8_projection/instructions.rs:184:15
+    |
+184 | pub(super) fn store_odd_partial_barrier(address: u32, warp: u32, acc: [f32; 4]) {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `store_partial` is never used
+   --> native_mtp_q8_projection/instructions.rs:197:15
+    |
+197 | pub(super) fn store_partial(address: u32, values: [f32; 4]) {
+    |               ^^^^^^^^^^^^^
+
+warning: `mesh-specialize-nvptx` (lib) generated 7 warnings
+    Finished `release` profile [optimized] target(s) in 21.75s
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.229
+   Compiling cfg-if v1.0.4
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.189
+   Compiling zmij v1.0.23
+   Compiling getrandom v0.4.3
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling once_cell v1.21.4
+   Compiling rustix v1.1.4
+   Compiling const-oid v0.10.2
+   Compiling anyhow v1.0.104
+   Compiling itoa v1.0.18
+   Compiling linux-raw-sys v0.12.1
+   Compiling bitflags v2.13.1
+   Compiling memchr v2.8.3
+   Compiling cpufeatures v0.3.1
+   Compiling allocator-api2 v0.2.21
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.2
+   Compiling fastrand v2.5.0
+   Compiling hex v0.4.3
+   Compiling pin-project-lite v0.2.17
+   Compiling libloading v0.9.0
+   Compiling tracing-core v0.1.36
+   Compiling hybrid-array v0.4.14
+   Compiling syn v3.0.4
+   Compiling syn v2.0.119
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling tempfile v3.27.0
+   Compiling digest v0.11.3
+   Compiling hashbrown v0.16.1
+   Compiling sha2 v0.11.0
+   Compiling serde_derive v1.0.229
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing v0.1.44
+   Compiling mesh-llm-native-runtime v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-llm-native-runtime)
+   Compiling safetensors v0.8.0
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/src/crates/mesh-specialize)
+warning: associated function `from_environment` is never used
+  --> crates/mesh-specialize/src/kernels/kv_v_format.rs:92:19
+   |
+90 | impl SessionVFormat {
+   | ------------------- associated function in this implementation
+91 |     #[cfg(target_os = "linux")]
+92 |     pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
+   |                   ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.00s
+     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-293f8396ebe829da)
+
+running 81 tests
+test kernels::cuda::resident_model_bench::speculation::tests::speculation_requires_stream_execution ... ok
+test kernels::cuda::resident_speculation::device_round::tests::switch_defaults_off_and_rejects_other_spellings ... ok
+test kernels::cuda::resident_speculation::device_round::tests::rejection_at_every_draft_position_rolls_back_accepted_plus_one ... ok
+test kernels::cuda::resident_speculation::device_round::tests::full_acceptance_takes_the_bonus_row_and_folds_nothing ... ok
+test kernels::cuda::resident_speculation::device_round::tests::control_block_round_trips_the_oracle ... ok
+test kernels::cuda::resident_speculation::device_round::tests::control_block_validation_catches_inconsistent_words ... ok
+test kernels::cuda::resident_speculation::draft_adapter::tests::native_prefill_rejects_empty_and_oversized_inputs ... ok
+test kernels::cuda::resident_model_bench::speculation::tests::repetition_report_preserves_commit_interval_independently_of_legacy_phases ... ok
+test kernels::cuda::resident_speculation::tests::last_hidden_row_moves_a_single_row_and_copies_the_last_of_several ... ok
+test kernels::cuda::resident_speculation::tests::acceptance_handles_forced_rejection_full_acceptance_and_mixed_prefixes ... ok
+test kernels::cuda::resident_speculation::draft_adapter::tests::native_prefill_uses_whole_steps_when_rows_exceed_forward_limit ... ok
+test kernels::cuda::resident_speculation::tests::long_prefill_keeps_every_shifted_teacher_row_aligned ... ok
+test kernels::cuda::resident_speculation::tests::prompt_shift_and_teacher_forcing_keep_next_token_alignment ... ok
+test kernels::cuda::resident_speculation::device_round::tests::stop_index_is_the_first_emitted_stop_and_ignores_rejected_rows ... ok
+test kernels::cuda::resident_speculation::tests::speculation_bounds_include_the_unconsumed_final_output_token ... ok
+test kernels::cuda::resident_speculation::tests::teacher_hidden_extent_requires_all_bf16_rows ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::chain_requires_verify_rows_to_equal_accepted_proposals_and_bonus ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::committed_group_keeps_mid_group_eos_but_not_discarded_tokens ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::divergence_reports_first_differing_index_or_length_mismatch ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::committed_tails_count_retained_teacher_tokens_for_each_acceptance ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::inconsistent_round_is_rejected ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::pending_eos_commits_one_token_without_a_round ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::proposals_stop_one_short_of_the_remaining_output ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::ratios_reject_empty_denominators_and_intervals ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::stop_keeps_the_first_stop_token_and_discards_the_rest ... ok
+test kernels::cuda::stream_forward::speculation::accounting::tests::totals_sum_partial_full_and_final_rounds ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::kv::tests::kv_prefill_accepts_off ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::kv::tests::kv_prefill_defaults_on ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::kv::tests::kv_prefill_rejects_other_values ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::tests::chunks_cover_the_prompt_in_order_with_a_short_tail ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::tests::mode_defaults_to_batched_and_rejects_other_values ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::tests::wide_chunks_and_tail_cover_the_prompt_in_order ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::tests::wide_head_leaves_a_one_to_five_row_tail ... ok
+test kernels::cuda::stream_forward::speculation::decode::draft_prefill::tests::wide_rows_default_2048_and_reject_junk ... ok
+test kernels::cuda::stream_forward::speculation::decode::suffix::tests::count_one_returns_actual_seed_without_launch_or_read ... ok
+test kernels::cuda::stream_forward::speculation::decode::suffix::tests::errors_stop_before_reading_or_publishing_a_partial_suffix ... ok
+test kernels::cuda::stream_forward::speculation::decode::suffix::tests::first_forward_embeds_host_seed_and_reads_only_the_device_suffix ... ok
+test kernels::cuda::stream_forward::speculation::decode::suffix::tests::invalid_count_fails_before_any_draft_operation ... ok
+test kernels::cuda::stream_forward::speculation::decode::suffix::tests::wrong_suffix_extent_never_produces_a_proposal_batch ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::chunk_exports_tile_the_prompt_at_boundaries ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::export_offset_rejects_overflow ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::output_tails_schedule_seed_validation_for_the_final_target_only_step ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::only_device_seed_mode_reads_an_unused_terminal_teacher ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::pending_request_finishes_before_owner_release_on_success_or_error ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::uninitialized_host_cache_cannot_manufacture_a_proposal ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::pending_request_retains_owners_through_early_and_late_failure ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::unread_seed_is_validated_only_before_target_only_or_terminal_work ... ok
+test kernels::cuda::stream_forward::split_attention::tests::fine_schedule_is_opt_in_and_rejects_junk ... ok
+test kernels::cuda::stream_forward::split_attention::tests::fine_slots_use_one_tile_per_split_up_to_85 ... ok
+test kernels::cuda::stream_forward::split_attention::tests::max_splits_defaults_to_85_and_bounds_overrides ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::pending_request_completes_before_owner_release_during_unwind ... ok
+test kernels::cuda::stream_forward::split_attention::tests::verify_kernel_defaults_to_v2_and_rejects_junk ... ok
+test kernels::kv_fp8_verify_mma::tests::launch_bounds_cover_only_verify_rows ... ok
+test kernels::kv_fp8_verify_mma::tests::selection_and_error_are_process_fixed ... ok
+test kernels::kv_fp8_verify_mma::tests::selector_defaults_off_and_rejects_invalid_values ... ok
+test kernels::kv_fp8_verify_mma::tests::non_unicode_is_rejected ... ok
+test kernels::mtp_session_reuse::tests::reset_rejects_incomplete_request_cursor ... ok
+test kernels::stream_verify_check::speculation::mode::tests::mtp_values_select_their_depth ... ok
+test kernels::kv_fp8_verify_mma::tests::prerequisites_reject_bf16_nonfine_and_staged ... ok
+test kernels::stream_verify_check::speculation::mode::tests::names_round_trip_through_parse ... ok
+test kernels::mtp_session_reuse::tests::selection_and_errors_are_process_fixed ... ok
+test kernels::stream_verify_check::speculation::mode::tests::unknown_values_are_rejected ... ok
+test kernels::stream_verify_check::speculation::stop::tests::eos_selects_the_qwen_stop_ids ... ok
+test kernels::mtp_session_reuse::tests::selector_defaults_off_and_rejects_invalid_values ... ok
+test kernels::stream_verify_check::speculation::stop::tests::absent_and_none_ignore_eos ... ok
+test kernels::mtp_session_reuse::tests::selector_rejects_non_unicode ... ok
+test kernels::stream_verify_check::speculation::stop::tests::unknown_values_are_rejected ... ok
+test kernels::stream_verify_check::speculation::tests::capacity_covers_prompt_and_every_generated_token ... ok
+test kernels::mtp_session_reuse::tests::reset_covers_all_recurrence_and_hides_stale_kv ... ok
+test kernels::stream_verify_check::speculation::mode::tests::absent_and_off_select_the_plain_path ... ok
+test kernels::stream_verify_check::speculation::tests::output_tokens_parse_only_inside_bounds ... ok
+test kernels::verify_attention_mma::tests::default_off_explicit_on_and_off ... ok
+test kernels::verify_attention_mma::tests::dispatch_covers_rows_2_to_5_at_any_past ... ok
+test kernels::verify_attention_mma::tests::failed_selection_remains_failed ... ok
+test kernels::verify_attention_mma::tests::first_selection_is_process_fixed ... ok
+test kernels::verify_attention_mma::tests::launch_admission_mirrors_the_device_contract ... ok
+test kernels::verify_attention_mma::tests::non_unicode_values_are_rejected ... ok
+test kernels::verify_attention_mma::tests::prerequisite_errors_name_the_conflicting_setting ... ok
+test kernels::verify_attention_mma::tests::prerequisites_are_errors_not_fallbacks ... ok
+test kernels::cuda::stream_forward::speculation::decode::tests::chunks_match_slice_chunks ... ok
+test kernels::verify_attention_mma::tests::unknown_and_empty_values_are_rejected ... ok
+
+test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 1407 filtered out; finished in 0.00s
+
+BUILD_EXIT=0

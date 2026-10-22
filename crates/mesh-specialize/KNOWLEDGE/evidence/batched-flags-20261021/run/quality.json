@@ -1,0 +1,26 @@
+[
+  {
+    "kv": "bf16",
+    "mode": "verify",
+    "rc": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "verdict": "PASS",
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/cmp-bf16-verify.json"
+  },
+  {
+    "kv": "fp8",
+    "mode": "verify",
+    "rc": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "verdict": "PASS",
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/cmp-fp8-verify.json"
+  }
+]

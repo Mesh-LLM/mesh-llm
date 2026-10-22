@@ -1,0 +1,26 @@
+[
+  {
+    "prompt": "pg19-8k",
+    "rep": 1,
+    "rc": 1,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-8192-r1.json"
+  },
+  {
+    "prompt": "pg19-8k",
+    "rep": 2,
+    "rc": 1,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-8192-r2.json"
+  },
+  {
+    "prompt": "wiki-32k",
+    "rep": 1,
+    "rc": 1,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-32767-r1.json"
+  },
+  {
+    "prompt": "wiki-32k",
+    "rep": 2,
+    "rc": 1,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/profile-prefill-32767-r2.json"
+  }
+]

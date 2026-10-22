@@ -1,0 +1,26 @@
+[
+  {
+    "flag": "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_attention_mma.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-kv_fp8_verify_mma.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_down_add.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/op-verify_fp8_swiglu.json"
+  }
+]

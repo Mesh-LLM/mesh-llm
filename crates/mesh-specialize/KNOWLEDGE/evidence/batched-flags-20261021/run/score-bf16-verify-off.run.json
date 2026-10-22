@@ -1,0 +1,33 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/xtask",
+    "specialize",
+    "qwen-model-score",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--streams",
+    "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+    "--context",
+    "512",
+    "--stride",
+    "256",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/run/score-bf16-verify-off"
+  ],
+  "rc": 0,
+  "seconds": 866.5993194580078,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_MTP_SESSION_REUSE": "off",
+    "MESH_SPECIALIZE_VERIFY_ATTENTION_MMA": "off",
+    "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "off",
+    "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "off",
+    "MESH_SPECIALIZE_SCORE_MODE": "verify",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on"
+  }
+}
