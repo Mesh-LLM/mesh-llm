@@ -20,10 +20,16 @@ lane does not install those readers. Do not run mixed unrotated/rotated sessions
 
 The operator command is `xtask specialize kv-fp8-prompt-mma-check --ptx PATH
 --device 0 --output NEW_FILE`. It checks rows 64, 512, 2048 and ragged 513 at
-past 0, 2048 and 30719, every head/channel of the final query row against independent
+past 0, 2048 and 30719, every head/channel of the first/last two rows,
+63/64/127/128/129 when in range, and a sixteen-point stride sweep against independent
 host FP64 math on inverse-transformed dequantized rotated K and unrotated V.
-Limits are maximum absolute error 0.02 and mean absolute error 0.002. It also
-checks split 1, selected split and split 8, repeat/null-raw behavior, finite values,
+Limits are maximum absolute error 0.02 and mean absolute error 0.002. The check
+reports per-case maximum/mean error, worst query row, and oracle elapsed time.
+The largest case samples 23 rows: about 17.85 billion scalar arithmetic
+operations, estimated 119 seconds at 150 million operations/second, plus
+softmax and allocation overhead; budget 180 seconds single-thread in release.
+This is a cost estimate, not a measured Carrack runtime.
+It also checks split 1, selected split and split 8, repeat/null-raw behavior, finite values,
 append status and guard bytes. Synthetic CUDA event timings compare partial+merge
 against whole-prefix scratch decode plus tiled BF16, informational only. The
 control uses ordinary unrotated cache encoding; output equality is not claimed.

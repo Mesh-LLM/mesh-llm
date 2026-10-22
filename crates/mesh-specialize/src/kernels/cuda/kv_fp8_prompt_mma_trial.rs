@@ -288,8 +288,8 @@ fn decoded(codes: &[u8], scales: &[u8], live: usize, rotate: bool) -> Vec<f64> {
     data
 }
 
-fn errors(actual: &[u8], expected: &[f64], f: &Fixture) -> (f64, f64, bool) {
-    let (mut max, mut sum, mut finite) = (0.0_f64, 0.0, true);
+fn errors(actual: &[u8], expected: &[f64], f: &Fixture) -> (f64, f64, bool, usize) {
+    let (mut max, mut sum, mut finite, mut worst_row) = (0.0_f64, 0.0, true, 0);
     for (sample, row) in reference::rows(f.rows).into_iter().enumerate() {
         for i in 0..24 * 256 {
             let at = (row * 24 * 256 + i) * 4;
@@ -301,11 +301,18 @@ fn errors(actual: &[u8], expected: &[f64], f: &Fixture) -> (f64, f64, bool) {
             ]));
             let error = (value - expected[sample * 24 * 256 + i]).abs();
             finite &= value.is_finite();
-            max = max.max(error);
+            if error > max || !value.is_finite() {
+                max = if value.is_finite() {
+                    error
+                } else {
+                    f64::INFINITY
+                };
+                worst_row = row;
+            }
             sum += error;
         }
     }
-    (max, sum / expected.len() as f64, finite)
+    (max, sum / expected.len() as f64, finite, worst_row)
 }
 
 fn timed(ctx: &Context, call: impl Fn() -> Result<()>) -> Result<f32> {
@@ -331,14 +338,14 @@ fn partition(
     ctx.synchronize()?;
     let (raw, rg) = guarded(&b.raw)?;
     let (bits, bg) = guarded(&b.output)?;
-    let (maximum, mean, finite) = errors(&raw, expected, f);
+    let (maximum, mean, finite, worst_row) = errors(&raw, expected, f);
     let rounded: Vec<_> = bits
         .as_chunks::<2>()
         .0
         .iter()
         .flat_map(|x| f32::from_bits(u32::from(u16::from_le_bytes(*x)) << 16).to_le_bytes())
         .collect();
-    let (bf16_maximum, bf16_mean, bf16_finite) = errors(&rounded, expected, f);
+    let (bf16_maximum, bf16_mean, bf16_finite, bf16_worst_row) = errors(&rounded, expected, f);
     k.candidate(b, f, splits, false)?;
     ctx.synchronize()?;
     let repeated = guarded(&b.output)?;
@@ -350,6 +357,7 @@ fn partition(
     let pass = raw_pass && bf16_pass && guards && repeat;
     Ok(
         json!({"splits":splits,"max_abs":maximum,"mean_abs":mean,"finite":finite,
+            "worst_row":worst_row,"bf16_worst_row":bf16_worst_row,
             "bf16_max_abs":bf16_maximum,"bf16_mean_abs":bf16_mean,
             "repeat_and_null_raw":repeat,"all_passed":pass}),
     )
@@ -364,7 +372,9 @@ fn case(ctx: &Context, k: &Kernels<'_, '_>, f: &Fixture) -> Result<Value> {
     let append_ok = status[..live * 4].iter().all(|&x| x == 0);
     let key = decoded(&download(&b.k)?, &download(&b.ks)?, live, true);
     let value = decoded(&download(&b.v)?, &download(&b.vs)?, live, false);
+    let oracle_start = std::time::Instant::now();
     let expected = reference::oracle(&f.q, &key, &value, f.rows, f.past);
+    let oracle_seconds = oracle_start.elapsed().as_secs_f64();
     let chosen = plan::splits(f.rows, f.rows + f.past);
     let mut partitions = vec![1, chosen, 8];
     partitions.sort_unstable();
@@ -376,6 +386,7 @@ fn case(ctx: &Context, k: &Kernels<'_, '_>, f: &Fixture) -> Result<Value> {
         all &= check["all_passed"] == true;
         checks.push(check);
     }
+    let summary = case_errors(&checks);
     let control_ms = timed(ctx, || k.control(&b, f))?;
     let candidate_ms = timed(ctx, || k.candidate(&b, f, chosen, false))?;
     let guards = [
@@ -395,10 +406,31 @@ fn case(ctx: &Context, k: &Kernels<'_, '_>, f: &Fixture) -> Result<Value> {
     .all(|x| x.1);
     Ok(
         json!({"rows":f.rows,"past":f.past,"oracle_query_rows":reference::rows(f.rows),"partitions":checks,
+        "errors":summary,"oracle_seconds":oracle_seconds,
         "append_status_ok":append_ok,"guards_intact":guards,"all_passed":all&&guards,
         "scratch_decode_plus_tiled_bf16_ms":control_ms,"prompt_mma_plus_merge_ms":candidate_ms,
         "timing_scope":"informational synthetic CUDA events; append excluded; not model prefill"}),
     )
+}
+
+/// Conservative case summary across split schedules and raw/BF16 outputs.
+fn case_errors(checks: &[Value]) -> Value {
+    let (mut maximum, mut mean, mut worst_row) = (0.0_f64, 0.0_f64, 0);
+    for check in checks {
+        for (max_key, mean_key, row_key) in [
+            ("max_abs", "mean_abs", "worst_row"),
+            ("bf16_max_abs", "bf16_mean_abs", "bf16_worst_row"),
+        ] {
+            let error = check[max_key].as_f64().unwrap_or(f64::INFINITY);
+            if error > maximum {
+                maximum = error;
+                worst_row = check[row_key].as_u64().unwrap_or(0);
+            }
+            mean = mean.max(check[mean_key].as_f64().unwrap_or(f64::INFINITY));
+        }
+    }
+    json!({"max_abs":maximum,"mean_abs":mean,"worst_row":worst_row,
+        "scope":"maximum of split-schedule/raw/BF16 maxima and means"})
 }
 
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
@@ -419,7 +451,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     Ok(
         json!({"kind":"kv-fp8-prompt-mma","arithmetic_class":"CHANGED","device":info,
         "all_passed":cases.iter().all(|v|v["all_passed"]==true),"cases":cases,
-        "reference":"independent host FP64 dot/softmax/PV on inverse-H256 dequantized rotated cache; last query row, every head/channel",
+        "reference":"independent host FP64 dot/softmax/PV on inverse-H256 dequantized rotated cache; first/last two rows, 63/64/127/128/129 and sixteen stride points, every head/channel",
         "limits":{"max_abs":2e-2,"mean_abs":2e-3},
         "resources":{"partial":kernels.partial.resources()?,"merge":kernels.merge.resources()?,"append":kernels.append.resources()?}}),
     )

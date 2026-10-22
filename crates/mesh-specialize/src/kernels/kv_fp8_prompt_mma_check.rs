@@ -31,9 +31,14 @@ pub(crate) mod reference {
     }
 
     pub(crate) fn rows(rows: usize) -> Vec<usize> {
-        // One full-length causal row keeps the 32K-case FP64 oracle under five
-        // minutes; every head and output channel of that row is still checked.
-        vec![rows - 1]
+        // Sixteen stride points plus mandatory edges bound CPU cost while
+        // exercising early causal masks and both 64/128-row tile boundaries.
+        let mut picked = vec![0, 1, 63, 64, 127, 128, 129, rows - 2, rows - 1];
+        picked.retain(|&row| row < rows);
+        picked.extend((0..rows).step_by(rows.div_ceil(16)));
+        picked.sort_unstable();
+        picked.dedup();
+        picked
     }
 
     /// FP64 QK, softmax and PV, every head/channel of selected query rows.
@@ -89,7 +94,16 @@ pub(crate) mod reference {
             for count in [64, 512, 513, 2048] {
                 let samples = rows(count);
                 assert!(samples.len() <= 128);
-                assert_eq!(samples, vec![count - 1]);
+                for row in [0, 1, 63, 64, 127, 128, 129, count - 2, count - 1] {
+                    if row < count {
+                        assert!(samples.contains(&row));
+                    }
+                }
+                assert!(samples.windows(2).all(|pair| pair[0] < pair[1]));
+                assert!(samples.iter().all(|&row| row < count));
+                for row in (0..count).step_by(count.div_ceil(16)) {
+                    assert!(samples.contains(&row));
+                }
             }
         }
     }
