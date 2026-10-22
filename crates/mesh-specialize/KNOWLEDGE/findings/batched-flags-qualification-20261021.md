@@ -269,9 +269,10 @@ Where we trail, in order of size:
    was slower still.
 3. BF16 acceptance at 32K. Rounds cost about the same (20.8 vs 19.9 ms), but we accept 3.62
    tokens per round against NInfer's 4.18, so decode is 0.83x.
-4. Short-context full request. Even at 512, where decode and prefill are close, full request is
-   1.07-1.14x. The roughly 100-170 ms of fixed per-request cost is outside prefill and decode
-   (draft prefill, first-round setup, host overhead) and is worth profiling directly.
+4. Fixed per-request cost. At MTP4 BF16 512 we lead decode (1.018) and prefill (0.822), yet full
+   request is 1.071x (1495.7 vs 1397.0 ms, a 99 ms gap). The gap lies outside the measured prefill
+   and decode, so it is per-request overhead (draft prefill, first round or host work) and is not
+   attributed further here. It is worth profiling directly.
 
 NInfer `64d10fbf` is faster than the `e31bc99b` revision we tracked earlier, especially in FP8
 mode. Its FP8 round (16.0 ms at 512) is cheaper than its own BF16 round (18.1 ms), so its FP8
