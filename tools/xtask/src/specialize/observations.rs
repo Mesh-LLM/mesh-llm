@@ -150,13 +150,13 @@ fn has_nonempty_value(value: &Value) -> bool {
 
 fn tool_call_has_visible_piece(call: &Value) -> bool {
     let has_piece = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
-    if call.get("name").is_some_and(&has_piece) || call.get("arguments").is_some_and(&has_piece) {
+    if call.get("name").is_some_and(has_piece) || call.get("arguments").is_some_and(has_piece) {
         return true;
     }
 
     call.get("function").is_some_and(|function| {
-        function.get("name").is_some_and(&has_piece)
-            || function.get("arguments").is_some_and(&has_piece)
+        function.get("name").is_some_and(has_piece)
+            || function.get("arguments").is_some_and(has_piece)
     })
 }
 
