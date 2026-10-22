@@ -1,4 +1,58 @@
-# Native MTP recursive draft graph: blocked by execution ownership
+# Native MTP recursive draft graph
+
+## Implementation follow-up: lane m6c, 2026-10-22
+
+The authorized checked bindings and recursive route extraction remove the two
+earlier blockers below. The implementation uses
+
+    MESH_SPECIALIZE_MTP_DRAFT_GRAPH=off|on
+
+Unset means off. Class: EXACT, pending GPU evidence. Off keeps the eager suffix
+arithmetic and routing. On requires HostSeedDeviceSuffix, device proposal
+selection, and the split-decode BF16 draft attention profile. Unsupported modes
+fail before target prefill; missing graph functions fail during request setup.
+
+The new cuda/native_draft_graph launch stack prebinds existing PTX Functions and
+allocates rows-one intermediates, diagnostics, split workspace, greedy partials,
+input/output hidden rows, token records and device position storage once per
+request. It captures the recursive forward on first use. A count-four suffix
+performs its existing eager host-seed start followed by exactly two replays.
+The same executable uses fixed internal token/hidden addresses; ordered DtoD
+copies connect the checked chain slots and update its past word before each
+replay. This avoids new device kernels and inline assembly sites. No assembly
+inventory change or NVPTX rebuild is required.
+
+The round boundary completes legacy seed work, uploads both recursive positions,
+and copies seed hidden on the nonblocking graph stream. All recursion enqueues
+there, with one graph-stream completion before the existing validated read_chain.
+Cursor transactions and ChainRoutes complete only after successful enqueue;
+errors retain poisoning and context drain. The graph drops before its persistent
+buffers and before request state. MTP_SESSION_REUSE keeps session allocations but
+creates a fresh graph owner for each request, so reset invalidates old captures.
+
+The operator check is:
+
+    xtask specialize mtp-draft-graph-check --artifact PATH --ptx PATH --device N --output NEW_FILE
+
+It loads real native weights, runs a four-token target/draft prefill, forks two
+independent draft sessions, and compares eight count-four suffix rounds. Every
+proposal token and every start/recursive hidden byte is compared against the
+existing eager forward, including sixteen replays across changing past positions
+and seeds. Each round rewinds and teaches both sessions identically. A failed
+comparison or execution writes all_passed=false and exits nonzero. Per-step
+timing is informational; the capture-containing sample is explicitly marked.
+No kernel time is presented as model throughput.
+
+Local verification: mesh-specialize and xtask format checks passed, native
+Clippy passed for both crates, and all 912 mesh-specialize library tests passed.
+Linux mesh-specialize Clippy reports only the pre-existing errors listed in
+the run's base-clippy-linux.txt, with zero changed-file diagnostics. Linux xtask
+Clippy is blocked by missing x86_64-linux-gnu-gcc in aws-lc-sys as well as those
+base errors. No local CUDA GPU is available, so equality, sanitizer
+coverage, end-to-end token identity and performance remain unmeasured.
+Carrack qualification pending.
+
+The reports below are retained historical blocker analyses, not current status.
 
 Date: 2026-10-22. Lane: m6-draft-graph.
 Source revision: a1bcf383b72cc50e0470f8ef7dedac945b0df2ed.

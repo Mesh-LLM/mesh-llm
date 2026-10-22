@@ -346,3 +346,46 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         execution::forward_kv_wide(self, ctx, module, tokens, target_hidden, session)
     }
 }
+
+/// Immutable owners and checked geometry retained by the recursive graph program.
+pub(super) struct GraphBindings<'a, 'ctx> {
+    pub(super) target: &'a ResidentWeights<'ctx>,
+    pub(super) native: &'a ResidentNativeMtp<'ctx>,
+    pub(super) cos: &'a Buffer<'ctx>,
+    pub(super) sin: &'a Buffer<'ctx>,
+    pub(super) map: &'a Buffer<'ctx>,
+    pub(super) layout: &'a Layout,
+    pub(super) capacity: usize,
+}
+
+impl<'ctx> Model<'_, 'ctx> {
+    /// Borrow bindings without exposing mutable model state or changing eager dispatch.
+    pub(super) fn graph_bindings(&self, context: &Context) -> Result<GraphBindings<'_, 'ctx>> {
+        ensure!(
+            self.token_mode == TokenMode::HostSeedDeviceSuffix && self.selector.is_some(),
+            "MESH_SPECIALIZE_MTP_DRAFT_GRAPH=on requires HostSeedDeviceSuffix and device selection"
+        );
+        ensure!(
+            self.target_owner.belongs_to(context) && self.native.belongs_to(context),
+            "draft graph weights belong to another CUDA context"
+        );
+        checks::validate_proposal_parent(self)?;
+        let map = self
+            .device_map
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("draft graph proposal map missing"))?;
+        ensure!(
+            map.belongs_to(context) && map.len() == PROPOSAL_ROWS * 4,
+            "draft graph proposal map context or extent mismatch"
+        );
+        Ok(GraphBindings {
+            target: self.target_owner,
+            native: self.native,
+            cos: &self.rope_cos,
+            sin: &self.rope_sin,
+            map,
+            layout: &self.layout,
+            capacity: self.capacity,
+        })
+    }
+}

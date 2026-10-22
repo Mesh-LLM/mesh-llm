@@ -23,6 +23,9 @@
 mod draft_prefill;
 mod suffix;
 
+use crate::kernels::cuda::native_draft_graph::DraftGraph;
+use crate::kernels::mtp_draft_graph::{self, Mode as DraftGraphMode};
+
 use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::{
     DecoderConfig,
@@ -190,8 +193,20 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
     }
 }
 
-impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
+impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
     pub(super) fn prefill(&self, prompt: &[u32]) -> Result<Prefilled<'ctx>> {
+        if mtp_draft_graph::current()? == DraftGraphMode::On {
+            let Draft::Native(model) = &self.draft else {
+                anyhow::bail!("MESH_SPECIALIZE_MTP_DRAFT_GRAPH=on requires native MTP");
+            };
+            model.graph_bindings(self.context)?;
+            mtp_draft_graph::prerequisites(
+                true,
+                true,
+                crate::kernels::attention_profile::current()?
+                    == crate::kernels::attention_profile::Profile::SplitDecode,
+            )?;
+        }
         if self.reuse_enabled
             && let Some(storage) = self.take_reused(prompt)?
         {
@@ -328,6 +343,21 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             drain_chain_context(self.context)?;
         }
         let draft_prefill_seconds = seconds_since(start);
+        // Request-scoped: destroyed before session/cache owners, and rebuilt after reuse reset.
+        let mut draft_graph = if mtp_draft_graph::current()? == DraftGraphMode::On {
+            let Draft::Native(model) = &self.draft else {
+                anyhow::bail!("MESH_SPECIALIZE_MTP_DRAFT_GRAPH=on requires native MTP");
+            };
+            Some(DraftGraph::new(
+                self.context,
+                self.module,
+                model,
+                self.config,
+                &state.draft,
+            )?)
+        } else {
+            None
+        };
         // `base.hidden` stays owned by `base` until this function returns, so a whole-prompt
         // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
         // timed intervals. Do not drop it before the decode timer stops.
@@ -347,7 +377,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 let round = if count == 0 {
                     self.final_step(state)?
                 } else {
-                    self.round(state, count)?
+                    self.round(state, count, &mut draft_graph)?
                 };
                 totals.record(&round)?;
                 let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
@@ -375,6 +405,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         };
         super::super::complete(looped, completed)?;
         let seconds = seconds_since(start);
+        drop(draft_graph);
         if self.reuse_enabled {
             let state = match &mut request {
                 Some(request) => request.value.take(),
@@ -440,7 +471,12 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         Ok(())
     }
 
-    fn round(&self, state: &mut State<'ctx>, count: usize) -> Result<Round> {
+    fn round(
+        &self,
+        state: &mut State<'ctx>,
+        count: usize,
+        graph: &mut Option<DraftGraph<'m, 'a, 'ctx>>,
+    ) -> Result<Round> {
         let base_past = state.target.cursor.past();
         ensure!(
             state.draft.cursor.past() == base_past,
@@ -448,7 +484,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         );
         let mut phase = PhaseSeconds::default();
         let start = Instant::now();
-        let proposals = self.propose(state, count)?;
+        let proposals = self.propose(state, count, graph)?;
         phase.draft = seconds_since(start);
 
         let mut inputs = Vec::with_capacity(count + 1);
@@ -518,7 +554,12 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
 
     /// `count` proposals: the cached one, then recursive draft steps fed by the
     /// draft's own output hidden. The draft cursor returns to the round base.
-    fn propose(&self, state: &mut State<'ctx>, count: usize) -> Result<Vec<u32>> {
+    fn propose(
+        &self,
+        state: &mut State<'ctx>,
+        count: usize,
+        graph: &mut Option<DraftGraph<'m, 'a, 'ctx>>,
+    ) -> Result<Vec<u32>> {
         match &mut state.cache {
             DraftCache::Host { ready } => {
                 let cache = ready
@@ -530,7 +571,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 let cache = ready
                     .as_ref()
                     .context("draft proposal cache is not initialized")?;
-                self.propose_suffix(&mut state.draft, chain, cache, count)
+                self.propose_suffix(&mut state.draft, chain, cache, count, graph.as_mut())
             }
             DraftCache::DeviceSeed { chain, last_hidden } => {
                 let hidden = last_hidden
