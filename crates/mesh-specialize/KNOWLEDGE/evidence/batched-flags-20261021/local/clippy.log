@@ -1,0 +1,5 @@
+$ cargo clippy -p mesh-specialize --all-targets -- -D warnings
+# HEAD ad0c1aec9fa13b9be01bdcc20cdfaeb38c026dd4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.83s
+
+# exit 0

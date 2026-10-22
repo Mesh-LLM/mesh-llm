@@ -1,0 +1,4 @@
+$ cargo fmt -p mesh-specialize -- --check
+# HEAD ad0c1aec9fa13b9be01bdcc20cdfaeb38c026dd4
+
+# exit 0
