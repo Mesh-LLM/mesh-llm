@@ -65,6 +65,15 @@ fn independent_options_change_only_their_projection() {
 }
 
 #[test]
+fn named_schedules_match_their_selector_values() {
+    assert_eq!(Choices::parse(None, None).unwrap(), Choices::WINDOW);
+    assert_eq!(
+        Choices::parse(Some(OsStr::new("r64t128")), Some(OsStr::new("c128-pair"))).unwrap(),
+        Choices::WIDE
+    );
+}
+
+#[test]
 fn malformed_values_fail_even_without_wide_rows() {
     for word in ["", "on", "off", "WINDOW", " r64t128", "c128-pair "] {
         assert!(Choices::parse(Some(OsStr::new(word)), None).is_err());

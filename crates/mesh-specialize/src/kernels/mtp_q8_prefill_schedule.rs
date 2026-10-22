@@ -40,6 +40,19 @@ fn value<'a>(input: Option<&'a OsStr>, env: &str) -> Result<Option<&'a str>> {
 }
 
 impl Choices {
+    /// Both projections on the 5-row window entries (the selectors' default).
+    pub(crate) const WINDOW: Self = Self {
+        fc: Fc::Window,
+        kv: Kv::Window,
+    };
+    /// Both projections on the wide entries (R64T128 FC, C128 paired K/V) for 6..=2048
+    /// rows; selected by `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8=on` for KV-only
+    /// draft prefill chunks regardless of the two selectors above.
+    pub(crate) const WIDE: Self = Self {
+        fc: Fc::R64T128,
+        kv: Kv::C128Pair,
+    };
+
     fn parse(fc: Option<&OsStr>, kv: Option<&OsStr>) -> Result<Self> {
         let fc = match value(fc, FC_ENV)? {
             None | Some("window") => Fc::Window,

@@ -238,7 +238,15 @@ fn device_schedule(tokens: usize) -> Result<(&'static str, u32)> {
 pub(in crate::kernels::cuda) fn run_device_input<'request, 'ctx, 'owner>(
     request: DeviceInputRequest<'request, 'ctx, 'owner>,
 ) -> Result<Buffer<'ctx>> {
-    let selected = crate::kernels::mtp_q8_prefill_schedule::current()?.fc_launch(request.tokens)?;
+    run_device_input_scheduled(request, crate::kernels::mtp_q8_prefill_schedule::current()?)
+}
+
+/// `run_device_input` with an explicit FC schedule instead of the process selector.
+pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owner>(
+    request: DeviceInputRequest<'request, 'ctx, 'owner>,
+    schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
+) -> Result<Buffer<'ctx>> {
+    let selected = schedule.fc_launch(request.tokens)?;
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "resident FC owners belong to a different CUDA context"

@@ -15,6 +15,10 @@
 //! `attention_ops::prepare_key` with the same RoPE offset; and the append is the
 //! same `attention_kv_append` launch `run_prompt` issues before attention
 //! (`resident_attention_core::append_kv`).
+//!
+//! That identity holds under the process Q8 selectors. Draft prefill may instead pass
+//! `Choices::WIDE` (`MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8=on`), which runs the FC
+//! and K/V as whole-chunk GEMMs and rounds differently (class CHANGED).
 use super::super::{
     HEAD_WIDTH, HIDDEN, KV_HEADS, Model, QUERY_HEADS, Session, attention_ops, checks,
 };
@@ -28,13 +32,14 @@ use crate::kernels::cuda::{
     resident_attention_core::{self, Shape},
     resident_state::ResidentState,
 };
+use crate::kernels::mtp_q8_prefill_schedule::Choices;
 use anyhow::Result;
 
 /// `ResidentState` prefix of the draft K/V cache (`wide` passes it to `run_prompt`).
 const STATE_PREFIX: &str = "mtp";
 
-/// Advance the draft cache over `tokens` without producing hidden rows; returns the
-/// committed cursor (`past + rows`).
+/// Advance the draft cache over `tokens` without producing hidden rows, with the FC
+/// and K/V entries chosen by `schedule`; returns the committed cursor (`past + rows`).
 pub(super) fn forward_kv(
     model: &Model<'_, '_>,
     context: &Context,
@@ -42,6 +47,7 @@ pub(super) fn forward_kv(
     tokens: &[u32],
     target_hidden: &Buffer<'_>,
     session: &mut Session<'_>,
+    schedule: Choices,
 ) -> Result<usize> {
     checks::validate_wide_forward(model, context, module, tokens, target_hidden, session)?;
     let transaction = session.cursor.begin(tokens.len())?;
@@ -52,7 +58,7 @@ pub(super) fn forward_kv(
         tokens,
         target_hidden,
         &mut session.state,
-        transaction.past(),
+        (transaction.past(), schedule),
     )?;
     Ok(transaction.commit())
 }
@@ -64,22 +70,20 @@ fn run_kv(
     tokens: &[u32],
     target_hidden: &Buffer<'_>,
     state: &mut ResidentState<'_>,
-    past: usize,
+    (past, schedule): (usize, Choices),
 ) -> Result<()> {
     let rows = tokens.len();
     let Stem {
         input_normalized, ..
-    } = wide::stem(model, context, module, tokens, target_hidden)?;
-    let [key, value] = if crate::kernels::mtp_q8_prefill_schedule::current()?
-        .kv_launch(rows)?
-        .is_some()
-    {
+    } = wide::stem(model, context, module, tokens, target_hidden, schedule)?;
+    let [key, value] = if schedule.kv_launch(rows)?.is_some() {
         native_mtp_q8_projection::project_resident_q8_slice_pair(SlicePairProjectionRequest {
             context,
             module,
             resident: model.native,
             input: &input_normalized,
             tokens: rows,
+            schedule,
         })?
     } else {
         [

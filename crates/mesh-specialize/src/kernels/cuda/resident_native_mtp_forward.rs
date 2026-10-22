@@ -333,7 +333,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
     /// KV-only prefill of `1..=MAX_WIDE_ROWS` rows whose hidden output would be
     /// discarded: runs the wide stem, the K/V projections, key norm + RoPE and the
     /// K/V append only, leaving the same cache rows and cursor as
-    /// `forward_hidden_wide` over the same input. Returns the new `past`.
+    /// `forward_hidden_wide` over the same input when `schedule` is the process Q8
+    /// selector (`Choices::WIDE` rounds differently). Returns the new `past`.
     pub(super) fn forward_kv_wide(
         &self,
         ctx: &Context,
@@ -341,8 +342,9 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         tokens: &[u32],
         target_hidden: &Buffer<'_>,
         session: &mut resident_mtp::Session<'_>,
+        schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
     ) -> Result<usize> {
         let _current_context = ctx.activate()?;
-        execution::forward_kv_wide(self, ctx, module, tokens, target_hidden, session)
+        execution::forward_kv_wide(self, ctx, module, tokens, target_hidden, session, schedule)
     }
 }

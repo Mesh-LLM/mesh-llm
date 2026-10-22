@@ -85,6 +85,8 @@ pub(in crate::kernels::cuda) struct SlicePairProjectionRequest<'a, 'ctx> {
     pub(in crate::kernels::cuda) resident: &'a ResidentNativeMtp<'ctx>,
     pub(in crate::kernels::cuda) input: &'a Buffer<'ctx>,
     pub(in crate::kernels::cuda) tokens: usize,
+    /// Q8 schedule whose `kv_launch` admits the paired entry for `tokens`.
+    pub(in crate::kernels::cuda) schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
 }
 
 pub(in crate::kernels) struct RealParentQualificationRequest<'a> {
@@ -165,8 +167,7 @@ impl ProjectionKind {
 /// Whether `view` is one of `saved`: by address first (the forward passes the
 /// saved views themselves), then by full metadata so equal clones still match.
 fn is_saved(saved: &[&Q8MatrixView], view: &Q8MatrixView) -> bool {
-    saved.iter().any(|candidate| std::ptr::eq(*candidate, view))
-        || saved.iter().any(|candidate| *candidate == view)
+    saved.iter().any(|candidate| std::ptr::eq(*candidate, view)) || saved.contains(&view)
 }
 
 impl SliceKind {
