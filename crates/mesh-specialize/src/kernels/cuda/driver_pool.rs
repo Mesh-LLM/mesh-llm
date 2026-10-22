@@ -144,7 +144,7 @@ impl DevicePool {
     pub(super) fn drain(&self) -> Vec<(usize, PooledPointer)> {
         let mut state = self.state.borrow_mut();
         state.parked_bytes = 0;
-        state.free.drain(..).collect()
+        std::mem::take(&mut state.free)
     }
 
     /// Returns `(hits, misses)` since context creation.

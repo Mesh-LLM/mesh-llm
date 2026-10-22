@@ -6,6 +6,7 @@ use super::VStorage;
 pub(crate) enum Writer {
     AppendBf16,
     AppendBf16Position,
+    #[cfg(test)]
     AppendFp16,
     Fp8Encode,
     Fp8Decode,
@@ -18,6 +19,7 @@ pub(crate) enum Reader {
     PromptBf16,
     PromptPipelinedBf16,
     PromptTiledBf16,
+    #[cfg(test)]
     PromptFp16,
     CausalBf16,
     CausalBf16Position,
@@ -79,6 +81,7 @@ impl CacheAccess {
 
     pub(crate) const fn storage(self) -> VStorage {
         match self {
+            #[cfg(test)]
             Self::Write(Writer::AppendFp16) | Self::Read(Reader::PromptFp16) => VStorage::Fp16,
             Self::Write(
                 Writer::AppendBf16
@@ -128,6 +131,7 @@ impl CacheAccess {
             Self::Write(writer) => match writer {
                 Writer::AppendBf16 => "attention_kv_append",
                 Writer::AppendBf16Position => "attention_kv_append_position",
+                #[cfg(test)]
                 Writer::AppendFp16 => super::APPEND_ENTRY,
                 Writer::Fp8Encode => "kv_fp8_encode_bf16_width256",
                 Writer::Fp8Decode => "kv_fp8_decode_bf16_width256",
@@ -138,6 +142,7 @@ impl CacheAccess {
                 Reader::PromptBf16 => "attention_prompt_bf16",
                 Reader::PromptPipelinedBf16 => "attention_prompt_bf16_pipelined",
                 Reader::PromptTiledBf16 => "attention_prompt_bf16_tiled",
+                #[cfg(test)]
                 Reader::PromptFp16 => super::PROMPT_ENTRY,
                 Reader::CausalBf16 => "causal_attention_bf16",
                 Reader::CausalBf16Position => "causal_attention_bf16_position",

@@ -170,8 +170,8 @@ mod tests {
         for rows in [1, 4, 5, 6, 9, 64, 2047, 2048] {
             let mut kept = vec![0_u8; rows];
             for planned in windows(rows) {
-                for row in planned.first_kept()..planned.first_kept() + planned.keep {
-                    kept[row] += 1;
+                for count in &mut kept[planned.first_kept()..planned.first_kept() + planned.keep] {
+                    *count += 1;
                 }
             }
             assert!(kept.iter().all(|&count| count == 1), "rows {rows}");

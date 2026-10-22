@@ -173,7 +173,7 @@ mod tests {
 
     fn block(words: [u32; 4]) -> [u8; 16] {
         let mut bytes = [0; 16];
-        for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
+        for (chunk, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
             chunk.copy_from_slice(&word.to_le_bytes());
         }
         bytes

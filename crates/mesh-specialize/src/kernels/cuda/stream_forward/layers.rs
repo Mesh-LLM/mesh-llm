@@ -67,6 +67,43 @@ pub(super) fn entry(
     e.embedding_norm([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
 }
 
+/// GDN input norm plus the QKV/Z projections (or the fused rows=1 conv projection).
+/// Returns whether the fused conv projection ran.
+fn gdn_input_projections(
+    e: &Enqueue<'_, '_, '_, '_>,
+    (w, s): (&GdnWeights, &Slots),
+    (h, rows): (usize, usize),
+    history: u64,
+    (ninfer, fused_gating): (bool, bool),
+) -> Result<bool> {
+    let g = &s.gdn;
+    let norm = [s.hidden, s.row_ids, w.norm];
+    let normalized = if ninfer {
+        None
+    } else {
+        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
+    };
+    if ninfer && !fused_gating {
+        e.embedding_norm(norm, &g.norm, rows, h)?;
+    }
+    let fused_conv = ninfer && rows == 1 && e.gdn_conv_projection(w, g, history)?;
+    if !fused_conv {
+        let first = match normalized {
+            Some(first) => first,
+            None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
+        };
+        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+        let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
+        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
+            && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
+        {
+            e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
+            e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+        }
+    }
+    Ok(fused_conv)
+}
+
 /// Mirror of `resident_gdn::Layer::execute` without MLP, observers or recording.
 pub(super) fn gdn(
     e: &Enqueue<'_, '_, '_, '_>,
@@ -101,30 +138,7 @@ pub(super) fn gdn(
     let ninfer = k.gdn_fusion_schedule().is_ninfer()
         && (rows == 1 || super::gdn_fusion_schedule::verify_rows(rows)?);
     let fused_gating = ninfer && e.gdn_norm_gating(w, s, shapes, rows)?;
-    let norm = [s.hidden, s.row_ids, w.norm];
-    let normalized = if ninfer {
-        None
-    } else {
-        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
-    };
-    if ninfer && !fused_gating {
-        e.embedding_norm(norm, &g.norm, rows, h)?;
-    }
-    let fused_conv = ninfer && rows == 1 && e.gdn_conv_projection(w, g, history)?;
-    if !fused_conv {
-        let first = match normalized {
-            Some(first) => first,
-            None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
-        };
-        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
-        let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
-        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
-            && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
-        {
-            e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
-            e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
-        }
-    }
+    let fused_conv = gdn_input_projections(e, (w, s), (h, rows), history, (ninfer, fused_gating))?;
     gdn_record::GdnRecord::recovery_projected(e, (g.qkv.values, rows, fused_conv))?;
     let ninfer_gating = !fused_gating
         && w.f32_params

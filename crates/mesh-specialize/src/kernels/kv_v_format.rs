@@ -19,7 +19,9 @@ pub(crate) use access::{CacheAccess, Reader, Writer};
 pub(crate) use error::FormatError;
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_PROMPT_V_STORAGE";
+#[cfg(test)]
 pub(crate) const APPEND_ENTRY: &str = "attention_kv_append_v_fp16";
+#[cfg(test)]
 pub(crate) const PROMPT_ENTRY: &str = "attention_prompt_v_fp16";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,13 +64,17 @@ impl VStorage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionScope {
     /// No decode, verify, draft, graph, or BF16 diagnostic path may follow prefill.
+    #[cfg(test)]
     PromptOnly,
     StreamForward,
     ResidentForward,
     NativeDraft,
     Bf16Draft,
+    #[cfg(test)]
     DecodeGraph,
+    #[cfg(test)]
     VerifyGraph,
+    #[cfg(test)]
     Diagnostics,
 }
 
@@ -88,11 +94,6 @@ pub(crate) struct SessionVFormat {
 }
 
 impl SessionVFormat {
-    #[cfg(target_os = "linux")]
-    pub(crate) fn from_environment(plan: SessionPlan<'_>) -> Result<Self, FormatError> {
-        Self::new(VStorage::current()?, plan)
-    }
-
     /// Checks the complete session, never only the first prompt launch.
     pub(crate) fn new(storage: VStorage, plan: SessionPlan<'_>) -> Result<Self, FormatError> {
         match (storage, plan.kv_dtype) {
@@ -121,14 +122,18 @@ impl SessionVFormat {
         match storage {
             VStorage::Bf16 => {}
             VStorage::Fp16 => match plan.scope {
+                #[cfg(test)]
                 SessionScope::PromptOnly => {}
+                #[cfg(test)]
+                SessionScope::DecodeGraph
+                | SessionScope::VerifyGraph
+                | SessionScope::Diagnostics => {
+                    return Err(FormatError::UnsupportedSession(plan.scope));
+                }
                 SessionScope::StreamForward
                 | SessionScope::ResidentForward
                 | SessionScope::NativeDraft
-                | SessionScope::Bf16Draft
-                | SessionScope::DecodeGraph
-                | SessionScope::VerifyGraph
-                | SessionScope::Diagnostics => {
+                | SessionScope::Bf16Draft => {
                     return Err(FormatError::UnsupportedSession(plan.scope));
                 }
             },
@@ -141,6 +146,7 @@ impl SessionVFormat {
         })
     }
 
+    #[cfg(test)]
     pub(crate) const fn storage(&self) -> VStorage {
         self.storage
     }

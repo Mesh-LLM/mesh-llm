@@ -239,7 +239,7 @@ fn validate_buffers(
         "attention input extent mismatch"
     );
     ensure!(
-        table_offset % 2 == 0,
+        table_offset.is_multiple_of(2),
         "attention RoPE table offset must be BF16 aligned"
     );
     let table_end = table_offset

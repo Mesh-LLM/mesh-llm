@@ -112,7 +112,7 @@ fn with_mirror<T>(f: impl FnOnce(&mut Mirror) -> T) -> Option<T> {
             mirror
                 .try_borrow_mut()
                 .ok()
-                .map(|mut mirror| f(&mut *mirror))
+                .map(|mut mirror| f(&mut mirror))
         })
         .ok()
         .flatten()

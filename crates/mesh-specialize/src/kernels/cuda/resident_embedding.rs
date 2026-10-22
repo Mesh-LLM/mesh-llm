@@ -333,7 +333,7 @@ fn pack_tokens(tokens: &[u32]) -> Result<([u8; HOST_ID_BYTES], usize)> {
         "packed embedding token count is out of range"
     );
     let mut bytes = [0_u8; HOST_ID_BYTES];
-    for (slot, token) in bytes.chunks_exact_mut(4).zip(tokens) {
+    for (slot, token) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(tokens) {
         slot.copy_from_slice(&token.to_le_bytes());
     }
     Ok((bytes, tokens.len() * 4))

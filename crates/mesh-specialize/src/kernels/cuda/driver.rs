@@ -391,17 +391,17 @@ impl Context {
 impl Drop for Context {
     fn drop(&mut self) {
         let parked = self.pool.drain();
-        if !parked.is_empty() {
-            if let Ok(_current_context) = self.activate() {
-                for (bytes, pointer) in parked {
-                    // SAFETY: Each parked pointer is a live allocation owned only by this pool.
-                    let result = unsafe { (self.api.cu_mem_free_v2)(pointer) };
-                    if result == CUDA_SUCCESS {
-                        self.memory_accounting
-                            .free(Attribution::new(Category::PoolParked, bytes));
-                    }
-                    report_cleanup_error("cuMemFree_v2", result);
+        if !parked.is_empty()
+            && let Ok(_current_context) = self.activate()
+        {
+            for (bytes, pointer) in parked {
+                // SAFETY: Each parked pointer is a live allocation owned only by this pool.
+                let result = unsafe { (self.api.cu_mem_free_v2)(pointer) };
+                if result == CUDA_SUCCESS {
+                    self.memory_accounting
+                        .free(Attribution::new(Category::PoolParked, bytes));
                 }
+                report_cleanup_error("cuMemFree_v2", result);
             }
         }
         // SAFETY: This wrapper uniquely owns `raw`, is thread-bound, and `api` still owns libcuda.
@@ -552,10 +552,7 @@ impl<'ctx> Buffer<'ctx> {
         let destination = checked_device_pointer_offset(self.pointer, offset, "zero")?;
         let _current_context = self.context.activate()?;
         // SAFETY: The validated range and checked device pointer lie inside this live allocation.
-        check_cuda(
-            unsafe { memset(destination, 0, bytes) },
-            "cuMemsetD8_v2",
-        )
+        check_cuda(unsafe { memset(destination, 0, bytes) }, "cuMemsetD8_v2")
     }
     /// Wait for all work in this allocation's context, including pending `zero_at` calls.
     pub(super) fn synchronize(&self) -> Result<()> {

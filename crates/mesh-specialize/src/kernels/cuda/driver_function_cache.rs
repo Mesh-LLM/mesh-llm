@@ -12,8 +12,11 @@ use std::{
     rc::Rc,
 };
 
+/// A resolved handle and its owned C name.
+type Resolved = (CuFunction, Rc<CStr>);
+
 #[derive(Default)]
-pub(super) struct FunctionCache(RefCell<HashMap<Box<str>, (CuFunction, Rc<CStr>)>>);
+pub(super) struct FunctionCache(RefCell<HashMap<Box<str>, Resolved>>);
 
 impl FunctionCache {
     /// The handle and C name for `name`, calling `resolve` only for a name not yet

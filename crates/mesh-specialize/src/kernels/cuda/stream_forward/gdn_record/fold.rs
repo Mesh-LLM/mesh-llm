@@ -288,8 +288,10 @@ mod tests {
         let bytes = table_bytes(&[entry(0x1000), entry(0x2000)]);
         assert_eq!(bytes.len(), 2 * TABLE_FIELDS * 8);
         let words: Vec<u64> = bytes
-            .chunks_exact(8)
-            .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| u64::from_le_bytes(*chunk))
             .collect();
         let expected: Vec<u64> = (0..8)
             .map(|i| 0x1000 + i)
