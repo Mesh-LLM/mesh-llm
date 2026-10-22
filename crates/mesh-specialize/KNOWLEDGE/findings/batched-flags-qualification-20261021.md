@@ -1,6 +1,6 @@
 # Batched default-off flag qualification, 2026-10-21
 
-Status: IN PROGRESS (operator, selection, identity, quality and paired timing complete; prefill isolation and the matched NInfer comparison pending). One Carrack window qualifies five default-off flags together
+Status: COMPLETE. Every lane qualified, the prefill delta isolated, and the matched NInfer 64d10fbf comparison recorded. One Carrack window qualifies five default-off flags together
 (ALL-ON against ALL-OFF), and isolates only the flags that fail. No default changes.
 
 ## Stack
@@ -216,8 +216,70 @@ cells. That run cannot say how much of the gain is reuse's own; this isolation t
 only. The flag stays default-off and opt-in. A follow-up could zero-touch the retained KV before the timer
 to see whether that recovers the 3 ms, but no change is made here.
 
-## Matched NInfer comparison
+## Matched NInfer comparison (NInfer `64d10fbf`, 7 AB/BA pairs per cell)
 
-PENDING.
+Run root: `~/dev/mesh/worktrees/batch-flags-20261021-ebb488ba0/matched2`. Both sides ran on the same
+RTX 5090, model (`74d2c571...`) and inputs. Manifest checks `ninfer_head_matches` and
+`model_sha_matches` both pass. Receipts are in `evidence/batched-flags-20261021/matched-64d/`
+(`report.{json,md}`, `gate.json`, `samples.jsonl`, `manifest.json`). All 224 samples are valid.
+Ratios are ours / NInfer with log-t 95% CIs. Full request and prefill favor us below 1.0; decode
+favors us above 1.0.
+
+Configurations: `mtp0-bf16` and `mtp4-bf16` use BF16 KV. `mtp4-fp8` is our FP8 KV with none of
+the new flags. `fastest` is our best stack (MTP4, FP8 KV, session reuse, down-add, FP8 SwiGLU,
+FP8-KV verify MMA) against NInfer's best (FP8, MTP4, LM-head draft). L6 is excluded because it
+regresses prefill.
+
+| Cell | n | Full request ms ours / NInfer (ratio) | Decode tok/s ours / NInfer (ratio) | Prefill ms ours / NInfer (ratio) |
+| --- | --- | --- | --- | --- |
+| mtp0-bf16,in=512 | 7 | 3381.4 / 3366.8 (1.004 [0.995, 1.008]) | 76.4 / 76.9 (0.993 [0.989, 1.003]) | 43.6 / 48.4 (0.901 [0.899, 0.903]) |
+| mtp0-bf16,in=2048 | 7 | 3524.1 / 3473.9 (1.015 [1.014, 1.015]) | 75.4 / 76.5 (0.985 [0.985, 0.986]) | 141.0 / 135.4 (1.041 [1.036, 1.046]) |
+| mtp0-bf16,in=8192 | 7 | 4094.7 / 3979.4 (1.029 [1.029, 1.029]) | 73.7 / 74.9 (0.983 [0.983, 0.984]) | 633.5 / 570.6 (1.111 [1.110, 1.111]) |
+| mtp0-bf16,in=32767 | 7 | 7096.4 / 6700.6 (1.059 [1.056, 1.067]) | 68.7 / 69.8 (0.985 [0.953, 0.998]) | 3386.9 / 3034.9 (1.115 [1.093, 1.127]) |
+| mtp4-bf16,in=512 | 7 | 1495.7 / 1397.0 (1.071 [1.070, 1.072]) | 193.5 / 190.2 (1.018 [1.017, 1.018]) | 43.7 / 53.2 (0.822 [0.821, 0.824]) |
+| mtp4-bf16,in=2048 | 7 | 1532.6 / 1384.6 (1.106 [1.105, 1.109]) | 202.6 / 205.5 (0.986 [0.986, 0.986]) | 140.9 / 140.3 (1.005 [0.997, 1.006]) |
+| mtp4-bf16,in=8192 | 7 | 2566.7 / 2463.4 (1.041 [1.041, 1.043]) | 142.1 / 135.6 (1.047 [1.047, 1.048]) | 636.1 / 578.7 (1.099 [1.098, 1.100]) |
+| mtp4-bf16,in=32767 | 7 | 4993.1 / 4288.8 (1.165 [1.164, 1.165]) | 174.2 / 210.3 (0.828 [0.828, 0.829]) | 3395.8 / 3061.4 (1.109 [1.108, 1.110]) |
+| mtp4-fp8,in=512 | 7 | 1504.7 / 1382.4 (1.088 [1.087, 1.090]) | 184.2 / 192.2 (0.958 [0.958, 0.959]) | 44.0 / 53.3 (0.827 [0.826, 0.828]) |
+| mtp4-fp8,in=2048 | 7 | 1576.1 / 1292.7 (1.219 [1.218, 1.222]) | 187.8 / 222.3 (0.845 [0.844, 0.845]) | 142.2 / 141.9 (1.002 [0.995, 1.006]) |
+| mtp4-fp8,in=8192 | 7 | 3039.2 / 2325.9 (1.307 [1.305, 1.309]) | 109.9 / 146.1 (0.752 [0.751, 0.752]) | 640.8 / 576.5 (1.111 [1.110, 1.114]) |
+| mtp4-fp8,in=32767 | 7 | 7196.5 / 4002.5 (1.798 [1.796, 1.799]) | 69.3 / 212.8 (0.326 [0.325, 0.326]) | 3440.4 / 2790.6 (1.233 [1.232, 1.234]) |
+| fastest,in=512 | 7 | 1414.4 / 1239.9 (1.140 [1.140, 1.141]) | 187.0 / 214.9 (0.870 [0.870, 0.871]) | 44.0 / 51.2 (0.860 [0.859, 0.860]) |
+| fastest,in=2048 | 7 | 1380.9 / 1187.9 (1.162 [1.162, 1.163]) | 207.3 / 244.0 (0.849 [0.849, 0.850]) | 143.5 / 139.9 (1.025 [1.023, 1.029]) |
+| fastest,in=8192 | 7 | 2238.8 / 2154.5 (1.039 [1.039, 1.040]) | 160.6 / 161.9 (0.992 [0.992, 0.992]) | 644.6 / 574.7 (1.120 [1.120, 1.122]) |
+| fastest,in=32767 | 7 | 5154.6 / 3898.7 (1.322 [1.321, 1.323]) | 149.3 / 232.4 (0.642 [0.642, 0.643]) | 3439.5 / 2788.8 (1.233 [1.232, 1.235]) |
+
+The gate verdict is FAIL, with every cell complete. The gate asks whether we beat NInfer, and in
+most cells we do not.
+
+Where we match or lead NInfer:
+- Plain decode (MTP0) is 0.98-0.99x at every context.
+- BF16 MTP4 decode leads at 512 (1.018) and 8K (1.047).
+- Prefill at 512 is faster in every configuration (0.82-0.90).
+- Prefill at 2K is at parity for MTP4 (1.002-1.005).
+
+Where we trail, in order of size:
+1. FP8-KV MTP rounds at long context. Fastest decode is 0.64x at 32K, 0.85-0.87x at 512 and 2K, and
+   at parity at 8K. Median round time: ours 17.9, 18.3, 19.5 and 23.8 ms at 512, 2K, 8K and 32K;
+   NInfer 16.0, 16.1, 16.4 and 16.9 ms. Our FP8 round grows with context while NInfer's stays flat.
+   `KV_FP8_VERIFY_MMA` covers only verify; the single-token decode and draft attention over FP8 KV
+   still scale worse.
+2. Prefill at 8K and longer is 1.10-1.12x at 8K and 1.11-1.23x at 32K. The worst cell is FP8 KV at
+   32K. Our FP8 prefill decodes the KV prefix into scratch each chunk; L6, the direct alternative,
+   was slower still.
+3. BF16 acceptance at 32K. Rounds cost about the same (20.8 vs 19.9 ms), but we accept 3.62
+   tokens per round against NInfer's 4.18, so decode is 0.83x.
+4. Short-context full request. Even at 512, where decode and prefill are close, full request is
+   1.07-1.14x. The roughly 100-170 ms of fixed per-request cost is outside prefill and decode
+   (draft prefill, first-round setup, host overhead) and is worth profiling directly.
+
+NInfer `64d10fbf` is faster than the `e31bc99b` revision we tracked earlier, especially in FP8
+mode. Its FP8 round (16.0 ms at 512) is cheaper than its own BF16 round (18.1 ms), so its FP8
+path gains beyond KV bandwidth.
+
+Recommended next lanes, by expected gain: (a) FP8-KV single-token decode and draft attention with
+MMA or split-K, flat in context; (b) per-request fixed cost below 512; (c) long-context prefill
+attention, shared-decode K/V tiles for FP8 and a faster BF16 tiled path; (d) draft acceptance at
+32K.
 
 kb: this entry.
