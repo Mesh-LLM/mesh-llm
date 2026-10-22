@@ -8,6 +8,78 @@ Class: EXACT is the requirement for a future graph; this change is documentation
 only and changes no arithmetic or runtime behavior. Default: existing eager draft.
 Carrack qualification pending.
 
+## Follow-up lane m6b: checked bindings remain private
+
+Reviewed revision: `1ada72c572e959fc22f6a058aa768f01785e12aa`.
+The m6b assignment explicitly permits a separate persistent launch stack under
+`cuda/native_draft_graph/`. That resolves the earlier objection to duplicating
+launch bindings. No shared Q8, Q4, embedding, or attention operator extraction is
+required by that approach. The remaining blocker is access to the existing draft
+model and validated token-chain transaction, outside the m6b write scope.
+
+All paths in this section are relative to `src/kernels/cuda/`.
+
+- `resident_native_mtp_forward.rs:76-96` keeps `target_owner`, `native`, RoPE
+  tables, selector, proposal map, and chain route private. `Draft::Native` exposes
+  only a reference to this model at `resident_speculation/draft_adapter.rs:9-11`.
+  Its public methods do not expose the native resident weights needed to prebind
+  Q8/Q4 pointers. `stream_forward/speculation/decode.rs` receives that model reference rather
+  than the original native owner. A new sibling module cannot access these fields.
+- `resident_native_mtp_forward/device_tokens.rs:113-131` keeps the chain buffer
+  and `ProducedPrefix` private, with `slot()` visible only within
+  `resident_native_mtp_forward`. Neither suffix.rs nor a new sibling graph module
+  can obtain the existing chain's input/output device addresses through this API.
+- `resident_native_mtp_forward/device_tokens/routing.rs:138-154` is the only
+  exposed recursive operation. It obtains `progress.recursive(...)`, installs
+  `ChainRoutes`, executes the eager `self.forward(...)`, and calls `complete()`.
+  `ChainRoutes::set` is private at line 22. Exposed seed/suffix-start routes cannot
+  substitute for recursion because they require an empty produced prefix.
+- `resident_native_mtp_forward/device_tokens/progress.rs:77-98` updates the
+  produced count only through `complete(plan)` and requires exact equality in
+  `validate_read(count)`. `routing.rs:160-173` calls that validation before the
+  existing readback and decode. After the eager start, the produced count is one.
+  Even perfect graph writes to slots 1 and 2 would therefore fail count=4's
+  three-slot read with `device token read count 3 differs from produced prefix 1`.
+  This is a source-derived consequence, not a GPU execution result.
+
+### Minimal shared-module change needed
+
+Add a checked binding API to `resident_native_mtp_forward::Model`, visible within
+`crate::kernels::cuda`, that borrows the target and native resident weight owners
+and validates device selection. RoPE tables and the proposal map can either be
+borrowed through that API or independently allocated by the graph owner from the
+same checked config and native views. Do not expose arbitrary mutable fields.
+
+In `resident_native_mtp_forward/device_tokens/routing.rs`, extract the preparation
+portion of `forward_chained` into a `route_chain_recursive(context, chain)` method
+returning the existing `ChainRoutes` guard. Add a checked accessor on that guard
+for its predecessor ID and output record/ID/flag addresses, using `chain.slot`
+and its saved `SlotPlan`. The graph caller must retain the guard during enqueue,
+call `complete()` only after successful submission, and preserve its existing
+failure poison and whole-context drain on error. The eager forward can call the
+same method. This preserves `ProducedPrefix` and the existing validated readback.
+
+These are changes to the shared native draft operator and token-routing modules,
+which the m6b scope does not permit. They do not require changing the concurrently
+owned Q8/Q4, embedding, or attention operators. Placing new files beneath
+`native_draft_graph/` does not change Rust privacy. Bypassing the prefix validation,
+using unsafe struct-layout access, or executing an extra eager forward merely to
+advance its counter would violate the required execution or validation contract.
+
+### Follow-up result
+
+Stopped under the explicit shared-module blocker alternative. No flag, graph,
+suffix hook, op check, NVPTX entry, or assembly site was added. Arithmetic and
+runtime behavior are unchanged; EXACT remains the required class, not a measured
+graph-equivalence result. `MESH_SPECIALIZE_MTP_DRAFT_GRAPH` is still not parsed.
+The requested default remains off for a future implementation.
+
+Local validation is source inspection on Darwin arm64 and documentation
+whitespace validation. Contract steps 1-4 were not run under the blocker
+alternative; steps 5-6 do not apply because neither xtask nor NVPTX changed.
+There are no changed Rust files to lint, and no claim that base Linux Clippy
+passes. No GPU is available locally. Carrack qualification pending.
+
 ## Finding
 
 The existing recursive forward cannot be enclosed in a CUDA capture. It has no
