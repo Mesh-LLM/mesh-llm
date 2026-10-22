@@ -374,6 +374,45 @@ pub(super) fn decode_e4m3fn(code: u8) -> f32 {
     }
 }
 
+/// Hardware E4M3FN pair decode: the low byte of `codes` is the first value. Every finite
+/// E4M3FN code is exact in FP16 and therefore in FP32, so this equals `decode_e4m3fn`
+/// bit for bit except for the NaN codes 0x7f/0xff (software 480, hardware NaN), which
+/// no encoder writes and every reader contract excludes.
+#[inline(always)]
+fn e4m3x2_to_f32x2(codes: u16) -> (f32, f32) {
+    let low: f32;
+    let high: f32;
+    // SAFETY: Register-only conversions; SM89+ provides the FP8x2 to FP16x2 form.
+    unsafe {
+        asm!(
+            "{{ .reg .b16 kv_lo, kv_hi; .reg .b32 kv_halves;",
+            "cvt.rn.f16x2.e4m3x2 kv_halves, {codes};",
+            "mov.b32 {{kv_lo, kv_hi}}, kv_halves;",
+            "cvt.f32.f16 {low}, kv_lo;",
+            "cvt.f32.f16 {high}, kv_hi; }}",
+            codes = in(reg16) codes,
+            low = out(reg32) low,
+            high = out(reg32) high,
+            options(pure, nomem, nostack),
+        )
+    };
+    (low, high)
+}
+
+/// Two E4M3FN codes (low byte first) times one FP32 scale, each rounded to BF16 and
+/// packed low-first. `HW` selects the hardware pair conversion; the FP32 multiply and
+/// BF16 rounding are the same instructions either way.
+#[inline(always)]
+pub(super) fn dequant_pair<const HW: bool>(codes: u16, scale: f32) -> u32 {
+    let (low, high) = if HW {
+        e4m3x2_to_f32x2(codes)
+    } else {
+        (decode_e4m3fn(codes as u8), decode_e4m3fn((codes >> 8) as u8))
+    };
+    u32::from(fp32_to_bf16_rn(fp32_mul_rn(low, scale)))
+        | (u32::from(fp32_to_bf16_rn(fp32_mul_rn(high, scale))) << 16)
+}
+
 /// Decode finite signed E4M3FN cache rows through their represented FP16 scales into BF16 rows.
 ///
 /// Each CTA owns one row of exactly 256 values. Invalid E4M3 NaN codes and invalid scales are
@@ -399,7 +438,74 @@ pub unsafe extern "ptx-kernel" fn kv_fp8_decode_bf16_width256(
     if row >= rows {
         return;
     }
+    // SAFETY: The entry's contract is exactly `decode_row`'s contract for this CTA.
+    unsafe { decode_row::<false>(codes, scales_f16, output_bf16, status, thread, row) };
+}
 
+/// Hardware-decode form of `kv_fp8_decode_bf16_width256`: identical validation, status
+/// and output bits; threads 0..128 convert the row's codes two at a time.
+///
+/// # Safety
+/// As `kv_fp8_decode_bf16_width256`; additionally `codes` and `output_bf16` are 4-byte
+/// aligned (device allocations are).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn kv_fp8_decode_bf16_width256_hw(
+    codes: *const u8,
+    scales_f16: *const u16,
+    output_bf16: *mut u16,
+    status: *mut u32,
+    rows: u32,
+) {
+    let (thread, row) = thread_and_row();
+    if row >= rows {
+        return;
+    }
+    // SAFETY: The entry's contract is exactly `decode_row`'s contract for this CTA.
+    unsafe { decode_row::<true>(codes, scales_f16, output_bf16, status, thread, row) };
+}
+
+/// Operator-check probe: for each FP16 scale row, write every one of the 256 E4M3FN codes
+/// dequantized through the software (`software`) and hardware (`hardware`) paths.
+///
+/// # Safety
+/// Grid `[count,1,1]`, block `[128,1,1]`. `scales_f16` covers `count` readable u16;
+/// `software` and `hardware` each cover `count * 128` writable aligned u32 (BF16 pairs,
+/// code `c` at BF16 index `row * 256 + c`). Allocations are disjoint and live.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn kv_fp8_hw_decode_probe(
+    scales_f16: *const u16,
+    software: *mut u32,
+    hardware: *mut u32,
+    count: u32,
+) {
+    let (thread, row) = thread_and_row();
+    if row >= count || thread >= BLOCK_THREADS / 2 {
+        return;
+    }
+    // SAFETY: `row < count` bounds the scale and output indices per the contract.
+    unsafe {
+        let scale = f16_to_fp32(scales_f16.add(row as usize).read());
+        let pair = (2 * thread | ((2 * thread + 1) << 8)) as u16;
+        let index = row as usize * (BLOCK_THREADS / 2) as usize + thread as usize;
+        software.add(index).write(dequant_pair::<false>(pair, scale));
+        hardware.add(index).write(dequant_pair::<true>(pair, scale));
+    }
+}
+
+/// Body of both decode entries for CTA row `row`.
+///
+/// # Safety
+/// Every thread of one 256-thread CTA calls this uniformly (it contains `bar.sync 0`)
+/// with `thread = %tid.x` and `row < rows` of the entry contract.
+#[inline(always)]
+unsafe fn decode_row<const HW: bool>(
+    codes: *const u8,
+    scales_f16: *const u16,
+    output_bf16: *mut u16,
+    status: *mut u32,
+    thread: u32,
+    row: u32,
+) {
     let shared = decode_flags_base();
     let row_start = row as usize * ROW_WIDTH as usize;
     let code = unsafe { *codes.add(row_start + thread as usize) };
@@ -437,10 +543,23 @@ pub unsafe extern "ptx-kernel" fn kv_fp8_decode_bf16_width256(
     }
 
     let scale = f16_to_fp32(scale_bits);
-    let value = fp32_mul_rn(decode_e4m3fn(code), scale);
-    let rounded = fp32_to_bf16_rn(value);
-    // SAFETY: This CTA uniquely owns one BF16 output in its row.
-    unsafe { output_bf16.add(row_start + thread as usize).write(rounded) };
+    if HW {
+        if thread < BLOCK_THREADS / 2 {
+            let index = row_start + 2 * thread as usize;
+            // SAFETY: `index` is even inside this CTA's row; both planes are 4-byte aligned
+            // and this thread uniquely owns the two outputs at `index`.
+            unsafe {
+                let pair = codes.add(index).cast::<u16>().read();
+                let packed = dequant_pair::<true>(pair, scale);
+                output_bf16.add(index).cast::<u32>().write(packed);
+            }
+        }
+    } else {
+        let value = fp32_mul_rn(decode_e4m3fn(code), scale);
+        let rounded = fp32_to_bf16_rn(value);
+        // SAFETY: This CTA uniquely owns one BF16 output in its row.
+        unsafe { output_bf16.add(row_start + thread as usize).write(rounded) };
+    }
     if thread == 0 {
         // SAFETY: This CTA uniquely owns its row status entry.
         unsafe { status.add(row as usize).write(0) };

@@ -59,7 +59,7 @@ fn swizzled(tile: u32, row: u32, chunk: u32) -> u32 {
 /// # Safety
 /// Source/scales cover initialized rows below total; destination is a 16 KiB tile.
 #[inline(always)]
-unsafe fn stage_tile(
+unsafe fn stage_tile<const HW: bool>(
     source: (*const u8, *const u16),
     total: usize,
     destination: u32,
@@ -78,10 +78,7 @@ unsafe fn stage_tile(
             unsafe {
                 let scale = codec::f16_to_fp32(source.1.add(index).read());
                 let codes = source.0.add(index * WIDTH + channel).cast::<u16>().read();
-                let decode = |code| {
-                    codec::fp32_to_bf16_rn(codec::fp32_mul_rn(codec::decode_e4m3fn(code), scale))
-                };
-                u32::from(decode(codes as u8)) | (u32::from(decode((codes >> 8) as u8)) << 16)
+                codec::dequant_pair::<HW>(codes, scale)
             }
         } else {
             0
@@ -373,7 +370,7 @@ impl State {
 }
 
 #[inline(always)]
-unsafe fn compute(
+unsafe fn compute<const HW: bool>(
     input: Inputs,
     head: usize,
     split: usize,
@@ -400,7 +397,7 @@ unsafe fn compute(
     let mut state = State::new();
     // SAFETY: K0 is this CTA's tile; tails zero-fill without reading poison.
     unsafe {
-        stage_tile((input.k, input.k_scale), total, base, begin, head, thread);
+        stage_tile::<HW>((input.k, input.k_scale), total, base, begin, head, thread);
     }
     ops::barrier();
     for start in (begin..end).step_by(KEYS) {
@@ -408,10 +405,10 @@ unsafe fn compute(
         // SAFETY: V is free (all PV of the previous tile precedes the last barrier);
         // K[(step+1)&1] was last read by the previous tile's QK, before its barrier.
         unsafe {
-            stage_tile((input.v, input.v_scale), total, vbuf, start, head, thread);
+            stage_tile::<HW>((input.v, input.v_scale), total, vbuf, start, head, thread);
             if start + KEYS < end {
                 let next = base + ((step + 1) & 1) as u32 * TILE_BYTES;
-                stage_tile(
+                stage_tile::<HW>(
                     (input.k, input.k_scale),
                     total,
                     next,
@@ -438,7 +435,7 @@ unsafe fn compute(
 }
 
 #[inline(always)]
-unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const HW: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
     if !(2..=MAX_ROWS).contains(&input.rows)
         || qheads != 24
         || kvheads != 4
@@ -467,7 +464,7 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
             clear_inactive(input, head, split, thread);
             return;
         }
-        compute(input, head, split, thread, active, base);
+        compute::<HW>(input, head, split, thread, active, base);
     }
 }
 
@@ -500,7 +497,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_mma(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,
@@ -548,7 +545,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_mma_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,
@@ -567,4 +564,83 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_mma_position(
             width,
         );
     }
+}
+
+/// Hardware-decode twin of `attention_split_fine_fp8_mma` (`MESH_SPECIALIZE_KV_FP8_HW_DECODE`):
+/// code pairs convert with `cvt.rn.f16x2.e4m3x2`; output bits are identical.
+///
+/// # Safety
+/// As `attention_split_fine_fp8_mma`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_mma_hw(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    let input = Inputs {
+        q,
+        k,
+        v,
+        k_scale,
+        v_scale,
+        partial,
+        rows: rows as usize,
+        past: past as usize,
+        capacity: capacity as usize,
+        slots: split_slots as usize,
+        scale,
+    };
+    // SAFETY: Caller upholds the software entry's contract.
+    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
+}
+
+/// Hardware-decode twin of `attention_split_fine_fp8_mma_position`.
+///
+/// # Safety
+/// As `attention_split_fine_fp8_mma_position`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_mma_hw_position(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    position: *const u32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+    let past = unsafe { position.read_volatile() };
+    let input = Inputs {
+        q,
+        k,
+        v,
+        k_scale,
+        v_scale,
+        partial,
+        rows: rows as usize,
+        past: past as usize,
+        capacity: capacity as usize,
+        slots: split_slots as usize,
+        scale,
+    };
+    // SAFETY: Caller upholds the software entry's contract.
+    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
 }

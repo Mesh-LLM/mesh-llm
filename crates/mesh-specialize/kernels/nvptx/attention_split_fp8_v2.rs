@@ -44,7 +44,7 @@ unsafe fn clear_inactive(input: Inputs, place: (usize, usize), thread: usize) {
 }
 
 #[inline(always)]
-unsafe fn compute<const M: usize>(input: Inputs, place: (usize, usize, usize), thread: usize, base: u32) {
+unsafe fn compute<const M: usize, const HW: bool>(input: Inputs, place: (usize, usize, usize), thread: usize, base: u32) {
     let (head, split, active) = place;
     let lane = thread % 32;
     let qhead = head * 6 + thread / 32;
@@ -55,17 +55,17 @@ unsafe fn compute<const M: usize>(input: Inputs, place: (usize, usize, usize), t
     let vbuf = base + 2 * TILE_BYTES;
     let mut state = state::State::<M>::new();
     // SAFETY: All threads write unique K0 words, reading only initialized prefix rows.
-    unsafe { staging::stage(input, (base, begin * KEYS), head, thread, true) };
+    unsafe { staging::stage::<HW>(input, (base, begin * KEYS), head, thread, true) };
     math::barrier();
     for tile in begin..end {
         let step = tile - begin;
         let start = tile * KEYS;
         // SAFETY: Previous PV completed before V reuse; alternate K is no longer read.
         unsafe {
-            staging::stage(input, (vbuf, start), head, thread, false);
+            staging::stage::<HW>(input, (vbuf, start), head, thread, false);
             if tile + 1 < end {
                 let next = base + ((step + 1) & 1) as u32 * TILE_BYTES;
-                staging::stage(input, (next, start + KEYS), head, thread, true);
+                staging::stage::<HW>(input, (next, start + KEYS), head, thread, true);
             }
         }
         let kbuf = base + (step & 1) as u32 * TILE_BYTES;
@@ -81,7 +81,7 @@ unsafe fn compute<const M: usize>(input: Inputs, place: (usize, usize, usize), t
 }
 
 #[inline(always)]
-unsafe fn dispatch(input: Inputs, shape: [u32; 3]) {
+unsafe fn dispatch<const HW: bool>(input: Inputs, shape: [u32; 3]) {
     if !(2..=8).contains(&input.rows)
         || shape != [24, 4, 256]
         || input.capacity == 0 || input.capacity > 262144
@@ -104,13 +104,13 @@ unsafe fn dispatch(input: Inputs, shape: [u32; 3]) {
         let base = staging::shared_base();
         let place = (head, split, active);
         match input.rows {
-            2 => compute::<2>(input, place, thread, base),
-            3 => compute::<3>(input, place, thread, base),
-            4 => compute::<4>(input, place, thread, base),
-            5 => compute::<5>(input, place, thread, base),
-            6 => compute::<6>(input, place, thread, base),
-            7 => compute::<7>(input, place, thread, base),
-            8 => compute::<8>(input, place, thread, base),
+            2 => compute::<2, HW>(input, place, thread, base),
+            3 => compute::<3, HW>(input, place, thread, base),
+            4 => compute::<4, HW>(input, place, thread, base),
+            5 => compute::<5, HW>(input, place, thread, base),
+            6 => compute::<6, HW>(input, place, thread, base),
+            7 => compute::<7, HW>(input, place, thread, base),
+            8 => compute::<8, HW>(input, place, thread, base),
             _ => {}
         }
     }
@@ -139,7 +139,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_v2(
         rows: rows as usize, past: past as usize, capacity: capacity as usize,
         slots: split_slots as usize, scale };
     // SAFETY: Caller provides the documented planes and exact launch dimensions.
-    unsafe { dispatch(input, [query_heads, kv_heads, width]) };
+    unsafe { dispatch::<false>(input, [query_heads, kv_heads, width]) };
 }
 
 /// Device-position entry, exact argument order of FP8 fine v1 position.
@@ -160,5 +160,44 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_v2_position(
         rows: rows as usize, past: past as usize, capacity: capacity as usize,
         slots: split_slots as usize, scale };
     // SAFETY: Caller provides the documented planes and exact launch dimensions.
-    unsafe { dispatch(input, [query_heads, kv_heads, width]) };
+    unsafe { dispatch::<false>(input, [query_heads, kv_heads, width]) };
+}
+
+/// Hardware-decode twin of `attention_split_fine_fp8_v2` (`MESH_SPECIALIZE_KV_FP8_HW_DECODE`):
+/// code pairs convert with `cvt.rn.f16x2.e4m3x2`; output bits are identical.
+///
+/// # Safety
+/// As `attention_split_fine_fp8_v2`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_v2_hw(
+    q: *const u16, k: *const u8, v: *const u8,
+    k_scale: *const u16, v_scale: *const u16, partial: *mut f32,
+    rows: u32, query_heads: u32, kv_heads: u32, width: u32,
+    past: u32, capacity: u32, split_slots: u32, scale: f32,
+) {
+    let input = Inputs { q, k, v, k_scale, v_scale, partial,
+        rows: rows as usize, past: past as usize, capacity: capacity as usize,
+        slots: split_slots as usize, scale };
+    // SAFETY: Caller provides the documented planes and exact launch dimensions.
+    unsafe { dispatch::<true>(input, [query_heads, kv_heads, width]) };
+}
+
+/// Hardware-decode twin of `attention_split_fine_fp8_v2_position`.
+///
+/// # Safety
+/// As `attention_split_fine_fp8_v2_position`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_v2_hw_position(
+    q: *const u16, k: *const u8, v: *const u8,
+    k_scale: *const u16, v_scale: *const u16, partial: *mut f32,
+    position: *const u32, rows: u32, query_heads: u32, kv_heads: u32,
+    width: u32, capacity: u32, split_slots: u32, scale: f32,
+) {
+    // SAFETY: Position is a live aligned scalar, initialized before this launch.
+    let past = unsafe { position.read_volatile() };
+    let input = Inputs { q, k, v, k_scale, v_scale, partial,
+        rows: rows as usize, past: past as usize, capacity: capacity as usize,
+        slots: split_slots as usize, scale };
+    // SAFETY: Caller provides the documented planes and exact launch dimensions.
+    unsafe { dispatch::<true>(input, [query_heads, kv_heads, width]) };
 }

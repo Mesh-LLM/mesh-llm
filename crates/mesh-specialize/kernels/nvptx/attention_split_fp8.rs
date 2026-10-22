@@ -6,7 +6,9 @@
 //! scale in FP32, rounded to BF16) and writes BF16 into the static shared tile, so the
 //! scores equal stage 1's decode-then-BF16-attention scores bit for bit. No whole-prefix
 //! global scratch exists. No new asm: only the shared-tile helpers of
-//! `attention_split_math.rs` and the codec helpers of `kv_fp8.rs`.
+//! `attention_split_math.rs` and the codec helpers of `kv_fp8.rs`. The `_hw` entries
+//! (`MESH_SPECIALIZE_KV_FP8_HW_DECODE=on`) decode code pairs with the hardware
+//! `cvt.rn.f16x2.e4m3x2` helper of `kv_fp8.rs`; outputs are bit-identical.
 use super::{attention_split::MAX_SLOTS, attention_split_math as math, kv_fp8 as codec};
 
 const THREADS: usize = 192;
@@ -31,13 +33,7 @@ struct Inputs {
 }
 
 #[inline(always)]
-fn dequant_pair(low: u8, high: u8, scale: f32) -> u32 {
-    let one = |code: u8| codec::fp32_to_bf16_rn(codec::fp32_mul_rn(codec::decode_e4m3fn(code), scale));
-    one(low) as u32 | (one(high) as u32) << 16
-}
-
-#[inline(always)]
-unsafe fn stage(input: Inputs, base: u32, start: usize, head: usize, thread: usize) {
+unsafe fn stage<const HW: bool>(input: Inputs, base: u32, start: usize, head: usize, thread: usize) {
     let mut word = thread;
     while word < TILE * WIDTH / 2 {
         let position = start + word / (WIDTH / 2);
@@ -53,8 +49,8 @@ unsafe fn stage(input: Inputs, base: u32, start: usize, head: usize, thread: usi
                 let kc = input.k.add(offset).cast::<u16>().read();
                 let vc = input.v.add(offset).cast::<u16>().read();
                 (
-                    dequant_pair(kc as u8, (kc >> 8) as u8, ks),
-                    dequant_pair(vc as u8, (vc >> 8) as u8, vs),
+                    codec::dequant_pair::<HW>(kc, ks),
+                    codec::dequant_pair::<HW>(vc, vs),
                 )
             }
         } else {
@@ -156,7 +152,7 @@ impl<const M: usize> State<M> {
 }
 
 #[inline(always)]
-unsafe fn compute<const M: usize>(
+unsafe fn compute<const M: usize, const HW: bool>(
     input: Inputs,
     (head, split, active): (usize, usize, usize),
     thread: usize,
@@ -171,7 +167,7 @@ unsafe fn compute<const M: usize>(
     let mut state = unsafe { State::<M>::new(input, qhead, lane) };
     for tile in begin..end {
         // SAFETY: All threads stage distinct words; tails zero-fill without reading poison.
-        unsafe { stage(input, base, tile * TILE, head, thread) };
+        unsafe { stage::<HW>(input, base, tile * TILE, head, thread) };
         math::barrier();
         for key in 0..TILE {
             let mut k = [0.0; 8];
@@ -191,7 +187,7 @@ unsafe fn compute<const M: usize>(
 }
 
 #[inline(always)]
-unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
+unsafe fn dispatch<const DECODE: bool, const KEYS: usize, const HW: bool>(
     input: Inputs,
     qheads: u32,
     kvheads: u32,
@@ -230,14 +226,14 @@ unsafe fn dispatch<const DECODE: bool, const KEYS: usize>(
             return;
         }
         match (DECODE, input.rows) {
-            (true, _) | (_, 1) => compute::<1>(input, place, thread, base),
-            (_, 2) => compute::<2>(input, place, thread, base),
-            (_, 3) => compute::<3>(input, place, thread, base),
-            (_, 4) => compute::<4>(input, place, thread, base),
-            (_, 5) => compute::<5>(input, place, thread, base),
-            (_, 6) => compute::<6>(input, place, thread, base),
-            (_, 7) => compute::<7>(input, place, thread, base),
-            (_, 8) => compute::<8>(input, place, thread, base),
+            (true, _) | (_, 1) => compute::<1, HW>(input, place, thread, base),
+            (_, 2) => compute::<2, HW>(input, place, thread, base),
+            (_, 3) => compute::<3, HW>(input, place, thread, base),
+            (_, 4) => compute::<4, HW>(input, place, thread, base),
+            (_, 5) => compute::<5, HW>(input, place, thread, base),
+            (_, 6) => compute::<6, HW>(input, place, thread, base),
+            (_, 7) => compute::<7, HW>(input, place, thread, base),
+            (_, 8) => compute::<8, HW>(input, place, thread, base),
             _ => {}
         }
     }
@@ -253,7 +249,7 @@ struct Planes {
 }
 
 #[inline(always)]
-unsafe fn entry<const DECODE: bool, const KEYS: usize>(
+unsafe fn entry<const DECODE: bool, const KEYS: usize, const HW: bool>(
     q: *const u16,
     planes: Planes,
     partial: *mut f32,
@@ -263,7 +259,7 @@ unsafe fn entry<const DECODE: bool, const KEYS: usize>(
     // dims = rows, query_heads, kv_heads, width, past, capacity, split_slots
     // SAFETY: Callers uphold the entry contract, identical to the BF16 split entries.
     unsafe {
-        dispatch::<DECODE, KEYS>(
+        dispatch::<DECODE, KEYS, HW>(
             Inputs {
                 q,
                 k: planes.k,
@@ -318,7 +314,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fp8(
     };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Caller upholds the contract above.
-    unsafe { entry::<false, 64>(q, planes, partial, dims, scale) };
+    unsafe { entry::<false, 64, false>(q, planes, partial, dims, scale) };
 }
 
 /// Single-row specialization; same contract, rows must equal one.
@@ -350,7 +346,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_fp8(
     };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Caller upholds the contract above.
-    unsafe { entry::<true, 64>(q, planes, partial, dims, scale) };
+    unsafe { entry::<true, 64, false>(q, planes, partial, dims, scale) };
 }
 
 /// One 16-key tile per split (verify rows, `fine` schedule); slots >= min(85, ceil(len/16)).
@@ -382,7 +378,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8(
     };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Caller upholds the contract above.
-    unsafe { entry::<false, TILE>(q, planes, partial, dims, scale) };
+    unsafe { entry::<false, TILE, false>(q, planes, partial, dims, scale) };
 }
 
 /// Device-position forms: `position` replaces `past`, ABI order
@@ -418,7 +414,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fp8_position(
     let past = unsafe { position.read_volatile() };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Same data/launch contract as the by-value entry.
-    unsafe { entry::<false, 64>(q, planes, partial, dims, scale) };
+    unsafe { entry::<false, 64, false>(q, planes, partial, dims, scale) };
 }
 
 /// Single-row device-position form.
@@ -452,7 +448,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_fp8_position(
     let past = unsafe { position.read_volatile() };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Same data/launch contract as the by-value entry.
-    unsafe { entry::<true, 64>(q, planes, partial, dims, scale) };
+    unsafe { entry::<true, 64, false>(q, planes, partial, dims, scale) };
 }
 
 /// Device-position form of `attention_split_fine_fp8`.
@@ -486,5 +482,84 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_fp8_position(
     let past = unsafe { position.read_volatile() };
     let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
     // SAFETY: Same data/launch contract as the by-value entry.
-    unsafe { entry::<false, TILE>(q, planes, partial, dims, scale) };
+    unsafe { entry::<false, TILE, false>(q, planes, partial, dims, scale) };
+}
+
+/// Generate hardware-decode (`_hw`) twins: same ABI, contract, grid and block as the
+/// named software entry; only the E4M3FN pair conversion differs (bit-identical output).
+macro_rules! hw_entries {
+    ($($name:ident = <$decode:literal, $keys:tt>;)*) => {$(
+        /// Hardware-decode twin; see the module docs.
+        ///
+        /// # Safety
+        /// As the software entry of the same name without `_hw`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "ptx-kernel" fn $name(
+            q: *const u16,
+            k: *const u8,
+            v: *const u8,
+            k_scale: *const u16,
+            v_scale: *const u16,
+            partial: *mut f32,
+            rows: u32,
+            query_heads: u32,
+            kv_heads: u32,
+            width: u32,
+            past: u32,
+            capacity: u32,
+            split_slots: u32,
+            scale: f32,
+        ) {
+            let planes = Planes { k, v, k_scale, v_scale };
+            let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
+            // SAFETY: Caller upholds the software entry's contract.
+            unsafe { entry::<$decode, { $keys }, true>(q, planes, partial, dims, scale) };
+        }
+    )*};
+}
+
+/// Device-position `_hw` twins (ABI of `attention_split_fp8_position`).
+macro_rules! hw_position_entries {
+    ($($name:ident = <$decode:literal, $keys:tt>;)*) => {$(
+        /// Hardware-decode device-position twin; see the module docs.
+        ///
+        /// # Safety
+        /// As the software entry of the same name without `_hw`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "ptx-kernel" fn $name(
+            q: *const u16,
+            k: *const u8,
+            v: *const u8,
+            k_scale: *const u16,
+            v_scale: *const u16,
+            partial: *mut f32,
+            position: *const u32,
+            rows: u32,
+            query_heads: u32,
+            kv_heads: u32,
+            width: u32,
+            capacity: u32,
+            split_slots: u32,
+            scale: f32,
+        ) {
+            let planes = Planes { k, v, k_scale, v_scale };
+            // SAFETY: Position is a live initialized device scalar, stream-ordered first.
+            let past = unsafe { position.read_volatile() };
+            let dims = [rows, query_heads, kv_heads, width, past, capacity, split_slots];
+            // SAFETY: Same data/launch contract as the by-value entry.
+            unsafe { entry::<$decode, { $keys }, true>(q, planes, partial, dims, scale) };
+        }
+    )*};
+}
+
+hw_entries! {
+    attention_split_fp8_hw = <false, 64>;
+    attention_split_decode_fp8_hw = <true, 64>;
+    attention_split_fine_fp8_hw = <false, TILE>;
+}
+
+hw_position_entries! {
+    attention_split_fp8_hw_position = <false, 64>;
+    attention_split_decode_fp8_hw_position = <true, 64>;
+    attention_split_fine_fp8_hw_position = <false, TILE>;
 }
