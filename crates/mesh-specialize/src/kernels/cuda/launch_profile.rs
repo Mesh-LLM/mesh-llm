@@ -12,6 +12,7 @@ use std::{
 
 /// Enough for a 32K-token chunked prefill (16 chunks of 2048 rows).
 const MAX_LAUNCHES: u64 = 65_536;
+const MAX_LAUNCHES_ENV: &str = "MESH_SPECIALIZE_PROFILE_MAX_LAUNCHES";
 const PROFILE_SCOPE: &str = "per-launch synchronized CUDA events; instrumentation changes wall time; excludes host allocation/copies";
 
 thread_local! {
@@ -243,6 +244,19 @@ struct Collector {
     records: Vec<LaunchRecord>,
 }
 
+/// Launch cap: `MESH_SPECIALIZE_PROFILE_MAX_LAUNCHES` when set, else [`MAX_LAUNCHES`].
+fn max_launches() -> u64 {
+    static VALUE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *VALUE.get_or_init(|| parse_max_launches(std::env::var(MAX_LAUNCHES_ENV).ok().as_deref()))
+}
+
+fn parse_max_launches(value: Option<&str>) -> u64 {
+    value
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|limit| *limit > 0)
+        .unwrap_or(MAX_LAUNCHES)
+}
+
 impl Collector {
     fn new(context_key: usize, capture_id: u64) -> Self {
         Self {
@@ -254,9 +268,10 @@ impl Collector {
     }
 
     fn ensure_start_capacity(&self) -> Result<()> {
+        let limit = max_launches();
         ensure!(
-            self.started_count < MAX_LAUNCHES,
-            "CUDA launch profile exceeded the {MAX_LAUNCHES}-launch limit"
+            self.started_count < limit,
+            "CUDA launch profile exceeded the {limit}-launch limit; raise {MAX_LAUNCHES_ENV}"
         );
         Ok(())
     }
@@ -468,6 +483,17 @@ mod tests {
         let mut collector = Collector::new(1, 1);
         collector.started_count = MAX_LAUNCHES;
         assert!(collector.ensure_start_capacity().is_err());
+    }
+
+    #[test]
+    fn launch_limit_override_parses_positive_integers_only() {
+        use super::parse_max_launches;
+        assert_eq!(parse_max_launches(None), MAX_LAUNCHES);
+        assert_eq!(parse_max_launches(Some("131072")), 131_072);
+        assert_eq!(parse_max_launches(Some(" 1000 ")), 1000);
+        for bad in ["0", "-1", "", "many"] {
+            assert_eq!(parse_max_launches(Some(bad)), MAX_LAUNCHES, "{bad:?}");
+        }
     }
 
     #[test]
