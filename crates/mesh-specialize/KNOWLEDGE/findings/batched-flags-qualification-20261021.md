@@ -90,7 +90,45 @@ The BF16 MTP4 positions (28, 79) are exactly where
 `VERIFY_ATTENTION_MMA` alone diverged in its 2026-10-17 run. Divergence for
 CHANGED flags is gated by verify-mode NLL, not identity.
 
-## Quality, paired timing, prefill profile
+## Quality (verify-mode NLL, corpus `ninfer-ppl-1m-v1-slice12k`, 512/256, 49,148 targets)
+
+BF16 KV, all five flags ON against OFF (`run/early-cmp-bf16.json`, comparator
+`compare_scores.py`, before the repeat arm):
+
+| Row | Value | Threshold | Status |
+| --- | --- | --- | --- |
+| Mean NLL, overall | 1.613778 vs 1.614107, -0.0204% | <= +0.5% | PASS |
+| Chinese reference | -0.0017% | <= +1% | PASS |
+| English long form | -0.0110% | <= +1% | PASS |
+| English reference | -0.0276% | <= +1% | PASS |
+| NInfer code | -0.0784% | <= +1% | PASS |
+| Targets losing > 2 nats | 0.0 | < 0.1% | PASS |
+| Full-logit determinism | ON and ON-repeat full-logit hashes identical (`run/early-cmp-bf16-rep.json`) | identical hashes | PASS |
+| NLL vs NInfer (same KV) | NInfer `64d10fbf` reference pending | <= +0.1% | PENDING |
+
+Reported, not gated: top-1 agreement 99.15%, mean KL 4.46e-4, p99.9 KL
+0.0102. The CHANGED set lowers NLL slightly in every domain, so the BF16
+token divergences above cost no prediction quality.
+
+FP8 KV, all applicable flags ON (session reuse, FP8-KV verify MMA, down-add,
+FP8 SwiGLU) against OFF (`run/early-cmp-fp8.json`, before the repeat arm):
+
+| Row | Value | Threshold | Status |
+| --- | --- | --- | --- |
+| Mean NLL, overall | 1.614630 vs 1.614704, -0.0046% | <= +0.5% | PASS |
+| Chinese reference | +0.0016% | <= +1% | PASS |
+| English long form | +0.0034% | <= +1% | PASS |
+| English reference | +0.0051% | <= +1% | PASS |
+| NInfer code | -0.0694% | <= +1% | PASS |
+| Targets losing > 2 nats | 0.0 | < 0.1% | PASS |
+| Full-logit determinism | repeat arm pending | identical hashes | PENDING |
+| NLL vs NInfer (same KV) | NInfer `64d10fbf` reference pending | <= +0.1% | PENDING |
+
+Reported, not gated: top-1 agreement 99.02%, mean KL 6.22e-4, p99.9 KL
+0.0168. The early FP8 MTP4 8K divergence at token 4 costs no prediction quality;
+the largest domain increase is +0.005%, 200x inside the +1% budget.
+
+## Paired timing, prefill profile
 
 PENDING.
 
