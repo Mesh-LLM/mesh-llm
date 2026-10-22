@@ -25,6 +25,7 @@ use crate::kernels::{
         PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, persistent_workspace_bytes, validate_geometry,
     },
     cuda::driver::{Buffer, Context, Function, Module},
+    kv_dtype::grouped,
     kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS},
     kv_fp8_verify_mma as mma,
 };
@@ -63,6 +64,8 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     launches: Cell<usize>,
     mma: Option<[Function<'m, 'ctx>; 2]>,
     mma_enqueues: Cell<u64>,
+    grouped: Option<[Function<'m, 'ctx>; 2]>,
+    grouped_enqueues: Cell<u64>,
 }
 
 fn resolve<'m, 'ctx, const N: usize>(
@@ -99,6 +102,9 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let fine = fine_requested(std::env::var(FINE_ENV).ok().as_deref())?;
         let hw = kv_dtype::hw_decode()?;
         let split_names = kv_dtype::direct_split_kernels()?;
+        let grouped = (grouped::from_env()? == grouped::Mode::On)
+            .then(|| resolve(module, &grouped::KERNELS))
+            .transpose()?;
         let verify = verify::Verify::new(module, fine, hw)?;
         let mma = (mma::from_env()? == mma::Mode::On)
             .then(|| {
@@ -113,7 +119,14 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             bytes = bytes.max(floats * size_of::<f32>());
         }
         Ok(Self {
-            append: resolve(module, &DIRECT_APPEND_KERNELS)?,
+            append: resolve(
+                module,
+                if grouped.is_some() {
+                    &grouped::APPEND
+                } else {
+                    &DIRECT_APPEND_KERNELS
+                },
+            )?,
             split: resolve(module, &split_names)?,
             split_names,
             hw,
@@ -130,12 +143,14 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             launches: Cell::new(0),
             mma,
             mma_enqueues: Cell::new(0),
+            grouped,
+            grouped_enqueues: Cell::new(0),
         })
     }
 
     /// Whether a forward of `rows` rows takes the direct path (else stage 1 applies).
     pub(in super::super) fn admits(&self, rows: usize) -> bool {
-        (1..=self.max_rows).contains(&rows)
+        (1..=self.max_rows).contains(&rows) && (self.grouped.is_none() || grouped::uses(rows))
     }
 
     pub(in super::super) fn validate_input(&self, q: u64, step: &Step) -> Result<()> {
@@ -143,6 +158,9 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     }
 
     pub(in super::super) fn graph_admits(&self, step: &Step) -> bool {
+        if self.grouped.is_some() && grouped::uses(step.rows) {
+            return true;
+        }
         if self.mma.is_some() && mma::uses(step.rows) {
             return true;
         }
@@ -150,6 +168,9 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     }
 
     pub(in super::super) fn capture_past(&self, rows: usize, past: usize) -> usize {
+        if self.grouped.is_some() && grouped::uses(rows) {
+            return past;
+        }
         if self.mma.is_some() && mma::uses(rows) {
             return past;
         }
@@ -203,7 +224,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             .u32(to_u32(step.capacity)?);
         let function = &self.append[usize::from(e.position.is_some())];
         let grid = to_u32(2 * step.rows * kv_heads)?;
-        e.launch(function, [grid, 1, 1], [APPEND_THREADS, 1, 1], args)?;
+        let threads = if self.grouped.is_some() {
+            grouped::THREADS
+        } else {
+            APPEND_THREADS
+        };
+        e.launch(function, [grid, 1, 1], [threads, 1, 1], args)?;
         self.launches.set(self.launches.get().saturating_add(1));
         Ok(())
     }
@@ -218,8 +244,11 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     ) -> Result<()> {
         let plan = self.plan(step)?;
         self.validate_input(pointers[0], step)?;
+        let fp8_grouped = self.grouped.as_ref();
         let grouped = self.mma.as_ref().filter(|_| mma::uses(step.rows));
-        if grouped.is_some() {
+        if fp8_grouped.is_some() {
+            grouped::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
+        } else if grouped.is_some() {
             mma::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
             ensure!(
                 pointers[0].is_multiple_of(16),
@@ -244,7 +273,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let selected = self
             .verify
             .partial(step.rows, step.past, position.is_some())?;
-        let function = grouped
+        let function = fp8_grouped
+            .or(grouped)
             .map(|handles| &handles[usize::from(position.is_some())])
             .or(selected)
             .unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
@@ -252,7 +282,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             function,
             plan.partial_grid,
             [
-                if grouped.is_some() {
+                if fp8_grouped.is_some() || grouped.is_some() {
                     mma::THREADS
                 } else {
                     SPLIT_THREADS
@@ -262,7 +292,10 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             ],
             args.f32(SCALE),
         )?;
-        if grouped.is_some() {
+        if fp8_grouped.is_some() {
+            self.grouped_enqueues
+                .set(self.grouped_enqueues.get().saturating_add(1));
+        } else if grouped.is_some() {
             self.mma_enqueues
                 .set(self.mma_enqueues.get().saturating_add(1));
         } else if selected.is_some() {
@@ -288,6 +321,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             "split_kernels": self.split_names,
             "hw_decode": {"env": kv_dtype::HW_DECODE_ENV, "on": self.hw},
             "verify_kernel": self.verify.report(),
+            "kv_fp8_grouped": {
+                "env": grouped::ENV, "selected": self.grouped.is_some(),
+                "kernels": grouped::KERNELS, "dispatch_count": self.grouped_enqueues.get(),
+                "cache": "Hadamard K, unrotated V; FP8 QK and FP16 PV",
+                "class": "CHANGED", "default": "off"
+            },
             "kv_fp8_verify_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),
                 "kernels": mma::kernels(self.hw), "rows": [mma::MIN_ROWS, mma::MAX_ROWS],

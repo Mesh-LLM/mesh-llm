@@ -10,6 +10,11 @@
 use anyhow::{Result, anyhow, bail};
 use std::{ffi::OsStr, sync::OnceLock};
 
+#[path = "kv_fp8_grouped.rs"]
+pub(crate) mod grouped;
+#[path = "kv_fp8_grouped_check.rs"]
+pub mod grouped_check;
+
 pub const ENV: &str = "MESH_SPECIALIZE_KV_DTYPE";
 pub const ENCODE_KERNEL: &str = "kv_fp8_encode_bf16_width256";
 pub const DECODE_KERNEL: &str = "kv_fp8_decode_bf16_width256";
@@ -169,6 +174,15 @@ pub fn direct_split_kernels() -> Result<[&'static str; 6]> {
 /// Direct FP8 attention applies to FP8 storage with the split-decode attention profile
 /// (the only profile with the D256 24:4 split kernels it mirrors).
 pub fn direct_active(kv: KvDtype, split_decode_profile: bool) -> Result<bool> {
+    if grouped::from_env()? == grouped::Mode::On {
+        let direct = direct_requested()?;
+        #[cfg(target_os = "linux")]
+        let prompt =
+            super::kv_fp8_prompt_direct::from_env()? == super::kv_fp8_prompt_direct::Mode::On;
+        #[cfg(not(target_os = "linux"))]
+        let prompt = false;
+        grouped::ensure_prerequisites(kv, direct, split_decode_profile, prompt)?;
+    }
     Ok(kv == KvDtype::Fp8 && split_decode_profile && direct_requested()?)
 }
 

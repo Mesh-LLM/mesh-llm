@@ -17,6 +17,31 @@
 
 pub(super) mod direct;
 
+pub(super) fn resolve_hadamard<'m, 'ctx>(
+    module: &'m crate::kernels::cuda::driver::Module<'ctx>,
+) -> anyhow::Result<[Option<crate::kernels::cuda::driver::Function<'m, 'ctx>>; 2]> {
+    let enabled = crate::kernels::kv_dtype::grouped::from_env()?
+        == crate::kernels::kv_dtype::grouped::Mode::On;
+    if enabled {
+        crate::kernels::kv_dtype::grouped::ensure_prerequisites(
+            crate::kernels::kv_dtype::current()?,
+            crate::kernels::kv_dtype::direct_requested()?,
+            crate::kernels::attention_profile::current()?
+                == crate::kernels::attention_profile::Profile::SplitDecode,
+            crate::kernels::kv_fp8_prompt_direct::from_env()?
+                == crate::kernels::kv_fp8_prompt_direct::Mode::On,
+        )?;
+    }
+    Ok([
+        enabled
+            .then(|| module.function(crate::kernels::kv_dtype::grouped::ENCODE))
+            .transpose()?,
+        enabled
+            .then(|| module.function(crate::kernels::kv_dtype::grouped::DECODE))
+            .transpose()?,
+    ])
+}
+
 use super::{
     layers::Step,
     ops::{Args, Enqueue, to_u32},
@@ -284,6 +309,7 @@ impl<'ctx> KvFp8<'ctx> {
             "capacity": self.capacity,
             "launch_counts_are": "host enqueue counts of GPU launches; graph capture is rejected",
             "status": "unqualified opt-in; no Hadamard rotation",
+            "grouped_hadamard": kv_dtype::grouped::from_env().is_ok_and(|mode| mode == kv_dtype::grouped::Mode::On),
         })
     }
 
@@ -349,6 +375,15 @@ impl Enqueue<'_, '_, '_, '_> {
             (kv.value_scratch.pointer(), binding.value),
         ];
         for (scratch, planes) in caches {
+            let rotated = kv_dtype::grouped::from_env()? == kv_dtype::grouped::Mode::On
+                && scratch == kv.key_scratch.pointer();
+            let encode = if rotated {
+                self.kernels.kv_fp8_hadamard[0]
+                    .as_ref()
+                    .context("Hadamard K encode handle was not resolved")?
+            } else {
+                encode
+            };
             let args = Args::new()
                 .ptrs(&[
                     offset(scratch, first, BF16_ROW_BYTES)?,
@@ -357,13 +392,27 @@ impl Enqueue<'_, '_, '_, '_> {
                     offset(planes.status, first, STATUS_BYTES)?,
                 ])
                 .u32(to_u32(count)?);
-            self.launch(encode, [to_u32(count)?, 1, 1], [THREADS, 1, 1], args)?;
+            self.launch(
+                encode,
+                [to_u32(count)?, 1, 1],
+                [if rotated { 128 } else { THREADS }, 1, 1],
+                args,
+            )?;
             KvFp8::count(&kv.encode_launches);
         }
         if prompt_direct {
             return Ok(());
         }
         for (scratch, planes) in caches {
+            let rotated = kv_dtype::grouped::from_env()? == kv_dtype::grouped::Mode::On
+                && scratch == kv.key_scratch.pointer();
+            let decode = if rotated {
+                self.kernels.kv_fp8_hadamard[1]
+                    .as_ref()
+                    .context("Hadamard K decode handle was not resolved")?
+            } else {
+                decode
+            };
             let mut start = 0;
             while start < live {
                 let rows = (live - start).min(MAX_LAUNCH_ROWS);
@@ -375,7 +424,12 @@ impl Enqueue<'_, '_, '_, '_> {
                         offset(kv.decode_status.pointer(), start, STATUS_BYTES)?,
                     ])
                     .u32(to_u32(rows)?);
-                self.launch(decode, [to_u32(rows)?, 1, 1], [THREADS, 1, 1], args)?;
+                self.launch(
+                    decode,
+                    [to_u32(rows)?, 1, 1],
+                    [if rotated { 128 } else { THREADS }, 1, 1],
+                    args,
+                )?;
                 KvFp8::count(&kv.decode_launches);
                 start += rows;
             }
