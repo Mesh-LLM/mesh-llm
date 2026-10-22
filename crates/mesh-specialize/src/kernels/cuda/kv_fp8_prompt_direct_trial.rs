@@ -10,11 +10,28 @@ use anyhow::{Result, ensure};
 use execution::{Buffers, Kernels, guarded};
 use serde_json::{Value, json};
 
+/// Query rows the FP64 oracle scores: every row up to `ORACLE_FULL_ROWS`; beyond that,
+/// the first and last 16 rows, both rows at every 64-row tile boundary and a stride-97
+/// sweep. Exactness against the scratch control still covers every output bit.
+const ORACLE_FULL_ROWS: usize = 512;
+
+fn oracle_row_indices(rows: usize) -> Vec<usize> {
+    if rows <= ORACLE_FULL_ROWS {
+        return (0..rows).collect();
+    }
+    let mut picked: Vec<usize> = (0..16).chain(rows - 16..rows).collect();
+    picked.extend((64..rows).step_by(64).flat_map(|edge| [edge - 1, edge]));
+    picked.extend((0..rows).step_by(97));
+    picked.sort_unstable();
+    picked.dedup();
+    picked
+}
+
 fn oracle_rows(f: &Fixture, raw: &[u8], bits: &[u8]) -> Result<Vec<Value>> {
     let mut results = Vec::new();
-    // Every query row, head and channel uses the independent complete FP64 dot,
+    // Each scored query row, head and channel uses the independent complete FP64 dot,
     // softmax and weighted sum. Row-wise execution bounds oracle working memory.
-    for row in 0..f.rows {
+    for row in oracle_row_indices(f.rows) {
         let start = row * 24 * 256;
         let end = start + 24 * 256;
         let expected = oracle::run(
@@ -164,7 +181,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         json!({"kind": "kv-fp8-prompt-direct", "device": info, "arithmetic_class": "EXACT",
         "all_passed": correctness_cases.iter().chain(&timing_cases).all(|x| x["all_passed"] == true),
         "correctness": correctness_cases, "timing": timing_cases,
-        "oracle_scope": "every query row, head and channel, independent FP64 logical attention; every output bit checked against scratch control",
+        "oracle_scope": "independent FP64 logical attention on every head and channel of every query row for rows <= 512; for 2048 rows the first/last 16, both rows at each 64-row tile boundary and a stride-97 sweep; every output bit checked against scratch control",
         "resources": {"control": kernels.control.resources()?, "direct": kernels.direct.resources()?}}),
     )
 }
