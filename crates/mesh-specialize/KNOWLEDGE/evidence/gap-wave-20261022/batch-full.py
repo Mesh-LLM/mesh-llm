@@ -178,10 +178,19 @@ def find(value, key):
 
 
 def dispatched(report, key):
+    """True when the report block `key` shows the flag selected and, where the block
+    carries a counter, that counter is positive. Blocks without any counter (for example
+    `hw_decode` {"on": bool} or `kv_fp8_prompt_mma` {"selected": bool}) count as dispatched
+    on their selection boolean alone; None means the flag has no report block."""
+    if key is None:
+        return None
     for node in find(report, key):
-        if isinstance(node, dict) and node.get('selected') and any(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
-                for k, v in node.items() if 'count' in k or k.endswith('requests') or k == 'dispatches'):
+        if not isinstance(node, dict) or not (node.get('selected') or node.get('on') is True):
+            continue
+        counters = [v for k, v in node.items()
+                    if ('count' in k or k.endswith('requests') or k == 'dispatches')
+                    and isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if not counters or any(v > 0 for v in counters):
             return True
     return False
 
@@ -223,9 +232,12 @@ def phase_selection(result):
             for flag in FLAGS:
                 if flag['kv'] not in ('any', kv):
                     continue
-                hit = dispatched(report, flag['report_key'])
+                hit = dispatched(report, flag.get('report_key'))
+                # A flag with no report block is not self-reporting: selection only proves the
+                # run succeeds with it set; its op check and identity/perf arms prove the effect.
+                ok = rc == 0 and (hit is None or hit == (arm == 'on'))
                 rows.append({'kv': kv, 'arm': arm, 'flag': flag['env'], 'rc': rc, 'dispatched': hit,
-                             'ok': rc == 0 and hit == (arm == 'on')})
+                             'ok': ok})
     result['selection'] = rows
     write(OUT / 'selection.json', rows)
     return all(row['ok'] for row in rows)
