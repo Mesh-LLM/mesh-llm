@@ -335,4 +335,5 @@ pub(super) mod attention_prompt_trial;
 pub(super) mod fp8_verify_path_check;
 pub(super) mod kv_fp8_prompt_direct_trial;
 pub(super) mod kv_fp8_verify_mma_trial;
+pub(super) mod session_zero_trial;
 pub(super) mod verify_attention_mma_trial;

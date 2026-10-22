@@ -125,6 +125,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "kv-fp8-verify-mma-check" => {
             probe::kv_fp8_verify_mma(rest)
         }
+        [command, rest @ ..] if command == "session-zero-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::session_zero_check::run)
+        }
         [command, rest @ ..] if command == "kv-fp8-prompt-direct-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_direct_check::run)
         }

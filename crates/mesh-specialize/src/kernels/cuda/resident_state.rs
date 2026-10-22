@@ -5,6 +5,7 @@ use crate::engine::layout::Layout;
 use crate::kernels::{
     kv_dtype,
     kv_v_format::{CacheAccess, SessionScope, SessionVFormat},
+    session_zero::{self, Mode as ZeroMode},
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ impl<'ctx> ResidentState<'ctx> {
             .context("resident-state layout size does not fit usize")?;
         let attribution = state_attribution(&canonical)?;
         let arena = Buffer::new_accounted(ctx, bytes, attribution)?;
-        initialize_zero(&arena)?;
+        zero_ranges(&arena, [(0, bytes)], session_zero::from_env()?)?;
         Ok(Self {
             arena,
             layout: canonical,
@@ -87,16 +88,15 @@ impl<'ctx> ResidentState<'ctx> {
     /// Reset recurrence after a completed request. KV rows are overwritten before
     /// the new cursor exposes them; keeping the arena preserves graph bindings.
     pub(super) fn reset_mtp_request(&mut self) -> Result<()> {
-        let zeroes = vec![0_u8; TRANSFER_CHUNK_BYTES];
-        for region in crate::kernels::mtp_session_reuse::reset_regions(&self.layout) {
-            let first = usize::try_from(region.offset)?;
-            let bytes = usize::try_from(region.length)?;
-            for offset in (0..bytes).step_by(zeroes.len()) {
-                let length = (bytes - offset).min(zeroes.len());
-                self.arena.upload_at(first + offset, &zeroes[..length])?;
-            }
-        }
-        Ok(())
+        let ranges = crate::kernels::mtp_session_reuse::reset_regions(&self.layout)
+            .map(|region| {
+                Ok((
+                    usize::try_from(region.offset)?,
+                    usize::try_from(region.length)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        zero_ranges(&self.arena, ranges, session_zero::from_env()?)
     }
 
     pub(super) fn pointer(&self, name: &str, bytes: usize) -> Result<u64> {
@@ -251,17 +251,30 @@ fn state_attribution(layout: &Layout) -> Result<Attribution> {
     Ok(attribution)
 }
 
-fn initialize_zero(arena: &Buffer<'_>) -> Result<()> {
-    let zeroes = vec![0_u8; TRANSFER_CHUNK_BYTES];
-    let mut offset = 0_usize;
-    while offset < arena.len() {
-        let length = (arena.len() - offset).min(zeroes.len());
-        arena.upload_at(offset, &zeroes[..length])?;
-        offset = offset
-            .checked_add(length)
-            .context("resident-state initialization offset overflows usize")?;
+/// Zero `(offset, length)` ranges of `arena`; both modes leave the bytes zero before returning.
+pub(super) fn zero_ranges(
+    arena: &Buffer<'_>,
+    ranges: impl IntoIterator<Item = (usize, usize)>,
+    mode: ZeroMode,
+) -> Result<()> {
+    match mode {
+        ZeroMode::Host => {
+            let zeroes = vec![0_u8; TRANSFER_CHUNK_BYTES];
+            for (first, bytes) in ranges {
+                for offset in (0..bytes).step_by(zeroes.len()) {
+                    let length = (bytes - offset).min(zeroes.len());
+                    arena.upload_at(first + offset, &zeroes[..length])?;
+                }
+            }
+            Ok(())
+        }
+        ZeroMode::Device => {
+            for (offset, bytes) in ranges {
+                arena.zero_at(offset, bytes)?;
+            }
+            arena.synchronize()
+        }
     }
-    Ok(())
 }
 
 #[cfg(test)]
