@@ -17,6 +17,18 @@ pub(crate) const KERNELS: [&str; 2] = [
     "attention_split_fine_fp8_mma",
     "attention_split_fine_fp8_mma_position",
 ];
+/// Hardware-decode twins of [`KERNELS`] (`MESH_SPECIALIZE_KV_FP8_HW_DECODE=on`).
+#[cfg(target_os = "linux")]
+pub(crate) const KERNELS_HW: [&str; 2] = [
+    "attention_split_fine_fp8_mma_hw",
+    "attention_split_fine_fp8_mma_hw_position",
+];
+
+/// Entries selected by the hardware-decode switch.
+#[cfg(target_os = "linux")]
+pub(crate) fn kernels(hw: bool) -> [&'static str; 2] {
+    if hw { KERNELS_HW } else { KERNELS }
+}
 /// Fewest and most verify rows the kernel packs into two 16-row MMA tiles.
 pub(crate) const MIN_ROWS: usize = 2;
 pub(crate) const MAX_ROWS: usize = 5;

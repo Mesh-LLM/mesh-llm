@@ -511,7 +511,9 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .transpose()?;
         let kv_fp8 = kv_dtype::current()? == kv_dtype::KvDtype::Fp8;
         let kv_fp8_encode = kv_fp8.then(|| get(kv_dtype::ENCODE_KERNEL)).transpose()?;
-        let kv_fp8_decode = kv_fp8.then(|| get(kv_dtype::DECODE_KERNEL)).transpose()?;
+        let kv_fp8_decode = kv_fp8
+            .then(|| get(kv_dtype::decode_kernel()?))
+            .transpose()?;
         let nvfp4_profile = crate::kernels::nvfp4_profile::current()?;
         let nvfp4_prefill = match nvfp4_profile.schedule(16, 8, 64).kernel {
             "nvfp4_linear" => None,

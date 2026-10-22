@@ -8,7 +8,7 @@
 //! for 1..=8 rows, with graph replay. Every other consumer must call
 //! [`ensure_bf16`] and fail closed.
 use anyhow::{Result, anyhow, bail};
-use std::sync::OnceLock;
+use std::{ffi::OsStr, sync::OnceLock};
 
 pub const ENV: &str = "MESH_SPECIALIZE_KV_DTYPE";
 pub const ENCODE_KERNEL: &str = "kv_fp8_encode_bf16_width256";
@@ -40,6 +40,22 @@ pub const DIRECT_SPLIT_KERNELS: [&str; 6] = [
 ];
 /// Largest row count the direct split kernels accept; larger prompt chunks use stage 1.
 pub const DIRECT_MAX_ROWS: usize = 8;
+
+/// `on` makes every FP8 KV reader (prefix decode, direct split, v2 and MMA verify partials)
+/// convert E4M3FN code pairs with `cvt.rn.f16x2.e4m3x2` through the `_hw` twin entries.
+/// Output bits are identical to the software decode; `off` (default) keeps today's names.
+pub const HW_DECODE_ENV: &str = "MESH_SPECIALIZE_KV_FP8_HW_DECODE";
+/// Hardware-decode twin of [`DECODE_KERNEL`].
+pub const DECODE_KERNEL_HW: &str = "kv_fp8_decode_bf16_width256_hw";
+/// Hardware-decode twins of [`DIRECT_SPLIT_KERNELS`], same order.
+pub const DIRECT_SPLIT_KERNELS_HW: [&str; 6] = [
+    "attention_split_decode_fp8_hw",
+    "attention_split_fp8_hw",
+    "attention_split_fine_fp8_hw",
+    "attention_split_decode_fp8_hw_position",
+    "attention_split_fp8_hw_position",
+    "attention_split_fine_fp8_hw_position",
+];
 
 /// Suffixes of every persistent attention KV state region, BF16 or FP8.
 const KV_REGION_SUFFIXES: [&str; 6] = [
@@ -109,6 +125,47 @@ pub fn direct_requested() -> Result<bool> {
     }
 }
 
+fn parse_hw_decode(value: Option<&OsStr>) -> Result<bool> {
+    match value {
+        None => Ok(false),
+        Some(value) => match value.to_str() {
+            Some("off") => Ok(false),
+            Some("on") => Ok(true),
+            Some(other) => bail!("{HW_DECODE_ENV} must be off or on (found {other:?})"),
+            None => bail!("{HW_DECODE_ENV} must be Unicode off or on"),
+        },
+    }
+}
+
+/// Whether FP8 KV readers use the hardware-decode `_hw` entries (process-fixed; default off).
+pub fn hw_decode() -> Result<bool> {
+    static HW: OnceLock<Result<bool, String>> = OnceLock::new();
+    match HW.get_or_init(|| {
+        parse_hw_decode(std::env::var_os(HW_DECODE_ENV).as_deref()).map_err(|e| e.to_string())
+    }) {
+        Ok(hw) => Ok(*hw),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+/// Prefix decode entry selected by [`hw_decode`].
+pub fn decode_kernel() -> Result<&'static str> {
+    Ok(if hw_decode()? {
+        DECODE_KERNEL_HW
+    } else {
+        DECODE_KERNEL
+    })
+}
+
+/// Direct split entries selected by [`hw_decode`], in [`DIRECT_SPLIT_KERNELS`] order.
+pub fn direct_split_kernels() -> Result<[&'static str; 6]> {
+    Ok(if hw_decode()? {
+        DIRECT_SPLIT_KERNELS_HW
+    } else {
+        DIRECT_SPLIT_KERNELS
+    })
+}
+
 /// Direct FP8 attention applies to FP8 storage with the split-decode attention profile
 /// (the only profile with the D256 24:4 split kernels it mirrors).
 pub fn direct_active(kv: KvDtype, split_decode_profile: bool) -> Result<bool> {
@@ -147,8 +204,33 @@ pub fn is_kv_region(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        DECODE_KERNEL, ENCODE_KERNEL, KvDtype, ensure_graph_kv, is_kv_region, parse, parse_direct,
+        DECODE_KERNEL, DECODE_KERNEL_HW, DIRECT_SPLIT_KERNELS, DIRECT_SPLIT_KERNELS_HW,
+        ENCODE_KERNEL, KvDtype, ensure_graph_kv, is_kv_region, parse, parse_direct,
+        parse_hw_decode,
     };
+    use std::ffi::OsStr;
+
+    #[test]
+    fn hw_decode_defaults_off_and_fails_closed() {
+        assert!(!parse_hw_decode(None).unwrap());
+        assert!(!parse_hw_decode(Some(OsStr::new("off"))).unwrap());
+        assert!(parse_hw_decode(Some(OsStr::new("on"))).unwrap());
+        for bad in ["", "ON", "on ", "1", "true", "hw"] {
+            assert!(parse_hw_decode(Some(OsStr::new(bad))).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hw_tables_twin_the_software_tables() {
+        let twin = |name: &str| match name.strip_suffix("_position") {
+            Some(base) => format!("{base}_hw_position"),
+            None => format!("{name}_hw"),
+        };
+        assert_eq!(twin(DECODE_KERNEL), DECODE_KERNEL_HW);
+        for (software, hardware) in DIRECT_SPLIT_KERNELS.iter().zip(DIRECT_SPLIT_KERNELS_HW) {
+            assert_eq!(twin(software), hardware);
+        }
+    }
 
     #[test]
     fn direct_switch_defaults_on_and_fails_closed() {

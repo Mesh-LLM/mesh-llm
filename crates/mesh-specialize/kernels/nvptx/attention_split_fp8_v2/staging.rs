@@ -20,7 +20,7 @@ fn dequant(code: u8, scale: f32) -> u16 {
 }
 
 #[inline(always)]
-pub(super) unsafe fn stage(input: Inputs, tile: (u32, usize), head: usize, thread: usize, key: bool) {
+pub(super) unsafe fn stage<const HW: bool>(input: Inputs, tile: (u32, usize), head: usize, thread: usize, key: bool) {
     let (destination, start) = tile;
     let (codes, scales) = if key { (input.k, input.k_scale) } else { (input.v, input.v_scale) };
     let mut word = thread;
@@ -34,8 +34,13 @@ pub(super) unsafe fn stage(input: Inputs, tile: (u32, usize), head: usize, threa
             // SAFETY: Prefix predicate bounds both byte codes and the aligned FP16 scale.
             unsafe {
                 let scale = codec::f16_to_fp32(scales.add(source_row).read());
-                u32::from(dequant(codes.add(offset).read(), scale))
-                    | (u32::from(dequant(codes.add(offset + 1).read(), scale)) << 16)
+                if HW {
+                    // `offset` is even, so the aligned 2-code word lies inside the row.
+                    codec::dequant_pair::<true>(codes.add(offset).cast::<u16>().read(), scale)
+                } else {
+                    u32::from(dequant(codes.add(offset).read(), scale))
+                        | (u32::from(dequant(codes.add(offset + 1).read(), scale)) << 16)
+                }
             }
         } else { 0 };
         let physical = if key { column ^ ((row & 7) * 4) } else { column };
