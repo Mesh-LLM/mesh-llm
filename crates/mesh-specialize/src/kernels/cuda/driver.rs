@@ -66,6 +66,7 @@ type CuMemGetInfoV2Fn = unsafe extern "C" fn(*mut usize, *mut usize) -> CuResult
 type CuMemAllocV2Fn = unsafe extern "C" fn(*mut CuDevicePtr, usize) -> CuResult;
 type CuMemFreeV2Fn = unsafe extern "C" fn(CuDevicePtr) -> CuResult;
 type CuMemcpyHtoDV2Fn = unsafe extern "C" fn(CuDevicePtr, *const c_void, usize) -> CuResult;
+type CuMemsetD8V2Fn = unsafe extern "C" fn(CuDevicePtr, u8, usize) -> CuResult;
 type CuMemcpyDtoHV2Fn = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 type CuMemcpyDtoDV2Fn = unsafe extern "C" fn(CuDevicePtr, CuDevicePtr, usize) -> CuResult;
 type CuModuleLoadDataExFn = unsafe extern "C" fn(
@@ -115,6 +116,7 @@ struct Api {
     cu_mem_free_v2: CuMemFreeV2Fn,
     cu_memcpy_htod_v2: CuMemcpyHtoDV2Fn,
     cu_memcpy_dtoh_v2: CuMemcpyDtoHV2Fn,
+    cu_memset_d8_v2: CuMemsetD8V2Fn,
     cu_memcpy_dtod_v2: CuMemcpyDtoDV2Fn,
     cu_module_load_data_ex: CuModuleLoadDataExFn,
     cu_module_unload: CuModuleUnloadFn,
@@ -155,6 +157,7 @@ impl Api {
             cu_mem_free_v2: load_symbol(&library, b"cuMemFree_v2\0")?,
             cu_memcpy_htod_v2: load_symbol(&library, b"cuMemcpyHtoD_v2\0")?,
             cu_memcpy_dtoh_v2: load_symbol(&library, b"cuMemcpyDtoH_v2\0")?,
+            cu_memset_d8_v2: load_symbol(&library, b"cuMemsetD8_v2\0")?,
             cu_memcpy_dtod_v2: load_symbol(&library, b"cuMemcpyDtoD_v2\0")?,
             cu_module_load_data_ex: load_symbol(&library, b"cuModuleLoadDataEx\0")?,
             cu_module_unload: load_symbol(&library, b"cuModuleUnload\0")?,
@@ -531,6 +534,25 @@ impl<'ctx> Buffer<'ctx> {
             },
             "cuMemcpyHtoD_v2",
         )
+    }
+    /// Set `bytes` bytes at `offset` to zero on the device; call `synchronize` before relying on it.
+    pub(super) fn zero_at(&self, offset: usize, bytes: usize) -> Result<()> {
+        graph::ensure_driver_operation_allowed("zero")?;
+        check_transfer_range(self.bytes, offset, bytes, "zero")?;
+        if bytes == 0 {
+            return Ok(());
+        }
+        let destination = checked_device_pointer_offset(self.pointer, offset, "zero")?;
+        let _current_context = self.context.activate()?;
+        // SAFETY: The validated range and checked device pointer lie inside this live allocation.
+        check_cuda(
+            unsafe { (self.context.api.cu_memset_d8_v2)(destination, 0, bytes) },
+            "cuMemsetD8_v2",
+        )
+    }
+    /// Wait for all work in this allocation's context, including pending `zero_at` calls.
+    pub(super) fn synchronize(&self) -> Result<()> {
+        self.context.synchronize()
     }
     /// Copy bytes from the beginning of this device allocation into `destination`.
     pub(super) fn download(&self, destination: &mut [u8]) -> Result<()> {
