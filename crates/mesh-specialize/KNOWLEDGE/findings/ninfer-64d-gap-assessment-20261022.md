@@ -44,23 +44,37 @@ that rest on inference are marked.
 
 The round is about 15 ms verify, 4 draft steps and teacher rows. Three deviations:
 
-- **2a. Split-KV partitioning is capacity-capped, not SM-budgeted.**
-  - **Ours.** M=1 decode uses `max_length.div_ceil(16).min(MAX_SPLITS)` (`O:kernels/decode_attention_plan.rs:103-106`). Fine verify uses `capacity.div_ceil(16).min(cap)` (`O:kernels/cuda/stream_forward/split_attention.rs:83,129-135`). `MAX_SPLITS = 85` (`O:kernels/attention_v2_plan.rs:7`). At 32K every split CTA walks about 385 keys serially, so attention time per layer grows linearly with context.
-  - **NInfer.** Grouped FP8 MMA packs `tokens × 6` GQA rows into 16-row MMA tiles: FP8 `mma_fp8_e4m3` for QK and F16 MMA for PV after in-shared-memory V dequant (`N:.../kernels/causal/fp8/grouped_mma.cuh:336,443,491`). The partition target comes from an SM budget, two CTAs per SM for M=1, with `key_shift` 7/8 bounding partial traffic (`N:.../fp8/plan.cpp:88-101`). Splits therefore keep growing with live keys rather than stopping at 85.
-  - Our `KV_FP8_VERIFY_MMA` fixed QK/PV throughput for verify rows 2-5 (BF16 MMA, `O:kernels/kv_fp8_verify_mma.rs:1-8`) but kept the 85-slot plan. M=1 decode still uses the v1/v2 scalar partials. Without the flag our FP8 round is 26.7 ms at 8K and 53.2 ms at 32K.
-  - **Close.** One SM-budgeted partition function shared by decode, verify and draft, with live-key-proportional splits and no fixed 85 cap, plus FP8-operand MMA for QK (Hadamard-rotated Q and K as in gap 1) in the decode and verify kernels.
-- **2b. Proposal head (explains NInfer's 2.1 ms "FP8 is cheaper").**
-  - The matched data shows NInfer's FP8 round is not cheaper than its BF16 round. Without `--lm-head-draft`, NInfer `mtp4-fp8` runs at 18.17 / 18.50 / 18.56 / 19.02 ms vs BF16 18.12 / 18.25 / 18.61 / 19.88. FP8 is cheaper only at 32K, from KV bandwidth. The drop to 16.0 ms comes from `--lm-head-draft`, which only the fastest config uses (`evidence/.../matched-64d/server-configs.txt`).
-  - **NInfer.** Projects the draft hidden onto a `proposal_head_n_`-row proposal head (131072 rows, Q4 by inference from the op-dispatch trace), argmaxes and remaps ids on device (`N:models/qwen3_5/execution/text.cpp:579-600`; `.../text.h:91-92`).
-  - **Ours.** Every draft step projects onto the full 248320-row FP8 head (`O:kernels/cuda/resident_mtp.rs:117-123,180`). It downloads the whole logits row to the host (`:181,357-368`) and argmaxes on the host (`:182`).
-  - Head traffic per step is about 1271 MB vs about 357 MB. Over 4 steps that is about 3.7 GB less per round, roughly 2 ms at the 5090's bandwidth, which matches the observed 2.1 ms.
+- **2a. Per-key cost of FP8 attention, not split count.** (Corrected 2026-10-22. The first version blamed our 85-split cap. NInfer's M=1 budget also yields 85 splits: `kMaxSplits = 256`, budget 2 × 170 SMs / 4 KV groups, `N:ops/softmax_attention/kernels/causal/partition.h:12-26`, `.../fp8/plan.cpp:93-101`.)
+  - **Ours.** Every FP8 attention reader decodes K and V codes in software, then computes on BF16:
+    - `decode_e4m3fn` does exponent/fraction bit manipulation, an FP32 multiply by the row scale and a BF16 round per element (`kernels/nvptx/kv_fp8.rs:177-185,367-374`).
+    - This happens in the M=1/verify partials (`kernels/nvptx/attention_split_fp8.rs:35`, `attention_split_fp8_v2/staging.rs:19`), in the verify MMA staging (`attention_split_fp8_mma.rs:79-82`) and in the prefill scratch decode.
+    - The partials then run BF16 (MMA for verify rows 2-5, scalar for M=1).
+    - Verify uses 16-key fine slots up to 85 (`O:kernels/cuda/stream_forward/split_attention.rs:83,129-135`).
+  - **NInfer.**
+    - Grouped FP8 attention quantizes Hadamard-rotated Q to FP8 and runs `mma_fp8_e4m3` on the cached K codes directly (`N:.../kernels/causal/fp8/grouped_mma.cuh:204-213,336`).
+    - It dequantizes V with the hardware `fp8_dequant_f16x8` (`cvt` to half2, `N:ops/common/quant/fp8.cuh:100-110`) into F16 shared memory for an F16 PV MMA (`grouped_mma.cuh:443,491`).
+    - For verify widths it uses a lower split budget with `key_shift` 8, i.e. at least 256 keys per split (`.../fp8/plan.cpp:93-101`).
+  - **Measured.**
+    - FP8 round growth from 512 to 32K: ours +5.9 ms, NInfer +0.9 ms.
+    - BF16 round growth: ours +3.3 ms, NInfer +1.8 ms.
+    - The FP8-specific excess, about 5 ms at 32K, is the software decode plus BF16 compute on FP8 data.
   - **Close.**
-    1. Device argmax on the full head, which removes the host sync on every draft step.
-    2. Then a proposal-head subset with an id map. Our artifact would need the NInfer `proposal` tensors, or a converter (`tools/convert/proposal.py` in NInfer).
+    1. Hardware FP8 decode in every FP8 reader. Exact: E4M3 to F16 is exact, then the existing FP32 scale multiply and BF16 round are kept bit for bit.
+    2. Grouped FP8 tensor-core QK on the codes, with a per-row FP8-quantized Q and verify split sizing like NInfer's. This changes arithmetic.
+- **2b. Proposal head: already matched.** (Corrected. The first version described the legacy `resident_mtp` head.)
+  - The bench draft is `Draft::Native` (`O:kernels/cuda/stream_forward/speculation.rs:71`). It projects through the 131,072-row Q4 proposal head (`O:kernels/cuda/resident_native_mtp_forward.rs:50`; `.../execution/proposal.rs:23-29`) with device selection and the device token chain on by default (`.../device_tokens.rs:46-51`). That is the same head NInfer selects with `--lm-head-draft` (`N:models/qwen3_5/execution/text.cpp:579-600`).
+  - NInfer's FP8 round without `--lm-head-draft` (18.17 ms at 512) equals its BF16 round. The drop to 16.0 ms comes from the head, which we already use.
+  - Our 1.9 ms deficit at 512 is therefore round structure: draft steps outside the graph (2c) and per-op allocation/syncs in the native draft (`O:kernels/cuda/resident_native_mtp_forward/activation.rs:43,116,194,250`; `O:kernels/cuda/native_mtp_q8_projection/launch.rs:26,384`).
 - **2c. Draft not inside the round graph.**
   - **NInfer.** A round is two graph replays (`N:models/qwen3_5/program/decode.cpp:425-442,489-522`). The 4 autoregressive draft steps sit inside the captured finish graph (`N:models/qwen3_5/program/speculative/mtp.cpp:151-209`).
   - **Ours.** The verify is a separate graph or eager forward (`O:kernels/cuda/stream_forward/verify.rs:1-8`). Draft steps are host-sequenced resident forwards (`O:kernels/cuda/stream_forward/speculation/decode.rs:519-590`) with BF16 draft KV in a separate state (`O:kernels/cuda/resident_mtp.rs:74-86`). With the host logits download in 2b, each step synchronizes.
   - **Close.** Capture proposal steps 2-4 and the device argmax into the verify/finish graph (round = graph replays only).
+
+## 2d. Separate draft prefill (+113 ms at 32K, +29 ms at 8K)
+
+- **NInfer.** Fills the MTP KV inside each target prefill chunk: stem plus K/V projection for every row, attention only for the final row (`N:models/qwen3_5/execution/text.cpp:431-555`). It reports no separate draft prefill phase.
+- **Ours.** Runs a separate draft prefill after target prefill, 2.4 / 7.8 / 29 / 113 ms at 512 / 2K / 8K / 32K. Its wide chunks use "Q8 projections in 5-row windows" (`O:kernels/cuda/stream_forward/speculation/decode/draft_prefill.rs:14-19`), so a 32K prompt issues on the order of 6,500 projection windows.
+- **Close.** A wide Q8 GEMM for the draft-prefill FC and K/V projections (the `native_mtp_q8_fc_r64t128` kernel family is a starting point). Later, run it inside target prefill chunks as NInfer does. Target tokens are unaffected; only acceptance can move.
 
 ## 3. Per-request fixed cost (+99 ms at MTP4 BF16 512)
 
@@ -101,12 +115,12 @@ The round is about 15 ms verify, 4 draft steps and teacher rows. Three deviation
 - The ratio slips from 0.993 at 512 to 0.985 at 32K. That is the same capped 85-split M=1 attention plan as gap 2a (`O:kernels/decode_attention_plan.rs:103-106`) against NInfer's SM-budgeted M=1 partition (`N:ops/softmax_attention/dense/causal_cache/fp8/plan.cpp:93-101`).
 - **Close.** The 2a partitioning, then the SwiGLU weight repack and FP8 linear+add schedule work already scoped in those findings.
 
-## Order of work
+## Order of work (corrected)
 
-1. Persistent sessions by default plus a device memset zero-fill. Small change, removes about 100 ms per request.
-2. Device-side draft argmax (no host logits download), then capture the draft steps in the round graph.
-3. SM-budgeted split-KV partitioning for decode, verify and draft attention.
-4. FP8 MMA attention with Hadamard-rotated Q/K: first prefill (gap 1), then verify/decode (gap 2a). This is a CHANGED-arithmetic flag.
-5. Proposal-head subset (needs artifact tensors or a converter).
+1. Persistent sessions by default plus a device memset zero-fill. Removes about 100 ms per request.
+2. Hardware FP8 decode in every FP8 reader. Exact.
+3. Wide draft-prefill projections (gap 2d).
+4. FP8 tensor-core attention: grouped verify/decode (2a), then 128-row tiled prefill (gap 1). CHANGED arithmetic.
+5. Draft steps inside the round graph, with persistent native-draft buffers (2b/2c).
 6. The 32K acceptance measurement, then a fix by result.
-7. The prefill GEMM re-budget and remaining A8/A4 ports; the MTP0 kernel ports.
+7. The prefill attention and GEMM re-budget at 32K against NInfer op benches; the MTP0 kernel ports.
