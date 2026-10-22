@@ -1,5 +1,16 @@
 # Assembly inventory
 
+## FP8 KV hardware E4M3 decode, 2026-10-22
+
+Flag `MESH_SPECIALIZE_KV_FP8_HW_DECODE=off|on` (default off); finding
+[`kv-fp8-hw-decode-20261022.md`](findings/kv-fp8-hw-decode-20261022.md).
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `kv_fp8.rs::e4m3x2_to_f32x2` (via `dequant_pair::<true>`) | `cvt.rn.f16x2.e4m3x2` of a 16-bit code pair, `mov.b32 {lo, hi}` unpack, two `cvt.f32.f16` | SM89+, SM120a target | Software `decode_e4m3fn` bit decode (control) and host FP64 E4M3/FP16 decode over all 256 codes x 12 scales in `kv-fp8-hw-decode-check` | Default off; GPU NOTRUN |
+| `kv_fp8.rs::kv_fp8_decode_bf16_width256_hw`, `kv_fp8_hw_decode_probe` | Reused `decode_row` validation reduction (`bar.sync`, `st/ld.shared`), `cvt.f32.f16`, `mul.rn.f32`, `cvt.rn.bf16.f32`; aligned `ld.global.u16` code pairs and `st.global.u32` BF16 pairs | SM120a | `kv_fp8_decode_bf16_width256` output and status bits, plus `reference/kv_fp8.rs` decode, rows 1/5/2048 | Default off; GPU NOTRUN |
+| `attention_split_fp8.rs` `_hw` entries, `attention_split_fp8_v2.rs` `_hw` entries via `staging::stage::<true>`, `attention_split_fp8_mma.rs` `_hw` entries via `stage_tile::<true>` | Same shared-tile, MMA and softmax sites as the software entries; staging swaps the scalar bit decode for the hardware pair conversion above | SM120a | Same-name software entry, whole FP32 partial workspace compared bit for bit at past 0/2047/32767 | Default off; GPU NOTRUN |
+
 ## FP8 direct tiled prompt candidate, 2026-10-22
 
 | Source symbol | Operation | Required target | Independent reference | Status |
