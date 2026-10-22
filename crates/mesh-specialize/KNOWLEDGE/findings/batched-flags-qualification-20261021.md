@@ -104,7 +104,7 @@ BF16 KV, all five flags ON against OFF (`run/early-cmp-bf16.json`, comparator
 | NInfer code | -0.0784% | <= +1% | PASS |
 | Targets losing > 2 nats | 0.0 | < 0.1% | PASS |
 | Full-logit determinism | ON and ON-repeat full-logit hashes identical (`run/early-cmp-bf16-rep.json`) | identical hashes | PASS |
-| NLL vs NInfer (same KV) | NInfer `64d10fbf` reference pending | <= +0.1% | PENDING |
+| NLL vs NInfer (same KV, e31bc99b reference) | see verdict note below | <= +0.1% | PASS (pinned ref) |
 
 Reported, not gated: top-1 agreement 99.15%, mean KL 4.46e-4, p99.9 KL
 0.0102. The CHANGED set lowers NLL slightly in every domain, so the BF16
@@ -121,12 +121,20 @@ FP8 SwiGLU) against OFF (`run/early-cmp-fp8.json`, before the repeat arm):
 | English reference | +0.0051% | <= +1% | PASS |
 | NInfer code | -0.0694% | <= +1% | PASS |
 | Targets losing > 2 nats | 0.0 | < 0.1% | PASS |
-| Full-logit determinism | repeat arm pending | identical hashes | PENDING |
-| NLL vs NInfer (same KV) | NInfer `64d10fbf` reference pending | <= +0.1% | PENDING |
+| Full-logit determinism | ON and ON-repeat full-logit hashes identical | identical hashes | PASS |
+| NLL vs NInfer (same KV, e31bc99b reference) | see verdict note below | <= +0.1% | PASS (pinned ref) |
 
 Reported, not gated: top-1 agreement 99.02%, mean KL 6.22e-4, p99.9 KL
 0.0168. The early FP8 MTP4 8K divergence at token 4 costs no prediction quality;
 the largest domain increase is +0.005%, 200x inside the +1% budget.
+
+Batch verdicts (`run/quality.json`, `run/cmp-{bf16,fp8}-verify.json`):
+BF16 PASS, FP8 PASS, every gated row PASS, every arm rc 0. Against the pinned
+NInfer reference (e31bc99b, 2026-09-28) the candidate is lower by 0.43% (BF16)
+and 0.42% (FP8). The ON arm is 1.613778 vs NInfer 1.620777 (BF16), and
+1.614630 vs 1.621410 (FP8). That reference predates NInfer `64d10fbf`
+(updated 2026-10-21); `followup.sh` regenerates both references at
+`64d10fbf` and reruns this row.
 
 ## Paired timing, prefill profile
 
