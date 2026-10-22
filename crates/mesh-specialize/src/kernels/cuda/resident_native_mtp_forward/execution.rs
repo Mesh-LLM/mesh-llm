@@ -67,7 +67,8 @@ pub(super) fn forward_hidden_wide<'a>(
 }
 
 /// KV-only wide prefill: advances the draft K/V cache over up to `MAX_WIDE_ROWS`
-/// rows exactly as `forward_hidden_wide` does, without the hidden output.
+/// rows exactly as `forward_hidden_wide` does under the same Q8 `schedule`, without
+/// the hidden output.
 pub(super) fn forward_kv_wide(
     model: &Model<'_, '_>,
     context: &Context,
@@ -75,8 +76,17 @@ pub(super) fn forward_kv_wide(
     tokens: &[u32],
     target_hidden: &Buffer<'_>,
     session: &mut Session<'_>,
+    schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
 ) -> Result<usize> {
-    wide_kv::forward_kv(model, context, module, tokens, target_hidden, session)
+    wide_kv::forward_kv(
+        model,
+        context,
+        module,
+        tokens,
+        target_hidden,
+        session,
+        schedule,
+    )
 }
 
 #[cfg(test)]

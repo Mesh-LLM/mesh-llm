@@ -1,8 +1,5 @@
 use super::{SliceKind, parent_planes, validate_parent};
-use crate::kernels::{
-    cuda::{driver::Buffer, native_mtp_q8_projection::SlicePairProjectionRequest},
-    mtp_q8_prefill_schedule,
-};
+use crate::kernels::cuda::{driver::Buffer, native_mtp_q8_projection::SlicePairProjectionRequest};
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::c_void;
 
@@ -11,7 +8,8 @@ mod completion;
 pub(in crate::kernels::cuda::native_mtp_q8_projection) fn project<'a, 'ctx>(
     request: SlicePairProjectionRequest<'a, 'ctx>,
 ) -> Result<[Buffer<'a>; 2]> {
-    let plan = mtp_q8_prefill_schedule::current()?
+    let plan = request
+        .schedule
         .kv_launch(request.tokens)?
         .context("Q8 paired KV entry is not admitted for this row count")?;
     ensure!(

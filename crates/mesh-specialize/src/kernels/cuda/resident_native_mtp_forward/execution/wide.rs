@@ -19,6 +19,7 @@ use crate::kernels::cuda::{
     resident_norm::residual_add,
     resident_state::ResidentState,
 };
+use crate::kernels::mtp_q8_prefill_schedule::Choices;
 use crate::packages::qwen3_8_27b::native_mtp_views::Q8MatrixView;
 use anyhow::Result;
 
@@ -57,7 +58,14 @@ fn run_hidden<'a>(
     let Stem {
         fc,
         input_normalized,
-    } = stem(model, context, module, tokens, target_hidden)?;
+    } = stem(
+        model,
+        context,
+        module,
+        tokens,
+        target_hidden,
+        crate::kernels::mtp_q8_prefill_schedule::current()?,
+    )?;
 
     let views = model.native.views();
     let qkv = project(
@@ -156,14 +164,16 @@ pub(super) struct Stem<'a> {
     pub(super) input_normalized: Buffer<'a>,
 }
 
-/// Embedding, hidden norm, concat, windowed Q8 FC and input norm over `rows` rows;
-/// shared with the KV-only path (`wide_kv`) so both see the same attention input.
+/// Embedding, hidden norm, concat, Q8 FC (entry chosen by `schedule`) and input norm
+/// over `rows` rows; shared with the KV-only path (`wide_kv`) so both see the same
+/// attention input under the same schedule.
 pub(super) fn stem<'a>(
     model: &Model<'_, '_>,
     context: &'a Context,
     module: &Module<'_>,
     tokens: &[u32],
     target_hidden: &Buffer<'_>,
+    schedule: Choices,
 ) -> Result<Stem<'a>> {
     let rows = tokens.len();
     let embedding = model.embedding.run(context, module, tokens)?;
@@ -178,7 +188,7 @@ pub(super) fn stem<'a>(
         rows,
         HIDDEN,
     )?;
-    let fc = project_fc(model, context, module, &fc_input, rows)?;
+    let fc = project_fc(model, context, module, &fc_input, rows, schedule)?;
     let input_normalized = model.input_norm.run(context, module, &fc, rows)?;
     Ok(Stem {
         fc,
@@ -230,23 +240,28 @@ fn project<'a>(
     Ok(output.finish())
 }
 
-/// The stem's Q8 FC over `rows` rows: one windowed launch for five or more rows, else T1 launches.
+/// The stem's Q8 FC over `rows` rows: one `schedule` launch (windowed or R64T128) for
+/// five or more rows, else T1 launches.
 fn project_fc<'a>(
     model: &Model<'_, '_>,
     context: &'a Context,
     module: &Module<'_>,
     input: &Buffer<'a>,
     rows: usize,
+    schedule: Choices,
 ) -> Result<Buffer<'a>> {
     if rows >= 5 {
-        return fc_launch::run_device_input(FcDeviceInput {
-            context,
-            module,
-            resident: model.native,
-            view: &model.native.views().fc,
-            input,
-            tokens: rows,
-        });
+        return fc_launch::run_device_input_scheduled(
+            FcDeviceInput {
+                context,
+                module,
+                resident: model.native,
+                view: &model.native.views().fc,
+                input,
+                tokens: rows,
+            },
+            schedule,
+        );
     }
     let output = Rows::new(
         context,
