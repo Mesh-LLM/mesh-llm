@@ -57,3 +57,27 @@ paired prefill/full-request timings. Keep other lane selectors fixed.
 GPU operator execution, timings, sanitizers, model identity and model performance
 are NOTRUN in this lane because the shared brief forbids GPU and SSH use.
 Local test, clippy and PTX receipts are recorded in the external `lanes/L6.md`.
+
+
+## Carrack result, 2026-10-22: NEGATIVE, keep default off
+
+Run root `~/dev/mesh/worktrees/batch-l6-20261022-0d5971458` (source `0d5971458`, RTX 5090).
+Base stack for both arms: FP8 KV with session reuse, FP8-KV verify MMA, down-add and FP8 SwiGLU all on.
+
+- Selection: dispatched only when ON (`run/selection.json`).
+- Identity: tokens are bit-identical to OFF in the cells measured so far, consistent with EXACT.
+- Operator check: the first run hit the 1800 s timeout in the host FP64 oracle (single thread,
+  every row of the 2048-row x 30719-past case). The GPU work had finished. `c5f7acce5` samples
+  114 of the 2048 rows for that case while keeping full coverage at <= 512 rows. Every output bit
+  is still compared with the scratch control. The rerun result is recorded below when available.
+- Prefill, MTP4 FP8 8K, two repetitions per arm: OFF 644.9 / 641.3 ms, ON 836.1 / 837.1 ms
+  (+30%). Decode is unchanged (163.6 tok/s). Full request rises about 193 ms.
+
+Cause: the kernel decodes every K/V tile again inside each 64-row query tile. A 2048-row chunk
+has 32 query tiles, so the live prefix is decoded 32 times per layer. The scratch path decodes it
+once per layer per chunk, and the tiled kernel then reads BF16. The tile-local scalar decode costs
+more than the scratch write and reread it removes.
+
+Next design: decode each K/V tile once and share it across query tiles (a key-major persistent CTA
+that walks query tiles), or keep the scratch path and make only the prefix decode incremental
+(decode only rows appended since the previous chunk).
