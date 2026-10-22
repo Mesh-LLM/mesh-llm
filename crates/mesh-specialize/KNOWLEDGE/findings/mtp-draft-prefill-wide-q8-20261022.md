@@ -1,0 +1,78 @@
+# Wide Q8 projections for KV-only draft prefill chunks (2026-10-22)
+
+Lane `m5-draft-prefill`, based on a1bcf383b. Carrack qualification pending.
+
+## What changed
+
+Flag: `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8=off|on`, default `off`, parsed once per
+process (`OnceLock`) in
+`src/kernels/cuda/stream_forward/speculation/decode/draft_prefill/wide_q8.rs`, beside
+`MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV` (`draft_prefill/kv.rs`). Any value other than
+`on`/`off` is an error.
+
+Draft prefill runs every prompt row except the last 1..=5 as KV-only wide chunks of up to
+2048 rows. Before this change, the Q8 FC and K/V projections in those chunks followed the
+process selectors `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL` and `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL`.
+Both default to the 5-row window entries (`native_mtp_q8_sliced_k_fc_c8` and the windowed
+K/V launches). With the flag `on`, the KV-only chunks use `Choices::WIDE`
+regardless of those selectors:
+
+| Projection | Entry | Grid | Rows |
+| --- | --- | --- | --- |
+| FC | `native_mtp_q8_fc_r64t128` | [80, ceil(rows/128), 1] | 6..=2048 |
+| K/V pair | `native_mtp_q8_kv_c128_pair` | [64, ceil(rows/128), 1] | 6..=2048 |
+
+No new kernels were added. Both entries already exist and were reachable through the
+two process selectors. This lane only lets draft prefill choose them for its own chunks.
+Chunks of 1..=5 rows, the final-chunk path, the hidden-only wide forward
+(`MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV=off`) and the decode/verify paths are unchanged.
+
+Plumbing: `mtp_q8_prefill_schedule::Choices` gained the named constants `WINDOW` and
+`WIDE`. `wide::stem`, `wide_kv::forward_kv`, `Model::forward_kv_wide`,
+`fc_launch::run_device_input_scheduled` and `SlicePairProjectionRequest.schedule` now take
+the schedule explicitly. The hidden-producing forward still passes
+`mtp_q8_prefill_schedule::current()`. With the flag `off`, draft prefill passes `current()`
+too, so behavior is byte-identical to before.
+
+## Class
+
+CHANGED. The wide entries accumulate each G32 group in a different order than the window
+entries, so draft K/V cache rows can round differently and draft acceptance can move. The
+target model still decides every emitted token, so target output is unaffected.
+
+## Op check
+
+`xtask specialize mtp-draft-prefill-wide-check --artifact PATH --ptx PATH --device N --output NEW_FILE`
+(`src/kernels/mtp_draft_prefill_wide_check.rs`, `src/kernels/cuda/mtp_draft_prefill_wide_check.rs`).
+
+The check loads the native MTP draft from a verified NInfer artifact. It generates random
+token ids and random BF16 target hidden rows (SplitMix64, fixed seed, uniform [-3, 3)) for
+two chunks: 2048 rows at past 0, then 1000 rows at past 2048, which exercises a partial
+128-row tile and a nonzero RoPE offset. It runs `forward_kv_wide` over both chunks under
+`Choices::WINDOW` (control) and `Choices::WIDE`, twice each, then reads back the full
+`mtp.attention.k`/`.v` cache regions.
+
+Pass criteria, applied to K and V separately:
+
+- mean abs difference / control cache RMS <= 1e-3
+- max abs difference <= 3e-2
+- no non-finite values
+- repeated runs of each schedule are bit-identical
+
+The report includes max/mean abs, RMS, the number of differing values, and per-chunk timing.
+Timing is synthetic: it covers one KV-only chunk call per entry and is not model prefill.
+
+## Local validation (macOS, no GPU)
+
+- `cargo fmt -p mesh-specialize -- --check`: exit 0.
+- `cargo clippy -p mesh-specialize --all-targets -- -D warnings`: exit 0.
+- `cargo clippy -p mesh-specialize --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`:
+  exit 101, with only the pre-existing baseline errors (11 lib + 4 lib-test; the baseline
+  `native_mtp_q8_projection.rs` `contains()` lint was fixed here). None of the errors is in
+  a file this lane added.
+- `cargo test -p mesh-specialize --lib`: 909 passed.
+- `cargo clippy -p xtask --all-targets -- -D warnings` (native): exit 0. Linux xtask clippy
+  cannot build `aws-lc-sys` on macOS.
+
+No device run yet. Correctness, tolerance and the draft-prefill speedup (measured baseline
+2.4 / 7.8 / 29 / 113 ms at 512 / 2K / 8K / 32K) still need to be checked on Carrack.
