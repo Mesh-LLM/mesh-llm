@@ -273,7 +273,8 @@ impl<'ctx> KvFp8<'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({
             "env": kv_dtype::ENV,
-            "kernels": [kv_dtype::ENCODE_KERNEL, kv_dtype::DECODE_KERNEL],
+            "kernels": [kv_dtype::ENCODE_KERNEL, kv_dtype::decode_kernel().unwrap_or(kv_dtype::DECODE_KERNEL)],
+            "hw_decode": {"env": kv_dtype::HW_DECODE_ENV, "on": kv_dtype::hw_decode().unwrap_or(false)},
             "state_layout": "attention.{k,v}: E4M3FN codes [capacity,kv_heads,256]; _scale: FP16 [capacity,kv_heads]; _status: u32 [capacity,kv_heads]",
             "scratch": "one BF16 [capacity,kv_heads,256] per K and V, shared by all attention layers",
             "order": "append BF16 rows to scratch, encode appended rows, decode [0,past+rows) into scratch, attention on scratch",

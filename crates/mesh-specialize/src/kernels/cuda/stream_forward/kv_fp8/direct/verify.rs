@@ -4,24 +4,33 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use std::cell::Cell;
 
+/// Hardware-decode twins of `V2_KERNELS` (`MESH_SPECIALIZE_KV_FP8_HW_DECODE=on`).
+const V2_KERNELS_HW: [&str; 2] = [
+    "attention_split_fine_fp8_v2_hw",
+    "attention_split_fine_fp8_v2_hw_position",
+];
+
 pub(super) struct Verify<'m, 'ctx> {
     requested: Kernel,
     fine: bool,
+    names: [&'static str; 2],
     partial: Option<[Function<'m, 'ctx>; 2]>,
     selected: Cell<usize>,
 }
 
 impl<'m, 'ctx> Verify<'m, 'ctx> {
-    pub(super) fn new(module: &'m Module<'ctx>, fine: bool) -> Result<Self> {
+    pub(super) fn new(module: &'m Module<'ctx>, fine: bool, hw: bool) -> Result<Self> {
         let requested = fp8_attention_schedule::from_env()?;
+        let names = if hw { V2_KERNELS_HW } else { V2_KERNELS };
         let partial = match requested {
             Kernel::V1 => None,
-            Kernel::V2 if fine => Some(resolve(module, &V2_KERNELS)?),
+            Kernel::V2 if fine => Some(resolve(module, &names)?),
             Kernel::V2 => None,
         };
         Ok(Self {
             requested,
             fine,
+            names,
             partial,
             selected: Cell::new(0),
         })
@@ -67,7 +76,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
         json!({
             "env": fp8_attention_schedule::ENV,
             "requested": self.requested.name(),
-            "kernels": V2_KERNELS,
+            "kernels": self.names,
             "resolved": self.partial.is_some(),
             "selected": self.selected.get(),
             "counts_are": "host partial enqueues, including capture, excluding graph replays",

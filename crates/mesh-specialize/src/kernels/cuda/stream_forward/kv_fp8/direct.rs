@@ -25,7 +25,7 @@ use crate::kernels::{
         PARTIAL_FLOATS, Plan, QUERY_HEADS, SCALE, persistent_workspace_bytes, validate_geometry,
     },
     cuda::driver::{Buffer, Context, Function, Module},
-    kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS, DIRECT_SPLIT_KERNELS},
+    kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS},
     kv_fp8_verify_mma as mma,
 };
 use anyhow::{Result, anyhow, ensure};
@@ -52,6 +52,8 @@ impl Binding<'_, '_> {
 pub(in super::super) struct Direct<'m, 'ctx> {
     append: [Function<'m, 'ctx>; 2],
     split: [Function<'m, 'ctx>; 6],
+    split_names: [&'static str; 6],
+    hw: bool,
     verify: verify::Verify<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
     workspace: Buffer<'ctx>,
@@ -75,7 +77,7 @@ fn resolve<'m, 'ctx, const N: usize>(
         .map_err(|_| anyhow!("direct FP8 KV kernel table has the wrong length"))
 }
 
-/// Index into `DIRECT_SPLIT_KERNELS`: decode, verify, fine, then device-position forms.
+/// Index into `DIRECT_SPLIT_KERNELS` (and its `_HW` twin): decode, verify, fine, then device-position forms.
 fn split_index(positional: bool, rows: usize, fine: bool) -> usize {
     let variant = if fine { 2 } else { usize::from(rows != 1) };
     variant + if positional { 3 } else { 0 }
@@ -95,11 +97,13 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         );
         validate_geometry(shapes.query_heads, shapes.kv_heads, shapes.attention_width)?;
         let fine = fine_requested(std::env::var(FINE_ENV).ok().as_deref())?;
-        let verify = verify::Verify::new(module, fine)?;
+        let hw = kv_dtype::hw_decode()?;
+        let split_names = kv_dtype::direct_split_kernels()?;
+        let verify = verify::Verify::new(module, fine, hw)?;
         let mma = (mma::from_env()? == mma::Mode::On)
             .then(|| {
                 mma::ensure_prerequisites(kv_dtype::current()?, fine, true)?;
-                resolve(module, &mma::KERNELS)
+                resolve(module, &mma::kernels(hw))
             })
             .transpose()?;
         let rows = max_rows.min(DIRECT_MAX_ROWS);
@@ -110,7 +114,9 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         }
         Ok(Self {
             append: resolve(module, &DIRECT_APPEND_KERNELS)?,
-            split: resolve(module, &DIRECT_SPLIT_KERNELS)?,
+            split: resolve(module, &split_names)?,
+            split_names,
+            hw,
             verify,
             reduce: module.function(REDUCE_KERNEL)?,
             workspace: Buffer::new_tagged(
@@ -279,11 +285,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         json!({
             "env": kv_dtype::DIRECT_ENV,
             "append_kernels": DIRECT_APPEND_KERNELS,
-            "split_kernels": DIRECT_SPLIT_KERNELS,
+            "split_kernels": self.split_names,
+            "hw_decode": {"env": kv_dtype::HW_DECODE_ENV, "on": self.hw},
             "verify_kernel": self.verify.report(),
             "kv_fp8_verify_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),
-                "kernels": mma::KERNELS, "rows": [mma::MIN_ROWS, mma::MAX_ROWS],
+                "kernels": mma::kernels(self.hw), "rows": [mma::MIN_ROWS, mma::MAX_ROWS],
                 "threads": mma::THREADS, "dispatch_count": self.mma_enqueues.get(),
                 "dispatch_count_scope": "host enqueues including capture, excluding graph replays"
             },
@@ -301,7 +308,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DIRECT_SPLIT_KERNELS, split_index};
+    use super::split_index;
+    use crate::kernels::kv_dtype::DIRECT_SPLIT_KERNELS;
 
     #[test]
     fn split_index_matches_kernel_table_order() {
