@@ -7,12 +7,14 @@ use super::{
     prompt_attention_schedule::{self as schedule, Schedule},
     prompt_attention_tiled_schedule as tiled_schedule,
 };
+use crate::kernels::kv_fp8_prompt_direct as fp8;
 use crate::kernels::{
     cuda::driver::{Function, Module},
     kv_v_format::{CacheAccess, Reader, SessionVFormat},
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
+use std::cell::Cell;
 
 /// Q, K and V tiles: three swizzled [64, 256] two-byte tiles.
 pub(in crate::kernels::cuda) const SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
@@ -90,6 +92,8 @@ pub(super) struct PromptAttention<'m, 'ctx> {
     tiled: bool,
     tiled_choice: tiled_schedule::Schedule,
     kernel: &'static str,
+    fp8: Option<Function<'m, 'ctx>>,
+    fp8_enqueues: Cell<u64>,
 }
 
 impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
@@ -101,7 +105,11 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     ) -> Result<Option<Self>> {
         let tiled_choice = tiled_schedule::current()?;
         let prompt_schedule = schedule::current()?;
+        let fp8_selected = fp8::from_env()? == fp8::Mode::On;
         if prompt_schedule != Schedule::Ninfer {
+            if fp8_selected {
+                fp8::ensure_prerequisites(crate::kernels::kv_dtype::current()?, false)?;
+            }
             tiled_choice.resolve(prompt_schedule, false)?;
             return Ok(None);
         }
@@ -116,6 +124,14 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         let kernel = v_format.entry(CacheAccess::Read(reader(pipeline, tiled)?))?;
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
+        let fp8 = fp8_selected
+            .then(|| {
+                fp8::ensure_prerequisites(crate::kernels::kv_dtype::current()?, tiled)?;
+                let function = module.function(fp8::KERNEL)?;
+                function.set_max_dynamic_shared(SHARED_BYTES)?;
+                Ok::<_, anyhow::Error>(function)
+            })
+            .transpose()?;
         Ok(Some(Self {
             function,
             raw,
@@ -123,6 +139,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             tiled,
             tiled_choice,
             kernel,
+            fp8,
+            fp8_enqueues: Cell::new(0),
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
     }
@@ -133,6 +151,42 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
 
     pub(super) fn plan(&self, step: &Step) -> Result<()> {
         validate(step.rows, step.past, step.capacity)
+    }
+
+    pub(super) fn fp8_direct(&self, rows: usize) -> bool {
+        self.fp8.is_some() && fp8::uses(rows)
+    }
+
+    /// Encoded K/V include the new chunk, ordered after its encode on this stream.
+    pub(super) fn enqueue_fp8(
+        &self,
+        e: &Enqueue<'_, '_, '_, '_>,
+        binding: &super::kv_fp8::Binding<'_, '_>,
+        [q, output, raw]: [u64; 3],
+        step: &Step,
+    ) -> Result<()> {
+        self.plan(step)?;
+        ensure!(
+            e.position.is_none(),
+            "FP8 prompt attention has no graph position variant"
+        );
+        let function = self
+            .fp8
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("FP8 prompt kernel not selected"))?;
+        let args = Args::new()
+            .ptr(q)
+            .ptrs(&binding.prompt_planes())
+            .ptr(output)
+            .ptr(if self.raw { raw } else { 0 })
+            .u32(to_u32(step.rows)?)
+            .u32(to_u32(step.past)?)
+            .u32(to_u32(step.capacity)?)
+            .f32(self.scale);
+        e.launch_shared(function, [grid(step.rows)?, BLOCK], SHARED_BYTES, args)?;
+        self.fp8_enqueues
+            .set(self.fp8_enqueues.get().saturating_add(1));
+        Ok(())
     }
 
     /// `[q, k_state, v_state, out_bf16, out_raw]`. KV append must already be enqueued.
@@ -170,6 +224,11 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
             "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
             "tiled": self.tiled, "tiled_env": self.tiled_choice.env_value(),
+            "kv_fp8_prompt_direct": {
+                "env": fp8::ENV, "selected": self.fp8.is_some(), "kernel": fp8::KERNEL,
+                "rows": [9, 2048], "dispatch_count": self.fp8_enqueues.get(),
+                "dispatch_count_scope": "host enqueues including capture, excluding graph replays"
+            },
             "status": "default; qualification evidence 15f65bfbe"})
     }
 }

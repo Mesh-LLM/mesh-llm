@@ -12,6 +12,8 @@
 //! With `MESH_SPECIALIZE_KV_FP8_DIRECT` on (default) and split-decode attention, forwards
 //! of 1..=8 rows skip the scratch entirely and use [`direct`]; the scratch path above
 //! remains for `...DIRECT=off`, other attention profiles and prompt chunks over 8 rows.
+//! `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT=on` retains append/encode for prompt chunks
+//! but skips prefix decode; the tiled prompt kernel reads encoded state directly.
 
 pub(super) mod direct;
 
@@ -43,6 +45,8 @@ const CODE_ROW_BYTES: usize = ROW_WIDTH;
 const SCALE_BYTES: usize = 2;
 const STATUS_BYTES: usize = 4;
 
+type CachedStatusPlanes = Option<((u64, usize), Vec<StatusPlane>)>;
+
 /// Scratch and launch counters owned by `StreamForward`; the codec handles live in
 /// `Functions`. Every forward synchronizes its stream before these buffers are
 /// reused or released.
@@ -57,7 +61,7 @@ pub(super) struct KvFp8<'ctx> {
     /// State extent for which every layer's planes passed `bind`.
     validated: Cell<Option<(u64, usize)>>,
     /// Status planes in layer order (key, then value) for the extent in the pair.
-    status_planes: RefCell<Option<((u64, usize), Vec<StatusPlane>)>>,
+    status_planes: RefCell<CachedStatusPlanes>,
     /// Device staging for one forward's statuses, plane-major, grown on demand.
     status_staging: RefCell<Option<Buffer<'ctx>>>,
     context: &'ctx Context,
@@ -309,7 +313,12 @@ impl Enqueue<'_, '_, '_, '_> {
     /// `[0, past + rows)` back into the scratch. Encode reads scratch and writes
     /// state; decode reads state and writes scratch plus the decode-status buffer;
     /// every pair of arguments therefore lies in distinct allocations.
-    pub(super) fn kv_fp8_store(&self, binding: &Binding<'_, '_>, step: &Step) -> Result<()> {
+    pub(super) fn kv_fp8_store(
+        &self,
+        binding: &Binding<'_, '_>,
+        step: &Step,
+        prompt_direct: bool,
+    ) -> Result<()> {
         let kv = binding.kv;
         let encode = self
             .kernels
@@ -349,6 +358,9 @@ impl Enqueue<'_, '_, '_, '_> {
                 .u32(to_u32(count)?);
             self.launch(encode, [to_u32(count)?, 1, 1], [THREADS, 1, 1], args)?;
             KvFp8::count(&kv.encode_launches);
+        }
+        if prompt_direct {
+            return Ok(());
         }
         for (scratch, planes) in caches {
             let mut start = 0;

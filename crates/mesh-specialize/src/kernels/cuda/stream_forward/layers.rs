@@ -7,7 +7,7 @@ use super::{
     graph_position::past_argument,
     kv_fp8::{KvFp8, direct::Direct},
     ops::{Args, EPSILON, Enqueue, to_u32},
-    program::{NormSlots, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS},
+    program::{AttentionSlots, NormSlots, SELECTION_BYTES, Shapes, Slots, VERIFY_ROWS},
     split_attention::SplitAttention,
     staged_attention::StagedAttention,
     weights::{AttentionWeights, GdnWeights, MlpWeights, ModelWeights},
@@ -321,6 +321,7 @@ pub(super) fn attention(
         ])?;
     }
     let direct = schedules.kv_direct.filter(|d| d.admits(rows));
+    let prompt_direct = schedules.prompt.filter(|p| p.fp8_direct(rows));
     anyhow::ensure!(
         schedules.kv_fp8.is_none() || e.position.is_none() || direct.is_some(),
         "FP8 KV graph replay requires the direct path (MESH_SPECIALIZE_KV_FP8_DIRECT=on, 1..=8 rows)"
@@ -341,30 +342,7 @@ pub(super) fn attention(
     let norm = [s.hidden, s.row_ids, w.norm];
     let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
     super::attention_projections::enqueue(e, w, a, rows, first)?;
-    for (input, weight, outputs, heads, with_gate) in [
-        (a.q.values, w.q_norm, a.q_prepared, qh, 1),
-        (a.k.values, w.k_norm, a.k_prepared, kvh, 0),
-    ] {
-        let prepare = Args::new()
-            .ptrs(&[input, weight, step.cos, step.sin])
-            .ptrs(&outputs)
-            .u32(to_u32(rows)?)
-            .u32(to_u32(heads)?)
-            .u32(to_u32(aw)?)
-            .u32(to_u32(shapes.rotary_dim)?)
-            .u32(with_gate)
-            .f32(EPSILON);
-        let (function, prepare) = match e.position {
-            Some(position) => (&position.prepare, prepare.ptr(position.past)),
-            None => (&k.attention_qk_prepare, prepare),
-        };
-        e.launch(
-            function,
-            [to_u32(rows * heads)?, 1, 1],
-            [256, 1, 1],
-            prepare,
-        )?;
-    }
+    prepare_qk(e, (w, a), (shapes, step))?;
     let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
     let append = Args::new()
         .ptrs(&[a.k_prepared[0], a.v.values, key_state, value_state])
@@ -383,11 +361,18 @@ pub(super) fn attention(
             append,
         )?;
         if let Some(binding) = &kv_fp8 {
-            e.kv_fp8_store(binding, step)?;
+            e.kv_fp8_store(binding, step, prompt_direct.is_some())?;
         }
     }
     if let Some((direct, binding)) = direct {
         direct.attend(
+            e,
+            binding,
+            [a.q_prepared[0], a.output[0], a.output[1]],
+            step,
+        )?;
+    } else if let Some((prompt, binding)) = prompt_direct.zip(kv_fp8.as_ref()) {
+        prompt.enqueue_fp8(
             e,
             binding,
             [a.q_prepared[0], a.output[0], a.output[1]],
@@ -479,6 +464,39 @@ pub(super) fn attention(
         rows,
         h,
     )
+}
+
+/// Q/K normalization and RoPE, shared by every attention cache representation.
+fn prepare_qk(
+    e: &Enqueue<'_, '_, '_, '_>,
+    (w, a): (&AttentionWeights, &AttentionSlots),
+    (shapes, step): (&Shapes, &Step),
+) -> Result<()> {
+    for (input, weight, outputs, heads, with_gate) in [
+        (a.q.values, w.q_norm, a.q_prepared, shapes.query_heads, 1),
+        (a.k.values, w.k_norm, a.k_prepared, shapes.kv_heads, 0),
+    ] {
+        let prepare = Args::new()
+            .ptrs(&[input, weight, step.cos, step.sin])
+            .ptrs(&outputs)
+            .u32(to_u32(step.rows)?)
+            .u32(to_u32(heads)?)
+            .u32(to_u32(shapes.attention_width)?)
+            .u32(to_u32(shapes.rotary_dim)?)
+            .u32(with_gate)
+            .f32(EPSILON);
+        let (function, prepare) = match e.position {
+            Some(position) => (&position.prepare, prepare.ptr(position.past)),
+            None => (&e.kernels.attention_qk_prepare, prepare),
+        };
+        e.launch(
+            function,
+            [to_u32(step.rows * heads)?, 1, 1],
+            [256, 1, 1],
+            prepare,
+        )?;
+    }
+    Ok(())
 }
 
 /// Mirror of `resident_mlp::Mlp::run` followed by the block's residual add.

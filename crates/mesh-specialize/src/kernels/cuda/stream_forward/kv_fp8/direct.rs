@@ -36,6 +36,18 @@ const APPEND_THREADS: u32 = 256;
 const SPLIT_THREADS: u32 = 192;
 const REDUCE_KERNEL: &str = "attention_split_reduce_bf16";
 
+impl Binding<'_, '_> {
+    /// Tiled prompt ABI order: K codes, V codes, K scales, V scales.
+    pub(in super::super) fn prompt_planes(&self) -> [u64; 4] {
+        [
+            self.key.codes,
+            self.value.codes,
+            self.key.scales,
+            self.value.scales,
+        ]
+    }
+}
+
 /// Owned by `StreamForward`; present only when `kv_dtype::direct_active` holds.
 pub(in super::super) struct Direct<'m, 'ctx> {
     append: [Function<'m, 'ctx>; 2],

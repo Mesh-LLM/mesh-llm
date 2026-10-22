@@ -23,6 +23,8 @@ pub mod gdn_decode_schedule;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod kv_fp8_prompt_direct;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_fp8_verify_mma;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_v_format;
@@ -907,6 +909,7 @@ pub mod attention_warp_plan;
 pub mod fp8_verify_path_check;
 #[cfg(any(test, target_os = "linux"))]
 mod fp8_verify_path_fixture;
+pub mod kv_fp8_prompt_direct_check;
 pub mod kv_fp8_verify_mma_check;
 pub mod stream_verify_check;
 pub mod verify_attention_mma_check;

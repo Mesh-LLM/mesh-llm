@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## FP8 direct tiled prompt candidate, 2026-10-22
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `attention_prompt_tiled_fp8.rs::to_global` | `cvta.to.global.u64` for Q staging | SM120a | Scratch-path tiled control and independent FP64 prompt oracle | Default off; GPU NOTRUN |
+| `attention_prompt_tiled_fp8.rs::copy_16` | `cp.async.cg.shared.global` immediate-offset Q copies | SM120a | Same guarded operator check | Default off; GPU NOTRUN |
+| `attention_prompt_tiled_fp8.rs::Staging::stage` reused codec and split math | E4M3FN decode, FP16 scale conversion, FP32 multiply RNE, BF16 RNE, shared word stores | SM120a | Independent host `kv_fp8_reference` decode; device scratch decode compared bitwise | GPU NOTRUN |
+| `attention_prompt_tiled_fp8.rs` reused prompt ops/pipelined sites | Coordinates, dynamic shared address, zero stores, wait/commit/barrier, BF16 QK MMA, ldmatrix normal/transposed, online softmax, BF16-to-FP16 V conversion, FP16 PV MMA and epilogue | SM120a | `kv-fp8-prompt-direct-check`, all output bits versus scratch tiled, full independent FP64 oracle using existing tolerance | GPU and sanitizers NOTRUN |
+
 ## FP8 verify MMA candidate, 2026-10-21
 
 | Source symbol | Operation | Required target | Reference | Status |
