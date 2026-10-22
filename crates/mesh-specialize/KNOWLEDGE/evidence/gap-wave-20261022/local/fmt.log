@@ -1,0 +1,4 @@
+$ /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/cargo-slot.sh fmt --all -- --check
+# HEAD 5a53ef7bb
+[cargo-slot] 13:58:58 acquired in /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ: cargo fmt --all -- --check
+# exit 0

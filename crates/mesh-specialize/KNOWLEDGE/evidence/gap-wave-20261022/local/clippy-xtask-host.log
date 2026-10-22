@@ -1,0 +1,69 @@
+$ /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/cargo-slot.sh clippy -p xtask --all-targets -- -D warnings
+# HEAD 5a53ef7bb
+[cargo-slot] 13:59:20 acquired in /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ: cargo clippy -p xtask --all-targets -- -D warnings
+   Compiling libc v0.2.189
+   Compiling proc-macro2 v1.0.107
+    Checking socket2 v0.6.5
+    Checking mio v1.2.3
+    Checking crypto-common v0.2.2
+    Checking http v1.5.0
+    Checking serde_json v1.0.151
+    Checking security-framework-sys v2.17.0
+    Checking core-foundation v0.10.1
+   Compiling quote v1.0.47
+    Checking tempfile v3.27.0
+    Checking getrandom v0.3.4
+    Checking digest v0.11.3
+    Checking tokio v1.53.1
+    Checking security-framework v3.7.0
+   Compiling jobserver v0.1.35
+    Checking http-body v1.1.0
+    Checking syn v2.0.119
+    Checking sha2 v0.11.0
+    Checking curve25519-dalek v5.0.0
+   Compiling syn v3.0.4
+    Checking http-body-util v0.1.5
+   Compiling cc v1.4.4
+    Checking mesh-llm-release-footer v0.77.0 (/private/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ/crates/mesh-llm-release-footer)
+    Checking ed25519-dalek v3.0.0
+   Compiling cmake v0.1.58
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling serde_derive v1.0.229
+    Checking hyper v1.11.1
+    Checking tower v0.5.3
+   Compiling synstructure v0.13.2
+   Compiling aws-lc-sys v0.45.0
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+    Checking hyper-util v0.1.20
+    Checking zerofrom v0.1.8
+    Checking yoke v0.8.3
+    Checking zerovec v0.11.8
+    Checking zerotrie v0.2.5
+    Checking serde v1.0.229
+    Checking tinystr v0.8.4
+    Checking potential_utf v0.1.6
+    Checking mesh-llm-native-runtime v0.77.0 (/private/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ/crates/mesh-llm-native-runtime)
+    Checking safetensors v0.8.0
+    Checking icu_locale_core v2.3.0
+    Checking icu_collections v2.3.0
+    Checking icu_provider v2.3.1
+    Checking mesh-llm-hardware-profile v0.77.0 (/private/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ/crates/mesh-llm-hardware-profile)
+    Checking mesh-specialize v0.77.0 (/private/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ/crates/mesh-specialize)
+    Checking icu_properties v2.3.0
+    Checking icu_normalizer v2.3.0
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+    Checking url v2.5.8
+    Checking tower-http v0.6.11
+   Compiling aws-lc-rs v1.18.1
+   Compiling rustls v0.23.43
+    Checking rustls-webpki v0.103.15
+    Checking tokio-rustls v0.26.4
+    Checking rustls-platform-verifier v0.7.0
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.13.4
+    Checking xtask v0.77.0 (/private/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME/lanes/integ/tools/xtask)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.83s
+# exit 0
