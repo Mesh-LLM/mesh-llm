@@ -36,6 +36,11 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
     }
 
     pub(super) fn graph_admits(&self, rows: usize, past: usize) -> bool {
+        if crate::kernels::kv_dtype::grouped::from_env()
+            .is_ok_and(|mode| mode == crate::kernels::kv_dtype::grouped::Mode::On)
+        {
+            return crate::kernels::kv_dtype::grouped::uses(rows);
+        }
         self.requested.graph_admits(rows, past, self.fine)
     }
 

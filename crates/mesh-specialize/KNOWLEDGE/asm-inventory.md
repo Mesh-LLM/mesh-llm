@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Grouped FP8 QK and FP16 PV candidate, 2026-10-22
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `kv_fp8_grouped_mma.rs::shared_base` | Static 25,728-byte shared Q code, scale, transform and V staging | SM120a | `kv-fp8-grouped-check` host FP64 attention on inverse-rotated decoded cache | Default off; GPU NOTRUN |
+| `kv_fp8_hadamard.rs::load`, `store_byte`, `scratch` | Aligned shared word load, byte store and 1024-byte CTA scratch declaration | SM120a | Independent host FP64 normalized Hadamard | GPU NOTRUN |
+| `kv_fp8_hadamard.rs::quantize`, `half`, `dequant_pair` | `cvt.rn.satfinite.e4m3x2.f32`, `cvt.rn.f16.f32`, `cvt.rn.f16x2.e4m3x2` | SM120a | Logical E4M3/FP16 host decoding and independent FP64 output bounds | GPU NOTRUN |
+| Grouped partial reused sites | Unit-scaled `mxf8f6f4.scale_vec::1X` m16n8k32 FP8 QK, FP16 m16n8k16 PV, ldmatrix transposed, shared stores, coordinates, barriers, quad reductions, exponentials and BF16 rounding | SM120a | Full append/partial/reduce operator pipeline, rows 1..5 and past 0/2047/8191/32767 | GPU and sanitizer qualification pending |
+
 ## FP8 direct tiled prompt candidate, 2026-10-22
 
 | Source symbol | Operation | Required target | Independent reference | Status |
