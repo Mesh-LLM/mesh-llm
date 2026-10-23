@@ -27,10 +27,11 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let mut output = None;
         for first in (0..prompt.len()).step_by(self.stream.max_rows()) {
             let rows = self.stream.max_rows().min(prompt.len() - first);
-            output = Some(
-                self.stream
-                    .forward(&prompt[first..first + rows], &mut target, false)?,
-            );
+            output = Some(self.stream.forward_prefill(
+                &prompt[first..first + rows],
+                &mut target,
+                false,
+            )?);
             self.stream.export_hidden_into(
                 0,
                 rows,

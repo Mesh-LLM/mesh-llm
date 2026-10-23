@@ -85,7 +85,7 @@ impl Enqueue<'_, '_, '_, '_> {
         }
         if quantized.is_none() {
             self.launch(
-                &self.kernels.fp8_quantize,
+                self.fp8_quantizer(w0.width),
                 [to_u32(rows)?, 1, 1],
                 [256, 1, 1],
                 Args::new()

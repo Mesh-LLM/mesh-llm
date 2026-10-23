@@ -13,6 +13,7 @@ below retain their original scope; they do not qualify later changes.
 | Entry | Status |
 | --- | --- |
 | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |
+| [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
 | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |
 | [Verify down-add and FP8 SwiGLU epilogues](findings/verify-epilogues-20261021.md) | Opt-in `MESH_SPECIALIZE_VERIFY_DOWN_ADD`, `MESH_SPECIALIZE_VERIFY_FP8_SWIGLU`; CHANGED arithmetic |
 | [FP8-KV verify MMA attention](findings/kv-fp8-verify-mma-20261021.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_VERIFY_MMA`: rows 2..5 tensor-core FP8-KV verify; operator 0.147x/0.100x of v1 at 8K/32K |

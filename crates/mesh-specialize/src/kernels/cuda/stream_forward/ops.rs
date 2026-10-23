@@ -102,6 +102,7 @@ pub(super) fn nvfp4_schedule(rows: usize) -> (bool, usize, usize, u32) {
 
 /// Stream enqueue context for one forward.
 pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
+    pub(super) prefill: bool,
     active: &'a ActiveStream<'s, 'ctx>,
     pub(super) kernels: &'a Functions<'m, 'ctx>,
     pub(super) position: Option<&'a Position<'m, 'ctx>>,
@@ -127,6 +128,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         kernels: &'a Functions<'m, 'ctx>,
     ) -> Self {
         Self {
+            prefill: false,
             active,
             kernels,
             position: None,
@@ -337,7 +339,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         width: usize,
     ) -> Result<()> {
         self.launch(
-            &self.kernels.fp8_quantize,
+            self.fp8_quantizer(width),
             [to_u32(rows)?, 1, 1],
             [256, 1, 1],
             Args::new()
@@ -412,7 +414,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         } else {
             let (codes, scales) = (s.codes, s.scales);
             self.launch(
-                &self.kernels.fp8_quantize,
+                self.fp8_quantizer(w.width),
                 [to_u32(rows)?, 1, 1],
                 [256, 1, 1],
                 Args::new()

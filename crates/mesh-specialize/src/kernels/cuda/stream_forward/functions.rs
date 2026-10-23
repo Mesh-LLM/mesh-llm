@@ -19,6 +19,7 @@ use std::cell::Cell;
 
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
+    pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
     decode_symbols: Symbols,
     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
     pub(super) embedding_norm: Function<'m, 'ctx>,
@@ -482,12 +483,14 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         })
     }
 
+    fn resolve(module: &'m Module<'ctx>, name: &str) -> Result<Function<'m, 'ctx>> {
+        module
+            .function(name)
+            .with_context(|| format!("resolve stream forward kernel {name}"))
+    }
+
     pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
-        let get = |name: &str| {
-            module
-                .function(name)
-                .with_context(|| format!("resolve stream forward kernel {name}"))
-        };
+        let get = |name: &str| Self::resolve(module, name);
         let decode = DecodeFunctions::resolve(get)?;
         let fp8_decode_schedule = decode.fp8_decode_schedule;
         let fp8_quantize_schedule = fp8_quantize_schedule::current()?;
@@ -613,6 +616,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             gdn_conv_selected: Cell::new(0),
             fp8_decode_schedule,
             fp8_quantize_schedule,
+            small: super::prefill_small::Kernels::resolve(module)?,
             fused_norm_fp8,
             fp8_decode_decisions: Decisions::default(),
             fp8_embedding_gather: get("fp8_embedding_gather")?,

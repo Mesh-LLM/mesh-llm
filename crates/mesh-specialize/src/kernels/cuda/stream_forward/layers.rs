@@ -189,9 +189,18 @@ pub(super) fn gdn(
                 .u32(to_u32(width)?),
         )
     };
+    let small = e.small().filter(|_| matches!(width, 128 | 256));
     e.launch(
-        &k.gdn_qk_norm,
-        [to_u32(rows * kh)?, 1, 1],
+        small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
+        [
+            to_u32(if small.is_some() {
+                (rows * kh).div_ceil(8)
+            } else {
+                rows * kh
+            })?,
+            1,
+            1,
+        ],
         [256, 1, 1],
         dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
     )?;
@@ -462,9 +471,14 @@ pub(super) fn attention(
         .ptrs(&[a.output[0], a.q_prepared[3]])
         .ptrs(&a.gated)
         .u32(count);
+    let small = e.small();
     e.launch(
-        &k.attention_gate,
-        [count.div_ceil(256), 1, 1],
+        small.map_or(&k.attention_gate, |k| &k.gate),
+        [
+            count.div_ceil(if small.is_some() { 2048 } else { 256 }),
+            1,
+            1,
+        ],
         [256, 1, 1],
         gate,
     )?;
@@ -503,9 +517,20 @@ fn prepare_qk(
             Some(position) => (&position.prepare, prepare.ptr(position.past)),
             None => (&e.kernels.attention_qk_prepare, prepare),
         };
+        let small = e
+            .small()
+            .filter(|_| e.position.is_none() && matches!(shapes.attention_width, 128 | 256));
         e.launch(
-            function,
-            [to_u32(step.rows * heads)?, 1, 1],
+            small.map_or(function, |k| &k.prepare),
+            [
+                to_u32(if small.is_some() {
+                    (step.rows * heads).div_ceil(8)
+                } else {
+                    step.rows * heads
+                })?,
+                1,
+                1,
+            ],
             [256, 1, 1],
             prepare,
         )?;
