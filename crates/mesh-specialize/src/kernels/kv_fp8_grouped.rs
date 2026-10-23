@@ -6,9 +6,11 @@ use super::KvDtype;
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_GROUPED";
 #[cfg(target_os = "linux")]
-pub(crate) const KERNELS: [&str; 2] = [
+pub(crate) const KERNELS: [&str; 4] = [
     "fp8_kv_grouped_mma_kernel",
     "fp8_kv_grouped_mma_kernel_position",
+    "fp8_kv_grouped_mma_decode",
+    "fp8_kv_grouped_mma_decode_position",
 ];
 #[cfg(target_os = "linux")]
 pub(crate) const APPEND: [&str; 2] = [
@@ -20,7 +22,62 @@ pub(crate) const ENCODE: &str = "kv_fp8_encode_bf16_width256_hadamard";
 #[cfg(target_os = "linux")]
 pub(crate) const DECODE: &str = "kv_fp8_decode_bf16_width256_hadamard";
 #[cfg(target_os = "linux")]
-pub(crate) const THREADS: u32 = 128;
+pub(crate) const THREADS: u32 = 256;
+#[cfg(target_os = "linux")]
+pub(crate) const APPEND_THREADS: u32 = 128;
+
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) const fn kernel_index(rows: usize, positional: bool) -> usize {
+    (if rows == 1 { 2 } else { 0 }) + positional as usize
+}
+
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) const fn shared_bytes(rows: usize) -> u32 {
+    if rows == 1 { 40_320 } else { 83_712 }
+}
+
+/// Rust equivalent of the existing build-time PTX entry-directive post-processing.
+/// Only grouped entries change; unrelated modules remain borrowed and byte-identical.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+    let mut result = std::borrow::Cow::Borrowed(ptx);
+    for (name, blocks) in [
+        ("fp8_kv_grouped_mma_kernel", 1),
+        ("fp8_kv_grouped_mma_kernel_position", 1),
+        ("fp8_kv_grouped_mma_decode", 2),
+        ("fp8_kv_grouped_mma_decode_position", 2),
+    ] {
+        let entry = format!(".entry {name}(");
+        let Some(start) = result.find(&entry) else {
+            continue;
+        };
+        let end = start
+            + result[start..]
+                .find(')')
+                .ok_or_else(|| anyhow!("unterminated {name} PTX entry"))?
+            + 1;
+        let body = end
+            + result[end..]
+                .find('{')
+                .ok_or_else(|| anyhow!("missing {name} PTX body"))?;
+        let directives = format!("\n.maxntid 256, 1, 1\n.minnctapersm {blocks}\n");
+        let header = result[end..body]
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default().trim())
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if header.contains(".maxntid") || header.contains(".minnctapersm") {
+            ensure!(
+                header.trim() == directives.trim(),
+                "unexpected launch bounds for {name}"
+            );
+        } else {
+            result.to_mut().insert_str(end, &directives);
+        }
+    }
+    Ok(result)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
@@ -100,6 +157,40 @@ pub(crate) fn ensure_launch(rows: usize, past: usize, capacity: usize, slots: us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_bounds_only_change_grouped_entries_and_are_idempotent() {
+        // Given mixed kernel entries, when prepared for JIT, then only grouped schedules change.
+        let source = ".entry unrelated() { ret; }\n.entry fp8_kv_grouped_mma_decode(\n.param .u64 q\n) // @fp8_kv_grouped_mma_decode\n{ ret; }\n.entry fp8_kv_grouped_mma_kernel() { ret; }";
+        let bounded = launch_bounds(source).unwrap();
+        assert!(bounded.starts_with(".entry unrelated() { ret; }"));
+        assert!(bounded.contains(".maxntid 256, 1, 1\n.minnctapersm 2"));
+        assert!(bounded.contains(".maxntid 256, 1, 1\n.minnctapersm 1"));
+        assert_eq!(launch_bounds(&bounded).unwrap(), bounded);
+        assert!(matches!(
+            launch_bounds(".entry other() {}").unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert!(launch_bounds(".entry fp8_kv_grouped_mma_decode(").is_err());
+    }
+
+    #[test]
+    fn launch_schedule_separates_decode_verify_and_append() {
+        // Given all admitted widths, when selecting a launch, then both ABIs select the width schedule.
+        for rows in 1..=5 {
+            assert_eq!(kernel_index(rows, true), kernel_index(rows, false) + 1);
+            assert_eq!(kernel_index(rows, false), if rows == 1 { 2 } else { 0 });
+            let row_tiles = if rows == 1 { 1 } else { 2 };
+            let keys = if rows == 1 { 32 } else { 64 };
+            let q = row_tiles * 16 * 256;
+            let scale_alpha = row_tiles * 16 * 8;
+            let p = row_tiles * keys * 16 * 4;
+            assert_eq!(
+                shared_bytes(rows),
+                q + scale_alpha + 1024 + keys * (1024 + 8) + p
+            );
+        }
+    }
 
     #[test]
     fn selection_defaults_off_and_rejects_unknown_values() {

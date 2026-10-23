@@ -39,11 +39,21 @@ fn launch(
     threads: u32,
     arguments: &[u64],
 ) -> Result<()> {
+    launch_shared(function, grid, threads, 0, arguments)
+}
+
+fn launch_shared(
+    function: &Function<'_, '_>,
+    grid: [u32; 3],
+    threads: u32,
+    shared: u32,
+    arguments: &[u64],
+) -> Result<()> {
     let mut storage = arguments.to_vec();
     let mut args: Vec<*mut c_void> = storage.iter_mut().map(|x| (x as *mut u64).cast()).collect();
     // SAFETY: Every call below supplies the exact entry ABI and complete same-context
     // allocations kept live until synchronization, on a little-endian Linux host.
-    unsafe { function.launch(grid, [threads, 1, 1], 0, &mut args) }
+    unsafe { function.launch(grid, [threads, 1, 1], shared, &mut args) }
 }
 
 struct Cache<'ctx> {
@@ -188,12 +198,10 @@ fn partial_reduce(
         85,
         u64::from(0.0625_f32.to_bits()),
     ]);
-    launch(
-        &module.function(grouped::KERNELS[usize::from(positional)])?,
-        [4, 85, 1],
-        128,
-        &args,
-    )?;
+    let function = module.function(grouped::KERNELS[grouped::kernel_index(rows, positional)])?;
+    let shared = grouped::shared_bytes(rows);
+    function.set_max_dynamic_shared(shared)?;
+    launch_shared(&function, [4, 85, 1], grouped::THREADS, shared, &args)?;
     launch(
         &module.function("attention_split_reduce_bf16")?,
         [u32::try_from(rows * 24)?, 1, 1],

@@ -64,7 +64,7 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     launches: Cell<usize>,
     mma: Option<[Function<'m, 'ctx>; 2]>,
     mma_enqueues: Cell<u64>,
-    grouped: Option<[Function<'m, 'ctx>; 2]>,
+    grouped: Option<[Function<'m, 'ctx>; 4]>,
     grouped_enqueues: Cell<u64>,
 }
 
@@ -103,7 +103,17 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let hw = kv_dtype::hw_decode()?;
         let split_names = kv_dtype::direct_split_kernels()?;
         let grouped = (grouped::from_env()? == grouped::Mode::On)
-            .then(|| resolve(module, &grouped::KERNELS))
+            .then(|| {
+                let functions = resolve(module, &grouped::KERNELS)?;
+                for (index, function) in functions.iter().enumerate() {
+                    function.set_max_dynamic_shared(grouped::shared_bytes(if index >= 2 {
+                        1
+                    } else {
+                        5
+                    }))?;
+                }
+                Ok::<_, anyhow::Error>(functions)
+            })
             .transpose()?;
         let verify = verify::Verify::new(module, fine, hw)?;
         let mma = (mma::from_env()? == mma::Mode::On)
@@ -225,7 +235,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let function = &self.append[usize::from(e.position.is_some())];
         let grid = to_u32(2 * step.rows * kv_heads)?;
         let threads = if self.grouped.is_some() {
-            grouped::THREADS
+            grouped::APPEND_THREADS
         } else {
             APPEND_THREADS
         };
@@ -274,22 +284,26 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             .verify
             .partial(step.rows, step.past, position.is_some())?;
         let function = fp8_grouped
-            .or(grouped)
-            .map(|handles| &handles[usize::from(position.is_some())])
+            .map(|handles| &handles[grouped::kernel_index(step.rows, position.is_some())])
+            .or_else(|| grouped.map(|handles| &handles[usize::from(position.is_some())]))
             .or(selected)
             .unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
-        e.launch(
+        let threads = if fp8_grouped.is_some() {
+            grouped::THREADS
+        } else if grouped.is_some() {
+            mma::THREADS
+        } else {
+            SPLIT_THREADS
+        };
+        let shared = if fp8_grouped.is_some() {
+            grouped::shared_bytes(step.rows)
+        } else {
+            0
+        };
+        e.launch_shared(
             function,
-            plan.partial_grid,
-            [
-                if fp8_grouped.is_some() || grouped.is_some() {
-                    mma::THREADS
-                } else {
-                    SPLIT_THREADS
-                },
-                1,
-                1,
-            ],
+            [plan.partial_grid, [threads, 1, 1]],
+            shared,
             args.f32(SCALE),
         )?;
         if fp8_grouped.is_some() {
