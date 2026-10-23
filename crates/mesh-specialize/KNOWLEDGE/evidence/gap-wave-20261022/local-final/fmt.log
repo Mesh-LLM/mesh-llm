@@ -1,0 +1,3 @@
+$ cargo fmt --all -- --check
+# HEAD 5eed90728
+# exit 0
