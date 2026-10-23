@@ -35,6 +35,9 @@ mod model_bench_request;
 pub(crate) mod mtp_draft_graph;
 pub mod mtp_draft_graph_check;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod mtp_draft_prefill_fused;
+pub mod mtp_draft_prefill_fused_check;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_q8_prefill_schedule;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_session_reuse;

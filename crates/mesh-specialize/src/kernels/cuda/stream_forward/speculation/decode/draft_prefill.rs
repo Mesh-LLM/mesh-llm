@@ -91,6 +91,23 @@ fn wide_rows() -> Result<Option<usize>> {
     parsed.clone().map_err(|error| anyhow!(error))
 }
 
+/// Fused mode preserves the existing KV-only window path, including its partitions.
+pub(super) fn fused_width() -> Result<usize> {
+    ensure!(
+        mode()? == Mode::Batched,
+        "fused draft prefill requires batched draft prefill"
+    );
+    ensure!(
+        kv::enabled()?,
+        "fused draft prefill requires KV-only draft prefill"
+    );
+    ensure!(
+        wide_q8::schedule()? == Choices::WINDOW,
+        "fused draft prefill requires window Q8 FC and K/V (wide Q8 must be off)"
+    );
+    wide_rows()?.context("fused draft prefill requires MTP_DRAFT_PREFILL_ROWS=6..=2048")
+}
+
 /// Rows before the 1..=5-row tail that keeps the existing final-chunk path.
 fn wide_head(rows: usize) -> usize {
     rows - ((rows - 1) % DRAFT_FORWARD_ROWS + 1)

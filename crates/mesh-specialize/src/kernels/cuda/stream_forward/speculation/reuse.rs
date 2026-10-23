@@ -49,6 +49,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             hidden,
             seconds: start.elapsed().as_secs_f64(),
             reused: Some((draft, cache)),
+            fused_draft: None,
         })
     }
     pub(super) fn take_reused(&self, prompt: &[u32]) -> Result<Option<Storage<'ctx>>> {

@@ -21,6 +21,7 @@
 //! drain the whole context before releasing request owners.
 
 mod draft_prefill;
+mod fused_prefill;
 mod suffix;
 
 use crate::kernels::cuda::native_draft_graph::DraftGraph;
@@ -68,6 +69,7 @@ pub(super) struct Prefilled<'ctx> {
     pub(super) hidden: Buffer<'ctx>,
     pub(super) seconds: f64,
     pub(super) reused: Option<(resident_mtp::Session<'ctx>, DraftCache<'ctx>)>,
+    pub(super) fused_draft: Option<resident_mtp::Session<'ctx>>,
 }
 
 pub(super) struct Decoded {
@@ -207,6 +209,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                     == crate::kernels::attention_profile::Profile::SplitDecode,
             )?;
         }
+        if crate::kernels::mtp_draft_prefill_fused::enabled()? {
+            return self.prefill_fused(prompt);
+        }
         if self.reuse_enabled
             && let Some(storage) = self.take_reused(prompt)?
         {
@@ -232,6 +237,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             hidden,
             seconds,
             reused: None,
+            fused_draft: None,
         })
     }
 
@@ -298,7 +304,10 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         let (draft, cache) = if let Some(reused) = base.reused.take() {
             reused
         } else {
-            let draft = resident_mtp::Session::new(self.context, self.config)?;
+            let draft = match base.fused_draft.take() {
+                Some(draft) => draft,
+                None => resident_mtp::Session::new(self.context, self.config)?,
+            };
             let cache = match token_mode {
                 TokenMode::DeviceSeed => DraftCache::DeviceSeed {
                     chain: self.draft.token_chain(self.context, depth)?,
@@ -435,6 +444,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         hidden: &Buffer<'ctx>,
         prompt: &[u32],
     ) -> Result<()> {
+        if crate::kernels::mtp_draft_prefill_fused::enabled()? {
+            return self.initialize_fused_tail(state, hidden, prompt);
+        }
         let shifted = resident_speculation::shifted_prompt(prompt, state.pending);
         // One serial draft forward is bounded by the session row limit (2048);
         // longer prompts take the batched path, token-identical at 512 rows.
