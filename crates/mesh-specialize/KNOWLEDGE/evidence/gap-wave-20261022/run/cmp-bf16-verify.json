@@ -1,0 +1,160 @@
+{
+ "schema_version": 2,
+ "thresholds": {
+  "nll_overall": 0.005,
+  "nll_domain": 0.01,
+  "tail_loss_nats": 2.0,
+  "tail_fraction": 0.001,
+  "ninfer_margin": 0.001
+ },
+ "control": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-off",
+ "candidate": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-on",
+ "repeat": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-on-rep",
+ "score_record_repeatable": true,
+ "control_profiles": {
+  "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+  "fp8": "native-fp8-prefill-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "candidate_profiles": {
+  "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+  "fp8": "native-fp8-prefill-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "forward_rows": 512,
+ "score_mode": "verify",
+ "overall": {
+  "scored_tokens": 49148,
+  "control_mean_nll": 1.614147481556883,
+  "candidate_mean_nll": 1.614147481556883,
+  "nll_relative_increase": 0.0,
+  "tail_loss_fraction": 0.0,
+  "top1_agreement": 1.0,
+  "mean_kl": 0.0,
+  "p999_kl": 0.0,
+  "max_kl": 0.0,
+  "mean_union_estimate_kl": 0.0,
+  "p999_union_estimate_kl": 0.0
+ },
+ "domains": {
+  "chinese_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.9367402839990657,
+   "candidate_mean_nll": 1.9367402839990657,
+   "nll_relative_increase": 0.0,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 1.0,
+   "mean_kl": 0.0,
+   "p999_kl": 0.0,
+   "max_kl": 0.0,
+   "mean_union_estimate_kl": 0.0,
+   "p999_union_estimate_kl": 0.0
+  },
+  "english_long_form": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.9302972271656451,
+   "candidate_mean_nll": 1.9302972271656451,
+   "nll_relative_increase": 0.0,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 1.0,
+   "mean_kl": 0.0,
+   "p999_kl": 0.0,
+   "max_kl": 0.0,
+   "mean_union_estimate_kl": 0.0,
+   "p999_union_estimate_kl": 0.0
+  },
+  "english_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.885795989738333,
+   "candidate_mean_nll": 1.885795989738333,
+   "nll_relative_increase": 0.0,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 1.0,
+   "mean_kl": 0.0,
+   "p999_kl": 0.0,
+   "max_kl": 0.0,
+   "mean_union_estimate_kl": 0.0,
+   "p999_union_estimate_kl": 0.0
+  },
+  "ninfer_code": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 0.7037564253244887,
+   "candidate_mean_nll": 0.7037564253244887,
+   "nll_relative_increase": 0.0,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 1.0,
+   "mean_kl": 0.0,
+   "p999_kl": 0.0,
+   "max_kl": 0.0,
+   "mean_union_estimate_kl": 0.0,
+   "p999_union_estimate_kl": 0.0
+  }
+ },
+ "gates": [
+  {
+   "gate": "NLL increase overall",
+   "value": 0.0,
+   "op": "<=",
+   "threshold": 0.005,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase chinese_reference",
+   "value": 0.0,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_long_form",
+   "value": 0.0,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_reference",
+   "value": 0.0,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase ninfer_code",
+   "value": 0.0,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "Targets losing > 2.0 nats",
+   "value": 0.0,
+   "op": "<",
+   "threshold": 0.001,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL vs Ninfer",
+   "value": null,
+   "op": "<=",
+   "threshold": 0.001,
+   "status": "NOT RUN"
+  },
+  {
+   "gate": "Full-logit determinism",
+   "value": true,
+   "op": "==",
+   "threshold": true,
+   "status": "PASS"
+  }
+ ],
+ "verdict": "INCOMPLETE"
+}

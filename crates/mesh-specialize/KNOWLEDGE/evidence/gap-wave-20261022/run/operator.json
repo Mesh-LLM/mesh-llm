@@ -1,0 +1,38 @@
+[
+  {
+    "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-session_zero.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_hw_decode.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_grouped.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_prompt_mma.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+    "rc": 1,
+    "passed": false,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_prefill_wide_q8.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_graph.json"
+  }
+]

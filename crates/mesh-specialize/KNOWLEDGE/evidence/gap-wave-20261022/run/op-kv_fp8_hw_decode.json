@@ -1,0 +1,642 @@
+{
+  "all_passed": true,
+  "code_table": {
+    "all_passed": true,
+    "finite_codes_per_scale": 254,
+    "guards_intact": true,
+    "nan_codes_note": "0x7f/0xff: software decodes 480*scale, hardware NaN; never encoded, rejected by the decode status, excluded by every reader contract",
+    "nan_codes_observed": [
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 1,
+        "software": 14320
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 1,
+        "software": 47088
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 2,
+        "software": 14448
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 2,
+        "software": 47216
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 1023,
+        "software": 15600
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 1023,
+        "software": 48368
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 1024,
+        "software": 15600
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 1024,
+        "software": 48368
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 7168,
+        "software": 16368
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 7168,
+        "software": 49136
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 11878,
+        "software": 16960
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 11878,
+        "software": 49728
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 13653,
+        "software": 17184
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 13653,
+        "software": 49952
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 15360,
+        "software": 17392
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 15360,
+        "software": 50160
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 15361,
+        "software": 17392
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 15361,
+        "software": 50160
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 18688,
+        "software": 17814
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 18688,
+        "software": 50582
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 30720,
+        "software": 19312
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 30720,
+        "software": 52080
+      },
+      {
+        "code": 127,
+        "hardware": 32767,
+        "scale": 31743,
+        "software": 19440
+      },
+      {
+        "code": 255,
+        "hardware": 32767,
+        "scale": 31743,
+        "software": 52208
+      }
+    ],
+    "scales_f16": [
+      1,
+      2,
+      1023,
+      1024,
+      7168,
+      11878,
+      13653,
+      15360,
+      15361,
+      18688,
+      30720,
+      31743
+    ],
+    "software_vs_hardware_mismatches": [],
+    "software_vs_host_fp64_mismatches": []
+  },
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "env": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+  "kind": "kv-fp8-hw-decode",
+  "prefix_decode": [
+    {
+      "all_passed": true,
+      "bf16_mismatches_hw_vs_sw": 0,
+      "bf16_mismatches_sw_vs_host_reference": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "invalid_rows": 0,
+      "rows": 1,
+      "status_identical": true,
+      "status_matches_host_reference": true
+    },
+    {
+      "all_passed": true,
+      "bf16_mismatches_hw_vs_sw": 0,
+      "bf16_mismatches_sw_vs_host_reference": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "invalid_rows": 0,
+      "rows": 5,
+      "status_identical": true,
+      "status_matches_host_reference": true
+    },
+    {
+      "all_passed": true,
+      "bf16_mismatches_hw_vs_sw": 0,
+      "bf16_mismatches_sw_vs_host_reference": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "invalid_rows": 2,
+      "rows": 2048,
+      "status_identical": true,
+      "status_matches_host_reference": true
+    }
+  ],
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+  "ptx_sha256": "2a33f80e0db8b6883578b3976ebd43cbdf23a0b58eee92585299fcca0fe5f672",
+  "scope": "bit equality of software and hardware E4M3FN decode; no timing",
+  "split_partials": [
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw",
+      "past": 0,
+      "rows": 1,
+      "software": "attention_split_decode_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw_position",
+      "past": 0,
+      "rows": 1,
+      "software": "attention_split_decode_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw_position",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw_position",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2",
+      "split_slots": 85,
+      "workspace_written": false
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw_position",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2_position",
+      "split_slots": 85,
+      "workspace_written": false
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 24,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw_position",
+      "past": 0,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw",
+      "past": 2047,
+      "rows": 1,
+      "software": "attention_split_decode_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw_position",
+      "past": 2047,
+      "rows": 1,
+      "software": "attention_split_decode_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw_position",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw_position",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw_position",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 2071,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw_position",
+      "past": 2047,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw",
+      "past": 32767,
+      "rows": 1,
+      "software": "attention_split_decode_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_decode_fp8_hw_position",
+      "past": 32767,
+      "rows": 1,
+      "software": "attention_split_decode_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fp8_hw_position",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_hw_position",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 192,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_v2_hw_position",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_v2_position",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma",
+      "split_slots": 85,
+      "workspace_written": true
+    },
+    {
+      "all_passed": true,
+      "block": 128,
+      "capacity": 32791,
+      "f32_mismatches": 0,
+      "first_mismatch": null,
+      "guards_intact": true,
+      "hardware": "attention_split_fine_fp8_mma_hw_position",
+      "past": 32767,
+      "rows": 5,
+      "software": "attention_split_fine_fp8_mma_position",
+      "split_slots": 85,
+      "workspace_written": true
+    }
+  ]
+}

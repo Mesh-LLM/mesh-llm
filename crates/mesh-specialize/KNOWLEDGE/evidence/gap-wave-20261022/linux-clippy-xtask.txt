@@ -1,0 +1,2 @@
+    Checking xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/src/tools/xtask)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.98s

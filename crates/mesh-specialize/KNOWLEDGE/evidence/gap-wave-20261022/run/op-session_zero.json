@@ -1,0 +1,24 @@
+{
+  "all_passed": true,
+  "arenas": [
+    {
+      "arena": "target",
+      "bytes": 643850496,
+      "device_nonzero_bytes": 0,
+      "device_zero_ms": 0.375313,
+      "host_nonzero_bytes": 0,
+      "host_zero_ms": 28.895058000000002
+    },
+    {
+      "arena": "draft",
+      "bytes": 160962816,
+      "device_nonzero_bytes": 0,
+      "device_zero_ms": 0.08451600000000001,
+      "host_nonzero_bytes": 0,
+      "host_zero_ms": 7.20094
+    }
+  ],
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+  "ptx_sha256": "2a33f80e0db8b6883578b3976ebd43cbdf23a0b58eee92585299fcca0fe5f672",
+  "timing_note": "informational synthetic arena-zero timing; not model prefill or decode"
+}

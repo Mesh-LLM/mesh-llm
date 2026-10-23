@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-fp8-512-on.json"
+}
+error: model profile failed; inspect saved report

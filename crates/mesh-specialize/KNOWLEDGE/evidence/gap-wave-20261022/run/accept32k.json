@@ -1,0 +1,272 @@
+[
+  {
+    "kv": "bf16",
+    "arm": "default",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-default.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.4556601838936,
+        "decode_excl_draft_prefill_tok_s": 186.85550705306042,
+        "round_ms": 20.995243784615383,
+        "prefill_seconds": 3.395089442,
+        "draft_prefill_seconds": 0.113950097,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.4235092089956,
+        "decode_excl_draft_prefill_tok_s": 186.8247205365384,
+        "round_ms": 20.998703553846156,
+        "prefill_seconds": 3.3937522270000002,
+        "draft_prefill_seconds": 0.114000927,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.45071236403516,
+        "decode_excl_draft_prefill_tok_s": 186.84340411404776,
+        "round_ms": 20.99660376923077,
+        "prefill_seconds": 3.39199275,
+        "draft_prefill_seconds": 0.113904122,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "prefill-rows5",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-prefill-rows5.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 53.88705319296258,
+        "decode_excl_draft_prefill_tok_s": 187.0029668768707,
+        "round_ms": 20.97868813846154,
+        "prefill_seconds": 3.3911998,
+        "draft_prefill_seconds": 3.368505231,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 53.902589069916,
+        "decode_excl_draft_prefill_tok_s": 186.96488107763304,
+        "round_ms": 20.982961615384617,
+        "prefill_seconds": 3.392004983,
+        "draft_prefill_seconds": 3.366863557,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 53.91455760201079,
+        "decode_excl_draft_prefill_tok_s": 186.956455037275,
+        "round_ms": 20.98390730769231,
+        "prefill_seconds": 3.391492633,
+        "draft_prefill_seconds": 3.365751903,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  },
+  {
+    "kv": "bf16",
+    "arm": "prefill-serial",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-prefill-serial.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.4809336684331,
+        "decode_excl_draft_prefill_tok_s": 186.88850739985264,
+        "round_ms": 20.99153649230769,
+        "prefill_seconds": 3.393718732,
+        "draft_prefill_seconds": 0.113974407,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.41506738952106,
+        "decode_excl_draft_prefill_tok_s": 186.8449681156426,
+        "round_ms": 20.996428015384616,
+        "prefill_seconds": 3.39597124,
+        "draft_prefill_seconds": 0.114221248,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7307692307692307,
+        "accepted": 190,
+        "drafted": 260,
+        "rounds": 65,
+        "decode_tok_s": 172.47464901662565,
+        "decode_excl_draft_prefill_tok_s": 186.9110087778306,
+        "round_ms": 20.989009415384615,
+        "prefill_seconds": 3.396399601,
+        "draft_prefill_seconds": 0.114192538,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "default",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-default.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.3967962862389,
+        "decode_excl_draft_prefill_tok_s": 160.12053934482552,
+        "round_ms": 23.769406253731344,
+        "prefill_seconds": 3.439619101,
+        "draft_prefill_seconds": 0.114313692,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.3887419543859,
+        "decode_excl_draft_prefill_tok_s": 160.10102553019547,
+        "round_ms": 23.772303373134328,
+        "prefill_seconds": 3.443253792,
+        "draft_prefill_seconds": 0.114211611,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.405042491547,
+        "decode_excl_draft_prefill_tok_s": 160.10041990566796,
+        "round_ms": 23.77239329850746,
+        "prefill_seconds": 3.440755919,
+        "draft_prefill_seconds": 0.114019352,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "prefill-rows5",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-prefill-rows5.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 51.433959259418245,
+        "decode_excl_draft_prefill_tok_s": 160.37756123201137,
+        "round_ms": 23.73131328358209,
+        "prefill_seconds": 3.439570799,
+        "draft_prefill_seconds": 3.367815946,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 51.402089110273444,
+        "decode_excl_draft_prefill_tok_s": 160.2140584473677,
+        "round_ms": 23.755531731343286,
+        "prefill_seconds": 3.440932626,
+        "draft_prefill_seconds": 3.369267237,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 51.41292346031367,
+        "decode_excl_draft_prefill_tok_s": 160.22479475871395,
+        "round_ms": 23.753939925373135,
+        "prefill_seconds": 3.442268002,
+        "draft_prefill_seconds": 3.36832847,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  },
+  {
+    "kv": "fp8",
+    "arm": "prefill-serial",
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-prefill-serial.json",
+    "repetitions": [
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.3903961434697,
+        "decode_excl_draft_prefill_tok_s": 160.1003274289649,
+        "round_ms": 23.772407029850747,
+        "prefill_seconds": 3.446477906,
+        "draft_prefill_seconds": 0.114185765,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.3983660131977,
+        "decode_excl_draft_prefill_tok_s": 160.10065149996697,
+        "round_ms": 23.77235891044776,
+        "prefill_seconds": 3.444361109,
+        "draft_prefill_seconds": 0.11409793,
+        "generated_ids_equal_default": true
+      },
+      {
+        "acceptance_rate": 0.7014925373134329,
+        "accepted": 188,
+        "drafted": 268,
+        "rounds": 67,
+        "decode_tok_s": 149.35107126457328,
+        "decode_excl_draft_prefill_tok_s": 160.04628001164542,
+        "round_ms": 23.780434940298505,
+        "prefill_seconds": 3.444865265,
+        "draft_prefill_seconds": 0.11409734,
+        "generated_ids_equal_default": true
+      }
+    ],
+    "complete": true
+  }
+]

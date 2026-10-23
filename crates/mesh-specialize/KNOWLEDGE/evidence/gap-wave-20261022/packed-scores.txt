@@ -1,0 +1,6 @@
+score-bf16-verify-off
+score-bf16-verify-on
+score-bf16-verify-on-rep
+score-fp8-verify-off
+score-fp8-verify-on
+score-fp8-verify-on-rep

@@ -1,0 +1,41 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/xtask",
+    "specialize",
+    "qwen-model-bench",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--tokens",
+    "@/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/wiki-32k.txt",
+    "--output-tokens",
+    "256",
+    "--repetitions",
+    "2",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/identity-all-fp8-mtp4-wiki-32k-off.json",
+    "--capacity",
+    "40960"
+  ],
+  "rc": 0,
+  "seconds": 89.40491318702698,
+  "timeout": 3600,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "fp8",
+    "MESH_SPECIALIZE_SPECULATION": "mtp4",
+    "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+    "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+    "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+    "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA": "on",
+    "MESH_SPECIALIZE_SESSION_ZERO": "host",
+    "MESH_SPECIALIZE_KV_FP8_HW_DECODE": "off",
+    "MESH_SPECIALIZE_KV_FP8_GROUPED": "off",
+    "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_GRAPH": "off"
+  }
+}

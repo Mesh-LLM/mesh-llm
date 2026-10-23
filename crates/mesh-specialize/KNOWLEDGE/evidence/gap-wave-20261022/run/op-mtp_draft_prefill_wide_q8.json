@@ -1,0 +1,107 @@
+{
+  "all_passed": false,
+  "candidate": {
+    "fc": "native_mtp_q8_fc_r64t128",
+    "kv": "native_mtp_q8_kv_c128_pair"
+  },
+  "chunks": [
+    2048,
+    1000
+  ],
+  "class": "CHANGED",
+  "control": {
+    "fc": "native_mtp_q8_sliced_k_fc_c8",
+    "kv": "native_mtp_q8_projection_kv_c8"
+  },
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "jit_log": "",
+  "key_cache": {
+    "differing_values": 29485,
+    "max_abs": 0.0625,
+    "mean_abs": 0.0000307641587114725,
+    "mean_abs_over_reference_rms": 0.00001758491430727277,
+    "nonfinite_values": 0,
+    "passed": false,
+    "reference_rms": 1.7494631008095989,
+    "values": 3121152
+  },
+  "kind": "mtp-draft-prefill-wide-q8-v1",
+  "limits": {
+    "max_abs": 0.03,
+    "mean_abs_over_reference_rms": 0.001
+  },
+  "model_executable": false,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 31.972561956,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "native_mtp_admitted": false,
+  "ptx_sha256": "2a33f80e0db8b6883578b3976ebd43cbdf23a0b58eee92585299fcca0fe5f672",
+  "repeat_bit_identical": true,
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx"
+  },
+  "seed": 7869306366322963569,
+  "source_arithmetic_qualified": false,
+  "timing_claim": false,
+  "timing_ms": {
+    "scope": "synthetic: one KV-only wide chunk call (stem, K/V projections, key prep, append) per entry; not model prefill",
+    "wide": [
+      [
+        9.015404,
+        3.263319
+      ],
+      [
+        8.949245999999999,
+        3.271045
+      ]
+    ],
+    "window": [
+      [
+        6.914557,
+        3.354798
+      ],
+      [
+        6.816646,
+        3.30638
+      ]
+    ]
+  },
+  "value_cache": {
+    "differing_values": 30089,
+    "max_abs": 0.0625,
+    "mean_abs": 0.0000301080445472205,
+    "mean_abs_over_reference_rms": 0.000011475410882272744,
+    "nonfinite_values": 0,
+    "passed": false,
+    "reference_rms": 2.6237007856277734,
+    "values": 3121152
+  }
+}

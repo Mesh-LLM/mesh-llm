@@ -1,0 +1,10 @@
+gate                                               value       threshold  status
+NLL increase overall                         0.000170279  <=       0.005  PASS
+NLL increase chinese_reference              -7.44065e-05  <=        0.01  PASS
+NLL increase english_long_form              -0.000322356  <=        0.01  PASS
+NLL increase english_reference                0.00060431  <=        0.01  PASS
+NLL increase ninfer_code                      0.00103085  <=        0.01  PASS
+Targets losing > 2.0 nats                    4.06934e-05  <       0.001  PASS
+NLL vs Ninfer                                       None  <=       0.001  NOT RUN
+Full-logit determinism                              True  ==        True  PASS
+verdict: INCOMPLETE

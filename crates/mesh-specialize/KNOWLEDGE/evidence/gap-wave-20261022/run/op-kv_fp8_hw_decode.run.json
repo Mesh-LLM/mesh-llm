@@ -1,0 +1,26 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/xtask",
+    "specialize",
+    "kv-fp8-hw-decode-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_hw_decode.json"
+  ],
+  "rc": 0,
+  "seconds": 10.669010400772095,
+  "timeout": 1800,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "fp8",
+    "MESH_SPECIALIZE_SESSION_ZERO": "host",
+    "MESH_SPECIALIZE_KV_FP8_HW_DECODE": "off",
+    "MESH_SPECIALIZE_KV_FP8_GROUPED": "off",
+    "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_GRAPH": "off"
+  }
+}

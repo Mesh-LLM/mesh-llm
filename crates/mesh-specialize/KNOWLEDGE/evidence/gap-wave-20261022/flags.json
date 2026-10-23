@@ -1,0 +1,94 @@
+{
+ "flags": [
+  {
+   "env": "MESH_SPECIALIZE_SESSION_ZERO",
+   "on": "device",
+   "off": "host",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "session-zero-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "off value is host (unset = host). No stream report key exists, so selection cannot be detected; skip it in phase_selection"
+  },
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "fp8",
+   "report_key": "hw_decode",
+   "op_check": [
+    "kv-fp8-hw-decode-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "report: kv_fp8.hw_decode.on and direct.hw_decode.on (no selected/count node); kv_fp8_verify_mma.kernels names the _hw entries when KV_FP8_VERIFY_MMA=on (fp8 base_env)"
+  },
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": "kv_fp8_grouped",
+   "op_check": [
+    "kv-fp8-grouped-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "requires KV_DTYPE=fp8, KV_FP8_DIRECT=on (default), split-decode attention profile (default), KV_FP8_PROMPT_DIRECT off"
+  },
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": "kv_fp8_prompt_mma",
+   "op_check": [
+    "kv-fp8-prompt-mma-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [
+    "MESH_SPECIALIZE_KV_FP8_GROUPED"
+   ],
+   "note": "also requires the ninfer tiled prompt schedule (default) and KV_FP8_PROMPT_DIRECT off. kv_fp8_prompt_mma has selected but no count field; dispatches are counted under kv_fp8_prompt_direct.dispatch_count"
+  },
+  {
+   "env": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "mtp-draft-prefill-wide-check",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "CHANGED for draft KV rows (target tokens unaffected). Active only with MTP native draft, wide draft-prefill chunking and MTP_DRAFT_PREFILL_KV=on (default). No report key"
+  },
+  {
+   "env": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "mtp-draft-graph-check",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "from m6c-draft-graph. Requires native MTP, MTP_DEVICE_TOKENS=on, MTP_TEACHER_SEED=off, MTP_PROPOSAL_SELECT=device and split-decode attention (existing defaults). No stream report key"
+  }
+ ]
+}

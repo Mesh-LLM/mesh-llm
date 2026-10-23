@@ -1,0 +1,18 @@
+{
+  "command": [
+    "python3",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/compare_scores.py",
+    "--control",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-off",
+    "--candidate",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-on",
+    "--repeat",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-on-rep",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/cmp-bf16-verify.json"
+  ],
+  "rc": 0,
+  "seconds": 4.384716987609863,
+  "timeout": 1800,
+  "env": {}
+}

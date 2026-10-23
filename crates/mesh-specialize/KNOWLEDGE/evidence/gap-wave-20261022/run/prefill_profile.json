@@ -1,0 +1,102 @@
+[
+  {
+    "kind": "stream-profile",
+    "kv": "bf16",
+    "arm": "off",
+    "tokens": 8192,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-8192-off.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "bf16",
+    "arm": "off",
+    "tokens": 32767,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-32767-off.json"
+  },
+  {
+    "kind": "model-profile",
+    "kv": "bf16",
+    "arm": "off",
+    "tokens": 512,
+    "rc": 1,
+    "passed": false,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-bf16-512-off.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "bf16",
+    "arm": "on",
+    "tokens": 8192,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-8192-on.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "bf16",
+    "arm": "on",
+    "tokens": 32767,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-32767-on.json"
+  },
+  {
+    "kind": "model-profile",
+    "kv": "bf16",
+    "arm": "on",
+    "tokens": 512,
+    "rc": 1,
+    "passed": false,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-bf16-512-on.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "fp8",
+    "arm": "off",
+    "tokens": 8192,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-8192-off.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "fp8",
+    "arm": "off",
+    "tokens": 32767,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-32767-off.json"
+  },
+  {
+    "kind": "model-profile",
+    "kv": "fp8",
+    "arm": "off",
+    "tokens": 512,
+    "rc": 1,
+    "passed": false,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-fp8-512-off.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "fp8",
+    "arm": "on",
+    "tokens": 8192,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-8192-on.json"
+  },
+  {
+    "kind": "stream-profile",
+    "kv": "fp8",
+    "arm": "on",
+    "tokens": 32767,
+    "rc": 0,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-32767-on.json"
+  },
+  {
+    "kind": "model-profile",
+    "kv": "fp8",
+    "arm": "on",
+    "tokens": 512,
+    "rc": 1,
+    "passed": false,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-fp8-512-on.json"
+  }
+]

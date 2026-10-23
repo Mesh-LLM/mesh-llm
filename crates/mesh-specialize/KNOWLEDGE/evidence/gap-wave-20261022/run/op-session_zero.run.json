@@ -1,0 +1,23 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/xtask",
+    "specialize",
+    "session-zero-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-session_zero.json"
+  ],
+  "rc": 0,
+  "seconds": 1.0665326118469238,
+  "timeout": 1800,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_SESSION_ZERO": "host",
+    "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_GRAPH": "off"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/xtask",
+    "specialize",
+    "qwen-model-score",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--streams",
+    "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json",
+    "--context",
+    "512",
+    "--stride",
+    "256",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/score-bf16-verify-on-rep"
+  ],
+  "rc": 0,
+  "seconds": 850.3030028343201,
+  "timeout": 7200,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_SPECULATION": "off",
+    "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+    "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+    "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+    "MESH_SPECIALIZE_SESSION_ZERO": "device",
+    "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8": "on",
+    "MESH_SPECIALIZE_MTP_DRAFT_GRAPH": "on",
+    "MESH_SPECIALIZE_SCORE_MODE": "verify",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on"
+  }
+}

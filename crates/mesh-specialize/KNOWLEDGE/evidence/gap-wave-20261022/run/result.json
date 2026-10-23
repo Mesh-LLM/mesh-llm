@@ -1,0 +1,1407 @@
+{
+  "promotion": false,
+  "flags": [
+    {
+      "env": "MESH_SPECIALIZE_SESSION_ZERO",
+      "on": "device",
+      "off": "host",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "session-zero-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "off value is host (unset = host). No stream report key exists, so selection cannot be detected; skip it in phase_selection"
+    },
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+      "on": "on",
+      "off": "off",
+      "class": "EXACT",
+      "kv": "fp8",
+      "report_key": "hw_decode",
+      "op_check": [
+        "kv-fp8-hw-decode-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "report: kv_fp8.hw_decode.on and direct.hw_decode.on (no selected/count node); kv_fp8_verify_mma.kernels names the _hw entries when KV_FP8_VERIFY_MMA=on (fp8 base_env)"
+    },
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "fp8",
+      "report_key": "kv_fp8_grouped",
+      "op_check": [
+        "kv-fp8-grouped-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "requires KV_DTYPE=fp8, KV_FP8_DIRECT=on (default), split-decode attention profile (default), KV_FP8_PROMPT_DIRECT off"
+    },
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "fp8",
+      "report_key": "kv_fp8_prompt_mma",
+      "op_check": [
+        "kv-fp8-prompt-mma-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [
+        "MESH_SPECIALIZE_KV_FP8_GROUPED"
+      ],
+      "note": "also requires the ninfer tiled prompt schedule (default) and KV_FP8_PROMPT_DIRECT off. kv_fp8_prompt_mma has selected but no count field; dispatches are counted under kv_fp8_prompt_direct.dispatch_count"
+    },
+    {
+      "env": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "mtp-draft-prefill-wide-check",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "CHANGED for draft KV rows (target tokens unaffected). Active only with MTP native draft, wide draft-prefill chunking and MTP_DRAFT_PREFILL_KV=on (default). No report key"
+    },
+    {
+      "env": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "on": "on",
+      "off": "off",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "mtp-draft-graph-check",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "from m6c-draft-graph. Requires native MTP, MTP_DEVICE_TOKENS=on, MTP_TEACHER_SEED=off, MTP_PROPOSAL_SELECT=device and split-decode attention (existing defaults). No stream report key"
+    }
+  ],
+  "base_env": {
+    "bf16": {
+      "MESH_SPECIALIZE_SPECULATION": "mtp4",
+      "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+      "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+      "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on"
+    },
+    "fp8": {
+      "MESH_SPECIALIZE_SPECULATION": "mtp4",
+      "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+      "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+      "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+      "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA": "on"
+    }
+  },
+  "phases": [
+    "accept32k",
+    "identity",
+    "op",
+    "perf",
+    "prefill_profile",
+    "quality",
+    "selection"
+  ],
+  "outcomes": {
+    "op": false,
+    "selection": true,
+    "identity": true,
+    "quality": false,
+    "perf": false,
+    "accept32k": true,
+    "prefill_profile": false
+  },
+  "operator": [
+    {
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-session_zero.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_hw_decode.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_grouped.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-kv_fp8_prompt_mma.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "rc": 1,
+      "passed": false,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_prefill_wide_q8.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_graph.json"
+    }
+  ],
+  "selection": [
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    }
+  ],
+  "identity": [
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": 8,
+      "per_repetition_divergence": [
+        8,
+        8
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": 13,
+      "per_repetition_divergence": [
+        13,
+        13
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": 138,
+      "per_repetition_divergence": [
+        138,
+        138
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": 8,
+      "per_repetition_divergence": [
+        8,
+        8
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": 13,
+      "per_repetition_divergence": [
+        13,
+        13
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": 138,
+      "per_repetition_divergence": [
+        138,
+        138
+      ],
+      "repeat_stable": true,
+      "identical": false
+    }
+  ],
+  "quality": [
+    {
+      "kv": "bf16",
+      "mode": "verify",
+      "rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "INCOMPLETE",
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/cmp-bf16-verify.json"
+    },
+    {
+      "kv": "fp8",
+      "mode": "verify",
+      "rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "INCOMPLETE",
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/cmp-fp8-verify.json"
+    }
+  ],
+  "performance": {
+    "main": {
+      "gate_rc": 1,
+      "gate": {
+        "schema": "matched-semantic-gate-v1",
+        "verdict": "FAIL",
+        "complete": true,
+        "required_pairs": 7,
+        "expected_cells": [
+          "mtp4-bf16,in=512",
+          "mtp4-bf16,in=8192",
+          "mtp4-bf16,in=32767",
+          "mtp4-fp8,in=512",
+          "mtp4-fp8,in=8192",
+          "mtp4-fp8,in=32767",
+          "mtp0-bf16,in=512"
+        ],
+        "reasons": [],
+        "cells": [
+          {
+            "cell": "mtp0-bf16,in=512",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "PASS",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": false
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-bf16,in=32767",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "PASS",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "PASS",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-bf16,in=512",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": true
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-bf16,in=8192",
+            "verdict": "parity",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "parity",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "parity",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "PASS",
+                "improvement_supported": true
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": true
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-fp8,in=32767",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "PASS",
+                "improvement_supported": true
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": true
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-fp8,in=512",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-fp8,in=8192",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              }
+            ]
+          }
+        ],
+        "capacity_verification": "NOT VERIFIED",
+        "provenance_verification": "NOT VERIFIED"
+      },
+      "cells": [
+        "mtp4-bf16,in=512",
+        "mtp4-bf16,in=8192",
+        "mtp4-bf16,in=32767",
+        "mtp4-fp8,in=512",
+        "mtp4-fp8,in=8192",
+        "mtp4-fp8,in=32767",
+        "mtp0-bf16,in=512"
+      ]
+    },
+    "nosession": {
+      "gate_rc": 1,
+      "gate": {
+        "schema": "matched-semantic-gate-v1",
+        "verdict": "FAIL",
+        "complete": true,
+        "required_pairs": 7,
+        "expected_cells": [
+          "mtp4-bf16,in=512",
+          "mtp4-bf16,in=8192",
+          "mtp4-fp8,in=512",
+          "mtp4-fp8,in=8192"
+        ],
+        "reasons": [],
+        "cells": [
+          {
+            "cell": "mtp4-bf16,in=512",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "parity",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": true
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-bf16,in=8192",
+            "verdict": "parity",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "parity",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "parity",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "PASS",
+                "improvement_supported": true
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "PASS",
+                "improvement_supported": true
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-fp8,in=512",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              }
+            ]
+          },
+          {
+            "cell": "mtp4-fp8,in=8192",
+            "verdict": "FAIL",
+            "complete": true,
+            "reasons": [],
+            "metrics": [
+              {
+                "metric": "target_prefill_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "ttft_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "decode_tok_s",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              },
+              {
+                "metric": "full_request_ms",
+                "verdict": "FAIL",
+                "improvement_supported": false
+              }
+            ]
+          }
+        ],
+        "capacity_verification": "NOT VERIFIED",
+        "provenance_verification": "NOT VERIFIED"
+      },
+      "cells": [
+        "mtp4-bf16,in=512",
+        "mtp4-bf16,in=8192",
+        "mtp4-fp8,in=512",
+        "mtp4-fp8,in=8192"
+      ]
+    }
+  },
+  "accept32k": [
+    {
+      "kv": "bf16",
+      "arm": "default",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-default.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.4556601838936,
+          "decode_excl_draft_prefill_tok_s": 186.85550705306042,
+          "round_ms": 20.995243784615383,
+          "prefill_seconds": 3.395089442,
+          "draft_prefill_seconds": 0.113950097,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.4235092089956,
+          "decode_excl_draft_prefill_tok_s": 186.8247205365384,
+          "round_ms": 20.998703553846156,
+          "prefill_seconds": 3.3937522270000002,
+          "draft_prefill_seconds": 0.114000927,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.45071236403516,
+          "decode_excl_draft_prefill_tok_s": 186.84340411404776,
+          "round_ms": 20.99660376923077,
+          "prefill_seconds": 3.39199275,
+          "draft_prefill_seconds": 0.113904122,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "prefill-rows5",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-prefill-rows5.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 53.88705319296258,
+          "decode_excl_draft_prefill_tok_s": 187.0029668768707,
+          "round_ms": 20.97868813846154,
+          "prefill_seconds": 3.3911998,
+          "draft_prefill_seconds": 3.368505231,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 53.902589069916,
+          "decode_excl_draft_prefill_tok_s": 186.96488107763304,
+          "round_ms": 20.982961615384617,
+          "prefill_seconds": 3.392004983,
+          "draft_prefill_seconds": 3.366863557,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 53.91455760201079,
+          "decode_excl_draft_prefill_tok_s": 186.956455037275,
+          "round_ms": 20.98390730769231,
+          "prefill_seconds": 3.391492633,
+          "draft_prefill_seconds": 3.365751903,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "prefill-serial",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-bf16-prefill-serial.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.4809336684331,
+          "decode_excl_draft_prefill_tok_s": 186.88850739985264,
+          "round_ms": 20.99153649230769,
+          "prefill_seconds": 3.393718732,
+          "draft_prefill_seconds": 0.113974407,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.41506738952106,
+          "decode_excl_draft_prefill_tok_s": 186.8449681156426,
+          "round_ms": 20.996428015384616,
+          "prefill_seconds": 3.39597124,
+          "draft_prefill_seconds": 0.114221248,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7307692307692307,
+          "accepted": 190,
+          "drafted": 260,
+          "rounds": 65,
+          "decode_tok_s": 172.47464901662565,
+          "decode_excl_draft_prefill_tok_s": 186.9110087778306,
+          "round_ms": 20.989009415384615,
+          "prefill_seconds": 3.396399601,
+          "draft_prefill_seconds": 0.114192538,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "default",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-default.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.3967962862389,
+          "decode_excl_draft_prefill_tok_s": 160.12053934482552,
+          "round_ms": 23.769406253731344,
+          "prefill_seconds": 3.439619101,
+          "draft_prefill_seconds": 0.114313692,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.3887419543859,
+          "decode_excl_draft_prefill_tok_s": 160.10102553019547,
+          "round_ms": 23.772303373134328,
+          "prefill_seconds": 3.443253792,
+          "draft_prefill_seconds": 0.114211611,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.405042491547,
+          "decode_excl_draft_prefill_tok_s": 160.10041990566796,
+          "round_ms": 23.77239329850746,
+          "prefill_seconds": 3.440755919,
+          "draft_prefill_seconds": 0.114019352,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "prefill-rows5",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-prefill-rows5.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 51.433959259418245,
+          "decode_excl_draft_prefill_tok_s": 160.37756123201137,
+          "round_ms": 23.73131328358209,
+          "prefill_seconds": 3.439570799,
+          "draft_prefill_seconds": 3.367815946,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 51.402089110273444,
+          "decode_excl_draft_prefill_tok_s": 160.2140584473677,
+          "round_ms": 23.755531731343286,
+          "prefill_seconds": 3.440932626,
+          "draft_prefill_seconds": 3.369267237,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 51.41292346031367,
+          "decode_excl_draft_prefill_tok_s": 160.22479475871395,
+          "round_ms": 23.753939925373135,
+          "prefill_seconds": 3.442268002,
+          "draft_prefill_seconds": 3.36832847,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "prefill-serial",
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/accept32k-fp8-prefill-serial.json",
+      "repetitions": [
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.3903961434697,
+          "decode_excl_draft_prefill_tok_s": 160.1003274289649,
+          "round_ms": 23.772407029850747,
+          "prefill_seconds": 3.446477906,
+          "draft_prefill_seconds": 0.114185765,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.3983660131977,
+          "decode_excl_draft_prefill_tok_s": 160.10065149996697,
+          "round_ms": 23.77235891044776,
+          "prefill_seconds": 3.444361109,
+          "draft_prefill_seconds": 0.11409793,
+          "generated_ids_equal_default": true
+        },
+        {
+          "acceptance_rate": 0.7014925373134329,
+          "accepted": 188,
+          "drafted": 268,
+          "rounds": 67,
+          "decode_tok_s": 149.35107126457328,
+          "decode_excl_draft_prefill_tok_s": 160.04628001164542,
+          "round_ms": 23.780434940298505,
+          "prefill_seconds": 3.444865265,
+          "draft_prefill_seconds": 0.11409734,
+          "generated_ids_equal_default": true
+        }
+      ],
+      "complete": true
+    }
+  ],
+  "prefill_profile": [
+    {
+      "kind": "stream-profile",
+      "kv": "bf16",
+      "arm": "off",
+      "tokens": 8192,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-8192-off.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "bf16",
+      "arm": "off",
+      "tokens": 32767,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-32767-off.json"
+    },
+    {
+      "kind": "model-profile",
+      "kv": "bf16",
+      "arm": "off",
+      "tokens": 512,
+      "rc": 1,
+      "passed": false,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-bf16-512-off.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "bf16",
+      "arm": "on",
+      "tokens": 8192,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-8192-on.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "bf16",
+      "arm": "on",
+      "tokens": 32767,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-bf16-32767-on.json"
+    },
+    {
+      "kind": "model-profile",
+      "kv": "bf16",
+      "arm": "on",
+      "tokens": 512,
+      "rc": 1,
+      "passed": false,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-bf16-512-on.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "fp8",
+      "arm": "off",
+      "tokens": 8192,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-8192-off.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "fp8",
+      "arm": "off",
+      "tokens": 32767,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-32767-off.json"
+    },
+    {
+      "kind": "model-profile",
+      "kv": "fp8",
+      "arm": "off",
+      "tokens": 512,
+      "rc": 1,
+      "passed": false,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-fp8-512-off.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "fp8",
+      "arm": "on",
+      "tokens": 8192,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-8192-on.json"
+    },
+    {
+      "kind": "stream-profile",
+      "kv": "fp8",
+      "arm": "on",
+      "tokens": 32767,
+      "rc": 0,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/prefill-profile-fp8-32767-on.json"
+    },
+    {
+      "kind": "model-profile",
+      "kv": "fp8",
+      "arm": "on",
+      "tokens": 512,
+      "rc": 1,
+      "passed": false,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/model-profile-fp8-512-on.json"
+    }
+  ],
+  "cleanup": {
+    "before": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "after": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restore_rc": {},
+    "restored": true,
+    "health_code": 0
+  }
+}
