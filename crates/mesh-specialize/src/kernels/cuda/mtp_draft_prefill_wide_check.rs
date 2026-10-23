@@ -309,12 +309,18 @@ mod tests {
         assert_eq!(ulp_distance(bf16(8.0), bf16(8.0625)), 1);
         assert_eq!(ulp_distance(0x0000, 0x8000), 0);
         assert_eq!(ulp_distance(0x0001, 0x8001), 2);
-        let reference = [bf16(8.0), bf16(-1.0), bf16(0.5), bf16(2.0)];
-        let one_step = [bf16(8.0625), bf16(-1.0), bf16(0.5), bf16(2.0)];
+        // One differing value among many keeps the mean bound satisfied, so only the
+        // per-value step bound decides the result.
+        let reference = vec![bf16(8.0); 64];
+        let mut one_step = reference.clone();
+        one_step[0] = bf16(8.0625);
         let result = compare(&reference, &one_step);
         assert_eq!(result["passed"], true);
         assert_eq!(result["max_bf16_ulp"], 1);
-        let three_steps = [bf16(8.1875), bf16(-1.0), bf16(0.5), bf16(2.0)];
-        assert_eq!(compare(&reference, &three_steps)["max_bf16_ulp"], 3);
+        let mut three_steps = reference.clone();
+        three_steps[0] = bf16(8.1875);
+        let result = compare(&reference, &three_steps);
+        assert_eq!(result["passed"], false);
+        assert_eq!(result["max_bf16_ulp"], 3);
     }
 }
