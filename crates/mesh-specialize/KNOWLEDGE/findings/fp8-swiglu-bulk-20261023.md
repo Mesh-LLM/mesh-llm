@@ -22,14 +22,23 @@ require CUDA JIT/ptxas evidence. The fused epilogue uses the existing FP32
 scaling, SiLU, multiplication, and BF16 rounding, with scalar output stores.
 There is no intermediate gate/up output or separate activation kernel.
 
-`MESH_SPECIALIZE_FP8_SWIGLU_TMA=off|on` remains process-fixed and defaults off.
-Unknown values fail parsing. On now selects the Bulk mxf8 entry only above
-192 rows in the existing admitted Qwen FP8 prefill path. Decode/verify and
-smaller rows retain their existing kernels. Off leaves launch arguments,
-kernel selection, and launch order untouched. This flag already existed for
-the older 64-token TMA experiment; it is reused rather than introducing a
-second flag with the same name. The Bulk path always uses mxf8, even if the
-separate legacy MMA experiment is selected.
+`MESH_SPECIALIZE_FP8_SWIGLU_TMA=off|on|bulk` remains process-fixed and defaults
+off. Unknown values fail parsing. `bulk` selects the Bulk mxf8 entry only for
+rows 193..=2048 in the existing admitted Qwen FP8 prefill path. Other rows under
+`bulk` retain cp.async. Decode/verify are unaffected. Off leaves launch arguments,
+kernel selection, and launch order untouched. `on` preserves the original
+64-token, 128-weight-row TMA experiment exactly: kernel selection follows
+`MESH_SPECIALIZE_FP8_SWIGLU_MMA=legacy|mxf8`, grid is
+`ceil(rows/64) * 272`, block is 256 threads, activation box rows are 64, weight
+box rows are 16, and dynamic shared memory is 74,816 bytes. The Bulk path
+always uses mxf8, even if the separate legacy MMA experiment is selected.
+
+The compatibility correction extends parsing tests to all three values and
+rejects uppercase `BULK`. Admission tests cover the 192/193 and 2048/2049
+boundaries, confirm `on` remains admitted throughout existing prefill shapes,
+and check both shared-memory allocations. Existing MMA symbol tests still
+cover both original TMA entries. Runtime reports name the mode `bulk` and
+the selected Bulk kernel separately from `on`.
 
 Existing split-K cannot be reused directly. It splits every tile, uses a
 128x128 legacy-MMA projection kernel, and reduces dense FP32 slices with a
@@ -81,7 +90,11 @@ The NVPTX build used `RUSTFLAGS=-Ctarget-cpu=sm_120a` and the isolated
 preexisting warnings: two unnecessary unsafe blocks in the reused projection
 tile loader and five unused helpers in `native_mtp_q8_projection/instructions.rs`.
 An earlier Linux Clippy run exited 101 on old TMA symbol helpers made unused
-by this change; those helpers are now test-only and the final gate passed.
+by the first version. Review corrected that version: the old constants and
+MMA selector remain production code for `on`, and `bulk` is a separate value.
+After that correction, the complete six-command sequence was rerun serially
+and exited 0 on every command. The library suite again passed all 933 tests.
+The unchanged NVPTX target completed from cache in 0.54 seconds.
 
 The compiled candidate entry contains 128 expanded MMA instruction sites and
 no `.local` declaration or local load/store. The shared module declares

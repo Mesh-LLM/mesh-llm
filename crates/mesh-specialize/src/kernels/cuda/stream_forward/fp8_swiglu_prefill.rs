@@ -137,12 +137,18 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.gate.width)?);
         let grid = (w.gate.channels / TILE_CHANNELS) * rows.div_ceil(TILE_TOKENS);
         let grid = [to_u32(grid)?, 1, 1];
-        if let Some(tma) = self
-            .fp8_swiglu_tma
-            .filter(|_| super::fp8_swiglu_prefill_tma::takes_bulk(rows))
-        {
-            // Bulk tile covers 128 tokens and 128 channels, gathering gate/up separately.
-            let (activation_box, weight_box) = (ACTIVATION_BOX_ROWS, WEIGHT_BOX_ROWS);
+        if let Some(tma) = self.fp8_swiglu_tma.filter(|tma| tma.mode.admits(rows)) {
+            let bulk = tma.mode == super::fp8_swiglu_prefill_tma::Mode::Bulk;
+            let (activation_box, weight_box) = if bulk {
+                (128, 32)
+            } else {
+                (ACTIVATION_BOX_ROWS, WEIGHT_BOX_ROWS)
+            };
+            let tma_grid = if bulk {
+                [to_u32(w.gate.channels / 128 * rows.div_ceil(128))?, 1, 1]
+            } else {
+                grid
+            };
             let maps = [
                 tma.map(g.codes, rows, w.gate.width, activation_box)?,
                 tma.map(w.gate.weight, w.gate.channels, w.gate.width, weight_box)?,
@@ -150,10 +156,7 @@ impl Enqueue<'_, '_, '_, '_> {
             ];
             self.launch_shared(
                 &tma.function,
-                [
-                    [to_u32(w.gate.channels / 128 * rows.div_ceil(128))?, 1, 1],
-                    [THREADS, 1, 1],
-                ],
+                [tma_grid, [THREADS, 1, 1]],
                 tma.shared(),
                 args.ptrs(&maps),
             )?;

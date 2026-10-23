@@ -1,6 +1,10 @@
 //! Tensor-map (TMA) form of the fused FP8 A8 SwiGLU prefill (`fp8_a8_swiglu_prefill`).
 //!
-//! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on` (default `off`) launches
+//! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on` retains the original 64-token, 128-weight-row
+//! TMA experiment with three stages and the MMA form selected by
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA`. Default `off` retains cp.async.
+//!
+//! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk` launches
 //! `fp8_a8_swiglu_prefill_tma_t128r256` for admitted rows >192. The 128-token,
 //! 256-weight-row tile uses two TMA stages and gathers separate gate/up tensors
 //! into 32 gate then 32 up rows per warp. Smaller rows retain the cp.async path.
@@ -20,18 +24,17 @@ use anyhow::{Result, bail};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_TMA";
-#[cfg(test)]
 pub(super) const KERNEL: &str = "fp8_a8_swiglu_prefill_tma";
 pub(super) const MMA_ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_MMA";
-#[cfg(test)]
 const MXF8_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_mxf8";
-/// 1,024 alignment slack + two 49,152-byte stages + 64 bytes of mbarriers.
-const SHARED_BYTES: u32 = 99_392;
+/// Original three-stage TMA experiment.
+const SHARED_BYTES: u32 = 74_816;
 /// Activation box rows (tokens).
-pub(super) const ACTIVATION_BOX_ROWS: u32 = 128;
-/// Weight box rows: 32 channels of one warp block, gate and up as separate boxes.
-pub(super) const WEIGHT_BOX_ROWS: u32 = 32;
+pub(super) const ACTIVATION_BOX_ROWS: u32 = 64;
+/// Original weight box rows, gate and up as separate boxes.
+pub(super) const WEIGHT_BOX_ROWS: u32 = 16;
 const BULK_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_t128r256";
+const BULK_SHARED_BYTES: u32 = 99_392;
 
 pub(super) const fn takes_bulk(rows: usize) -> bool {
     rows > 192 && rows <= 2048
@@ -41,6 +44,7 @@ pub(super) const fn takes_bulk(rows: usize) -> bool {
 pub(super) enum Mode {
     Off,
     On,
+    Bulk,
 }
 
 impl Mode {
@@ -48,6 +52,22 @@ impl Mode {
         match self {
             Self::Off => "off",
             Self::On => "on",
+            Self::Bulk => "bulk",
+        }
+    }
+
+    pub(super) const fn admits(self, rows: usize) -> bool {
+        match self {
+            Self::Off => false,
+            Self::On => true,
+            Self::Bulk => takes_bulk(rows),
+        }
+    }
+
+    const fn shared(self) -> u32 {
+        match self {
+            Self::Off | Self::On => SHARED_BYTES,
+            Self::Bulk => BULK_SHARED_BYTES,
         }
     }
 }
@@ -56,7 +76,8 @@ fn parse(value: Option<&str>) -> Result<Mode> {
     match value {
         None | Some("off") => Ok(Mode::Off),
         Some("on") => Ok(Mode::On),
-        Some(other) => bail!("{ENV} must be off or on, got {other:?}"),
+        Some("bulk") => Ok(Mode::Bulk),
+        Some(other) => bail!("{ENV} must be off, on or bulk, got {other:?}"),
     }
 }
 
@@ -77,7 +98,6 @@ impl Mma {
     }
 
     /// TMA kernel symbol for this MMA form.
-    #[cfg(test)]
     pub(super) const fn kernel(self) -> &'static str {
         match self {
             Self::Legacy => KERNEL,
@@ -117,37 +137,44 @@ pub(super) fn current() -> Result<Mode> {
 /// TMA SwiGLU kernel handle plus the lazily encoded maps.
 pub(super) struct SwigluTma<'m, 'ctx> {
     pub(super) function: Function<'m, 'ctx>,
-    /// Loaded Bulk symbol for profiling attribution.
+    /// Loaded symbol for profiling attribution.
     pub(super) kernel: &'static str,
+    pub(super) mode: Mode,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 4], Buffer<'ctx>>>,
 }
 
 impl<'m, 'ctx> SwigluTma<'m, 'ctx> {
-    /// `None` unless the switch is `on` and the fused `ninfer` SwiGLU schedule is selected.
+    /// `None` when off or the fused `ninfer` SwiGLU schedule is not selected.
     /// The MMA switch is validated either way so a junk value never passes silently.
     pub(super) fn new(
         context: &'ctx Context,
         module: &'m Module<'ctx>,
         schedule: Schedule,
     ) -> Result<Option<Self>> {
-        current_mma()?;
-        if current()? != Mode::On || schedule != Schedule::Ninfer {
+        let mma = current_mma()?;
+        let mode = current()?;
+        if mode == Mode::Off || schedule != Schedule::Ninfer {
             return Ok(None);
         }
-        let kernel = BULK_KERNEL;
+        let kernel = match mode {
+            Mode::Off => return Ok(None),
+            Mode::On => mma.kernel(),
+            Mode::Bulk => BULK_KERNEL,
+        };
         let function = module.function(kernel)?;
-        function.set_max_dynamic_shared(SHARED_BYTES)?;
+        function.set_max_dynamic_shared(mode.shared())?;
         Ok(Some(Self {
             function,
             kernel,
+            mode,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
     }
 
     pub(super) const fn shared(&self) -> u32 {
-        SHARED_BYTES
+        self.mode.shared()
     }
 
     /// Device address of the map for a row-major `[rows, width]` FP8 matrix at
@@ -190,10 +217,18 @@ mod tests {
     fn bulk_admission_preserves_small_rows_and_verify() {
         for rows in [1, 5, 8, 9, 128, 192, 2049] {
             assert!(!takes_bulk(rows));
+            assert!(!Mode::Bulk.admits(rows));
         }
         for rows in [193, 512, 2048] {
             assert!(takes_bulk(rows));
+            assert!(Mode::Bulk.admits(rows));
         }
+        for rows in [9, 128, 192, 193, 512, 2048] {
+            assert!(Mode::On.admits(rows));
+            assert!(!Mode::Off.admits(rows));
+        }
+        assert_eq!(Mode::On.shared(), 74_816);
+        assert_eq!(Mode::Bulk.shared(), 99_392);
     }
 
     #[test]
@@ -201,7 +236,9 @@ mod tests {
         assert_eq!(parse(None).unwrap(), Mode::Off);
         assert_eq!(parse(Some("off")).unwrap(), Mode::Off);
         assert_eq!(parse(Some("on")).unwrap(), Mode::On);
-        for junk in ["", "ON", "tma", "1", "true", "ninfer"] {
+        assert_eq!(parse(Some("bulk")).unwrap(), Mode::Bulk);
+        assert_eq!(Mode::Bulk.name(), "bulk");
+        for junk in ["", "ON", "BULK", "tma", "1", "true", "ninfer"] {
             assert!(parse(Some(junk)).is_err());
         }
     }
