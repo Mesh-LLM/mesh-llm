@@ -47,6 +47,17 @@ Reused sites: `fp8_a8_prefill::instructions::mma_mxf8` (unit UE8M0
 block-scaled E4M3 m16n8k32), prompt `ldmatrix.x4`, `cp.async`, barriers,
 online softmax, FP16 m16n8k16 PV and BF16 packing. No K decode is performed.
 
+F2 schedule revision (2026-10-23): no new instruction helper or shared symbol.
+
+| Changed call site | Operation / ordering | Independent reference |
+| --- | --- | --- |
+| `stage_kv` in `attention_prompt_fp8_mma_ops` | Reuses `cp.async.cg.shared.global` and `cp.async.commit_group` for the prologue and next tile after all K/KS and VC/VS readers finish | Existing `kv-fp8-prompt-mma-check`, unchanged bounds |
+| `attention_prompt_fp8_mma_k_rotated` | Reuses `cp.async.wait_group 0` at prologue/loop end and `bar.sync 0` before code reuse and before next V conversion; 99,328-byte dynamic arena unchanged | Independent FP64 attention with masked tails and empty partitions |
+| `attention_prompt_fp8_mma::softmax` / `accumulate_values` | Reuses `cvt.rn.f16x2.f32` to compact P into consumed score slots, then `ldmatrix.x4.trans` and FP16 MMA in the original K/N order | Existing raw/BF16 maximum 2e-2, mean 2e-3 bounds; GPU qualification pending |
+
+See [F2 pipeline finding](findings/fp8-prompt-prefetch-20261023.md) for the
+single-buffer lifetime proof and pending ptxas resource measurement.
+
 ## FP8 direct tiled prompt candidate, 2026-10-22
 
 | Source symbol | Operation | Required target | Independent reference | Status |

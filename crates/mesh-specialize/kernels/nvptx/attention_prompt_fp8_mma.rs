@@ -41,7 +41,7 @@ fn softmax(
     state: &mut RowState,
     acc: &mut [[f32; 4]; 32],
     scale: f32,
-) -> [[u32; 4]; 4] {
+) {
     let mut maximum = [state.m0, state.m1];
     unroll!(N in [0,1,2,3,4,5,6,7] {
         unroll!(H in [0,1] {
@@ -56,7 +56,6 @@ fn softmax(
     });
     maximum = maximum.map(ops::quad_max);
     let previous = [state.m0, state.m1];
-    let sums = [state.l0, state.l1];
     let alpha = [0, 1].map(|h| {
         if previous[h] > -1.0e30 {
             ops::exp2((previous[h] - maximum[h]) * scale)
@@ -64,8 +63,15 @@ fn softmax(
             0.0
         }
     });
+    // Rescale before packing P so alpha and the old row state die before PV.
+    state.m0 = maximum[0];
+    state.m1 = maximum[1];
+    state.l0 *= alpha[0];
+    state.l1 *= alpha[1];
+    unroll!(N in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31] {
+        acc[N][0]*=alpha[0];acc[N][1]*=alpha[0];acc[N][2]*=alpha[1];acc[N][3]*=alpha[1];
+    });
     let mut sum = [0.0; 2];
-    let mut p = [[0; 4]; 4];
     unroll!(N in [0,1,2,3,4,5,6,7] {
         unroll!(H in [0,1] {
             let probability=[0,1].map(|pair| {
@@ -73,17 +79,32 @@ fn softmax(
                 if s>f32::NEG_INFINITY {ops::exp2((s-maximum[H])*scale)} else {0.0}
             });
             sum[H]+=probability[0]+probability[1];
-            p[N/2][N%2*2+H]=ops::pack_f16x2(probability[0],probability[1]);
+            // Compact into consumed score slots. Destination never reaches an
+            // unread pair; only the first four rows remain live after this loop.
+            score[N/2][N%2*2+H]=f32::from_bits(ops::pack_f16x2(probability[0],probability[1]));
         });
     });
-    state.m0 = maximum[0];
-    state.m1 = maximum[1];
-    state.l0 = sums[0] * alpha[0] + sum[0];
-    state.l1 = sums[1] * alpha[1] + sum[1];
-    unroll!(N in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31] {
-        acc[N][0]*=alpha[0];acc[N][1]*=alpha[0];acc[N][2]*=alpha[1];acc[N][3]*=alpha[1];
+    state.l0 += sum[0];
+    state.l1 += sum[1];
+}
+
+/// Consume the compacted score storage as FP16 PV fragments, one K step at a time.
+#[inline(always)]
+fn accumulate_values(bases: &LaneBases, score: &[[f32; 4]; 8], acc: &mut [[f32; 4]; 32]) {
+    let mut vf = [prompt::ldmatrix_x4_trans::<0>(bases.v[0]), [0; 4]];
+    unroll!(K in [0,1,2,3] {
+        let p = score[K].map(f32::to_bits);
+        unroll!(N in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15] {
+            if K*16+N+1 < 64 {
+                const NEXT: usize = K*16+N+1;
+                const LO: usize = (NEXT%16)&3;
+                const OFF: u32 = (NEXT/16) as u32*8192+((NEXT%16)>>2) as u32*128;
+                vf[(N&1)^1] = prompt::ldmatrix_x4_trans::<OFF>(bases.v[LO]);
+            }
+            ops::mma_f16(&mut acc[N*2], p, vf[N&1][0], vf[N&1][1]);
+            ops::mma_f16(&mut acc[N*2+1], p, vf[N&1][2], vf[N&1][3]);
+        });
     });
-    p
 }
 
 #[inline(always)]
@@ -170,36 +191,27 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_fp8_mma_k_rotated(
     };
     let mut acc = [[0.0; 4]; 32];
     let bases = LaneBases::new(shared, lane, warp * 16);
-    while kb < stop {
+    if kb < stop {
         // SAFETY: stage_codes guards each code and scale read by end<=capacity.
         unsafe {
-            fp::stage_codes(
-                k,
-                ks,
-                shared + fp::K,
-                shared + fp::KS,
-                kb * 64,
-                end,
-                head / 6,
-                tid,
-            );
-            fp::stage_codes(
-                v,
-                vs,
-                shared + fp::VC,
-                shared + fp::VS,
-                kb * 64,
-                end,
-                head / 6,
-                tid,
-            );
+            fp::stage_kv([k, v], [ks, vs], shared, kb * 64, end, head / 6, tid);
         }
-        ops::commit();
-        ops::wait_all();
-        ops::barrier();
-        let mut score = scores(shared, lane, warp);
+    }
+    ops::wait_all();
+    ops::barrier();
+    while kb < stop {
+        // Convert before QK: no score fragments are live during V expansion.
         fp::convert_v(shared, tid);
+        let mut score = scores(shared, lane, warp);
+        // All K/KS and VC/VS readers finish before the single code buffer is
+        // overwritten. Converted V has its own disjoint arena through PV.
         ops::barrier();
+        if kb + 1 < stop {
+            // SAFETY: Uniform next-tile bound; the barrier released codes/scales.
+            unsafe {
+                fp::stage_kv([k, v], [ks, vs], shared, (kb + 1) * 64, end, head / 6, tid);
+            }
+        }
         let tile = TileRows {
             rows,
             qrow0: qrow,
@@ -209,15 +221,19 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_fp8_mma_k_rotated(
             k0: kb * 64,
             lid: lane & 3,
         };
-        let p = softmax(
+        softmax(
             &mut score,
             tile,
             &mut state,
             &mut acc,
             scale * prompt::LOG2E,
         );
-        let first = prompt::ldmatrix_x4_trans::<0>(bases.v[0]);
-        prompt::accumulate_values(&bases, first, &p, &mut acc);
+        accumulate_values(&bases, &score, &mut acc);
+        if kb + 1 < stop {
+            ops::wait_all();
+        }
+        // Publish the next codes/scales and finish every warp's current PV
+        // before any warp converts the next V tile into the shared FP16 arena.
         ops::barrier();
         kb += 1;
     }
