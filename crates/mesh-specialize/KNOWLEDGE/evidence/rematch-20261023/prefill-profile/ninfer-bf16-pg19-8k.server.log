@@ -1,0 +1,22 @@
+2026-10-23 14:21:27.415  INFO  starting engine
+2026-10-23 14:21:27.955  INFO  loading weights | 19.0 GiB
+2026-10-23 14:21:31.224  INFO  weights ready | 19.0 GiB | 3.3s | 5.80 GiB/s
+2026-10-23 14:21:32.040  INFO  CUDA graph memory calibrated | 784 ms
+2026-10-23 14:21:32.041  INFO  pinning host context | 9.15 GiB
+2026-10-23 14:21:33.338  INFO  host context pinned | 9.15 GiB | 1.3s
+2026-10-23 14:21:33.375  INFO  CUDA graphs ready | 36.3 ms
+2026-10-23 14:21:33.378  INFO  engine ready | qwen3.8-27b | total 6.0s | weights 19.0 GiB | CUDA sync spin
+2026-10-23 14:21:33.378  INFO  capacity | KV 40,960 tokens, bf16, explicit | pages 640/640 | runtime 3.03 GiB | free 8.46 GiB
+2026-10-23 14:21:33.378  INFO  context | history off | 1 active + 1 extra device states | host 9.15 GiB
+2026-10-23 14:21:33.450  INFO  listening on http://127.0.0.1:18236 | model qwen3.8-27b | auth bearer
+2026-10-23 14:21:33.487  INFO  req#1 started | openai-chat stream | 1 message | max output 1 | thinking off
+2026-10-23 14:21:34.073  INFO  req#1 done | openai-chat | output limit | prompt 8,192 | output 1 | cache 0 (0.0%) | TTFT 589 ms | total 589 ms | prefill 14.0k tok/s
+2026-10-23 14:21:34.079  INFO  req#2 started | openai-chat stream | 1 message | max output 1 | thinking off
+2026-10-23 14:21:34.672  INFO  req#2 done | openai-chat | output limit | prompt 8,192 | output 1 | cache 0 (0.0%) | TTFT 595 ms | total 595 ms | prefill 13.9k tok/s
+2026-10-23 14:21:38.451  INFO  throughput | 5.0s | prefill 3.28k tok/s (16,384 tok) | running 0 | host 1.3% (67.3 ms)
+2026-10-23 14:21:56.959  INFO  server stopped
+Collecting data...
+Generating '/tmp/nsys-ndizazzo/nsys-report-6ee3.qdstrm'
+[1/1] [0%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [0%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [1%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [2%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [5%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [8%                          ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [11%                         ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [14%                         ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [=17%                        ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [==19%                       ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [==20%                       ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [===================79%      ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [====================84%     ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [====================85%     ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [=======================96%  ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [========================98% ] ninfer-bf16-pg19-8k.nsys-rep[1/1] [========================100%] ninfer-bf16-pg19-8k.nsys-rep[1/1] [========================100%] ninfer-bf16-pg19-8k.nsys-rep
+Generated:
+	/home/ndizazzo/dev/mesh/worktrees/rematch-20261023/prefill-profile/ninfer-bf16-pg19-8k.nsys-rep

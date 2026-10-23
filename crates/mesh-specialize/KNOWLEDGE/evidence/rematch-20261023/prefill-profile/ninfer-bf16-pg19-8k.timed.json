@@ -1,0 +1,10 @@
+data: {"choices":[{"delta":{"content":"","role":"assistant"},"finish_reason":null,"index":0,"logprobs":null}],"created":1792779694,"id":"chatcmpl-831160411c6a6475","model":"qwen3.8-27b","object":"chat.completion.chunk","usage":null}
+
+data: {"choices":[{"delta":{"content":"Here"},"finish_reason":null,"index":0,"logprobs":null}],"created":1792779694,"id":"chatcmpl-831160411c6a6475","model":"qwen3.8-27b","object":"chat.completion.chunk","usage":null}
+
+data: {"choices":[{"delta":{},"finish_reason":"length","index":0,"logprobs":null}],"created":1792779694,"id":"chatcmpl-831160411c6a6475","model":"qwen3.8-27b","object":"chat.completion.chunk","usage":null}
+
+data: {"choices":[],"created":1792779694,"id":"chatcmpl-831160411c6a6475","model":"qwen3.8-27b","object":"chat.completion.chunk","timings":{"cache_n":0,"predicted_ms":0.0,"predicted_n":1,"predicted_per_second":0.0,"predicted_per_token_ms":0.0,"prompt_ms":592.3658939999999,"prompt_n":8192,"prompt_per_second":13829.290448649634,"prompt_per_token_ms":0.07231028979492186},"usage":{"completion_tokens":1,"completion_tokens_details":{"reasoning_tokens":0},"prompt_tokens":8192,"prompt_tokens_details":{"cached_tokens":0},"total_tokens":8193}}
+
+data: [DONE]
+

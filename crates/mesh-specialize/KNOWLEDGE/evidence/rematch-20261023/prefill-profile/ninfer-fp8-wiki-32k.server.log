@@ -1,0 +1,23 @@
+2026-10-23 14:20:04.869  INFO  starting engine
+2026-10-23 14:20:05.408  INFO  loading weights | 19.0 GiB
+2026-10-23 14:20:08.656  INFO  weights ready | 19.0 GiB | 3.2s | 5.84 GiB/s
+2026-10-23 14:20:09.568  INFO  CUDA graph memory calibrated | 888 ms
+2026-10-23 14:20:09.569  INFO  pinning host context | 9.15 GiB
+2026-10-23 14:20:10.879  INFO  host context pinned | 9.15 GiB | 1.3s
+2026-10-23 14:20:10.913  INFO  CUDA graphs ready | 33.7 ms
+2026-10-23 14:20:10.915  INFO  engine ready | qwen3.8-27b | total 6.0s | weights 19.0 GiB | CUDA sync spin
+2026-10-23 14:20:10.915  INFO  capacity | KV 40,960 tokens, fp8, explicit | pages 640/640 | runtime 2.07 GiB | free 9.42 GiB
+2026-10-23 14:20:10.915  INFO  context | history off | 1 active + 1 extra device states | host 9.15 GiB
+2026-10-23 14:20:10.985  INFO  listening on http://127.0.0.1:18236 | model qwen3.8-27b | auth bearer
+2026-10-23 14:20:11.900  INFO  req#1 started | openai-chat stream | 1 message | max output 1 | thinking off
+2026-10-23 14:20:14.745  INFO  req#1 done | openai-chat | output limit | prompt 32,767 | output 1 | cache 0 (0.0%) | TTFT 2.9s | total 2.9s | prefill 11.5k tok/s
+2026-10-23 14:20:14.766  INFO  req#2 started | openai-chat stream | 1 message | max output 1 | thinking off
+2026-10-23 14:20:15.985  INFO  throughput | 5.0s | prefill 9.42k tok/s (47,103 tok) | running 1 (prefill 1) | host 5.2% (260 ms)
+2026-10-23 14:20:17.616  INFO  req#2 done | openai-chat | output limit | prompt 32,767 | output 1 | cache 0 (0.0%) | TTFT 2.9s | total 2.9s | prefill 11.5k tok/s
+2026-10-23 14:20:20.985  INFO  throughput | 5.0s | prefill 3.69k tok/s (18,431 tok) | running 0 | host 2.3% (116 ms)
+2026-10-23 14:20:41.852  INFO  server stopped
+Collecting data...
+Generating '/tmp/nsys-ndizazzo/nsys-report-20ff.qdstrm'
+[1/1] [0%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [0%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [1%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [2%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [5%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [6%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [7%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [8%                          ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [10%                         ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [11%                         ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [12%                         ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [14%                         ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [=15%                        ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [=17%                        ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [==18%                       ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [==19%                       ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [==20%                       ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [====================83%     ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [=====================88%    ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [=======================96%  ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [========================98% ] ninfer-fp8-wiki-32k.nsys-rep[1/1] [========================100%] ninfer-fp8-wiki-32k.nsys-rep[1/1] [========================100%] ninfer-fp8-wiki-32k.nsys-rep
+Generated:
+	/home/ndizazzo/dev/mesh/worktrees/rematch-20261023/prefill-profile/ninfer-fp8-wiki-32k.nsys-rep

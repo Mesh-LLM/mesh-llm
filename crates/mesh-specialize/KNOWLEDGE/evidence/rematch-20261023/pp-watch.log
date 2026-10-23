@@ -1,0 +1,4 @@
+WATCH stopped ninfer-fp8-wiki-32k pid=542221
+WATCH stopped ninfer-bf16-pg19-8k pid=545404
+WATCH stopped ninfer-bf16-wiki-32k pid=546573
+WATCH_EXIT
