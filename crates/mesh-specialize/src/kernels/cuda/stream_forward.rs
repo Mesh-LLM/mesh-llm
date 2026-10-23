@@ -63,6 +63,7 @@ mod nvfp4_swiglu_tma;
 mod ops;
 mod plan;
 mod prefill_dispatch_table;
+mod prefill_small;
 mod program;
 pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
@@ -167,6 +168,8 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
 enum Head {
     /// Prefill and decode: the last row into record 0.
     Last,
+    /// Explicit prompt chunk, including a one-row tail at nonzero past.
+    Prefill,
     /// Verify: every row `r` into record `r`.
     EveryRow,
     /// `EveryRow` that also copies each row's logits out (eager only, opt-in).
@@ -424,6 +427,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         report["kv_fp8_direct_launches"] =
             json!(self.kv_direct.as_ref().map_or(0, Direct::launches));
         report["prefill_dispatch"] = prefill_dispatch_table::report();
+        report["prefill_small_kernels"] = prefill_small::report(self.kernels.small.is_some());
         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
             [Some(&tma.function), tma.pair.as_ref()]
                 .into_iter()
@@ -643,7 +647,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // SAFETY: The token slot lies in the owned arena with max_rows*4 bytes; the
         // previous forward synchronized this stream and no other stream uses the arena.
         unsafe { active.copy_from_host(self.slots.tokens, tokens)? };
-        self.enqueue_body(active, state, step, None)?;
+        self.enqueue_body(
+            active,
+            state,
+            step,
+            None,
+            matches!(head, Head::Prefill | Head::Discarded),
+        )?;
         self.enqueue_head(active, step.rows, head)?;
         self.enqueue_verify_export(active, head, step.rows)
     }
@@ -655,7 +665,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         step: &Step,
         position: Option<&graph_position::Position<'m, 'ctx>>,
     ) -> Result<()> {
-        self.enqueue_body(active, state, step, position)?;
+        self.enqueue_body(active, state, step, position, false)?;
         self.enqueue_head(active, step.rows, Head::Last)
     }
 
@@ -666,12 +676,14 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         state: &ResidentState<'_>,
         step: &Step,
         position: Option<&graph_position::Position<'m, 'ctx>>,
+        prefill: bool,
     ) -> Result<()> {
         // SAFETY: Every slot address was resolved from an arena plan for max_rows >=
         // step.rows inside `self.arena`; weight addresses come from verified bindings
         // borrowed for 'w; state addresses are checked against their region extents;
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
+        e.prefill = prefill;
         e.position = position;
         e.tma = self.swiglu_tma.as_ref();
         e.fp8_tma = self.fp8_tma.as_ref();
@@ -728,7 +740,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // head weights are borrowed for 'w, and the caller synchronizes the stream.
         let e = unsafe { Enqueue::new(active, &self.kernels) };
         match head {
-            Head::Last => layers::head(&e, &self.bound, &self.slots, &self.shapes, rows),
+            Head::Last | Head::Prefill => {
+                layers::head(&e, &self.bound, &self.slots, &self.shapes, rows)
+            }
             Head::EveryRow => layers::head_rows(&e, &self.bound, &self.slots, &self.shapes, rows),
             Head::EveryRowLogits => self.enqueue_head_logits(&e, rows),
             Head::Discarded => Ok(()),
@@ -741,7 +755,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     /// the head only writes arena temporaries the next forward rewrites first.
     pub(super) fn prefill(&self, tokens: &[u32], session: &mut Session<'_>) -> Result<usize> {
         match head_schedule::chunk_head()? {
-            head_schedule::ChunkHead::Run => Ok(self.forward(tokens, session, false)?.past),
+            head_schedule::ChunkHead::Run => Ok(self.forward_prefill(tokens, session, false)?.past),
             head_schedule::ChunkHead::Skip => Ok(self
                 .execute(tokens, session, Head::Discarded, |_| Ok(()))?
                 .1),
@@ -763,7 +777,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         for chunk in body {
             self.prefill(chunk, session)?;
         }
-        self.forward(last, session, false)
+        self.forward_prefill(last, session, false)
     }
 
     /// Row capacity of one forward.

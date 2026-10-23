@@ -327,7 +327,7 @@ fn prefill_profile(
         for chunk in &plan.chunks {
             let input = &tokens[chunk.start..chunk.end];
             if chunk.end == plan.prompt_tokens {
-                token = Some(stream.forward(input, &mut session, false)?.token);
+                token = Some(stream.forward_prefill(input, &mut session, false)?.token);
             } else {
                 stream.prefill(input, &mut session)?;
             }
@@ -404,7 +404,7 @@ fn sequence(
         let chunk_start = Instant::now();
         // Only the final chunk selects a token; earlier chunks skip the head.
         let past = if chunk.end == plan.prompt_tokens {
-            let output = stream.forward(input, &mut session, false)?;
+            let output = stream.forward_prefill(input, &mut session, false)?;
             final_token = Some(output.token);
             output.past
         } else {

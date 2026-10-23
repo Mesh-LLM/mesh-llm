@@ -1,5 +1,21 @@
 # Assembly inventory
 
+## Small prefill row variants, 2026-10-23
+
+All entries are default off under `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`.
+Reference: existing independently compiled kernels in `prefill-small-kernels-check`;
+every output requires zero bit mismatches. GPU qualification is NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `prefill_small_ops.rs` | CTA/thread coordinates; explicit FP32 add/mul/div/sqrt/rsqrt; full-mask XOR and lane-zero indexed shuffles | SM120a; old normalization trees plus host packed-tree simulation |
+| `fp8_quantize_rows.rs` | One module-scope 32-byte `prefill_small_fp8_maxima` declaration, address, shared FP32 load/store, CTA barrier | SM120a; old FP8 codes and scales; existing E4M3 conversion reused |
+| `attention_gate_rows.rs` | Aligned global v4.u32 BF16x8 loads; FP32 approximate exponential | SM120a; old gate and all sigmoid/product diagnostics |
+| `gated_rms_norm_rows.rs` | Explicit FP32 mul/ex2/add/div SiLU sequence | SM120a; old gated norm output bits |
+
+`gdn_qk_norm_rows` and `attention_qk_prepare_rows` reuse register-only operations
+above and add no shared declaration. All new shared names are declared once.
+
 Rule: declare a named `.shared` variable once, either in a module-scope `global_asm!` or in the asm of a
 non-inlined accessor called from one entry. A `.shared` declared inside the asm of an
 `#[inline(always)]` helper is emitted at every inlined call site, and `ptxas` rejects the duplicates
