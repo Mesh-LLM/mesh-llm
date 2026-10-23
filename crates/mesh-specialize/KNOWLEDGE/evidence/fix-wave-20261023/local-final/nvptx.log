@@ -1,9 +1,6 @@
 $ env RUSTFLAGS=-Ctarget-cpu=sm_120a CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/targets/nvptx-final /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/cargo-slot.sh +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
-# HEAD 6c36f1518
- [cargo-slot] 01:13:46 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
-   Compiling compiler_builtins v0.1.160 (/Users/ndizazzo/.rustup/toolchains/nightly-2026-09-25-aarch64-apple-darwin/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
-   Compiling core v0.0.0 (/Users/ndizazzo/.rustup/toolchains/nightly-2026-09-25-aarch64-apple-darwin/lib/rustlib/src/rust/library/core)
-   Compiling mesh-specialize-nvptx v0.1.0 (/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/crates/mesh-specialize/kernels/nvptx)
+# HEAD 328e0b6a2
+ [cargo-slot] 02:44:07 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
 warning: unnecessary `unsafe` block
   --> fp8_a8_prefill_tma_tiles.rs:53:9
    |
@@ -51,5 +48,5 @@ warning: function `store_partial` is never used
     |               ^^^^^^^^^^^^^
 
 warning: `mesh-specialize-nvptx` (lib) generated 7 warnings
-    Finished `release` profile [optimized] target(s) in 33.80s
+    Finished `release` profile [optimized] target(s) in 0.56s
 # exit 0
