@@ -1,0 +1,4 @@
+$ env -u RUSTFLAGS /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/cargo-slot.sh fmt --all -- --check
+# HEAD 3700ffddd
+ [cargo-slot] 22:33:13 acquired in /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/lanes/integ: cargo fmt --all -- --check
+# exit 0
