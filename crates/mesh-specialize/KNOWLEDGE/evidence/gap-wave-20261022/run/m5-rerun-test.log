@@ -1,0 +1,32 @@
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/src/crates/mesh-specialize)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `mesh-specialize` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.40s
+     Running unittests src/lib.rs (target/debug/deps/mesh_specialize-293f8396ebe829da)
+
+running 3 tests
+test kernels::cuda::mtp_draft_prefill_wide_check::tests::bf16_rounds_to_nearest_even ... ok
+test kernels::cuda::mtp_draft_prefill_wide_check::tests::identical_caches_pass_and_large_errors_fail ... ok
+test kernels::cuda::mtp_draft_prefill_wide_check::tests::bf16_steps_bound_each_value ... FAILED
+
+failures:
+
+---- kernels::cuda::mtp_draft_prefill_wide_check::tests::bf16_steps_bound_each_value stdout ----
+
+thread 'kernels::cuda::mtp_draft_prefill_wide_check::tests::bf16_steps_bound_each_value' (3401485) panicked at crates/mesh-specialize/src/kernels/cuda/mtp_draft_prefill_wide_check.rs:315:9:
+assertion `left == right` failed
+  left: Bool(false)
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    kernels::cuda::mtp_draft_prefill_wide_check::tests::bf16_steps_bound_each_value
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 1516 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mesh-specialize --lib`

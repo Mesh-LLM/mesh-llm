@@ -27,8 +27,8 @@ systemctl --user cat ninfer-qwen38.service > "$R/run/ninfer-service.txt" 2>&1 ||
 exec 9>/tmp/mesh-specialize-gpu0.lock
 if flock -w 7200 9; then
   printf 'START_BATCH %s\n' "$(date --iso-8601=seconds)"
-  python3 -u "$R/batch-full.py" "$R"
-  rc=$?
+  rc=0
+  python3 -u "$R/batch-full.py" "$R" || rc=$?
   printf 'BATCH_EXIT=%s\n' "$rc"
 else
   printf 'BATCH_EXIT=98 gpu lock timeout\n'

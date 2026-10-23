@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_prefill_wide_q8-rerun3.json"
+}
+error: wide Q8 draft prefill check failed; inspect saved report

@@ -1,0 +1,8 @@
+M5_BUILD rc=0
+M5_TEST rc=101 test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 1516 filtered out; finished in 0.00s
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/gap-wave-20261022/run/op-mtp_draft_prefill_wide_q8-rerun.json"
+}
+error: wide Q8 draft prefill check failed; inspect saved report
+M5_RERUN_EXIT=1 passed False K 29682 [3091667, 21881, 4925, 2679] V 29847
