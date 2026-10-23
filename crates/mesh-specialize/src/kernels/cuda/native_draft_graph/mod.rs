@@ -1,5 +1,6 @@
 //! Request-scoped, rows-one native draft graph. Eager seed and teacher stay unchanged.
 mod attention;
+mod capture;
 pub(in crate::kernels) mod check;
 mod output;
 mod program;
@@ -23,10 +24,10 @@ use program::Program;
 
 const HIDDEN: usize = 5120;
 
-/// The caller retains the session until this request-scoped owner is destroyed.
+/// The caller retains the session and token chain until this owner is destroyed.
 /// Executables drop before intermediate buffers; Drop drains both streams on error.
 pub(in crate::kernels::cuda) struct DraftGraph<'m, 'w, 'ctx> {
-    executable: Option<GraphExec<'ctx>>,
+    executables: [Option<capture::CapturedSuffix<'ctx>>; 3],
     program: Program<'m, 'ctx>,
     stream: Stream<'ctx>,
     ordering: LegacyOrdering<'ctx>,
@@ -79,7 +80,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
         attention::build(&mut program, context, &bindings, &session.state)?;
         output::build(&mut program, context, &bindings)?;
         Ok(Self {
-            executable: None,
+            executables: [None, None, None],
             program,
             stream,
             ordering,
@@ -136,58 +137,34 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
         session: &mut Session<'ctx>,
         chain: &mut TokenChain<'ctx>,
     ) -> Result<()> {
+        self.recurse_steps(model, session, chain, 1)
+    }
+
+    /// Submit the complete recursive suffix with one launch and one transaction.
+    pub(in crate::kernels::cuda) fn recurse_steps(
+        &mut self,
+        model: &Model<'_, '_>,
+        session: &mut Session<'ctx>,
+        chain: &mut TokenChain<'ctx>,
+        count: usize,
+    ) -> Result<()> {
         ensure!(
-            self.step < 2
+            (1..=2).contains(&count)
+                && self.step + count <= 2
                 && session.state.extent() == self.state_extent
                 && session.cursor.past() == self.round_past + self.step,
             "draft graph recursion count or session binding mismatch"
         );
-        let routes = model.route_chain_recursive(self.context, chain)?;
-        let addresses = routes.recursive_addresses()?;
-        let transaction = session.cursor.begin(1)?;
-        if self.executable.is_none() {
-            let capture = self.stream.begin_capture()?;
-            // SAFETY: All raw operands name persistent program, model and session storage.
-            // This request retains session/model/module through graph destruction and drain.
-            unsafe {
-                self.program.enqueue(&self.stream)?;
-                let graph = capture.finish()?;
-                self.executable = Some(graph.instantiate()?);
-            }
-            self.captures += 1;
+        let routes = model.route_chain_recursive_span(self.context, chain, count)?;
+        let mut addresses = [[0; 4]; 2];
+        for (step, address) in addresses.iter_mut().take(count).enumerate() {
+            *address = routes.recursive_addresses(step)?;
         }
-        let active = self.stream.enter()?;
-        // SAFETY: Guarded chain lanes have checked extents. Program buffers are distinct,
-        // persistent and same-context; copies and graph execute on this one stream.
-        unsafe {
-            active.copy_device(self.program.pointer("token")?, addresses[0], 4)?;
-            active.copy_device(
-                self.program.pointer("past")?,
-                self.program.pointer("positions")? + u64::try_from(self.step * 4)?,
-                4,
-            )?;
-            if self.step > 0 {
-                active.copy_device(
-                    self.program.pointer("input")?,
-                    self.program.pointer("hidden")?,
-                    HIDDEN * 2,
-                )?;
-            }
-            self.executable
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("draft graph capture missing"))?
-                .launch(&self.stream)?;
-            for (destination, source, bytes) in [
-                (addresses[1], "record", 16),
-                (addresses[2], "result_id", 4),
-                (addresses[3], "result_flag", 4),
-            ] {
-                active.copy_device(destination, self.program.pointer(source)?, bytes)?;
-            }
-        }
+        let transaction = session.cursor.begin(count)?;
+        self.replay(&addresses[..count])?;
         transaction.commit();
         routes.complete();
-        self.step += 1;
+        self.step += count;
         self.replays += 1;
         Ok(())
     }

@@ -110,3 +110,33 @@ fn wrong_suffix_extent_never_produces_a_proposal_batch() {
         assert!(result.is_err());
     }
 }
+
+#[test]
+fn bulk_recursion_receives_the_entire_suffix_once() {
+    struct BulkDraft {
+        steps: Vec<usize>,
+    }
+    impl SuffixDraft for BulkDraft {
+        fn start(&mut self, _seed: u32) -> Result<()> {
+            Ok(())
+        }
+        fn recurse(&mut self) -> Result<()> {
+            bail!("bulk path must not recurse individually")
+        }
+        fn recurse_steps(&mut self, count: usize) -> Result<()> {
+            self.steps.push(count);
+            Ok(())
+        }
+        fn read(&mut self, count: usize) -> Result<Vec<u32>> {
+            Ok(vec![5; count])
+        }
+    }
+    for count in 2..=4 {
+        let mut draft = BulkDraft { steps: Vec::new() };
+
+        let proposals = propose(87, count, &mut draft).unwrap();
+
+        assert_eq!(draft.steps, [count - 2]);
+        assert_eq!(proposals, [vec![87], vec![5; count - 1]].concat());
+    }
+}

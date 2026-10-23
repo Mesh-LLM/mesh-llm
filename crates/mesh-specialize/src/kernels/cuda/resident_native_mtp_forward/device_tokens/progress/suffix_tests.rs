@@ -107,6 +107,51 @@ fn suffix_start_rejects_nested_routes() {
 }
 
 #[test]
+fn recursive_span_publishes_all_slots_only_on_commit() {
+    for count in 1..=2 {
+        let mut prefix = ProducedPrefix::new(3).unwrap();
+        produce(&mut prefix, 1);
+        let plan = prefix.recursive_span(false, count).unwrap();
+        assert!(prefix.validate_read(1).is_ok());
+        assert!(prefix.validate_read(count + 1).is_err());
+
+        prefix.complete(plan);
+
+        assert_eq!((plan.input, plan.output), (Some(0), count));
+        assert!(prefix.validate_read(count + 1).is_ok());
+        assert!(prefix.validate_read(1).is_err());
+    }
+}
+
+#[test]
+fn recursive_span_rejects_missing_seed_capacity_and_nested_routes() {
+    let mut prefix = ProducedPrefix::new(2).unwrap();
+    assert!(prefix.recursive_span(false, 1).is_err());
+    produce(&mut prefix, 1);
+
+    for (routed, count) in [(false, 0), (false, 2), (false, 3), (true, 1)] {
+        assert!(prefix.recursive_span(routed, count).is_err());
+    }
+
+    assert!(prefix.validate_read(1).is_ok());
+    assert!(prefix.recursive_span(false, 1).is_ok());
+}
+
+#[test]
+fn failed_recursive_span_poisoning_prevents_partial_read_and_reuse() {
+    let mut prefix = ProducedPrefix::new(3).unwrap();
+    produce(&mut prefix, 1);
+    let _reservation = prefix.recursive_span(false, 2).unwrap();
+
+    prefix.fail_route();
+
+    assert!(prefix.validate_read(1).is_err());
+    assert!(prefix.validate_read(3).is_err());
+    assert!(prefix.recursive_span(false, 2).is_err());
+    assert!(prefix.start_suffix(false).is_err());
+}
+
+#[test]
 fn failed_route_prevents_read_reuse_and_append_for_both_origins() {
     for seed in [true, false] {
         let mut prefix = ProducedPrefix::new(4).unwrap();

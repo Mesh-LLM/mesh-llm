@@ -22,6 +22,8 @@ use std::{path::Path, time::Instant};
 const PROMPT: [u32; 4] = [9707, 11, 358, 1079];
 const ROUNDS: usize = 8;
 
+mod single_launch;
+
 pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Value> {
     let mut artifact = ModelArtifact::open(path)?;
     inventory::validate(artifact.directory())?;
@@ -68,11 +70,13 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
         model: &model,
         config: &config,
     };
+    let single_launch = comparison.single_launch_rounds(&base, cached.token, &cached.hidden)?;
     let result = comparison.rounds(&base, cached.token, cached.hidden)?;
     Ok(
         json!({"schema_version": 1, "kind": "mtp-draft-graph-exact", "class": "EXACT",
         "device": context.info(), "prompt_tokens": PROMPT, "rounds": ROUNDS,
-        "identity": artifact.identity(), "all_passed": result["all_passed"], "comparison": result,
+        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true,
+        "comparison": result, "single_launch": single_launch,
         "timing_claim": false, "qualification": "Carrack qualification pending until this check and sanitizers pass"}),
     )
 }

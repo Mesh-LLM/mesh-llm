@@ -79,6 +79,18 @@ impl ProducedPrefix {
         self.origin = Some(plan.origin);
     }
 
+    /// Reserve consecutive recursive slots without publishing a partial prefix.
+    pub(super) fn recursive_span(&self, routed: bool, count: usize) -> Result<SlotPlan> {
+        ensure!(
+            (1..=2).contains(&count),
+            "recursive graph takes one or two steps"
+        );
+        let mut plan = self.recursive(routed)?;
+        self.validate_count(plan.output + count)?;
+        plan.output += count - 1;
+        Ok(plan)
+    }
+
     pub(super) fn validate_count(&self, count: usize) -> Result<()> {
         ensure!(!self.failed, "device token chain has a failed route");
         ensure!(

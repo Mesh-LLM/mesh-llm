@@ -43,13 +43,17 @@ impl<'m, 'c, 'w, 'ctx, 'chain> ChainRoutes<'m, 'c, 'w, 'ctx, 'chain> {
     }
 
     /// Checked predecessor ID and destination record, ID and status lanes.
-    pub(in crate::kernels::cuda) fn recursive_addresses(&self) -> Result<[u64; 4]> {
+    pub(in crate::kernels::cuda) fn recursive_addresses(&self, step: usize) -> Result<[u64; 4]> {
         let previous = self
             .plan
             .input
             .ok_or_else(|| anyhow::anyhow!("recursive route has no predecessor"))?;
-        let input = self.chain.slot(previous)?;
-        let output = self.chain.slot(self.plan.output)?;
+        ensure!(
+            step < self.plan.output - previous,
+            "recursive span step exceeds reservation"
+        );
+        let input = self.chain.slot(previous + step)?;
+        let output = self.chain.slot(previous + step + 1)?;
         Ok([input.id, output.record, output.id, output.flag])
     }
 }
@@ -167,6 +171,24 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         chain: &'c mut TokenChain<'chain>,
     ) -> Result<ChainRoutes<'m, 'c, 'w, 'ctx, 'chain>> {
         let plan = chain.progress.recursive(self.chain.get().is_some())?;
+        self.validate_chain_context(context)?;
+        ensure!(
+            chain.belongs_to(context),
+            "device token chain belongs to another context"
+        );
+        ChainRoutes::set(self, chain, plan)
+    }
+
+    /// One guard owns every slot written by a single recursive graph launch.
+    pub(in crate::kernels::cuda) fn route_chain_recursive_span<'m, 'c, 'chain>(
+        &'m self,
+        context: &Context,
+        chain: &'c mut TokenChain<'chain>,
+        count: usize,
+    ) -> Result<ChainRoutes<'m, 'c, 'w, 'ctx, 'chain>> {
+        let plan = chain
+            .progress
+            .recursive_span(self.chain.get().is_some(), count)?;
         self.validate_chain_context(context)?;
         ensure!(
             chain.belongs_to(context),

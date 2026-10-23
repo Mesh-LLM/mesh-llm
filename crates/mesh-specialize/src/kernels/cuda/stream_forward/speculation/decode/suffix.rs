@@ -10,6 +10,12 @@ use anyhow::{Result, ensure};
 trait SuffixDraft {
     fn start(&mut self, seed: u32) -> Result<()>;
     fn recurse(&mut self) -> Result<()>;
+    fn recurse_steps(&mut self, count: usize) -> Result<()> {
+        for _ in 0..count {
+            self.recurse()?;
+        }
+        Ok(())
+    }
     fn read(&mut self, count: usize) -> Result<Vec<u32>>;
 }
 
@@ -24,9 +30,7 @@ fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<
         return Ok(proposals);
     }
     draft.start(seed)?;
-    for _ in 2..count {
-        draft.recurse()?;
-    }
+    draft.recurse_steps(count - 2)?;
     let suffix = draft.read(count - 1)?;
     ensure!(
         suffix.len() == count - 1,
@@ -89,6 +93,21 @@ impl SuffixDraft for NativeSuffix<'_, '_, '_, '_, '_, '_> {
             graph.finish_round()?;
         }
         self.engines.draft.read_chain(self.chain, count)
+    }
+
+    fn recurse_steps(&mut self, count: usize) -> Result<()> {
+        if count > 0
+            && let Some(graph) = &mut self.graph
+        {
+            let Draft::Native(model) = &self.engines.draft else {
+                anyhow::bail!("draft graph requires native MTP");
+            };
+            return graph.recurse_steps(model, self.session, self.chain, count);
+        }
+        for _ in 0..count {
+            self.recurse()?;
+        }
+        Ok(())
     }
 }
 
