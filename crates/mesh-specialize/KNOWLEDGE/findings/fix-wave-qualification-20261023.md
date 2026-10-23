@@ -48,7 +48,7 @@ F2 cut the spill by 75% but did not remove it.
 ## Criterion 3a: identity and quality (batch, 23:42-00:31)
 
 Identity (`run/identity.json`, 2 reps per arm, every run repeat-stable): the exact set (F3+F4+F5) is
-token-identical in all 11 cells (BF16 and FP8, MTP1 and MTP4, 512/8K/32K). With F1+F2 also on, BF16 is
+token-identical in all 12 cells (BF16 and FP8, MTP1 and MTP4, 512/8K/32K). With F1+F2 also on, BF16 is
 identical and FP8 first diverges at tokens 8 / 13 / 138, the same indices as the gap wave's M3/M4.
 
 Quality (`run/cmp-fp8-verify.json`, verify mode, c512 s256, 49,148 tokens): FP8 with all flags vs OFF
@@ -206,7 +206,7 @@ All flags stay default off.
 |---|---|---|---|
 | `KV_FP8_GROUPED` (F1, then F1b) | CHANGED, NLL -0.002% (F1b) / +0.017% (F1), better than NInfer 64d | **Win at long context, near parity at short.** F1b round: +1.2% (512), -5.4% (8K), -15.6% (32K); F1 was -20.5% at 32K | F1b's verify entry spills (255 regs, ~250 B), costing ~3% per round at 32K against F1. Next: trim verify live state to fit without spilling, as NInfer's verify instance does at the same 8-warp shape |
 | `KV_FP8_PROMPT_MMA` (F2) | CHANGED, inside +0.1% with F1/F1b | **Win at 32K only**: prefill -2.0% at 32K, +3% to +4% at 512/8K | 64 B spill left; NInfer double-buffers K/V where our 99 KB smem budget forces single buffering |
-| `MTP_DRAFT_PREFILL_FUSED` (F3) | EXACT (op bitwise; identity 11/11) | **Neutral** (1.0001 to 0.9998) | Structure now matches `mtp_prefill_chunk`; any gap is per-kernel (stem FC over all rows), worth at most 1-2% of a request; profile before further work |
+| `MTP_DRAFT_PREFILL_FUSED` (F3) | EXACT (op bitwise; identity 12/12) | **Neutral** (1.0001 to 0.9998) | Structure now matches `mtp_prefill_chunk`; any gap is per-kernel (stem FC over all rows), worth at most 1-2% of a request; profile before further work |
 | `MTP_DRAFT_GRAPH` (F4, then F4b) | EXACT (op bitwise) | F4: **negative** (+0.16% to +0.20%, = M6). F4b: **negative**, exact (7/7 pairs token-identical): BF16 512 full 1.0021 [1.0019, 1.0025], round 1.0021 (1.0017 to 1.0021 round); BF16 8K full 1.0012 [1.0006, 1.0016], round 1.0016, 7/7 identical | NInfer keeps the whole round in persistent graph families; F4b moves the copies into one graph launch per round |
 | `SESSION_ZERO=selective` (F5) | EXACT (byte + model poison checks, 12 trials) | **Equal to `device` (M1)**: both -0.6% to -1.1% no-session, -0.24% MTP0 | None left in zeroing; selective adds no speed over device |
 
@@ -223,7 +223,7 @@ graph families needs the graph to run the eager path's kernels on the eager buff
    no duplicate `.shared` declaration (`../evidence/fix-wave-20261023/local-final/`).
 2. PASS. ptxas 0 errors in both bundles, registers and spills recorded above; every changed kernel passes its op check
    against an independent reference (F4b after its harness fix).
-3. PASS. F3, F4, F4b and F5 are target-token identical (identity 11/11 exact-set cells; F4b 14/14 timing pairs; F5
+3. PASS. F3, F4, F4b and F5 are target-token identical (identity 12/12 exact-set cells; F4b 14/14 timing pairs; F5
    bitwise poison checks); F1 / F1b with F2 keep FP8 NLL at +0.017% / -0.002% vs OFF, below NInfer 64d. 7-pair timing
    with CIs at every targeted cell: FP8 512/8K/32K (F1, F1b, with F2), BF16 512/8K/32K (F3, F4), BF16 512/8K (F4b),
    no-session 512/8K and MTP0 512 (F5).
