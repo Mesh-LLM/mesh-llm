@@ -11,6 +11,9 @@ use std::ffi::c_void;
 
 const GUARD: usize = 64;
 
+#[path = "kv_fp8_prompt_mma_v2_trial.rs"]
+pub(crate) mod v2;
+
 fn words(data: &[u16]) -> Vec<u8> {
     data.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -112,6 +115,7 @@ impl<'a> Buffers<'a> {
 }
 
 struct Kernels<'m, 'a> {
+    v2: bool,
     append: Function<'m, 'a>,
     partial: Function<'m, 'a>,
     merge: Function<'m, 'a>,
@@ -125,6 +129,7 @@ impl<'m, 'a> Kernels<'m, 'a> {
         let control = module.function("attention_prompt_bf16_tiled")?;
         control.set_max_dynamic_shared(98304)?;
         Ok(Self {
+            v2: false,
             partial,
             control,
             append: module.function(plan::APPEND)?,
@@ -157,7 +162,11 @@ impl<'m, 'a> Kernels<'m, 'a> {
                 u32::try_from(splits)?,
             ],
             [256, 1, 1],
-            plan::SHARED,
+            if self.v2 {
+                crate::kernels::kv_fp8_prompt_mma_v2::SHARED
+            } else {
+                plan::SHARED
+            },
             &[
                 b.q.pointer(),
                 b.k.pointer(),
@@ -176,7 +185,11 @@ impl<'m, 'a> Kernels<'m, 'a> {
         )?;
         launch(
             &self.merge,
-            [u32::try_from(f.rows)?, 24, 1],
+            if self.v2 {
+                crate::kernels::kv_fp8_prompt_mma_v2::merge_grid(f.rows)?
+            } else {
+                [u32::try_from(f.rows)?, 24, 1]
+            },
             [256, 1, 1],
             0,
             &[

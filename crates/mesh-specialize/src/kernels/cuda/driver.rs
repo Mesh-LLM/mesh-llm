@@ -6,6 +6,8 @@ mod current_context;
 mod driver_pool;
 #[path = "driver_function_cache.rs"]
 mod function_cache;
+#[path = "driver_function_resources.rs"]
+mod function_resources;
 #[path = "driver_graph.rs"]
 pub(super) mod graph;
 #[path = "driver_launch_limits.rs"]
@@ -638,6 +640,7 @@ impl<'ctx> Module<'ctx> {
             bail!("register limit must be a multiple of eight from 24 through 256");
         }
         let ptx = crate::kernels::kv_dtype::grouped::launch_bounds(ptx)?;
+        let ptx = crate::kernels::kv_fp8_prompt_mma_v2::launch_bounds(&ptx)?;
         let ptx = CString::new(ptx.as_ref())
             .map_err(|error| anyhow!("PTX contains an interior NUL: {error}"))?;
         let mut info_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];
@@ -751,21 +754,6 @@ pub(super) struct Function<'module, 'ctx> {
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl Function<'_, '_> {
-    /// Query register, shared-memory, local-memory, and block-thread attributes.
-    pub(super) fn resources(&self) -> Result<FunctionResources> {
-        Ok(FunctionResources {
-            registers: self.attribute(CU_FUNC_ATTRIBUTE_NUM_REGS, "register count")?,
-            static_shared_bytes: self.attribute(
-                CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
-                "static shared-memory size",
-            )?,
-            local_bytes: self.attribute(CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES, "local-memory size")?,
-            max_threads_per_block: self.attribute(
-                CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK,
-                "maximum threads per block",
-            )?,
-        })
-    }
     /// Launch this function on CUDA's default stream.
     ///
     /// # Safety

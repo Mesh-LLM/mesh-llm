@@ -35,7 +35,7 @@ fn scores(shared: u32, lane: u32, warp: u32) -> [[f32; 4]; 8] {
 
 /// Empty partitions and completely masked query rows must preserve zero partials.
 #[inline(always)]
-fn softmax(
+pub(super) fn softmax(
     score: &mut [[f32; 4]; 8],
     t: TileRows,
     state: &mut RowState,
@@ -90,7 +90,7 @@ fn softmax(
 
 /// Consume the compacted score storage as FP16 PV fragments, one K step at a time.
 #[inline(always)]
-fn accumulate_values(bases: &LaneBases, score: &[[f32; 4]; 8], acc: &mut [[f32; 4]; 32]) {
+pub(super) fn accumulate_values(bases: &LaneBases, score: &[[f32; 4]; 8], acc: &mut [[f32; 4]; 32]) {
     let mut vf = [prompt::ldmatrix_x4_trans::<0>(bases.v[0]), [0; 4]];
     unroll!(K in [0,1,2,3] {
         let p = score[K].map(f32::to_bits);
@@ -108,7 +108,7 @@ fn accumulate_values(bases: &LaneBases, score: &[[f32; 4]; 8], acc: &mut [[f32; 
 }
 
 #[inline(always)]
-unsafe fn partials(
+pub(super) unsafe fn partials(
     work: *mut f32,
     rows: u32,
     head: u32,
