@@ -193,6 +193,8 @@ mod kv_fp8_hadamard;
 mod attention_prompt;
 mod attention_prompt_fp8_mma;
 mod attention_prompt_fp8_mma_ops;
+mod attention_prompt_fp8_mma_v2;
+mod attention_prompt_fp8_mma_v2_ops;
 mod attention_prompt_ops;
 mod attention_prompt_pipelined;
 mod attention_prompt_tiled;

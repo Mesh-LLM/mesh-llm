@@ -9,6 +9,7 @@ use super::{
 };
 use crate::kernels::kv_fp8_prompt_direct as fp8;
 use crate::kernels::kv_fp8_prompt_mma as mma;
+use crate::kernels::kv_fp8_prompt_mma_v2 as mma_v2;
 use crate::kernels::{
     cuda::driver::{Function, Module},
     kv_v_format::{CacheAccess, Reader, SessionVFormat},
@@ -87,6 +88,7 @@ fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
 
 pub(super) struct PromptAttention<'m, 'ctx> {
     mma: Option<[Function<'m, 'ctx>; 2]>,
+    mma_v2: bool,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -109,6 +111,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         let prompt_schedule = schedule::current()?;
         let fp8_selected = fp8::from_env()? == fp8::Mode::On;
         let mma_selected = mma::from_env()? == mma::Mode::On;
+        let mma_v2 = mma_v2::from_env()?;
+        if mma_v2 {
+            mma_v2::ensure_prerequisites(mma_selected)?;
+        }
         if mma_selected {
             mma::ensure_prerequisites(
                 crate::kernels::kv_dtype::current()?,
@@ -140,9 +146,14 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 fp8_selected,
                 tiled,
             )?;
-            let partial = module.function(mma::KERNEL)?;
-            partial.set_max_dynamic_shared(mma::SHARED)?;
-            Some([partial, module.function(mma::MERGE)?])
+            let (kernel, merge, shared) = if mma_v2 {
+                (mma_v2::KERNEL, mma_v2::MERGE, mma_v2::SHARED)
+            } else {
+                (mma::KERNEL, mma::MERGE, mma::SHARED)
+            };
+            let partial = module.function(kernel)?;
+            partial.set_max_dynamic_shared(shared)?;
+            Some([partial, module.function(merge)?])
         } else {
             None
         };
@@ -159,6 +170,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             .transpose()?;
         Ok(Some(Self {
             mma,
+            mma_v2,
             function,
             raw,
             pipeline,
@@ -199,7 +211,11 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         if let Some([partial, merge]) = &self.mma {
             // Rotated K for this chunk was already written once by the grouped
             // (m3) scratch encoder in `kv_fp8_store`; prompt_direct skips its decode.
-            let splits = mma::splits(step.rows, step.past + step.rows);
+            let splits = if self.mma_v2 {
+                mma_v2::splits(step.rows, step.past + step.rows)
+            } else {
+                mma::splits(step.rows, step.past + step.rows)
+            };
             let workspace = binding.mma_workspace()?;
             let args = Args::new()
                 .ptr(q)
@@ -216,7 +232,11 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                     [to_u32(step.rows.div_ceil(128))?, 24, to_u32(splits)?],
                     [256, 1, 1],
                 ],
-                mma::SHARED,
+                if self.mma_v2 {
+                    mma_v2::SHARED
+                } else {
+                    mma::SHARED
+                },
                 args,
             )?;
             let args = Args::new()
@@ -224,7 +244,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 .u32(to_u32(step.rows)?)
                 .u32(to_u32(splits)?)
                 .f32(self.scale);
-            e.launch(merge, [to_u32(step.rows)?, 24, 1], [256, 1, 1], args)?;
+            let merge_grid = if self.mma_v2 {
+                mma_v2::merge_grid(step.rows)?
+            } else {
+                [to_u32(step.rows)?, 24, 1]
+            };
+            e.launch(merge, merge_grid, [256, 1, 1], args)?;
             self.fp8_enqueues
                 .set(self.fp8_enqueues.get().saturating_add(1));
             return Ok(());
@@ -290,9 +315,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             },
             "kv_fp8_prompt_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),
-                "kernel": mma::KERNEL, "merge": mma::MERGE,
+                "kernel": if self.mma_v2 { mma_v2::KERNEL } else { mma::KERNEL },
+                "merge": if self.mma_v2 { mma_v2::MERGE } else { mma::MERGE },
+                "v2_env": mma_v2::ENV, "v2_selected": self.mma_v2,
                 "append": crate::kernels::kv_dtype::grouped::ENCODE,
-                "k_rotated": true, "class": "CHANGED", "dynamic_shared_bytes": mma::SHARED,
+                "k_rotated": true, "class": "CHANGED",
+                "dynamic_shared_bytes": if self.mma_v2 { mma_v2::SHARED } else { mma::SHARED },
                 "partition_target_sms": 170, "qualification": "Carrack pending"
             },
             "status": "default; qualification evidence 15f65bfbe"})

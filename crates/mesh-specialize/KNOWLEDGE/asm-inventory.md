@@ -1,5 +1,24 @@
 # Assembly inventory
 
+## FP8 prompt MMA v2, 2026-10-23
+
+Default-off `MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2`; same rotated K and
+split-major FP32 partial ABI as v1. GPU checks and ptxas resources remain pending.
+
+| Source symbol | Operation | Independent reference |
+| --- | --- | --- |
+| `attention_prompt_fp8_mma_v2_ops::store_half` | `st.shared.b16`, native FP16 K/V scales, one half per staging thread | v1 scale conversion and host FP64 attention |
+| `attention_prompt_fp8_mma_v2_ops::shuffle` | `shfl.sync.idx.b32`, broadcast split weight/sum to a complete row warp | v1 serial merge, every output channel |
+| `attention_prompt_fp8_mma_v2_ops::warp_max` | `shfl.sync.bfly.b32`, complete-warp max reduction | v1 serial split max |
+| `attention_prompt_fp8_mma_v2_ops::{scores,convert_v,stage_kv}` | Reused x4 ldmatrix pairs, unit-scale FP8 MMA, shared word loads/stores, E4M3-to-FP16 conversion, cp.async and commit | `kv-fp8-prompt-mma-v2-check`, v1 and unchanged FP64 oracle |
+| `attention_prompt_fp8_mma_v2_k_rotated` | Reused stage_q, barriers, wait, softmax/PV and partial epilogue; no new shared symbol | Matched splits 1/selected/8, masked tails and empty splits |
+| `kv_fp8_prompt_mma_v2::launch_bounds` | Entry-only `.maxntid 256,1,1`, `.maxnreg 249` before JIT | Host idempotence/isolation test; GPU check requires <=249 registers and zero local bytes |
+
+Both entries reuse the single module-scope `attention_prompt_shared` declaration.
+Producer dynamic shared is 99,072 bytes; merge uses none. No global JIT register cap.
+Raw rustc PTX needs the same entry directives before offline ptxas measurement.
+
+
 Rule: declare a named `.shared` variable once, either in a module-scope `global_asm!` or in the asm of a
 non-inlined accessor called from one entry. A `.shared` declared inside the asm of an
 `#[inline(always)]` helper is emitted at every inlined call site, and `ptxas` rejects the duplicates
