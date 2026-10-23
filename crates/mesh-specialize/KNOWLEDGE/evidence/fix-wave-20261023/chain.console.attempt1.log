@@ -1,0 +1,5 @@
+CHAIN start 2026-10-22T22:38:49-04:00
+CHAIN f5-model-bf16 rc=0
+CHAIN f5-model-fp8 rc=0
+CHAIN batch rc=1
+CHAIN_EXIT 2026-10-22T22:41:33-04:00

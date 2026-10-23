@@ -1,0 +1,32 @@
+[
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-kv_fp8_grouped.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-kv_fp8_prompt_mma.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-mtp_draft_prefill_fused.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-mtp_draft_graph.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-session_zero.json"
+  }
+]

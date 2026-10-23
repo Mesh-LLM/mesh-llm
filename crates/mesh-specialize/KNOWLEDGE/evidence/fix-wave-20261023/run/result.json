@@ -1,0 +1,611 @@
+{
+  "promotion": false,
+  "flags": [
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "fp8",
+      "report_key": "kv_fp8_grouped",
+      "op_check": [
+        "kv-fp8-grouped-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "F1: cp.async staged, prefetching, warp-specialized revision of M3"
+    },
+    {
+      "env": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "on": "on",
+      "off": "off",
+      "class": "CHANGED",
+      "kv": "fp8",
+      "report_key": "kv_fp8_prompt_mma",
+      "op_check": [
+        "kv-fp8-prompt-mma-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [
+        "MESH_SPECIALIZE_KV_FP8_GROUPED"
+      ],
+      "note": "F2: next-tile prefetch and in-place P packing revision of M4"
+    },
+    {
+      "env": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "on": "on",
+      "off": "off",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "mtp-draft-prefill-fused-check",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+      ],
+      "op_timeout": 3600,
+      "requires": [],
+      "note": "F3: draft K/V built inside the target prefill chunk loop; EXACT for target tokens and draft cache bytes"
+    },
+    {
+      "env": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "on": "on",
+      "off": "off",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "mtp-draft-graph-check",
+        "--artifact",
+        "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "F4: event-ordered rounds (no per-round context or stream sync)"
+    },
+    {
+      "env": "MESH_SPECIALIZE_SESSION_ZERO",
+      "on": "selective",
+      "off": "host",
+      "class": "EXACT",
+      "kv": "any",
+      "report_key": null,
+      "op_check": [
+        "session-zero-check"
+      ],
+      "op_timeout": 1800,
+      "requires": [],
+      "note": "F5: zero only GDN history/recurrence regions; the model poison check runs as an extra op step"
+    }
+  ],
+  "base_env": {
+    "bf16": {
+      "MESH_SPECIALIZE_SPECULATION": "mtp4",
+      "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+      "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+      "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on"
+    },
+    "fp8": {
+      "MESH_SPECIALIZE_SPECULATION": "mtp4",
+      "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+      "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+      "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+      "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA": "on"
+    }
+  },
+  "phases": [
+    "identity",
+    "op",
+    "quality",
+    "selection"
+  ],
+  "outcomes": {
+    "op": true,
+    "selection": true,
+    "identity": true,
+    "quality": true
+  },
+  "operator": [
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-kv_fp8_grouped.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-kv_fp8_prompt_mma.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-mtp_draft_prefill_fused.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-mtp_draft_graph.json"
+    },
+    {
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "passed": true,
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-session_zero.json"
+    }
+  ],
+  "selection": [
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "bf16",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "dispatched": false,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "off",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+      "rc": 0,
+      "dispatched": true,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    },
+    {
+      "kv": "fp8",
+      "arm": "on",
+      "flag": "MESH_SPECIALIZE_SESSION_ZERO",
+      "rc": 0,
+      "dispatched": null,
+      "ok": true
+    }
+  ],
+  "identity": [
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-512",
+      "first_divergence": 8,
+      "per_repetition_divergence": [
+        8,
+        8
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "pg19-8k",
+      "first_divergence": 13,
+      "per_repetition_divergence": [
+        13,
+        13
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp1",
+      "prompt": "wiki-32k",
+      "first_divergence": 138,
+      "per_repetition_divergence": [
+        138,
+        138
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-512",
+      "first_divergence": 8,
+      "per_repetition_divergence": [
+        8,
+        8
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "pg19-8k",
+      "first_divergence": 13,
+      "per_repetition_divergence": [
+        13,
+        13
+      ],
+      "repeat_stable": true,
+      "identical": false
+    },
+    {
+      "set": "exact",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": null,
+      "per_repetition_divergence": [
+        null,
+        null
+      ],
+      "repeat_stable": true,
+      "identical": true
+    },
+    {
+      "set": "all",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "prompt": "wiki-32k",
+      "first_divergence": 138,
+      "per_repetition_divergence": [
+        138,
+        138
+      ],
+      "repeat_stable": true,
+      "identical": false
+    }
+  ],
+  "quality": [
+    {
+      "kv": "fp8",
+      "mode": "verify",
+      "rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "PASS",
+      "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/cmp-fp8-verify.json"
+    }
+  ],
+  "cleanup": {
+    "before": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "after": {
+      "ninfer-qwen38.service": "inactive",
+      "battlecity-comfy.service": "inactive"
+    },
+    "restore_rc": {},
+    "restored": true,
+    "health_code": 0
+  }
+}

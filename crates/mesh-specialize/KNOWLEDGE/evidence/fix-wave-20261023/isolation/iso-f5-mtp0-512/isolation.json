@@ -1,0 +1,70 @@
+{
+  "kv": "bf16",
+  "prompt": "pg19-512",
+  "base_extra": {
+    "MESH_SPECIALIZE_SPECULATION": "off"
+  },
+  "arms": {
+    "off": {},
+    "f5": {
+      "MESH_SPECIALIZE_SESSION_ZERO": "selective"
+    },
+    "m1": {
+      "MESH_SPECIALIZE_SESSION_ZERO": "device"
+    }
+  },
+  "summary": {
+    "f5": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9975840942428497,
+        "ci95": [
+          0.9958816089830653,
+          1.0012668625748398
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9987678656775413,
+        "ci95": [
+          0.9983400075407438,
+          0.9996268932046526
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9999456793385184,
+        "ci95": [
+          0.9978257336072003,
+          1.0009163327631876
+        ]
+      }
+    },
+    "m1": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9974797553751901,
+        "ci95": [
+          0.9969511048303203,
+          0.997734340854204
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0011341947285244,
+        "ci95": [
+          1.0009026712975015,
+          1.0012028793287022
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9999862318989354,
+        "ci95": [
+          0.999885021337713,
+          1.0001636450982212
+        ]
+      }
+    }
+  }
+}

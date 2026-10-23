@@ -1,0 +1,529 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.001708984375,
+          "mean_abs_error": 0.0006093338597565889,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.001708984375,
+          "mean_abs_error": 0.0006093338597565889,
+          "positional": true
+        }
+      ],
+      "past": 0,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.003896474838256836,
+        "mean_abs_error": 0.0006466336308221798
+      },
+      "rows": 1,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.013288310634212125,
+          "mean_abs_error": 0.0009126033619205822,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.013288310634212125,
+          "mean_abs_error": 0.0009126033619205822,
+          "positional": true
+        }
+      ],
+      "past": 0,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.003896474838256836,
+        "mean_abs_error": 0.0006555361514983815
+      },
+      "rows": 2,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.0011236676968235182,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.0011236676968235182,
+          "positional": true
+        }
+      ],
+      "past": 0,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.003896474838256836,
+        "mean_abs_error": 0.0006498155895921324
+      },
+      "rows": 3,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.001260036504535781,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.001260036504535781,
+          "positional": true
+        }
+      ],
+      "past": 0,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.003896474838256836,
+        "mean_abs_error": 0.0006539532746501209
+      },
+      "rows": 4,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.0014118684583155551,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01627388773177213,
+          "mean_abs_error": 0.0014118684583155551,
+          "positional": true
+        }
+      ],
+      "past": 0,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.003896474838256836,
+        "mean_abs_error": 0.0006591559544176562
+      },
+      "rows": 5,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.001465326864715619,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.001465326864715619,
+          "positional": true
+        }
+      ],
+      "past": 2047,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039053261280059814,
+        "mean_abs_error": 0.0006579522442957675
+      },
+      "rows": 1,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0014554914101440593,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0014554914101440593,
+          "positional": true
+        }
+      ],
+      "past": 2047,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039053261280059814,
+        "mean_abs_error": 0.0006579515266857499
+      },
+      "rows": 2,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0015239514695736174,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0015239514695736174,
+          "positional": true
+        }
+      ],
+      "past": 2047,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039053261280059814,
+        "mean_abs_error": 0.000657947276755383
+      },
+      "rows": 3,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0015095126434309083,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014267281054537007,
+          "mean_abs_error": 0.0015095126434309083,
+          "positional": true
+        }
+      ],
+      "past": 2047,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039053261280059814,
+        "mean_abs_error": 0.0006579493461563681
+      },
+      "rows": 4,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014455105093076959,
+          "mean_abs_error": 0.0014931473318005766,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014455105093076959,
+          "mean_abs_error": 0.0014931473318005766,
+          "positional": true
+        }
+      ],
+      "past": 2047,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039053261280059814,
+        "mean_abs_error": 0.0006579469652780412
+      },
+      "rows": 5,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01393695932360739,
+          "mean_abs_error": 0.0014443735349320582,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01393695932360739,
+          "mean_abs_error": 0.0014443735349320582,
+          "positional": true
+        }
+      ],
+      "past": 8191,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579006849321001
+      },
+      "rows": 1,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01393695932360739,
+          "mean_abs_error": 0.0014451180562164107,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01393695932360739,
+          "mean_abs_error": 0.0014451180562164107,
+          "positional": true
+        }
+      ],
+      "past": 8191,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579005573882614
+      },
+      "rows": 2,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014473319099837734,
+          "mean_abs_error": 0.0015211680531704045,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014473319099837734,
+          "mean_abs_error": 0.0015211680531704045,
+          "positional": true
+        }
+      ],
+      "past": 8191,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.000657897601492213
+      },
+      "rows": 3,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014473319099837734,
+          "mean_abs_error": 0.0015121748873930165,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014473319099837734,
+          "mean_abs_error": 0.0015121748873930165,
+          "positional": true
+        }
+      ],
+      "past": 8191,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006578984443518918
+      },
+      "rows": 4,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.015317640412685907,
+          "mean_abs_error": 0.00149558000864088,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.015317640412685907,
+          "mean_abs_error": 0.00149558000864088,
+          "positional": true
+        }
+      ],
+      "past": 8191,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006578957108753907
+      },
+      "rows": 5,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01364846635332645,
+          "mean_abs_error": 0.0014537709719162374,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01364846635332645,
+          "mean_abs_error": 0.0014537709719162374,
+          "positional": true
+        }
+      ],
+      "past": 32767,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579461554428734
+      },
+      "rows": 1,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01364846635332645,
+          "mean_abs_error": 0.0014526062156101846,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.01364846635332645,
+          "mean_abs_error": 0.0014526062156101846,
+          "positional": true
+        }
+      ],
+      "past": 32767,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579468483236764
+      },
+      "rows": 2,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014221929921687027,
+          "mean_abs_error": 0.0015260157265747283,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014221929921687027,
+          "mean_abs_error": 0.0015260157265747283,
+          "positional": true
+        }
+      ],
+      "past": 32767,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579470734028221
+      },
+      "rows": 3,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014221929921687027,
+          "mean_abs_error": 0.0015159654519665137,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.014221929921687027,
+          "mean_abs_error": 0.0015159654519665137,
+          "positional": true
+        }
+      ],
+      "past": 32767,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579469667285472
+      },
+      "rows": 4,
+      "statuses_zero": true
+    },
+    {
+      "all_passed": true,
+      "append_position_equal": true,
+      "partial_reduce": [
+        {
+          "all_passed": true,
+          "max_abs_error": 0.015305420814602733,
+          "mean_abs_error": 0.0015006974193882265,
+          "positional": false
+        },
+        {
+          "all_passed": true,
+          "max_abs_error": 0.015305420814602733,
+          "mean_abs_error": 0.0015006974193882265,
+          "positional": true
+        }
+      ],
+      "past": 32767,
+      "prefix_decode": {
+        "all_passed": true,
+        "max_abs_error": 0.0039060860872268677,
+        "mean_abs_error": 0.0006579473034264059
+      },
+      "rows": 5,
+      "statuses_zero": true
+    }
+  ],
+  "class": "CHANGED",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/probes.ptx",
+  "ptx_sha256": "cefa84ded0faa86eaa18dbdf0c684163e466907c1da297f2db47572fe16c9d6c",
+  "reference": "host FP64 on dequantized unrotated cache; unquantized BF16 query"
+}

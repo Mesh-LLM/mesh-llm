@@ -1,0 +1,44 @@
+{
+  "all_passed": true,
+  "arenas": [
+    {
+      "arena": "target",
+      "bytes": 643850496,
+      "device_nonzero_bytes": 0,
+      "device_zero_ms": 0.369185,
+      "host_nonzero_bytes": 0,
+      "host_zero_ms": 28.355611
+    },
+    {
+      "arena": "draft",
+      "bytes": 160962816,
+      "device_nonzero_bytes": 0,
+      "device_zero_ms": 0.094809,
+      "host_nonzero_bytes": 0,
+      "host_zero_ms": 6.991776
+    }
+  ],
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/probes.ptx",
+  "ptx_sha256": "cefa84ded0faa86eaa18dbdf0c684163e466907c1da297f2db47572fe16c9d6c",
+  "selective": [
+    {
+      "bytes_checked": 162332672,
+      "layout": "target_bf16",
+      "mismatched_bytes": 0,
+      "passed": true
+    },
+    {
+      "bytes_checked": 158236672,
+      "layout": "target_fp8",
+      "mismatched_bytes": 0,
+      "passed": true
+    },
+    {
+      "bytes_checked": 524288,
+      "layout": "draft",
+      "mismatched_bytes": 0,
+      "passed": true
+    }
+  ],
+  "timing_note": "informational synthetic arena-zero timing; not model prefill or decode"
+}

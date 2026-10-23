@@ -1,0 +1,25 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/xtask",
+    "specialize",
+    "mtp-draft-prefill-fused-check",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/op-mtp_draft_prefill_fused.json"
+  ],
+  "rc": 0,
+  "seconds": 52.191730976104736,
+  "timeout": 3600,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED": "off",
+    "MESH_SPECIALIZE_MTP_DRAFT_GRAPH": "off",
+    "MESH_SPECIALIZE_SESSION_ZERO": "host"
+  }
+}

@@ -1,0 +1,2 @@
+ninfer-qwen38.service inactive
+battlecity-comfy.service inactive

@@ -1,0 +1,14 @@
+[
+  {
+    "kv": "fp8",
+    "mode": "verify",
+    "rc": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "verdict": "PASS",
+    "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/run/cmp-fp8-verify.json"
+  }
+]

@@ -1,0 +1,341 @@
+{
+  "all_passed": true,
+  "class": "EXACT",
+  "comparison": {
+    "all_passed": true,
+    "captures": 1,
+    "hidden_words_compared": 122880,
+    "proposal_tokens_compared": 24,
+    "replays": 16,
+    "rounds": [
+      {
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "past": 4,
+        "round": 0,
+        "seed": 16,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.0006208,
+            "first_mismatch_byte": null,
+            "graph_seconds": 0.000102788,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": true,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000626165,
+            "first_mismatch_byte": null,
+            "graph_seconds": 0.00001089,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          198,
+          220,
+          16
+        ],
+        "graph_tokens": [
+          198,
+          220,
+          16
+        ],
+        "past": 5,
+        "round": 1,
+        "seed": 11,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000618947,
+            "first_mismatch_byte": null,
+            "graph_seconds": 8.747e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000622709,
+            "first_mismatch_byte": null,
+            "graph_seconds": 9.798e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          220,
+          16,
+          11
+        ],
+        "graph_tokens": [
+          220,
+          16,
+          11
+        ],
+        "past": 6,
+        "round": 2,
+        "seed": 198,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000621827,
+            "first_mismatch_byte": null,
+            "graph_seconds": 8.077e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000620266,
+            "first_mismatch_byte": null,
+            "graph_seconds": 9.129e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          16,
+          11,
+          198
+        ],
+        "graph_tokens": [
+          16,
+          11,
+          198
+        ],
+        "past": 7,
+        "round": 3,
+        "seed": 220,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000616006,
+            "first_mismatch_byte": null,
+            "graph_seconds": 7.868e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.0006224,
+            "first_mismatch_byte": null,
+            "graph_seconds": 9.241e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "past": 8,
+        "round": 4,
+        "seed": 16,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000619541,
+            "first_mismatch_byte": null,
+            "graph_seconds": 8e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000624438,
+            "first_mismatch_byte": null,
+            "graph_seconds": 9.356e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          198,
+          220,
+          17
+        ],
+        "graph_tokens": [
+          198,
+          220,
+          17
+        ],
+        "past": 9,
+        "round": 5,
+        "seed": 11,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000620689,
+            "first_mismatch_byte": null,
+            "graph_seconds": 7.806e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000621081,
+            "first_mismatch_byte": null,
+            "graph_seconds": 8.954e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          220,
+          17,
+          11
+        ],
+        "graph_tokens": [
+          220,
+          17,
+          11
+        ],
+        "past": 10,
+        "round": 6,
+        "seed": 198,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000619877,
+            "first_mismatch_byte": null,
+            "graph_seconds": 7.678e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000622311,
+            "first_mismatch_byte": null,
+            "graph_seconds": 9.399e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          17,
+          11,
+          198
+        ],
+        "graph_tokens": [
+          17,
+          11,
+          198
+        ],
+        "past": 11,
+        "round": 7,
+        "seed": 220,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000620007,
+            "first_mismatch_byte": null,
+            "graph_seconds": 7.723e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.00062274,
+            "first_mismatch_byte": null,
+            "graph_seconds": 8.838e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      }
+    ]
+  },
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "kind": "mtp-draft-graph-exact",
+  "model_executable": false,
+  "native_mtp_admitted": false,
+  "prompt_tokens": [
+    9707,
+    11,
+    358,
+    1079
+  ],
+  "qualification": "Carrack qualification pending until this check and sanitizers pass",
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/probes.ptx"
+  },
+  "rounds": 8,
+  "schema_version": 1,
+  "source_arithmetic_qualified": false,
+  "timing_claim": false
+}

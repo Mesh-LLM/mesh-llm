@@ -1,0 +1,380 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 1,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 1,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 1,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 3,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 3,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 3,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 5,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 5,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 5,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 6,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 6,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 6,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 512,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 512,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 512,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2048,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2048,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2048,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2049,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2049,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2049,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2051,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2051,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 2051,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4093,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 127,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4093,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 512,
+      "value_bit_exact": true
+    },
+    {
+      "key_bit_exact": true,
+      "passed": true,
+      "reused_bit_exact": true,
+      "rows": 4093,
+      "tail_hidden_bit_exact": true,
+      "tail_proposal_equal": true,
+      "target_chunk_rows": 2048,
+      "value_bit_exact": true
+    }
+  ],
+  "class": "EXACT",
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "draft_chunk_rows": 2048,
+  "flag": "MESH_SPECIALIZE_MTP_DRAFT_PREFILL_FUSED",
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "jit_log": "",
+  "kind": "mtp-draft-prefill-fused-v1",
+  "model_executable": false,
+  "model_source": {
+    "canonical_tensor_bytes": 20375588160,
+    "canonical_tensors": 1589,
+    "container": "ninfer-single-file-v3",
+    "full_ninfer_arithmetic_parity": false,
+    "source_artifact_id": "19c9ec11085642f1bbe340cd7cf6c207",
+    "source_bytes": 23719715844,
+    "source_dirty": false,
+    "source_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "startup_verification_seconds": 29.416878079,
+    "stream_buffer_bytes": 65536,
+    "transform_allocation_limit_bytes": 134217728,
+    "transform_total_buffer_limit_bytes": 268435456,
+    "virtual_offsets": true,
+    "whole_file_hash_passes": 2
+  },
+  "native_mtp_admitted": false,
+  "ptx_sha256": "cefa84ded0faa86eaa18dbdf0c684163e466907c1da297f2db47572fe16c9d6c",
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-20261023/bundle/probes.ptx"
+  },
+  "source_arithmetic_qualified": false,
+  "timing_claim": false,
+  "tolerance": 0
+}

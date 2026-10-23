@@ -1,0 +1,12 @@
+CHAIN start 2026-10-22T22:42:25-04:00
+CHAIN batch rc=0
+CHAIN iso-f1f2-fp8-512 rc=0
+CHAIN iso-f1f2-fp8-8k rc=0
+CHAIN iso-f1f2-fp8-32k rc=0
+CHAIN iso-f3f4-bf16-512 rc=0
+CHAIN iso-f3f4-bf16-8k rc=0
+CHAIN iso-f3f4-bf16-32k rc=0
+CHAIN iso-f5-nosession-512 rc=0
+CHAIN iso-f5-nosession-8k rc=0
+CHAIN iso-f5-mtp0-512 rc=0
+CHAIN_EXIT 2026-10-23T04:01:03-04:00
