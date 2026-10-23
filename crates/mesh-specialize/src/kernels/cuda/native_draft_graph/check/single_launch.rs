@@ -96,8 +96,8 @@ impl<'ctx> Comparison<'_, '_, 'ctx> {
             for name in ["mtp.attention.k", "mtp.attention.v"] {
                 let mut left = vec![0; eager.cursor.past() * 1024 * 2];
                 let mut right = vec![0; left.len()];
-                eager.state.read_region(name, &mut left)?;
-                candidate.state.read_region(name, &mut right)?;
+                eager.state.read_region_at(name, 0, &mut left)?;
+                candidate.state.read_region_at(name, 0, &mut right)?;
                 cache_equal &= left == right;
             }
             let launches = graph.replays - replays_before;
