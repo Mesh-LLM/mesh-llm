@@ -240,3 +240,15 @@ graph families needs the graph to run the eager path's kernels on the eager buff
 - `MTP_DRAFT_PREFILL_FUSED`: profile the stem FC over all prompt rows before more work; the prize is 1-2%.
 - Default-on candidates after a serving check: `SESSION_ZERO=device` (equal to selective, simpler) and, for long-context
   FP8, `KV_FP8_GROUPED` with `KV_FP8_PROMPT_MMA` (-7.0% to -7.6% full request at 32K).
+
+## Cleanup receipt (2026-10-23 06:37)
+
+- Lane worktrees and branches: the five F1-F5 lanes were removed after review and merge (all clean, all ancestors of
+  HEAD; tips 6b4902c02, 8cbbb0b30, f5457ecd9, 82f14e967, 7bc02058f), then `fix/integ` (6fa24091f), `fix/f1b-grouped-warps`
+  (6c36f1518) and `fix/f4b-graph-copies` (328e0b6a2) after `git merge-base --is-ancestor`. No `fix/*` branch or lane
+  worktree remains.
+- Carrack: both roots (`~/dev/mesh/worktrees/fix-wave-20261023`, 1.9 GB, and `fix-wave-f1b-20261023`, 1.9 GB) deleted and
+  confirmed gone. Services `ninfer-qwen38` and `battlecity-comfy` inactive, the same as before both runs; GPU0 idle
+  (0%, 429 MiB); GPU lock free.
+- Local run temp dir (lane worktrees, shared cargo targets, NInfer source copy, harness copies; 3.9G) deleted;
+  `ls` reports `ls: /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N: No such file or direc`.
