@@ -1,0 +1,10 @@
+PHASE op
+RUN op-kv_fp8_grouped.json
+RUN op-kv_fp8_prompt_mma.json
+RUN op-mtp_draft_graph.json
+PHASE quality
+RUN score-fp8-verify-off.json
+RUN score-fp8-verify-on.json
+RUN score-fp8-verify-on-rep.json
+RUN cmp-fp8-verify-cmd.json
+EXIT=2

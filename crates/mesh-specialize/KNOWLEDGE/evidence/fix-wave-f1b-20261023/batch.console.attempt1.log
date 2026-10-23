@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/batch-full.py", line 468, in main
+    spec.loader.exec_module(stats)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 759, in exec_module
+  File "<frozen importlib._bootstrap>", line 491, in _call_with_frames_removed
+  File "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/stats.py", line 32, in <module>
+    from prompt_contract import bind_inputs, check_ours_prompt, check_ninfer_prompt, matched_plan
+ModuleNotFoundError: No module named 'prompt_contract'
+EXIT=1

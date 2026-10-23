@@ -1,0 +1,20 @@
+{
+  "command": [
+    "python3",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/compare_scores.py",
+    "--control",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/run/score-fp8-verify-off",
+    "--candidate",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/run/score-fp8-verify-on",
+    "--repeat",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/run/score-fp8-verify-on-rep",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/run/cmp-fp8-verify.json",
+    "--ninfer",
+    "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/ninfer/ppl-fp8-c512-s256/report.json"
+  ],
+  "rc": 0,
+  "seconds": 4.387644052505493,
+  "timeout": 1800,
+  "env": {}
+}

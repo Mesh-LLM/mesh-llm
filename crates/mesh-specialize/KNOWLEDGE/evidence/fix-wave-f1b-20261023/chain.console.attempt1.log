@@ -1,0 +1,7 @@
+CHAIN f1b queued 2026-10-23T01:07:56-04:00
+CHAIN f1b start 2026-10-23T04:01:03-04:00
+CHAIN f1b build rc=0 exit=0
+CHAIN f1b ptxas rc=0
+CHAIN f1b batch rc=1
+Terminated                 python3 -u "$R/iso.py" "$R" "$name" "$kv" "$prompt" "$ntok" $arms >> "$R/iso.console.log" 2>&1
+CHAIN_EXIT 2026-10-23T04:03:59-04:00

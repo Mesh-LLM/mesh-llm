@@ -1,0 +1,804 @@
+{
+  "all_passed": true,
+  "class": "EXACT",
+  "comparison": {
+    "all_passed": true,
+    "captures": 2,
+    "hidden_words_compared": 122880,
+    "proposal_tokens_compared": 24,
+    "replays": 16,
+    "rounds": [
+      {
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "past": 4,
+        "round": 0,
+        "seed": 16,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000618621,
+            "first_mismatch_byte": null,
+            "graph_seconds": 0.000040615,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": true,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000619271,
+            "first_mismatch_byte": null,
+            "graph_seconds": 0.000039656,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": true,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          198,
+          220,
+          16
+        ],
+        "graph_tokens": [
+          198,
+          220,
+          16
+        ],
+        "past": 5,
+        "round": 1,
+        "seed": 11,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000620354,
+            "first_mismatch_byte": null,
+            "graph_seconds": 3.032e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000619422,
+            "first_mismatch_byte": null,
+            "graph_seconds": 2.039e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          220,
+          16,
+          11
+        ],
+        "graph_tokens": [
+          220,
+          16,
+          11
+        ],
+        "past": 6,
+        "round": 2,
+        "seed": 198,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000621772,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.694e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000623222,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.813e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          16,
+          11,
+          198
+        ],
+        "graph_tokens": [
+          16,
+          11,
+          198
+        ],
+        "past": 7,
+        "round": 3,
+        "seed": 220,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000624043,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.892e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000629363,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.751e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "past": 8,
+        "round": 4,
+        "seed": 16,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000629243,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.967e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000631607,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.864e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          198,
+          220,
+          17
+        ],
+        "graph_tokens": [
+          198,
+          220,
+          17
+        ],
+        "past": 9,
+        "round": 5,
+        "seed": 11,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000631218,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.918e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000634691,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.882e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          220,
+          17,
+          11
+        ],
+        "graph_tokens": [
+          220,
+          17,
+          11
+        ],
+        "past": 10,
+        "round": 6,
+        "seed": 198,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000634117,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.749e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000633929,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.898e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      },
+      {
+        "eager_tokens": [
+          17,
+          11,
+          198
+        ],
+        "graph_tokens": [
+          17,
+          11,
+          198
+        ],
+        "past": 11,
+        "round": 7,
+        "seed": 220,
+        "start_hidden_equal": true,
+        "steps": [
+          {
+            "eager_seconds": 0.000633042,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.731e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 0
+          },
+          {
+            "eager_seconds": 0.000638904,
+            "first_mismatch_byte": null,
+            "graph_seconds": 1.749e-6,
+            "hidden_bytes_compared": 10240,
+            "hidden_equal": true,
+            "includes_capture": false,
+            "step": 1
+          }
+        ],
+        "tokens_equal": true
+      }
+    ]
+  },
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "identity": {
+    "model_id": "qwen3.8-27b:text:ninfer-v3-control-v1",
+    "weights_id": "sha256:74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+  },
+  "kind": "mtp-draft-graph-exact",
+  "model_executable": false,
+  "native_mtp_admitted": false,
+  "prompt_tokens": [
+    9707,
+    11,
+    358,
+    1079
+  ],
+  "qualification": "Carrack qualification pending until this check and sanitizers pass",
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/bundle/probes.ptx"
+  },
+  "rounds": 8,
+  "schema_version": 1,
+  "single_launch": {
+    "all_passed": true,
+    "captures": 2,
+    "replays": 16,
+    "rounds": [
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "hidden_equal": true,
+        "past": 4,
+        "round": 0,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          198
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          198
+        ],
+        "hidden_equal": true,
+        "past": 5,
+        "round": 1,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          220,
+          16
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          220,
+          16
+        ],
+        "hidden_equal": true,
+        "past": 6,
+        "round": 2,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          16,
+          11,
+          198
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          16,
+          11,
+          198
+        ],
+        "hidden_equal": true,
+        "past": 7,
+        "round": 3,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          11
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          11
+        ],
+        "hidden_equal": true,
+        "past": 8,
+        "round": 4,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          198,
+          220
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          198,
+          220
+        ],
+        "hidden_equal": true,
+        "past": 9,
+        "round": 5,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          220,
+          17,
+          11
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          220,
+          17,
+          11
+        ],
+        "hidden_equal": true,
+        "past": 10,
+        "round": 6,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          17
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          17
+        ],
+        "hidden_equal": true,
+        "past": 11,
+        "round": 7,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          11,
+          198
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          11,
+          198
+        ],
+        "hidden_equal": true,
+        "past": 12,
+        "round": 8,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          198,
+          220,
+          18
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          198,
+          220,
+          18
+        ],
+        "hidden_equal": true,
+        "past": 13,
+        "round": 9,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          220
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          220
+        ],
+        "hidden_equal": true,
+        "past": 14,
+        "round": 10,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          18,
+          11
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          18,
+          11
+        ],
+        "hidden_equal": true,
+        "past": 15,
+        "round": 11,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          11,
+          198,
+          220
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          11,
+          198,
+          220
+        ],
+        "hidden_equal": true,
+        "past": 16,
+        "round": 12,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          198
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          198
+        ],
+        "hidden_equal": true,
+        "past": 17,
+        "round": 13,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          220,
+          19
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          220,
+          19
+        ],
+        "hidden_equal": true,
+        "past": 18,
+        "round": 14,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          19,
+          13,
+          1510
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          19,
+          13,
+          1510
+        ],
+        "hidden_equal": true,
+        "past": 19,
+        "round": 15,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          13
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          13
+        ],
+        "hidden_equal": true,
+        "past": 20,
+        "round": 16,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          1510,
+          18
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          1510,
+          18
+        ],
+        "hidden_equal": true,
+        "past": 21,
+        "round": 17,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          18,
+          63,
+          318
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          18,
+          63,
+          318
+        ],
+        "hidden_equal": true,
+        "past": 22,
+        "round": 18,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          63
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          63
+        ],
+        "hidden_equal": true,
+        "past": 23,
+        "round": 19,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          318,
+          1719
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          318,
+          1719
+        ],
+        "hidden_equal": true,
+        "past": 24,
+        "round": 20,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 4,
+        "eager_tokens": [
+          1719,
+          491,
+          3296
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          1719,
+          491,
+          3296
+        ],
+        "hidden_equal": true,
+        "past": 25,
+        "round": 21,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 2,
+        "eager_tokens": [
+          491
+        ],
+        "graph_launches": 0,
+        "graph_tokens": [
+          491
+        ],
+        "hidden_equal": true,
+        "past": 26,
+        "round": 22,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      },
+      {
+        "all_passed": true,
+        "cache_equal": true,
+        "count": 3,
+        "eager_tokens": [
+          3296,
+          25
+        ],
+        "graph_launches": 1,
+        "graph_tokens": [
+          3296,
+          25
+        ],
+        "hidden_equal": true,
+        "past": 27,
+        "round": 23,
+        "start_hidden_equal": true,
+        "tokens_equal": true
+      }
+    ]
+  },
+  "source_arithmetic_qualified": false,
+  "timing_claim": false
+}

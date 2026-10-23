@@ -1,0 +1,5 @@
+{
+  "all_passed": false,
+  "output": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/run/op-mtp_draft_graph.json"
+}
+error: MTP draft graph check failed; inspect retained report

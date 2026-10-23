@@ -1,0 +1,52 @@
+{
+ "flags": [
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": "kv_fp8_grouped",
+   "op_check": [
+    "kv-fp8-grouped-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "F1b: NInfer 8-warp grouped config (1 producer + 7 V-loader warps at M=1, 2+6 for verify), key tile 32/64, minnctapersm 2/1"
+  },
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": "kv_fp8_prompt_mma",
+   "op_check": [
+    "kv-fp8-prompt-mma-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [
+    "MESH_SPECIALIZE_KV_FP8_GROUPED"
+   ],
+   "note": "F2: next-tile prefetch and in-place P packing revision of M4"
+  },
+  {
+   "env": "MESH_SPECIALIZE_MTP_DRAFT_GRAPH",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "mtp-draft-graph-check",
+    "--artifact",
+    "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "F4b: recursive copies captured in one graph, one launch per round (20 -> 8 driver calls)"
+  }
+ ],
+ "ninfer_bf16_report": "ninfer/ppl-bf16-c512-s256/report.json",
+ "ninfer_fp8_report": "ninfer/ppl-fp8-c512-s256/report.json"
+}

@@ -1,0 +1,13 @@
+{
+  "all_passed": false,
+  "error": "state region extent mismatch: mtp.attention.k",
+  "model_executable": false,
+  "native_mtp_admitted": false,
+  "request": {
+    "artifact_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "device": 0,
+    "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/bundle/probes.ptx"
+  },
+  "source_arithmetic_qualified": false,
+  "timing_claim": false
+}

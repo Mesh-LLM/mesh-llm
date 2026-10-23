@@ -1,0 +1,10 @@
+CHAIN f1b resume-queued 2026-10-23T04:04:20-04:00
+CHAIN f1b start 2026-10-23T04:04:20-04:00
+CHAIN f1b resume (build and ptxas from attempt 1 kept)
+CHAIN f1b batch rc=2
+CHAIN iso-f1b-fp8-512 rc=0
+CHAIN iso-f1b-fp8-8k rc=0
+CHAIN iso-f1b-fp8-32k rc=0
+CHAIN iso-f4b-bf16-512 rc=0
+CHAIN iso-f4b-bf16-8k rc=0
+CHAIN_EXIT 2026-10-23T06:34:22-04:00

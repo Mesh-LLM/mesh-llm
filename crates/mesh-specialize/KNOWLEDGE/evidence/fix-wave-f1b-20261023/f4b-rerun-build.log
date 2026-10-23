@@ -1,0 +1,10 @@
+Running as unit: run-p4056094-i75341654.scope; invocation ID: 06ff327fa09b4afe8187bd02e526096f
+   Compiling mesh-specialize v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/src/crates/mesh-specialize)
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/src/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 1m 09s

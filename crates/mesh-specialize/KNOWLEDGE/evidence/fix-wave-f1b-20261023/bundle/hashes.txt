@@ -1,0 +1,3 @@
+5becfd90f22064f1e19cae9d83acb3a20a358f112eabf1f079b3cbc70a2f58f8  /home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/source.tar.gz
+9fd44cdb8484ec8c091bfd7721d5e1d137e9e218ddfeb0e3387298af9fc55507  /home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/bundle/xtask
+b4abe53dcae1dae199f4f331115871acc444b062f7258ffc2e1e5522184b86f7  /home/ndizazzo/dev/mesh/worktrees/fix-wave-f1b-20261023/bundle/probes.ptx
