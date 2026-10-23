@@ -102,3 +102,18 @@ change sign under a different accumulation order, which is thousands of ordinal 
 order one step of the row's operand scale. The check now measures each error in BF16 steps at
 max(|reference|, reference RMS), bounded by 2 steps, and reports `values_over_step_limit`. The unit
 test covers a near-zero sign flip passing and a 3-step error at 8.0 failing.
+
+### Rerun 3 and verdict (2026-10-22 22:0x, `run/op-mtp_draft_prefill_wide_q8-rerun3.json`)
+
+With fecff03b4's bound, V passes (max 1.0 step at max(|ref|, RMS); 0 values over 2). K fails on 2 of
+3,121,152 values, which reach 4.0 steps (an error of 0.0625 on values in [2, 4)). Every other K value is
+within 2 steps, mean/RMS is 1.76e-5 and repeats are bit-identical. K alone exceeds the bound, which fits
+the key path: projected K goes through key norm and RoPE, so a one-step projection difference is
+scaled by the norm weight (likely cause, not isolated).
+
+The bound was not loosened a third time. **Verdict: negative result.** The operator check does not pass at
+the 2-step bound, and the flag is slower anyway: draft prefill +26.7% [1.2647, 1.2719] at BF16 8K,
++27-32% in every batch cell. The only full-request gain (BF16 8K, 0.9942) came from one fewer
+speculative round on that prompt, not from speed. `MTP_DRAFT_PREFILL_WIDE_Q8` stays default off and is not
+recommended. The structural fix is NInfer's: build draft K/V inside target prefill (`mtp_prefill_chunk`),
+not a faster separate pass.
