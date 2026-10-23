@@ -82,6 +82,58 @@ The host is Apple M4 Max, macOS arm64; NVPTX uses nightly-2026-09-25 and sm_120a
   branches reference that one shared symbol. PTX is under
   `<root>/targets/nvptx-p2-small/nvptx64-nvidia-cuda/release/build/mesh-specialize-nvptx/1e526fb14c0dbc50/out/mesh_specialize_nvptx.ptx`.
 
+## Carrack regression and local-memory fix (lane p2b)
+
+On Carrack (RTX 5090), `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS=on` made 8K target
+prefill slower, not faster: on/off ratio FP8 CI [1.011, 1.013], BF16 CI
+[1.010, 1.012]. The CUDA JIT reported 136 bytes of local memory per thread for
+`fp8_quantize_bf16_rows`; ptxas reported 0 spill bytes, so the cause was an
+addressable local array rather than register pressure.
+
+Cause: `let mut values = [0_u32; PAIRS]` was written and read as
+`values[item as usize]` inside two `while item < pairs / 256` loops. A runtime
+index makes LLVM keep the array in a `__local_depot`, so each input pair made a
+round trip through local memory. The 34-word K17408 specialization is 136 bytes.
+Auditing the other entries found the same pattern in `attention_gate_bf16_rows`,
+where `a[i / 2]` and `g[i / 2]` inside `while i < 8` put the two loaded
+`[u32; 4]` packs in local memory. `gdn_qk_norm_rows` indexed `qs`/`ks` with a
+runtime loop counter, and `load_pairs` filled its array with one too. Their PTX
+had no `.local` because LLVM unrolled those loops, but nothing in the source
+forced that.
+
+Fix: a `prefill_small_ops::unroll!` macro, the same shape as the one in
+`attention_prompt.rs`, expands a loop body once per literal index. The FP8 load/max
+and encode loops expand over 0..34 under `if item < PAIRS`, which folds away per
+width specialization. The gate's 8-channel loop, the GDN output loop and
+`load_pairs` expand over constant indices under the same width guards. Load order,
+the `fp32_abs_max` sequence (item ascending, low half then high half), division by
+scale, output addresses and every write are unchanged. Outputs should stay bit-identical. `attention_qk_prepare_rows`
+and `gdn_gated_rms_norm_ninfer_rows` were already free of local memory and are
+unchanged. No new asm site was added.
+
+Emitted-PTX audit (nightly-2026-09-25, sm_120a, target dir `targets/nvptx-p2b`).
+Each entry body runs from `.entry <name>` to the next function marker, and
+`.local` / `ld.local` / `st.local` / `__local_depot` were counted in it:
+
+| Entry | Before (.local / ld.local / st.local) | After |
+| --- | --- | --- |
+| `fp8_quantize_bf16_rows` | 32 / 6 / 25, depot present | 0 / 0 / 0 |
+| `attention_gate_bf16_rows` | 11 / 2 / 8, depot present | 0 / 0 / 0 |
+| `gdn_qk_norm_rows` | 0 / 0 / 0 | 0 / 0 / 0 |
+| `attention_qk_prepare_rows` | 0 / 0 / 0 | 0 / 0 / 0 |
+| `gdn_gated_rms_norm_ninfer_rows` | 0 / 0 / 0 | 0 / 0 / 0 |
+
+`prefill_small_fp8_maxima[32]` is still declared exactly once. Pending on Carrack:
+`prefill-small-kernels-check` must report `resources.local_bytes == 0` for all
+five entries and zero bit mismatches. The 8K prefill on/off timing also has to be
+repeated. Register counts after unrolling are unmeasured.
+
+Local validation for p2b (run from `lanes/p2b`, in contract order). The fmt check, both
+mesh-specialize clippy runs (host and x86_64-unknown-linux-gnu), xtask clippy,
+`test -p mesh-specialize --lib` (938 passed) and the NVPTX build into
+`targets/nvptx-p2b` all exited 0. The NVPTX build still prints the same seven
+warnings in untouched files.
+
 The initial Linux checks exited 101 on those two local defects; neither is
 suppressed. The initial PTX monitor expired waiting for the shared slot before
 Cargo started. A standalone NVPTX format command recursively formatted existing

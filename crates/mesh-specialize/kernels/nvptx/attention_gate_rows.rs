@@ -1,4 +1,4 @@
-use super::prefill_small_ops::{add, bf16, coordinates, div, mul, rounded};
+use super::prefill_small_ops::{add, bf16, coordinates, div, mul, rounded, unroll};
 use core::arch::asm;
 
 #[inline(always)]
@@ -58,8 +58,8 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16_rows(
             load8(gate.add(start as usize)),
         )
     };
-    let mut i = 0;
-    while i < 8 {
+    // Constant pack indices keep `a` and `g` in registers rather than local memory.
+    unroll!(i in [0, 1, 2, 3, 4, 5, 6, 7] {
         let shift = (i & 1) * 16;
         let x = bf16((a[i / 2] >> shift) as u16);
         let s = sigmoid(bf16((g[i / 2] >> shift) as u16));
@@ -73,6 +73,5 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16_rows(
             sigmoid_f32.add(index).write(s);
             product_f32.add(index).write(product);
         }
-        i += 1;
-    }
+    });
 }

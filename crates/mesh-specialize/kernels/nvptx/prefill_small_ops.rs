@@ -1,6 +1,15 @@
 //! Register-only operations for the independently scheduled small prefill kernels.
 use core::arch::asm;
 
+// Expand `$body` once per literal with `$i` bound to that `usize`, so every array
+// index is a compile-time constant and per-thread arrays stay in registers.
+macro_rules! unroll {
+    ($i:ident in [$($n:literal),* $(,)?] $body:block) => {{
+        $( { let $i: usize = $n; $body } )*
+    }};
+}
+pub(super) use unroll;
+
 #[inline(always)]
 pub(super) fn coordinates() -> (u32, u32) {
     let (block, thread): (u32, u32);
@@ -130,16 +139,16 @@ pub(super) unsafe fn load_pairs(
     width: u32,
 ) -> [u32; 4] {
     let mut values = [0; 4];
-    let mut i = 0;
-    while i < width / 64 {
-        // SAFETY: Caller provides a 4-byte aligned 128/256-wide head and lane 0..32.
-        values[i as usize] = unsafe {
-            *input
-                .add(start)
-                .cast::<u32>()
-                .add(lane as usize + i as usize * 32)
-        };
-        i += 1;
-    }
+    unroll!(i in [0, 1, 2, 3] {
+        if (i as u32) < width / 64 {
+            // SAFETY: Caller provides a 4-byte aligned 128/256-wide head and lane 0..32.
+            values[i] = unsafe {
+                *input
+                    .add(start)
+                    .cast::<u32>()
+                    .add(lane as usize + i * 32)
+            };
+        }
+    });
     values
 }

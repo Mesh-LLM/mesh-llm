@@ -1,6 +1,6 @@
 //! One CTA per activation row; retain packed BF16 inputs across the maximum reduction.
 use super::fp8_quantize::{encode_e4m3fn_rne, fp32_abs_max};
-use super::prefill_small_ops::{bf16, coordinates, div, shuffle};
+use super::prefill_small_ops::{bf16, coordinates, div, shuffle, unroll};
 use core::arch::{asm, global_asm};
 
 global_asm!(".shared .align 4 .b8 prefill_small_fp8_maxima[32];");
@@ -41,17 +41,22 @@ unsafe fn quantize<const PAIRS: usize>(input: *const u32, codes: *mut u16, scale
     let (row, thread) = coordinates();
     let pairs = PAIRS as u32 * 256;
     let base = row as usize * pairs as usize;
+    // Every index below is an unrolled constant (items above PAIRS fold away), so
+    // `values` is register-resident instead of a runtime-indexed local array.
     let mut values = [0_u32; PAIRS];
     let mut maximum = 0.0_f32;
-    let mut item = 0;
-    while item < pairs / 256 {
-        // SAFETY: Each lane loads one aligned BF16 pair within its row.
-        let bits = unsafe { *input.add(base + (thread + item * 256) as usize) };
-        values[item as usize] = bits;
-        maximum = fp32_abs_max(maximum, bf16(bits as u16).abs());
-        maximum = fp32_abs_max(maximum, bf16((bits >> 16) as u16).abs());
-        item += 1;
-    }
+    unroll!(item in [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+    ] {
+        if item < PAIRS {
+            // SAFETY: Each lane loads one aligned BF16 pair within its row.
+            let bits = unsafe { *input.add(base + thread as usize + item * 256) };
+            values[item] = bits;
+            maximum = fp32_abs_max(maximum, bf16(bits as u16).abs());
+            maximum = fp32_abs_max(maximum, bf16((bits >> 16) as u16).abs());
+        }
+    });
     let mut offset = 16;
     while offset > 0 {
         maximum = fp32_abs_max(maximum, shuffle(maximum, offset));
@@ -85,16 +90,20 @@ unsafe fn quantize<const PAIRS: usize>(input: *const u32, codes: *mut u16, scale
         // SAFETY: One scale per CTA row.
         unsafe { scales.add(row as usize).write(scale) };
     }
-    item = 0;
-    while item < pairs / 256 {
-        let bits = values[item as usize];
-        let encode = |b: u16| {
-            let scaled = div(bf16(b), scale);
-            ((b & 0x8000) >> 8) as u8 | encode_e4m3fn_rne(scaled.abs())
-        };
-        let pair = u16::from(encode(bits as u16)) | (u16::from(encode((bits >> 16) as u16)) << 8);
-        // SAFETY: The lane owns this output code pair, disjoint from other lanes.
-        unsafe { codes.add(base + (thread + item * 256) as usize).write(pair) };
-        item += 1;
-    }
+    let encode = |b: u16| {
+        let scaled = div(bf16(b), scale);
+        ((b & 0x8000) >> 8) as u8 | encode_e4m3fn_rne(scaled.abs())
+    };
+    unroll!(item in [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+    ] {
+        if item < PAIRS {
+            let bits = values[item];
+            let pair =
+                u16::from(encode(bits as u16)) | (u16::from(encode((bits >> 16) as u16)) << 8);
+            // SAFETY: The lane owns this output code pair, disjoint from other lanes.
+            unsafe { codes.add(base + thread as usize + item * 256).write(pair) };
+        }
+    });
 }
