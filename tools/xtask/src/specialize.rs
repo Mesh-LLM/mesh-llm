@@ -25,6 +25,7 @@ mod nvfp4_a16_down;
 mod nvfp4_prmt;
 mod observations;
 mod probe;
+mod session_zero_model;
 mod stream_check;
 mod stream_speculation;
 mod stream_verify_check;
@@ -130,6 +131,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         }
         [command, rest @ ..] if command == "session-zero-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::session_zero_check::run)
+        }
+        [command, rest @ ..] if command == "session-zero-model-check" => {
+            session_zero_model::run(rest)
         }
         [command, rest @ ..] if command == "kv-fp8-hw-decode-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_hw_decode_check::run)

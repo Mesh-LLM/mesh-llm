@@ -35,7 +35,7 @@ impl<'ctx> ResidentState<'ctx> {
             .context("resident-state layout size does not fit usize")?;
         let attribution = state_attribution(&canonical)?;
         let arena = Buffer::new_accounted(ctx, bytes, attribution)?;
-        zero_ranges(&arena, [(0, bytes)], session_zero::from_env()?)?;
+        initialize_arena(&arena, &canonical, session_zero::from_env()?)?;
         Ok(Self {
             arena,
             layout: canonical,
@@ -45,6 +45,17 @@ impl<'ctx> ResidentState<'ctx> {
 
     pub(super) fn v_format(&self) -> &SessionVFormat {
         &self.v_format
+    }
+
+    /// Qualification only: replace every byte, including padding, before running
+    /// the same initialization policy used at construction. No cursor is changed.
+    pub(super) fn poison_and_initialize(&mut self, pattern: u8, mode: ZeroMode) -> Result<()> {
+        let chunk = vec![pattern; TRANSFER_CHUNK_BYTES];
+        for offset in (0..self.arena.len()).step_by(chunk.len()) {
+            let length = (self.arena.len() - offset).min(chunk.len());
+            self.arena.upload_at(offset, &chunk[..length])?;
+        }
+        initialize_arena(&self.arena, &self.layout, mode)
     }
 
     pub(super) fn cache_entry(&self, access: CacheAccess) -> Result<&'static str> {
@@ -251,7 +262,25 @@ fn state_attribution(layout: &Layout) -> Result<Attribution> {
     Ok(attribution)
 }
 
-/// Zero `(offset, length)` ranges of `arena`; both modes leave the bytes zero before returning.
+/// Initialize persistent state, excluding only write-before-read KV planes in selective mode.
+pub(super) fn initialize_arena(arena: &Buffer<'_>, layout: &Layout, mode: ZeroMode) -> Result<()> {
+    match mode {
+        ZeroMode::Host | ZeroMode::Device => zero_ranges(arena, [(0, arena.len())], mode),
+        ZeroMode::Selective => {
+            let ranges = session_zero::initial_regions(layout)
+                .map(|region| {
+                    Ok((
+                        usize::try_from(region.offset)?,
+                        usize::try_from(region.length)?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            zero_ranges(arena, ranges, mode)
+        }
+    }
+}
+
+/// Zero `(offset, length)` ranges of `arena`; every mode completes before returning.
 pub(super) fn zero_ranges(
     arena: &Buffer<'_>,
     ranges: impl IntoIterator<Item = (usize, usize)>,
@@ -268,7 +297,7 @@ pub(super) fn zero_ranges(
             }
             Ok(())
         }
-        ZeroMode::Device => {
+        ZeroMode::Device | ZeroMode::Selective => {
             for (offset, bytes) in ranges {
                 arena.zero_at(offset, bytes)?;
             }

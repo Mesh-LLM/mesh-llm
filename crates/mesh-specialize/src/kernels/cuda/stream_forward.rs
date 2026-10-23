@@ -77,6 +77,7 @@ mod verify_graph_exec;
 mod verify_logits;
 mod verify_schedule;
 mod weights;
+pub(in crate::kernels) mod zero_check;
 
 use super::{
     driver::{
