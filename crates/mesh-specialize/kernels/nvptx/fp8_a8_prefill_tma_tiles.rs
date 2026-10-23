@@ -19,6 +19,9 @@ use crate::fp8_a8_prefill::instructions::{mma, mma_mxf8, swizzle};
 use crate::nvfp4_a4_swiglu_tma::ptx;
 use core::arch::asm;
 
+#[path = "fp8_a8_swiglu_bulk.rs"]
+mod swiglu_bulk;
+
 #[derive(Clone, Copy)]
 struct Maps {
     a: *const u8,
@@ -225,7 +228,7 @@ macro_rules! tile {
                     && WARP_ROWS == 8 * MR as u32 && [$(($pt, $pr)),+].len() == MT * MR
             );
 
-            type Acc = [[[f32; 4]; MR]; MT];
+            pub(super) type Acc = [[[f32; 4]; MR]; MT];
             type Fragments = ([[u32; 4]; MT], [[u32; 2]; MR]);
 
             #[inline(always)]
@@ -260,12 +263,12 @@ macro_rules! tile {
             }
 
             #[inline(always)]
-            fn load(lane: Lane, stage: [u32; 2], step: u32) -> Fragments {
+            pub(super) fn load(lane: Lane, stage: [u32; 2], step: u32) -> Fragments {
                 ([$(lane.a(stage[0], $t, step)),+], [$(lane.b(stage[1], $r, step)),+])
             }
 
             #[inline(always)]
-            fn compute(acc: &mut Acc, fragments: &Fragments) {
+            pub(super) fn compute(acc: &mut Acc, fragments: &Fragments) {
                 let (fa, fb) = fragments;
                 $( acc[$pt][$pr] = $mma(fa[$pt], fb[$pr], acc[$pt][$pr]); )+
             }

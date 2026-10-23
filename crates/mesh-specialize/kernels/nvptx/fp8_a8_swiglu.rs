@@ -12,7 +12,7 @@ use crate::fp8_a8_prefill::instructions;
 #[path = "fp8_a8_swiglu/staging.rs"]
 mod staging;
 #[path = "fp8_a8_swiglu/epilogue.rs"]
-mod epilogue;
+pub(crate) mod epilogue;
 
 /// Shared body of both entries; `MXF8` selects `instructions::mma_mxf8` (unit UE8M0
 /// scales) over the legacy `instructions::mma`. Fragments, K order and epilogue are
