@@ -1,16 +1,12 @@
 //! Tensor-map (TMA) form of the fused FP8 A8 SwiGLU prefill (`fp8_a8_swiglu_prefill`).
 //!
 //! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on` (default `off`) launches
-//! `fp8_a8_swiglu_prefill_tma` wherever the `ninfer` SwiGLU schedule is admitted. The
-//! kernel keeps that tile, K order and epilogue and replaces only the cp.async staging
-//! with three TMA stages, so outputs are expected to be bit-identical. Unmeasured until
-//! `KNOWLEDGE/findings/fp8-swiglu-tma-20261012.md` is filled in.
+//! `fp8_a8_swiglu_prefill_tma_t128r256` for admitted rows >192. The 128-token,
+//! 256-weight-row tile uses two TMA stages and gathers separate gate/up tensors
+//! into 32 gate then 32 up rows per warp. Smaller rows retain the cp.async path.
 //!
-//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA=mxf8` (default; `legacy` opts out) loads
-//! `fp8_a8_swiglu_prefill_tma_mxf8` instead: the same kernel issuing the block-scaled
-//! `kind::mxf8f6f4` MMA at unit UE8M0 scales, as `MESH_SPECIALIZE_FP8_MMA` already does for
-//! the projections. The same switch selects `fp8_a8_swiglu_prefill_mxf8` on the default
-//! cp.async path (`fp8_swiglu_prefill::kernel`).
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA` still selects the cp.async reference form.
+//! The Bulk experiment always issues block-scaled mxf8 at unit UE8M0 scales.
 //!
 //! Maps are encoded on first use per (address, rows, width, box rows) and cached;
 //! prefill forwards run eagerly, never under graph capture.
@@ -24,15 +20,22 @@ use anyhow::{Result, bail};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_TMA";
+#[cfg(test)]
 pub(super) const KERNEL: &str = "fp8_a8_swiglu_prefill_tma";
 pub(super) const MMA_ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_MMA";
+#[cfg(test)]
 const MXF8_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_mxf8";
-/// 1,024 alignment slack + three 24,576-byte stages + 64 bytes of mbarriers.
-const SHARED_BYTES: u32 = 74_816;
+/// 1,024 alignment slack + two 49,152-byte stages + 64 bytes of mbarriers.
+const SHARED_BYTES: u32 = 99_392;
 /// Activation box rows (tokens).
-pub(super) const ACTIVATION_BOX_ROWS: u32 = 64;
-/// Weight box rows: 16 channels of one warp block, gate and up as separate boxes.
-pub(super) const WEIGHT_BOX_ROWS: u32 = 16;
+pub(super) const ACTIVATION_BOX_ROWS: u32 = 128;
+/// Weight box rows: 32 channels of one warp block, gate and up as separate boxes.
+pub(super) const WEIGHT_BOX_ROWS: u32 = 32;
+const BULK_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_t128r256";
+
+pub(super) const fn takes_bulk(rows: usize) -> bool {
+    rows > 192 && rows <= 2048
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -74,6 +77,7 @@ impl Mma {
     }
 
     /// TMA kernel symbol for this MMA form.
+    #[cfg(test)]
     pub(super) const fn kernel(self) -> &'static str {
         match self {
             Self::Legacy => KERNEL,
@@ -113,7 +117,7 @@ pub(super) fn current() -> Result<Mode> {
 /// TMA SwiGLU kernel handle plus the lazily encoded maps.
 pub(super) struct SwigluTma<'m, 'ctx> {
     pub(super) function: Function<'m, 'ctx>,
-    /// Loaded symbol: `KERNEL` or its mxf8 sibling, per `MESH_SPECIALIZE_FP8_SWIGLU_MMA`.
+    /// Loaded Bulk symbol for profiling attribution.
     pub(super) kernel: &'static str,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 4], Buffer<'ctx>>>,
@@ -127,11 +131,11 @@ impl<'m, 'ctx> SwigluTma<'m, 'ctx> {
         module: &'m Module<'ctx>,
         schedule: Schedule,
     ) -> Result<Option<Self>> {
-        let mma = current_mma()?;
+        current_mma()?;
         if current()? != Mode::On || schedule != Schedule::Ninfer {
             return Ok(None);
         }
-        let kernel = mma.kernel();
+        let kernel = BULK_KERNEL;
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(SHARED_BYTES)?;
         Ok(Some(Self {
@@ -180,7 +184,17 @@ impl<'m, 'ctx> SwigluTma<'m, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KERNEL, Mma, Mode, parse, parse_mma};
+    use super::{KERNEL, Mma, Mode, parse, parse_mma, takes_bulk};
+
+    #[test]
+    fn bulk_admission_preserves_small_rows_and_verify() {
+        for rows in [1, 5, 8, 9, 128, 192, 2049] {
+            assert!(!takes_bulk(rows));
+        }
+        for rows in [193, 512, 2048] {
+            assert!(takes_bulk(rows));
+        }
+    }
 
     #[test]
     fn tma_is_off_by_default_and_rejects_junk() {

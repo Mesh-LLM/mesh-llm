@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Bulk FP8 SwiGLU prefill, 2026-10-23
+
+`fp8_a8_swiglu_bulk.rs::fp8_a8_swiglu_prefill_tma_t128r256` adds one inline
+`cvt.rn.bf16.f32` site before a unique scalar BF16 output store. SM120a only.
+It reuses the projection Bulk `ldmatrix`, unit-scaled mxf8 MMA, swizzle, and
+TMA/mbarrier helpers, and the existing SwiGLU FP32 arithmetic. No new `.shared`
+declaration. Independent reference is `fp8_a8_swiglu_prefill_mxf8` through
+`xtask specialize fp8-swiglu-tma-check`. GPU comparison and sanitizer NOTRUN.
+
 Rule: declare a named `.shared` variable once, either in a module-scope `global_asm!` or in the asm of a
 non-inlined accessor called from one entry. A `.shared` declared inside the asm of an
 `#[inline(always)]` helper is emitted at every inlined call site, and `ptxas` rejects the duplicates

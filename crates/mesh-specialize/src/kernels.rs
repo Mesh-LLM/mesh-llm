@@ -19,6 +19,7 @@ pub(crate) mod fp8_attention_schedule;
 pub mod fp8_decode_schedule;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
+pub mod fp8_swiglu_tma_check;
 pub mod gdn_decode_schedule;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;

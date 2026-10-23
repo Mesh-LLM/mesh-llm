@@ -333,6 +333,7 @@ mod resident_attention_split;
 mod resident_attention_staged;
 
 pub(super) mod attention_prompt_trial;
+pub(super) mod fp8_swiglu_tma_check;
 pub(super) mod fp8_verify_path_check;
 pub(crate) mod kv_fp8_grouped_trial;
 pub(super) mod kv_fp8_hw_decode_trial;

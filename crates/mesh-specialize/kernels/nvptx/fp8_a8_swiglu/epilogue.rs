@@ -69,7 +69,7 @@ fn silu(x: f32) -> f32 {
 
 /// `silu(gate) * up` with both branches scaled like `fp8_a8_prefill`; unrounded.
 #[inline(always)]
-fn swiglu(gate: f32, up: f32, activation: f32, weights: [f32; 2]) -> f32 {
+pub(crate) fn swiglu(gate: f32, up: f32, activation: f32, weights: [f32; 2]) -> f32 {
     let gate = scale(gate, activation, weights[0]);
     let up = scale(up, activation, weights[1]);
     multiply_rn(silu(gate), up)
