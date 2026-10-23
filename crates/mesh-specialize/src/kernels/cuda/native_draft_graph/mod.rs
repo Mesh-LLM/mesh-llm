@@ -8,7 +8,7 @@ mod stem;
 use super::{
     driver::{
         Buffer, Context, Module,
-        graph::{GraphExec, Stream},
+        graph::{GraphExec, Stream, ordering::LegacyOrdering},
     },
     resident_mtp::Session,
     resident_native_mtp_forward::{GraphBindings, Model, TokenChain, drain_chain_context},
@@ -29,6 +29,7 @@ pub(in crate::kernels::cuda) struct DraftGraph<'m, 'w, 'ctx> {
     executable: Option<GraphExec<'ctx>>,
     program: Program<'m, 'ctx>,
     stream: Stream<'ctx>,
+    ordering: LegacyOrdering<'ctx>,
     context: &'ctx Context,
     _bindings: GraphBindings<'w, 'ctx>,
     state_extent: (u64, usize),
@@ -60,6 +61,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
             "draft graph session context or layout mismatch"
         );
         let stream = Stream::new(context)?;
+        let ordering = LegacyOrdering::new(context)?;
         let mut program = Program::new(module);
         for (name, bytes) in [
             ("token", 4),
@@ -80,6 +82,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
             executable: None,
             program,
             stream,
+            ordering,
             context,
             _bindings: bindings,
             state_extent: session.state.extent(),
@@ -100,7 +103,6 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
             hidden.belongs_to(self.context) && hidden.len() == HIDDEN * 2,
             "draft graph seed hidden mismatch"
         );
-        self.context.synchronize()?;
         let words = [
             u32::try_from(past)?,
             u32::try_from(
@@ -109,9 +111,13 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
             )?,
         ];
         let bytes: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        // Positions originate in the host cursor. Record after the upload so the
+        // graph also waits for any staged H2D transfer on the legacy stream.
         self.program.buffer("positions")?.upload(&bytes)?;
-        // SAFETY: The seed is complete on the legacy stream and stays owned by
-        // NativeSuffix until finish_round. The destination is graph-owned.
+        self.ordering.wait_for_legacy(&self.stream)?;
+        // SAFETY: The event orders the legacy seed before this copy. NativeSuffix
+        // retains it through the blocking chain read (or whole-context error drain).
+        // The destination is graph-owned.
         unsafe {
             self.stream.enter()?.copy_device(
                 self.program.pointer("input")?,
@@ -186,8 +192,10 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
         Ok(())
     }
 
+    /// Publish graph writes to the legacy stream; read_chain's blocking D2H
+    /// completes them before the caller releases any round-owned buffers.
     pub(in crate::kernels::cuda) fn finish_round(&self) -> Result<()> {
-        self.stream.synchronize()
+        self.ordering.release_to_legacy(&self.stream)
     }
 }
 

@@ -19,6 +19,9 @@ use std::rc::Rc;
 #[path = "driver_graph_update.rs"]
 pub(in super::super) mod update;
 
+#[path = "driver_graph_ordering.rs"]
+pub(in super::super) mod ordering;
+
 #[path = "driver_tensor_map.rs"]
 pub(in super::super) mod tensor_map;
 
