@@ -191,6 +191,47 @@ pub(super) unsafe fn stage_codes(
     }
 }
 
+/// Issue both code planes and their scales into the released single tile buffer.
+///
+/// # Safety
+/// The initialized cache prefix covers `end` rows. All CTA readers of the old
+/// K/KS and VC/VS must finish before this call; wait and barrier before consuming.
+#[inline(always)]
+pub(super) unsafe fn stage_kv(
+    codes: [*const u8; 2],
+    scales: [*const u16; 2],
+    shared: u32,
+    k0: u32,
+    end: u32,
+    head: u32,
+    tid: u32,
+) {
+    // SAFETY: Caller bounds the live prefix and releases both code/scale planes.
+    unsafe {
+        stage_codes(
+            codes[0],
+            scales[0],
+            shared + K,
+            shared + KS,
+            k0,
+            end,
+            head,
+            tid,
+        );
+        stage_codes(
+            codes[1],
+            scales[1],
+            shared + VC,
+            shared + VS,
+            k0,
+            end,
+            head,
+            tid,
+        );
+    }
+    ops::commit();
+}
+
 #[inline(always)]
 pub(super) fn convert_v(shared: u32, tid: u32) {
     let mut pair = tid;
