@@ -237,3 +237,15 @@ that tool on the base stack, unrelated to the new flags; the 8K/32K attribution 
 Recommendation: enable none of these by default yet. M1 and M2 are safe, measured wins and are candidates for
 default-on after a dedicated serving check. M3 and M4 need the NInfer-style pipelining before they can win at
 short context. M5 and M6 are negative as built.
+
+## Cleanup receipt (2026-10-22 22:01)
+
+- Lane worktrees and branches: nine `gap/*` lanes were removed after their merge was verified (14:0x); `gap/integ`
+  was removed after `git merge-base --is-ancestor gap/integ HEAD` (it was effcb1412). `git worktree list` and
+  `git branch --list 'gap/*'` are both empty.
+- Carrack: run root `~/dev/mesh/worktrees/gap-wave-20261022` (2.7 GB: source, build target, bundle, run) was deleted and
+  `ls` confirms it is gone; the `/tmp` helper files were removed. Services `ninfer-qwen38` and `battlecity-comfy` are
+  `inactive`, the same as before the run (`run/service-before.json`). GPU0 is idle (0%, 429 MiB). Stale log tails from
+  earlier sessions were stopped.
+- Local run temp dir `/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME` (4.6G, which held the lane scratch, the shared cargo target and the NInfer source copy) was deleted;
+  `ls` reports `ls: /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.1y474nfkME: No such fil`.
