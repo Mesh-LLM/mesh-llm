@@ -4,7 +4,7 @@ use super::{
     attention_split_math as math, fp8_a8_prefill::instructions::mma_mxf8, kv_fp8 as codec,
     kv_fp8_hadamard as rotation,
 };
-use core::arch::asm;
+use core::arch::{asm, global_asm};
 
 const THREADS: usize = 128;
 const KEYS: usize = 32;
@@ -18,8 +18,15 @@ const ROW_BYTES: u32 = 512;
 const Q_SCALE: u32 = 8192;
 const TEMP: u32 = 8320;
 const V_OFFSET: u32 = 9344;
-/// 16-byte chunks in one K or V tile.
-const CHUNKS: usize = KEYS * WIDTH / 2;
+const K_CODES: u32 = 25728;
+const V_CODES: u32 = 33920;
+const K_SCALES: u32 = 42112;
+const V_SCALES: u32 = 42240;
+const PROBABILITIES: u32 = 42368;
+const ALPHA: u32 = 46464;
+const PRODUCERS: usize = 64;
+// One definition for both entries, never repeated by an inlined accessor.
+global_asm!(".shared .align 16 .b8 kv_fp8_grouped_tiles[46592];");
 /// Channel n-tiles (8 channels) owned by one warp.
 const CHANNEL_TILES: usize = 16;
 const LOG2_E: f32 = core::f32::consts::LOG2_E;
@@ -42,10 +49,9 @@ struct Inputs {
 #[inline(always)]
 fn shared_base() -> u32 {
     let base: u32;
-    // SAFETY: Allocates Q codes, query scales, transform scratch and FP16 V per CTA.
+    // SAFETY: Address of the module-scope CTA allocation declared above.
     unsafe {
-        asm!(".shared .align 16 .b8 kv_fp8_grouped_tiles[25728];",
-        "mov.u32 {base}, kv_fp8_grouped_tiles;", base=out(reg32)base, options(nostack));
+        asm!("mov.u32 {base}, kv_fp8_grouped_tiles;", base=out(reg32)base, options(nostack));
     }
     base
 }
@@ -56,38 +62,74 @@ fn swizzled(tile: u32, row: u32, chunk: u32) -> u32 {
     tile + row * ROW_BYTES + ((chunk ^ (row & 7)) << 4)
 }
 
-/// Decode one tile into the BF16 MMA swizzle, zero-filling partition tails.
-/// # Safety
-/// Source/scales cover initialized rows below total; destination is a 16 KiB tile.
+/// FP8 code address with the same 16-byte XOR swizzle as the copy destination.
 #[inline(always)]
-unsafe fn stage_tile(
-    source: (*const u8, *const u16),
-    total: usize,
-    destination: u32,
+fn code_address(tile: u32, row: usize, channel: usize) -> u32 {
+    tile + (row * WIDTH + (((channel / 16) ^ (row & 7)) * 16) + channel % 16) as u32
+}
+
+/// Stage codes asynchronously; scale loads are gathered once per key into FP32 shared words.
+/// # Safety
+/// The previous code consumers have reached a CTA barrier; live cache rows are initialized.
+#[inline(always)]
+unsafe fn issue_tile(
+    input: Inputs,
+    base: u32,
     start: usize,
+    total: usize,
     head: usize,
     thread: usize,
 ) {
-    let mut word = thread;
-    while word < CHUNKS {
-        let row = word / (WIDTH / 2);
-        let channel = (word % (WIDTH / 2)) * 2;
-        let position = start + row;
-        let packed = if position < total {
-            let index = position * 4 + head;
-            // SAFETY: The entry bounds total by capacity; channel is an aligned in-row pair.
+    if thread < KEYS {
+        let key = start + thread;
+        let (ks, vs) = if key < total {
+            // SAFETY: Only live rows are addressed; each scale is an aligned FP16 element.
             unsafe {
-                let scale = codec::f16_to_fp32(source.1.add(index).read());
-                let codes = source.0.add(index * WIDTH + channel).cast::<u16>().read();
-                rotation::dequant_pair(codes, scale)
+                (
+                    codec::f16_to_fp32(input.k_scale.add(key * 4 + head).read()),
+                    codec::f16_to_fp32(input.v_scale.add(key * 4 + head).read()),
+                )
             }
         } else {
-            0
+            (0.0, 0.0)
         };
+        rotation::store(base + K_SCALES + thread as u32 * 4, ks.to_bits());
+        rotation::store(base + V_SCALES + thread as u32 * 4, vs.to_bits());
+    }
+    for chunk in (thread..KEYS * WIDTH / 16).step_by(THREADS) {
+        let row = chunk / (WIDTH / 16);
+        let channel = chunk % (WIDTH / 16) * 16;
+        let kd = code_address(base + K_CODES, row, channel);
+        let vd = code_address(base + V_CODES, row, channel);
+        if start + row < total {
+            let offset = ((start + row) * 4 + head) * WIDTH + channel;
+            // SAFETY: Live rows only, aligned 16-byte chunks in disjoint 8 KiB shared tiles.
+            unsafe {
+                ops::copy_16(kd, input.k.add(offset).cast());
+                ops::copy_16(vd, input.v.add(offset).cast());
+            }
+        } else {
+            ops::store_zero_16(kd);
+            ops::store_zero_16(vd);
+        }
+    }
+    ops::commit();
+}
+
+/// Loader warps decode the published V codes while producer warps compute QK.
+#[inline(always)]
+fn stage_values(base: u32, loader: usize) {
+    let mut word = loader;
+    while word < KEYS * WIDTH / 2 {
+        let row = word / (WIDTH / 2);
+        let channel = (word % (WIDTH / 2)) * 2;
+        let scale = f32::from_bits(rotation::load(base + V_SCALES + row as u32 * 4));
+        let codes = rotation::load(code_address(base + V_CODES, row, channel & !3));
+        let packed = rotation::dequant_pair((codes >> ((channel & 2) * 8)) as u16, scale);
         let address =
-            swizzled(destination, row as u32, (channel / 8) as u32) + (channel % 8) as u32 * 2;
+            swizzled(base + V_OFFSET, row as u32, (channel / 8) as u32) + (channel % 8) as u32 * 2;
         math::store_word(address, packed);
-        word += THREADS;
+        word += THREADS - PRODUCERS;
     }
 }
 
@@ -182,14 +224,7 @@ fn qword(base: u32, m: usize, k: usize, rows: usize) -> u32 {
 }
 
 #[inline(always)]
-unsafe fn scores(
-    input: Inputs,
-    base: u32,
-    start: usize,
-    total: usize,
-    head: usize,
-    g: Geometry,
-) -> [[f32; 4]; 4] {
+fn scores(input: Inputs, base: u32, start: usize, total: usize, g: Geometry) -> [[f32; 4]; 4] {
     let mut s = [[0.0_f32; 4]; 4];
     for ks in 0..8 {
         let k = ks * 32 + g.tid4 as usize * 4;
@@ -200,16 +235,11 @@ unsafe fn scores(
             qword(base, g.packed_row(1), k + 16, input.rows),
         ];
         for nt in 0..4 {
-            let key = start + nt * 8 + g.gid as usize;
-            let b = if key < total {
-                // SAFETY: Four-byte aligned FP8 fragments within a live cache row.
-                unsafe {
-                    let p = input.k.add((key * 4 + head) * WIDTH + k).cast::<u32>();
-                    [p.read(), p.add(4).read()]
-                }
-            } else {
-                [0; 2]
-            };
+            let row = nt * 8 + g.gid as usize;
+            let b = [
+                rotation::load(code_address(base + K_CODES, row, k)),
+                rotation::load(code_address(base + K_CODES, row, k + 16)),
+            ];
             s[nt] = mma_mxf8(a, b, s[nt]);
         }
     }
@@ -219,8 +249,8 @@ unsafe fn scores(
             let key = start + nt * 8 + 2 * g.tid4 as usize + (c & 1);
             if m < input.rows * GROUP && key < total {
                 let qs = f32::from_bits(rotation::load(base + Q_SCALE + m as u32 * 4));
-                // SAFETY: Key is bounded by the initialized partition prefix.
-                let scale = unsafe { codec::f16_to_fp32(input.k_scale.add(key * 4 + head).read()) };
+                let scale =
+                    f32::from_bits(rotation::load(base + K_SCALES + (key - start) as u32 * 4));
                 s[nt][c] *= qs * scale;
             }
         }
@@ -270,7 +300,7 @@ impl State {
         start: usize,
         g: Geometry,
         s: &[[f32; 4]; 4],
-    ) -> (PFragments, PFragments) {
+    ) -> (PFragments, PFragments, [f32; 2]) {
         let mut score = [[f32::NEG_INFINITY; 4]; 4];
         unroll!(NT in [0, 1, 2, 3] {
             unroll!(C in [0, 1, 2, 3] {
@@ -306,12 +336,6 @@ impl State {
                 self.maximum[R] = next;
             }
         });
-        unroll!(N in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
-            self.acc[N][0] *= alpha[0];
-            self.acc[N][1] *= alpha[0];
-            self.acc[N][2] *= alpha[1];
-            self.acc[N][3] *= alpha[1];
-        });
         let mut hi = [[0_u32; 4]; 2];
         let mut lo = [[0_u32; 4]; 2];
         unroll!(KSTEP in [0, 1] {
@@ -327,7 +351,52 @@ impl State {
                 lo[KSTEP][I] = parts[I].1;
             });
         });
-        (hi, lo)
+        (hi, lo, alpha)
+    }
+
+    /// Producer lanes publish both probability parts without changing their rounding.
+    #[inline(always)]
+    fn publish(base: u32, g: Geometry, parts: (PFragments, PFragments, [f32; 2])) {
+        let address = base + PROBABILITIES + (g.mtile * 32 + g.lane) * 4;
+        unroll!(K in [0, 1] {
+            unroll!(I in [0, 1, 2, 3] {
+                rotation::store(address + (K * 4 + I) as u32 * 256, parts.0[K][I]);
+                rotation::store(address + 2048 + (K * 4 + I) as u32 * 256, parts.1[K][I]);
+            });
+        });
+        if g.tid4 == 0 {
+            rotation::store(
+                base + ALPHA + g.packed_row(0) as u32 * 4,
+                parts.2[0].to_bits(),
+            );
+            rotation::store(
+                base + ALPHA + g.packed_row(1) as u32 * 4,
+                parts.2[1].to_bits(),
+            );
+        }
+    }
+
+    /// Every warp consumes its row tile's published probabilities and rescaling factors.
+    #[inline(always)]
+    fn consume(&mut self, base: u32, g: Geometry) {
+        let address = base + PROBABILITIES + (g.mtile * 32 + g.lane) * 4;
+        let mut hi = [[0; 4]; 2];
+        let mut lo = [[0; 4]; 2];
+        unroll!(K in [0, 1] {
+            unroll!(I in [0, 1, 2, 3] {
+                hi[K][I] = rotation::load(address + (K * 4 + I) as u32 * 256);
+                lo[K][I] = rotation::load(address + 2048 + (K * 4 + I) as u32 * 256);
+            });
+        });
+        let alpha = [0, 1]
+            .map(|r| f32::from_bits(rotation::load(base + ALPHA + g.packed_row(r) as u32 * 4)));
+        unroll!(N in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
+            self.acc[N][0] *= alpha[0];
+            self.acc[N][1] *= alpha[0];
+            self.acc[N][2] *= alpha[1];
+            self.acc[N][3] *= alpha[1];
+        });
+        self.accumulate(base + V_OFFSET, g, &hi, &lo);
     }
 
     /// O += P V over the 32 keys of `vbuf` for this warp's M-tile and channel half.
@@ -399,22 +468,35 @@ unsafe fn compute(
     let end = tiles * (split + 1) / active * KEYS;
     let total = (input.past + input.rows).min(end);
     let bound = bound.map(|limit| limit.min(total));
-    let vbuf = base + V_OFFSET;
     let mut state = State::new();
     // SAFETY: Uniform CTA transform and disjoint query scratch.
     unsafe {
         prepare_queries(input, head, thread, base);
+        issue_tile(input, base, begin, total, head, thread);
     }
+    ops::wait_all();
+    ops::barrier();
     for start in (begin..end).step_by(KEYS) {
-        // SAFETY: V tile is free after the preceding CTA barrier.
-        unsafe {
-            stage_tile((input.v, input.v_scale), total, vbuf, start, head, thread);
+        if thread < PRODUCERS {
+            let s = scores(input, base, start, total, g);
+            let parts = state.update(bound, input.scale, start, g, &s);
+            State::publish(base, g, parts);
+        } else {
+            stage_values(base, thread - PRODUCERS);
         }
-        // SAFETY: Cached K fragments and prepared Q codes cover valid rows only.
-        let s = unsafe { scores(input, base, start, total, head, g) };
-        let (hi, lo) = state.update(bound, input.scale, start, g, &s);
+        // Both code tiles and scales are dead after this barrier. P and FP16 V remain live.
         ops::barrier();
-        state.accumulate(vbuf, g, &hi, &lo);
+        if start + KEYS < end {
+            // SAFETY: All current code reads finished; next codes cannot alias P or FP16 V.
+            unsafe {
+                issue_tile(input, base, start + KEYS, total, head, thread);
+            }
+        }
+        state.consume(base, g);
+        if start + KEYS < end {
+            ops::wait_all();
+        }
+        // Publishes next codes and completes all PV reads before the next V conversion.
         ops::barrier();
     }
     // SAFETY: This CTA owns exactly (head,split).
