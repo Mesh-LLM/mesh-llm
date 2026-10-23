@@ -34,11 +34,13 @@ pub(in crate::kernels) const CAPACITY: usize = 4_096;
 /// Runs per schedule; the first absorbs JIT and allocation warmup.
 const REPEATS: usize = 2;
 const MEAN_RELATIVE_LIMIT: f64 = 1e-3;
-/// Per-value bound in BF16 ordinal steps. The stored K/V rows pass through two BF16
-/// roundings (projection output, then key/value prep), so a different FP32 accumulation
-/// order may move a value by up to one step at each. An absolute bound is wrong here:
-/// one step is 0.0625 for |x| in [8, 16).
-const MAX_ULP_LIMIT: u32 = 2;
+/// Per-value bound in BF16 steps, measured at max(|reference|, reference RMS). The stored
+/// K/V rows pass through two BF16 roundings (projection output, then key/value prep), so a
+/// different FP32 accumulation order may move a value by about one step at each. A fixed
+/// absolute bound rejects large values (one step is 0.0625 for |x| in [8, 16)), and a pure
+/// step count rejects values that cancel to near zero, where a sign flip is thousands of
+/// steps but a tiny error relative to the row's operands (Carrack rerun, 2026-10-22).
+const MAX_STEP_LIMIT: f64 = 2.0;
 const SEED: u64 = 0x6d35_6472_6166_7471;
 
 pub(in crate::kernels) struct Request<'a> {
@@ -109,7 +111,7 @@ pub(in crate::kernels) fn run(request: Request<'_>) -> Result<Value> {
         "candidate": {"fc": FC_WIDE, "kv": KV_PAIR},
         "chunks": CHUNKS,
         "seed": SEED,
-        "limits": {"mean_abs_over_reference_rms": MEAN_RELATIVE_LIMIT, "max_bf16_ulp": MAX_ULP_LIMIT},
+        "limits": {"mean_abs_over_reference_rms": MEAN_RELATIVE_LIMIT, "max_steps_at_max_abs_or_rms": MAX_STEP_LIMIT},
         "key_cache": key,
         "value_cache": value,
         "repeat_bit_identical": repeat_identical,
@@ -230,9 +232,19 @@ fn compare(reference: &[u16], candidate: &[u16]) -> Value {
     if reference.len() != candidate.len() || reference.is_empty() {
         return json!({"passed": false, "error": "cache extents differ or are empty"});
     }
-    let (mut max_abs, mut sum_abs, mut sum_square, mut nonfinite, mut differing) =
-        (0.0_f64, 0.0_f64, 0.0_f64, 0_usize, 0_usize);
+    let finite = |bits: u16| widen(bits).is_finite();
+    let count = reference.len() as f64;
+    let reference_rms = (reference
+        .iter()
+        .filter(|&&bits| finite(bits))
+        .map(|&bits| widen(bits) * widen(bits))
+        .sum::<f64>()
+        / count)
+        .sqrt();
+    let (mut max_abs, mut sum_abs, mut nonfinite, mut differing) =
+        (0.0_f64, 0.0_f64, 0_usize, 0_usize);
     let (mut max_ulp, mut ulp_histogram) = (0_u32, [0_usize; 4]);
+    let (mut max_steps, mut over_limit) = (0.0_f64, 0_usize);
     for (&expected_bits, &observed_bits) in reference.iter().zip(candidate) {
         let (expected, observed) = (widen(expected_bits), widen(observed_bits));
         if !expected.is_finite() || !observed.is_finite() {
@@ -244,13 +256,13 @@ fn compare(reference: &[u16], candidate: &[u16]) -> Value {
         let ulp = ulp_distance(expected_bits, observed_bits);
         max_ulp = max_ulp.max(ulp);
         ulp_histogram[ulp.min(3) as usize] += 1;
+        let steps = error / bf16_step(expected.abs().max(reference_rms));
+        max_steps = max_steps.max(steps);
+        over_limit += usize::from(steps > MAX_STEP_LIMIT);
         max_abs = max_abs.max(error);
         sum_abs += error;
-        sum_square += expected * expected;
     }
-    let count = reference.len() as f64;
     let mean_abs = sum_abs / count;
-    let reference_rms = (sum_square / count).sqrt();
     let mean_relative = mean_abs / reference_rms;
     json!({
         "values": reference.len(),
@@ -259,14 +271,21 @@ fn compare(reference: &[u16], candidate: &[u16]) -> Value {
         "max_abs": max_abs,
         "max_bf16_ulp": max_ulp,
         "bf16_ulp_histogram_0_1_2_3plus": ulp_histogram,
+        "max_steps_at_max_abs_or_rms": max_steps,
+        "values_over_step_limit": over_limit,
         "mean_abs": mean_abs,
         "reference_rms": reference_rms,
         "mean_abs_over_reference_rms": mean_relative,
         "passed": nonfinite == 0
             && reference_rms > 0.0
             && mean_relative <= MEAN_RELATIVE_LIMIT
-            && max_ulp <= MAX_ULP_LIMIT,
+            && over_limit == 0,
     })
+}
+
+/// One BF16 step (8 significand bits) at magnitude `x` > 0.
+fn bf16_step(x: f64) -> f64 {
+    2_f64.powi(x.log2().floor() as i32 - 7)
 }
 
 /// Distance between two finite BF16 values in representable steps (signed zeros equal).
@@ -322,5 +341,13 @@ mod tests {
         let result = compare(&reference, &three_steps);
         assert_eq!(result["passed"], false);
         assert_eq!(result["max_bf16_ulp"], 3);
+        // A sign flip near zero is many ordinal steps but within one step of the RMS scale.
+        let mut near_zero = reference.clone();
+        near_zero[1] = bf16(1e-4);
+        let mut flipped = near_zero.clone();
+        flipped[1] = bf16(-1e-4);
+        let result = compare(&near_zero, &flipped);
+        assert!(result["max_bf16_ulp"].as_u64().unwrap() > 1000);
+        assert_eq!(result["passed"], true);
     }
 }

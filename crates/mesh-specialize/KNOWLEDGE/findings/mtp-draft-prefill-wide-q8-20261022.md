@@ -91,3 +91,14 @@ limit was mis-set for BF16 cache storage. The check now bounds each value at 2 B
 The same report's synthetic chunk timing, which is one KV-only chunk call and not model prefill,
 was wide 9.02 / 8.95 ms vs window 6.91 / 6.82 ms at 2048 rows, and 3.26 / 3.27 vs
 3.35 / 3.31 ms at 1000 rows. The wide entries are slower at 2048 rows on this path.
+
+
+### Rerun with the BF16-step bound (2026-10-22 21:5x)
+
+The 2-step ordinal bound failed with max steps 29,682 (K) / 29,847 (V) while max_abs stayed 0.0625 and
+mean/RMS stayed 1.8e-5 / 1.1e-5. Histogram (0/1/2/3+ steps): K 3,091,667 / 21,881 / 4,925 / 2,679 and
+V 3,091,063 / 26,080 / 1,665 / 2,344. The 3+ values are near zero: a dot product that cancels can
+change sign under a different accumulation order, which is thousands of ordinal steps but an error of
+order one step of the row's operand scale. The check now measures each error in BF16 steps at
+max(|reference|, reference RMS), bounded by 2 steps, and reports `values_over_step_limit`. The unit
+test covers a near-zero sign flip passing and a 3-step error at 8.0 failing.
