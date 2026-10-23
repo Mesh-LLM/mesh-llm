@@ -1,6 +1,6 @@
 $ env RUSTFLAGS=-Ctarget-cpu=sm_120a CARGO_TARGET_DIR=/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/targets/nvptx-final /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/cargo-slot.sh +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
-# HEAD 328e0b6a2
- [cargo-slot] 02:44:07 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
+# HEAD 6c0632820
+ [cargo-slot] 04:13:08 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo +nightly-2026-09-25 build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release
 warning: unnecessary `unsafe` block
   --> fp8_a8_prefill_tma_tiles.rs:53:9
    |

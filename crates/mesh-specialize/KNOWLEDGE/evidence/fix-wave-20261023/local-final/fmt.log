@@ -1,4 +1,4 @@
 $ env -u RUSTFLAGS /var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/tmp.yqcEK9Am9N/cargo-slot.sh fmt --all -- --check
-# HEAD 328e0b6a2
- [cargo-slot] 02:43:20 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo fmt --all -- --check
+# HEAD 6c0632820
+ [cargo-slot] 04:12:56 acquired in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime: cargo fmt --all -- --check
 # exit 0
