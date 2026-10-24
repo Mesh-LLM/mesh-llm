@@ -1,0 +1,108 @@
+# NInfer parity stage 3: dev 2c94555b baseline, ten gap lanes (2026-10-24)
+
+Status: DRAFT. Phase 2 results land in the sections marked PENDING.
+
+Model `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer` (sha256 74d2c571...7d82), Carrack GPU0 (RTX 5090, sm_120a).
+NInfer origin/dev 2c94555b8a74c3feff25df8a50b767c22961e559, built in its own worktree and build directory
+(`~/dev/oss/ninfer-dev-2c94555b/build-dev`). The 64d10fbf build at `~/dev/oss/ninfer/build` was not touched.
+Ours: branch codex/issue-1393-feasibility at 6ff61c633 for the baseline; the stage-3 integration branch for Phase 2.
+Evidence: [stage3-20261024](../evidence/stage3-20261024/).
+
+## Baseline at the new NInfer head
+
+NInfer dev 2c94555b runs about the same as 64d10fbf: every cell moved by less than 1%, and the PPL references are
+identical ([ninfer-ppl/compare-64d-vs-dev.md](../evidence/stage3-20261024/ninfer-ppl/compare-64d-vs-dev.md)). The
+full table, next to the 64d numbers, is in [comparison.md](../evidence/stage3-20261024/comparison.md). The cells that
+decide parity (ours/NInfer, 7 AB/BA pairs, 256 output tokens):
+
+| Cell | target prefill | MTP round | full request |
+|---|---|---|---|
+| fastest 8K | 1.103 | 1.106 | 1.058 |
+| fastest 32K | 1.117 | 1.184 | 1.161 |
+| mtp4-fp8 8K (our defaults) | 1.114 | 1.415 | 1.293 |
+| mtp4-fp8 32K (our defaults) | 1.232 | 2.783 | 1.786 |
+
+In `mtp4-fp8` our side runs on our defaults, which leave the FP8 verify and attention flags off. That cell is
+therefore measured twice in the final run: once on defaults, and once with the qualified FP8 stack.
+
+## Where the time goes
+
+Per-family and per-kernel attribution from nsys on both engines:
+[prefill-attribution.md](../evidence/stage3-20261024/prefill-attribution.md),
+[prefill-families-all.md](../evidence/stage3-20261024/prefill-families-all.md) and
+[round-attribution.md](../evidence/stage3-20261024/round-attribution.md).
+
+- 32K FP8 prefill is 253 ms slower. The largest gaps are prompt attention (+95 ms main kernel, +4 merge), attention
+  preparation (about +55 ms), the FP8 quantize and GDN Q/K norm small kernels (+33 and about +40 ms), the residual
+  and embedding norms (about +24 ms) and the FP8 projection tail (about +27 ms for the family).
+- The MTP4 round's busy time is 1.74 ms slower at 8K and 2.92 ms slower at 32K. The gaps are target verify attention
+  (+1.15 ms at 32K), draft-layer attention (+0.61 ms), the NVFP4 verify down projection (+0.45..0.51 ms) and GDN
+  verify (+0.26 ms at 8K).
+- We already match or beat NInfer on NVFP4 MLP prefill (15-20 ms faster), FP8 GEMM in aggregate, and GDN recurrence
+  and conv.
+- The round table lists our LM head (+0.76 ms/round) separately only because NInfer's head is one of its FP8 sliced-K
+  projection launches. Ours is a port of that kernel (`fp8_a16_head_mma_rows`, one launch for every verify row), and
+  projections plus head are 5.84 vs 5.95 ms/round at 8K. It is not a gap.
+
+The NInfer diff 64d10fbf..2c94555b has no change on these paths
+([ninfer-dev-diff.md](../evidence/stage3-20261024/ninfer-dev-diff.md)).
+
+## Lanes
+
+Each lane adds one default-off flag with its own op check. Every diff was reviewed before integration: the flag-off
+path is byte-for-byte unchanged, every invalid value fails at startup, and each launch is safe under graph capture.
+
+| Lane | Flag | Class | Target |
+|---|---|---|---|
+| R1 | `PREFILL_SMALL_KERNELS` (rerouted) | EXACT | row quantize and GDN Q/K norm only; gate, prepare and gated norm stay on the original kernels |
+| R2 | `KV_FP8_PROMPT_MMA_V3` | CHANGED | packed FP16x2 V expansion, full-tile/fringe softmax with FMA exp2, proportional split boundaries |
+| R3 | `ATTN_PREP_FUSED` | EXACT | Q/K preparation, FP8 KV encode and gate in fewer launches |
+| R4 | `FP8_GEMM_TAIL` | CHANGED | half-wave split-K for FP8 projection tails (FP32 summation order only) |
+| R5 | `GDN_PREFILL_FUSED` | EXACT | GDN Q/K L2 norm folded into the chunked prepare, as NInfer does (`prepare_kernel<true>`) |
+| R6a | `KV_FP8_VERIFY_V2` | PENDING | target verify attention |
+| R6b | `NVFP4_VERIFY_DOWN_V2` | EXACT | verify down projection; requires `VERIFY_DOWN_ADD=on` |
+| R6c | `GDN_VERIFY_V2` | EXACT | verify GDN conv and record in 2 launches instead of 5 copies plus conv and record per layer |
+| R6d | `MTP_DRAFT_FP8_KV` | CHANGED | FP8 draft-layer KV and grouped FP8 draft attention (draft logits only) |
+| R7 | `PREFILL_RESIDUAL_NORM` | EXACT | 256-thread width-5120 prefill norms |
+
+R2 refuted the stage-2 premise that NInfer's FP8 prompt kernel runs 4 warps per 128 rows. Its `<128,64>` instance
+uses 8 warps and 16 rows per warp, the same as our v2 (NInfer `schedule.cuh:26-30`).
+
+## Qualification
+
+### Per-flag timing, fp8 8K (pg19-8k, 256 tokens, 7 AB/BA pairs, pass-1 bundle ba7d934af)
+
+Ratio = flag on / flag off on the fastest FP8 stack, median with 95% CI. R2 here runs at its old 249-register cap
+(24 B spill) and is re-timed in pass 2; R6a is timed only in pass 2.
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R1 | **0.983** [0.982, 0.984] | 1.000 | 0.995 |
+| R3 | **0.984** [0.982, 0.985] | 1.000 | 0.996 |
+| R5 | **0.986** [0.985, 0.986] | 1.000 | 0.996 |
+| R4 | **0.994** [0.992, 0.995] | 1.000 | 1.007 (see below) |
+| R7 | **0.996** [0.995, 0.997] | 1.000 | 0.999 |
+| R2 (249 cap) | **0.998** [0.997, 0.999] | 1.001 | 1.000 |
+| R6b | 1.000 | **0.978** [0.978, 0.978] | 0.984 |
+| R6c | 1.001 | **0.984** [0.984, 0.984] | 0.989 |
+| R6d | 0.999 | **0.993** [0.993, 0.994] | 0.987 |
+| all nine | **0.952** [0.951, 0.953] | **0.955** [0.955, 0.955] | 0.978 |
+
+R4's full request is slower although its prefill is faster: its split-K changes the FP32 summation order, the greedy text
+moves, and acceptance drops from 0.469 to 0.461 (89 to 90 rounds) with time per round unchanged. That is the known
+pg19-8k acceptance confound, not a kernel cost.
+
+PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANGED, NLL at most +0.1%), and per-flag
+7-pair timing at 8K/32K for fp8 and bf16. A flag qualifies only when it passes all of them and its primary metric
+(target prefill for prefill lanes, MTP round time for round lanes) is faster with no CI-supported slowdown
+(`qualify.py`).
+
+## Final matched run
+
+PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K against NInfer dev 2c94555b.
+
+## Remaining gaps
+
+PENDING: each cell above 1.00, attributed to a named kernel, with a negative result or a quantified next step.
+Known before Phase 2: BF16 prompt attention is +66 ms at 32K BF16 (not a parity cell), and the round's launch gap is
++0.22 ms at 32K (to be rechecked after R6a and R6d remove launches).
