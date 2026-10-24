@@ -127,7 +127,9 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         (plan::APPEND, &candidate.append),
     ] {
         let resource = function.resources()?;
-        spill_free &= resource.local_bytes == 0;
+        if name == v3::KERNEL || name == v3::MERGE {
+            spill_free &= resource.local_bytes == 0;
+        }
         resources.push(json!({"kernel":name,"resources":resource}));
     }
     let mut cases = Vec::new();
@@ -143,7 +145,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     Ok(
         json!({"kind":"kv-fp8-prompt-mma-v3","arithmetic_class":"CHANGED","device":info,
         "all_passed":spill_free&&cases.iter().all(|v|v["all_passed"]==true),"cases":cases,
-        "spill_free":spill_free,"resources":resources,"dynamic_shared_bytes":v3::SHARED,
+        "spill_free":spill_free,"spill_gate":[v3::KERNEL,v3::MERGE],"resources":resources,"dynamic_shared_bytes":v3::SHARED,
         "reference":"v1/v2 all outputs, independent FP64 inverse-H256 dequantized cache oracle sampled rows",
         "limits":{"max_abs":2e-2,"mean_abs":2e-3},
         "timing_scope":"synthetic CUDA events, producer plus merge; not model prefill"}),

@@ -6,6 +6,9 @@ pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V3";
 pub(crate) const KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated";
 pub(crate) const MERGE: &str = "attention_prompt_fp8_mma_v3_merge";
 pub(crate) const SHARED: u32 = super::kv_fp8_prompt_mma_v2::SHARED;
+/// At v2's 249 the v3 producer spills 24 B (ptxas sm_120a); 255 is spill-free. Occupancy is
+/// one CTA per SM at both caps (256 threads x 249 already exceeds half the register file).
+pub(crate) const MAX_REGISTERS: u32 = 255;
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
@@ -33,7 +36,7 @@ pub(crate) fn ensure_prerequisites(v1: bool) -> Result<()> {
     Ok(())
 }
 
-/// Entry-local bounds, same budget as v2 (v3 needs more virtual registers; ptxas decides).
+/// Entry-local bounds with v3's own register budget.
 /// Without them ptxas assumes a 1024-thread launch and caps registers. Idempotent.
 pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
     let entry = format!(".entry {KERNEL}(");
@@ -55,10 +58,7 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
     let mut result = ptx.to_owned();
     result.insert_str(
         close,
-        &format!(
-            "\n.maxntid 256, 1, 1\n.maxnreg {}\n",
-            super::kv_fp8_prompt_mma_v2::MAX_REGISTERS
-        ),
+        &format!("\n.maxntid 256, 1, 1\n.maxnreg {MAX_REGISTERS}\n"),
     );
     Ok(result.into())
 }
