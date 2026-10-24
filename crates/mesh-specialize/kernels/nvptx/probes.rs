@@ -67,6 +67,7 @@ mod gdn_prepare;
 mod gdn_qk_norm_rows;
 mod gdn_recurrent;
 mod gdn_recurrent_ninfer;
+mod gdn_verify_v2;
 mod graph_position;
 mod greedy_bf16;
 mod kv_fp8;

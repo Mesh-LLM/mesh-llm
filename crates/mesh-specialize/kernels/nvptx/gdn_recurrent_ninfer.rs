@@ -11,27 +11,27 @@
 use core::arch::asm;
 
 /// Ninfer `kStateDim`: the only head width this schedule admits.
-const STATE_DIM: usize = 128;
+pub(super) const STATE_DIM: usize = 128;
 /// Ninfer `kDvPerWarp`: value columns owned by one warp.
-const DV_PER_WARP: usize = 4;
+pub(super) const DV_PER_WARP: usize = 4;
 /// Ninfer `kBlockDv = kNumWarps * kDvPerWarp` with `kNumWarps = 4`.
-const BLOCK_DV: usize = 16;
+pub(super) const BLOCK_DV: usize = 16;
 /// Ninfer `kQkPerLane = kStateDim / kWarpSize`: keys owned by one lane.
-const QK_PER_LANE: usize = 4;
+pub(super) const QK_PER_LANE: usize = 4;
 /// Rows below NInfer's chunked `kMinTokens = 16` use this recurrent schedule.
-const MAX_ROWS: usize = 15;
+pub(super) const MAX_ROWS: usize = 15;
 
 /// Ninfer `RecurrentCoordinates` subset for one row and one state slot.
-struct Coordinates {
-    value_head: usize,
+pub(super) struct Coordinates {
+    pub(super) value_head: usize,
     /// First value column of this warp, `state_tile * kBlockDv + warp * kDvPerWarp`.
-    dv_base: usize,
+    pub(super) dv_base: usize,
     /// First key of this lane, `lane * kQkPerLane`.
-    dqk_base: usize,
+    pub(super) dqk_base: usize,
 }
 
 #[inline(always)]
-fn coordinates() -> (u32, u32, u32, u32) {
+pub(super) fn coordinates() -> (u32, u32, u32, u32) {
     let (value_head, state_tile, lane, warp): (u32, u32, u32, u32);
     // SAFETY: Reads the calling thread's CTA and thread coordinates without memory effects.
     unsafe {
@@ -51,12 +51,12 @@ fn coordinates() -> (u32, u32, u32, u32) {
 }
 
 #[inline(always)]
-fn decode_bf16(bits: u16) -> f32 {
+pub(super) fn decode_bf16(bits: u16) -> f32 {
     f32::from_bits((bits as u32) << 16)
 }
 
 #[inline(always)]
-fn encode_bf16_rne(value: f32) -> u16 {
+pub(super) fn encode_bf16_rne(value: f32) -> u16 {
     let bits = value.to_bits();
     let exponent = bits & 0x7f80_0000;
     let mantissa = bits & 0x007f_ffff;
@@ -84,7 +84,7 @@ fn fma_rn(left: f32, right: f32, addend: f32) -> f32 {
 }
 
 #[inline(always)]
-fn multiply_rn(left: f32, right: f32) -> f32 {
+pub(super) fn multiply_rn(left: f32, right: f32) -> f32 {
     let product: f32;
     // SAFETY: This scalar FP32 operation has no memory or stack effects.
     unsafe {
@@ -100,7 +100,7 @@ fn multiply_rn(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn add_rn(left: f32, right: f32) -> f32 {
+pub(super) fn add_rn(left: f32, right: f32) -> f32 {
     let sum: f32;
     // SAFETY: This scalar FP32 operation has no memory or stack effects.
     unsafe {
@@ -156,7 +156,7 @@ fn broadcast(value: f32, source_lane: u32) -> f32 {
 
 /// Ninfer `load_vec<float4>`; caller guarantees four readable 16-byte-aligned floats.
 #[inline(always)]
-unsafe fn load4(pointer: *const f32) -> [f32; 4] {
+pub(super) unsafe fn load4(pointer: *const f32) -> [f32; 4] {
     let (a, b, c, d): (f32, f32, f32, f32);
     // SAFETY: Caller supplies four readable FP32 values at a 16-byte boundary.
     unsafe {
@@ -175,7 +175,7 @@ unsafe fn load4(pointer: *const f32) -> [f32; 4] {
 
 /// Ninfer `store_vec<float4>`; caller guarantees four writable 16-byte-aligned floats.
 #[inline(always)]
-unsafe fn store4(pointer: *mut f32, value: [f32; 4]) {
+pub(super) unsafe fn store4(pointer: *mut f32, value: [f32; 4]) {
     // SAFETY: Caller supplies four writable FP32 values at a 16-byte boundary.
     unsafe {
         asm!(
@@ -194,7 +194,7 @@ unsafe fn store4(pointer: *mut f32, value: [f32; 4]) {
 /// lane key `dqk_base + c` holds value columns `dv_base..dv_base + 4` contiguously,
 /// so one vector load fills `state[0..4][c]`.
 #[inline(always)]
-unsafe fn load_state_tile(head: *const f32, at: &Coordinates) -> [[f32; QK_PER_LANE]; DV_PER_WARP] {
+pub(super) unsafe fn load_state_tile(head: *const f32, at: &Coordinates) -> [[f32; QK_PER_LANE]; DV_PER_WARP] {
     let mut state = [[0.0_f32; QK_PER_LANE]; DV_PER_WARP];
     let mut c = 0;
     while c < QK_PER_LANE {
@@ -212,7 +212,7 @@ unsafe fn load_state_tile(head: *const f32, at: &Coordinates) -> [[f32; QK_PER_L
 
 /// Ninfer `store_state_tile` with the same transposition as `load_state_tile`.
 #[inline(always)]
-unsafe fn store_state_tile(head: *mut f32, at: &Coordinates, state: &[[f32; QK_PER_LANE]; DV_PER_WARP]) {
+pub(super) unsafe fn store_state_tile(head: *mut f32, at: &Coordinates, state: &[[f32; QK_PER_LANE]; DV_PER_WARP]) {
     let mut c = 0;
     while c < QK_PER_LANE {
         let columns = [state[0][c], state[1][c], state[2][c], state[3][c]];
@@ -228,7 +228,7 @@ unsafe fn store_state_tile(head: *mut f32, at: &Coordinates, state: &[[f32; QK_P
 /// Returns the per-column update `delta`, identical in every lane of the warp;
 /// `gdn_recurrent_ninfer` discards it and `gdn_recurrent_ninfer_record` stores it.
 #[inline(always)]
-fn apply_gdn_transition(
+pub(super) fn apply_gdn_transition(
     state: &mut [[f32; QK_PER_LANE]; DV_PER_WARP],
     key: &[f32; QK_PER_LANE],
     v_local: f32,
@@ -261,7 +261,7 @@ fn apply_gdn_transition(
 /// `values[lane]` for lanes `0..DV_PER_WARP` with constant register indices only
 /// (a dynamic index would spill the array to local memory).
 #[inline(always)]
-fn lane_value(values: &[f32; DV_PER_WARP], lane: u32) -> f32 {
+pub(super) fn lane_value(values: &[f32; DV_PER_WARP], lane: u32) -> f32 {
     let mut selected = 0.0_f32;
     let mut r = 0;
     while r < DV_PER_WARP {
@@ -277,7 +277,7 @@ fn lane_value(values: &[f32; DV_PER_WARP], lane: u32) -> f32 {
 /// warp-reduced dot for value column `dv_base + r`. Ninfer's trailing `* scale` is
 /// omitted because our Q already carries the `1 / sqrt(width)` factor.
 #[inline(always)]
-fn readout(state: &[[f32; QK_PER_LANE]; DV_PER_WARP], query: &[f32; QK_PER_LANE], lane: u32) -> f32 {
+pub(super) fn readout(state: &[[f32; QK_PER_LANE]; DV_PER_WARP], query: &[f32; QK_PER_LANE], lane: u32) -> f32 {
     let mut attention = 0.0_f32;
     let mut r = 0;
     while r < DV_PER_WARP {

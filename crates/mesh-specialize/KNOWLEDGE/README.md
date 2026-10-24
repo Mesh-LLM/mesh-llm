@@ -16,6 +16,7 @@ below retain their original scope; they do not qualify later changes.
 | [Fused prefill attention preparation](findings/attn-prep-fused-20261024.md) | Default-off `MESH_SPECIALIZE_ATTN_PREP_FUSED`; Q/K prep, FP8 KV encode and gate in fewer launches; EXACT target; GPU NOT RUN |
 | [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |
 | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
+| [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
 | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
 | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |
 | [Verify down-add and FP8 SwiGLU epilogues](findings/verify-epilogues-20261021.md) | Opt-in `MESH_SPECIALIZE_VERIFY_DOWN_ADD`, `MESH_SPECIALIZE_VERIFY_FP8_SWIGLU`; CHANGED arithmetic |
