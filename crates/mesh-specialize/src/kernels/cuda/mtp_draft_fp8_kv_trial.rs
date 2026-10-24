@@ -227,17 +227,18 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         }
     }
     ensure!(cases.len() == 16, "incomplete draft FP8 KV check coverage");
-    // The rows 2..=4 grouped kernel is the target verify kernel, unchanged here; it spills
-    // 248 B on the base build too, so the gate covers only the entries this path adds.
+    // Both grouped kernels predate this path and spill on the base build too (rows 2..=4:
+    // 248 B, rows 1: 88 B, 6ff61c633), so the gate covers only the entries this path adds.
+    let preexisting = [grouped::KERNELS[0], grouped::KERNELS[2]];
     let local_zero = resources(&module)?.as_array().is_some_and(|all| {
         all.iter()
-            .filter(|r| r["kernel"] != grouped::KERNELS[0])
+            .filter(|r| !preexisting.iter().any(|name| r["kernel"] == *name))
             .all(|r| r["local_bytes"] == 0)
     });
     let all_passed = local_zero && cases.iter().all(|c| c["all_passed"] == true);
     Ok(json!({"class": "CHANGED", "flag": layout::ENV,
         "reference": "host FP64 attention over original BF16 K/V and over dequantized FP8 planes (K inverse-rotated); BF16 path = existing draft split attention",
         "resources": resources(&module)?, "local_memory_rejected": !local_zero,
-        "preexisting_spill_exempt": [grouped::KERNELS[0]], "cases": cases,
+        "preexisting_spill_exempt": preexisting, "cases": cases,
         "all_passed": all_passed}))
 }
