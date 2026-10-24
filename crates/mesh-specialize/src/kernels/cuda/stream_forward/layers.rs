@@ -132,7 +132,8 @@ pub(super) fn gdn(
     let record = e
         .record
         .map(|(record, ordinal)| (record, ordinal, record.mode(live_ninfer)));
-    if let Some((record, ordinal, mode)) = record {
+    let v2 = record.filter(|&(record, _, mode)| record.v2_applies(mode, rows));
+    if let Some((record, ordinal, mode)) = record.filter(|_| v2.is_none()) {
         record.save_pre(e, ordinal, [history, recurrent], mode)?;
     }
     let ninfer = k.gdn_fusion_schedule().is_ninfer()
@@ -160,12 +161,15 @@ pub(super) fn gdn(
         }
     }
     let prefill_conv = !fused_conv
+        && v2.is_none()
         && e.conv_prefill(
             [g.qkv.values, w.conv, history, g.conv[0], g.conv[1]],
             rows,
             qkv,
         )?;
-    if prefill_conv {
+    if let Some((record, ordinal, _)) = v2 {
+        record.conv_v2(e, ordinal, [g.qkv.values, w.conv, history, g.conv[1]], rows)?;
+    } else if prefill_conv {
         e.copy(history, g.conv[0], qkv * 6)?;
     } else if !fused_conv {
         let conv = Args::new()
@@ -223,7 +227,7 @@ pub(super) fn gdn(
             gates,
         )?;
     }
-    if let Some((record, ordinal, mode)) = record {
+    if let Some((record, ordinal, mode)) = record.filter(|_| v2.is_none()) {
         record.record_layer(e, (ordinal, mode), g, rows)?;
     }
     if prefill.is_chunked() {
@@ -249,6 +253,9 @@ pub(super) fn gdn(
             let tiles = to_u32(width / gdn_decode_schedule::NINFER_BLOCK_DV)?;
             let shape = [[to_u32(vh)?, 1, tiles], gdn_decode_schedule::NINFER_BLOCK];
             match record {
+                Some((record, ordinal, gdn_record::Mode::Fused)) if v2.is_some() => {
+                    record.launch_fused_v2(e, ordinal, dims(recurrence)?, shape)?;
+                }
                 Some((record, ordinal, gdn_record::Mode::Fused)) => {
                     record.launch_fused(e, ordinal, dims(recurrence)?, shape)?;
                 }

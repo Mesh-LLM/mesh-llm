@@ -30,6 +30,7 @@ pub(super) mod fp8_quantize_trial;
 mod gdn_output;
 mod gdn_prepare;
 mod gdn_recurrent;
+pub(super) mod gdn_verify_v2_trial;
 mod gemm;
 pub(super) mod instructions;
 mod launch_profile;

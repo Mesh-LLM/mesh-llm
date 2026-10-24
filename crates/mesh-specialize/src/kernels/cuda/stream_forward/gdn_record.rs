@@ -25,6 +25,7 @@
 
 mod fold;
 pub(super) mod recovery_capture;
+mod verify_v2;
 
 use super::{
     ActiveStream, ResidentState, StreamForward, complete,
@@ -256,6 +257,8 @@ pub(super) struct GdnRecord<'m, 'ctx> {
     fused: Option<Fused<'m, 'ctx>>,
     /// The batched fold, resolved only under `MESH_SPECIALIZE_GDN_FOLD=batched`.
     batched: Option<fold::Batched<'m, 'ctx>>,
+    /// The v2 verify launches, resolved only under `MESH_SPECIALIZE_GDN_VERIFY_V2=on`.
+    v2: Option<verify_v2::V2<'m, 'ctx>>,
     /// Mode of the last recorded layer; every layer of one forward shares it.
     mode: Cell<Mode>,
     dims: Dims,
@@ -291,6 +294,7 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             replay: module.function(REPLAY_KERNEL)?,
             fused,
             batched,
+            v2: verify_v2::V2::resolve(module)?,
             mode: Cell::new(Mode::Scratch),
             dims,
             layout,

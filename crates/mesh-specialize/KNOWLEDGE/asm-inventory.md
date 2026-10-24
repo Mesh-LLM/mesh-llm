@@ -1,5 +1,16 @@
 # Assembly inventory
 
+## GDN verify v2, 2026-10-24
+
+Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`. Reference: existing `causal_conv4_bf16_ninfer_silu`
+and `gdn_recurrent_ninfer_record` in `gdn-verify-v2-check`; zero bit mismatches required. GPU NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `gdn_verify_v2.rs::conv_coordinates` | `mov.u32` of `%ctaid.x`, `%tid.x` | SM120a; old conv outputs and host-copied inputs |
+| `gdn_verify_v2.rs::gdn_recurrent_ninfer_record_v2` | Reuses every `gdn_recurrent_ninfer.rs` PTX helper (shared by `pub(super)`); adds only global `st.global.v4.f32` through `store4` and a scalar f32 store | SM120a; old record kernel outputs plus host `k`/`decay` |
+| `gdn_verify_v2.rs::gdn_verify_conv_v2` | Reuses `mul.rn`/`add.rn`, BF16 RNE and `silu_ninfer` PTX; no shared declaration | SM120a; old conv output, next history, host inputs |
+
 ## FP8 prompt MMA v2, 2026-10-23
 
 Default-off `MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2`; same rotated K and

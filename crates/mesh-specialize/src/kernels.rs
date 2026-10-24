@@ -922,6 +922,9 @@ pub mod attention_warp_plan;
 pub mod fp8_verify_path_check;
 #[cfg(any(test, target_os = "linux"))]
 mod fp8_verify_path_fixture;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod gdn_verify_v2;
+pub mod gdn_verify_v2_check;
 pub mod kv_fp8_hw_decode_check;
 pub mod kv_fp8_prompt_direct_check;
 pub mod kv_fp8_prompt_mma_check;
