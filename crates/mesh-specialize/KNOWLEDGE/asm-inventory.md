@@ -32,6 +32,7 @@ declaration. Independent reference is `fp8_a8_swiglu_prefill_mxf8` through
 All entries are default off under `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`.
 Reference: existing independently compiled kernels in `prefill-small-kernels-check`;
 every output requires zero bit mismatches. GPU qualification is NOT RUN.
+2026-10-24 R1: the flag selects only `fp8_quantize_rows.rs` and `gdn_qk_norm_rows.rs`; `attention_gate_rows.rs`, `gated_rms_norm_rows.rs` and `attention_prepare_rows.rs` remain compiled and checked but are unselected (no PTX change).
 
 | Source under kernels/nvptx | New sites | Target/reference |
 | --- | --- | --- |
