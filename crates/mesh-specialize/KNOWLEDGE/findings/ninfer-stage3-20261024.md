@@ -90,6 +90,9 @@ from the newest pass that ran it.
 - **Quality, pass 2** (FP8, R2 at 255 + R6a + R6d with the rest of the stack): PASS, repeat run record-identical.
   NLL −0.0019% overall, worst domain +0.0208% (English reference), top-1 97.79%, mean KL 0.0030. Gate: +0.1%.
   Batch rc=2 came only from the R6d op row; `rejudge_op.py` re-judged it passed (numerics pass, lane kernels 0 B local).
+- **Quality, pass 3 interim** (R4 alone, `FP8_PREFILL_LARGE_ROWS=256` on both arms so the tail split dispatches): BF16
+  NLL −0.0142% overall, worst domain +0.0133% (English long form), top-1 97.99%, mean KL 0.0029. Unlike pass 1, the
+  scores differ, which confirms R4 ran. FP8 and the repeat run are pending.
 
 ### Per-flag timing, fp8 8K (pg19-8k, 256 tokens, 7 AB/BA pairs, pass-1 bundle ba7d934af)
 
