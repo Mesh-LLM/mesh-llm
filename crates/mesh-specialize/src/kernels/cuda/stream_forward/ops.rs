@@ -196,6 +196,44 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         width: usize,
     ) -> Result<()> {
+        let shape = super::prefill_residual_norm::Shape {
+            rows,
+            width,
+            keep_copy: false,
+        };
+        if self.prefill_embedding_norm([table, ids, weight], [out.copy, out.out, out.raw], shape)? {
+            return Ok(());
+        }
+        self.embedding_norm_v2([table, ids, weight], out, rows, width)
+    }
+
+    /// Entry norm: its residual copy becomes `hidden` and is live, so the prefill kernel keeps it.
+    pub(super) fn embedding_norm_entry(
+        &self,
+        [table, ids, weight]: [u64; 3],
+        out: &NormSlots,
+        rows: usize,
+        width: usize,
+    ) -> Result<()> {
+        let shape = super::prefill_residual_norm::Shape {
+            rows,
+            width,
+            keep_copy: true,
+        };
+        if self.prefill_embedding_norm([table, ids, weight], [out.copy, out.out, out.raw], shape)? {
+            return Ok(());
+        }
+        self.embedding_norm_v2([table, ids, weight], out, rows, width)
+    }
+
+    /// The `embedding_norm_bf16` family launch without the prefill-norm hook.
+    pub(super) fn embedding_norm_v2(
+        &self,
+        [table, ids, weight]: [u64; 3],
+        out: &NormSlots,
+        rows: usize,
+        width: usize,
+    ) -> Result<()> {
         let args = Args::new()
             .ptrs(&[table, ids, weight, out.copy, out.out, out.raw])
             .u32(to_u32(width)?)
@@ -216,6 +254,14 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         width: usize,
     ) -> Result<()> {
+        let shape = super::prefill_residual_norm::Shape {
+            rows,
+            width,
+            keep_copy: true,
+        };
+        if self.prefill_residual_norm([residual, branch, weight], outputs, shape)? {
+            return Ok(());
+        }
         let args = Args::new()
             .ptrs(&[residual, branch, weight])
             .ptrs(&outputs)

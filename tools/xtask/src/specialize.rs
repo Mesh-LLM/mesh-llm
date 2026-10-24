@@ -160,6 +160,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "fp8-swiglu-tma-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_swiglu_tma_check::run)
         }
+        [command, rest @ ..] if command == "prefill-residual-norm-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
+        }
         [command, rest @ ..] if command == "prefill-small-kernels-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_small_check::run)
         }

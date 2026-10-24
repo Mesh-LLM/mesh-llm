@@ -1145,3 +1145,13 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+
+## Prefill residual/embedding norm, 2026-10-24
+
+Default off under `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`. Reference: existing
+`residual_norm_bf16_v2` / `embedding_norm_bf16_v2` in `prefill-residual-norm-check`; zero bit
+mismatches required. GPU qualification is NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `norm_prefill.rs::residual_norm_bf16_prefill`, `embedding_norm_bf16_prefill` | `.shared .align 4 .b8 prefill_residual_norm_partials[64]` / `prefill_embedding_norm_partials[64]` declarations plus `mov.u32` base. Everything else reuses sites from `norm_v2.rs` / `embedding_norm.rs` (full-mask `shfl.sync.bfly.b32`, `add.rn`/`mul.rn`/`div.rn`/`sqrt.rn`, `st.shared.f32`/`ld.shared.f32`, `bar.sync 0`) | SM120a; `residual_norm_bf16_v2`, `embedding_norm_bf16_v2` bitwise. NInfer `rmsnorm_cta_bf16x2_kernel<Kind,256,10,true,5120>` (structure only) |
