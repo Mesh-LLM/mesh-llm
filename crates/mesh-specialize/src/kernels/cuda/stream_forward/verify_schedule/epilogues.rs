@@ -9,7 +9,7 @@ use super::{
 };
 use crate::kernels::{
     cuda::driver::{Function, Module},
-    verify_epilogues as selector,
+    verify_down_v2 as down_v2, verify_epilogues as selector,
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
@@ -43,7 +43,8 @@ fn extend_input(specs: &mut [super::BufferSpec], names: [&str; 2]) -> Result<()>
 pub(super) struct Epilogues<'m, 'ctx> {
     down: Option<Function<'m, 'ctx>>,
     swiglu: Option<Function<'m, 'ctx>>,
-    counts: [Cell<usize>; 2],
+    down_v2: Option<Function<'m, 'ctx>>,
+    counts: [Cell<usize>; 3],
 }
 
 impl<'m, 'ctx> Epilogues<'m, 'ctx> {
@@ -53,7 +54,15 @@ impl<'m, 'ctx> Epilogues<'m, 'ctx> {
             ninfer || !(selected.down_add || selected.fp8_swiglu),
             "verify epilogues require MESH_SPECIALIZE_VERIFY_SCHEDULE=ninfer"
         );
+        let v2 = down_v2::enabled()?;
+        ensure!(
+            !v2 || selected.down_add,
+            "{} requires {}=on",
+            down_v2::ENV,
+            selector::DOWN_ENV
+        );
         Ok(Self {
+            down_v2: v2.then(|| module.function(down_v2::KERNEL)).transpose()?,
             down: selected
                 .down_add
                 .then(|| module.function(selector::DOWN_KERNEL))
@@ -71,6 +80,8 @@ impl<'m, 'ctx> Epilogues<'m, 'ctx> {
                 "kernel":selector::DOWN_KERNEL,"dispatches":self.counts[0].get(),"arithmetic":"CHANGED"},
             "fp8_swiglu":{"env":selector::SWIGLU_ENV,"selected":self.swiglu.is_some(),
                 "kernel":selector::SWIGLU_KERNEL,"dispatches":self.counts[1].get(),"arithmetic":"CHANGED"},
+            "down_v2":{"env":down_v2::ENV,"selected":self.down_v2.is_some(),
+                "kernel":down_v2::KERNEL,"dispatches":self.counts[2].get(),"arithmetic":"EXACT"},
             "counts_are":"host dispatches including graph capture, excluding graph replays"
         })
     }
@@ -117,8 +128,20 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(w.channels)?)
             .u32(to_u32(rows)?)
             .f32(alpha);
-        self.launch(function, [to_u32(w.channels / 8)?, 1, 1], [128, 1, 1], args)?;
+        let v2 = epilogues
+            .down_v2
+            .as_ref()
+            .filter(|_| down_v2::grid(w.channels).is_some());
+        self.launch(
+            v2.unwrap_or(function),
+            [to_u32(w.channels / 8)?, 1, 1],
+            [128, 1, 1],
+            args,
+        )?;
         epilogues.counts[0].set(epilogues.counts[0].get().saturating_add(1));
+        if v2.is_some() {
+            epilogues.counts[2].set(epilogues.counts[2].get().saturating_add(1));
+        }
         Ok(true)
     }
 

@@ -62,7 +62,7 @@ fn decode_code(code: u32) -> f32 {
 }
 
 #[inline(always)]
-fn decode_scale(bits: u32) -> f32 {
+pub(super) fn decode_scale(bits: u32) -> f32 {
     let value: f32;
     // SAFETY: Register-only finite E4M3 conversion on SM120a.
     unsafe {
@@ -75,7 +75,7 @@ fn decode_scale(bits: u32) -> f32 {
 }
 
 #[inline(always)]
-unsafe fn activation(pointer: *const u16) -> [u32; 8] {
+pub(super) unsafe fn activation(pointer: *const u16) -> [u32; 8] {
     let mut words = [0; 8];
     // SAFETY: Caller supplies sixteen BF16 values at a 16-byte aligned address.
     unsafe {

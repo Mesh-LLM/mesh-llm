@@ -1187,3 +1187,10 @@ mismatches required. GPU qualification is NOT RUN.
 | Source under kernels/nvptx | New sites | Target/reference |
 | --- | --- | --- |
 | `norm_prefill.rs::residual_norm_bf16_prefill`, `embedding_norm_bf16_prefill` | `.shared .align 4 .b8 prefill_residual_norm_partials[64]` / `prefill_embedding_norm_partials[64]` declarations plus `mov.u32` base. Everything else reuses sites from `norm_v2.rs` / `embedding_norm.rs` (full-mask `shfl.sync.bfly.b32`, `add.rn`/`mul.rn`/`div.rn`/`sqrt.rn`, `st.shared.f32`/`ld.shared.f32`, `bar.sync 0`) | SM120a; `residual_norm_bf16_v2`, `embedding_norm_bf16_v2` bitwise. NInfer `rmsnorm_cta_bf16x2_kernel<Kind,256,10,true,5120>` (structure only) |
+## NVFP4 verify down v2, 2026-10-24
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `a16_verify/down_add_v2.rs::e2m1x8_to_f32` | `cvt.rn.f16x2.e2m1x2` x4, `cvt.f32.f16` x8 (same sequence as `nvfp4_swiglu_a16.rs::e2m1x8_to_f32`) | SM120a | Existing `nvfp4_verify_down_add` bitwise (`nvfp4-verify-down-v2-check`) plus decoded FP64 oracle | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::weights` | `ld.global.nc.v2.u32` codes, `ld.global.nc.u8` K16 scale (same as `down_add.rs::weights`) | SM120a | Same | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::nvfp4_verify_down_add_v2` | Reused `down_add.rs::activation` and `decode_scale`, FP32 FMA/add, BF16 RNE, shuffle reduction; PTX .local count 0 | SM120a | Same | Default off; GPU NOTRUN |

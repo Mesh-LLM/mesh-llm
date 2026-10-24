@@ -19,6 +19,7 @@ below retain their original scope; they do not qualify later changes.
 | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
 | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |
 | [Verify down-add and FP8 SwiGLU epilogues](findings/verify-epilogues-20261021.md) | Opt-in `MESH_SPECIALIZE_VERIFY_DOWN_ADD`, `MESH_SPECIALIZE_VERIFY_FP8_SWIGLU`; CHANGED arithmetic |
+| [NVFP4 verify down v2](findings/nvfp4-verify-down-v2-20261024.md) | Opt-in `MESH_SPECIALIZE_NVFP4_VERIFY_DOWN_V2=off\|on` (needs `VERIFY_DOWN_ADD=on`); NInfer CTA row placement, EXACT, GPU NOTRUN |
 | [FP8-KV verify MMA attention](findings/kv-fp8-verify-mma-20261021.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_VERIFY_MMA`: rows 2..5 tensor-core FP8-KV verify; operator 0.147x/0.100x of v1 at 8K/32K |
 | [MTP session reuse](findings/mtp-session-reuse-20261021.md) | Opt-in `MESH_SPECIALIZE_MTP_SESSION_REUSE`: keeps target/draft arenas across requests; EXACT |
 | [Batched default-off flag qualification 2026-10-21](findings/batched-flags-qualification-20261021.md) | Operator PASS x4, selection PASS, identity PASS (EXACT session reuse 12/12), verify NLL PASS for BF16 and FP8; paired timing in progress |
