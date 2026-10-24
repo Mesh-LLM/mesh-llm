@@ -226,6 +226,27 @@ comparability with the baseline. Baseline column is the Phase-0 run.
   round (2.79x) is the default verify path without grouped/MMA FP8 attention. The `mtp4q-fp8` run below enables
   the qualified set on our side only.
 
+### `mtp4-fp8` with the qualified FP8 stack on ours (`qualF/matched-qualified`, NInfer arguments unchanged)
+
+Same runner, 7 pairs, 28/28 valid. The first attempt refused to start every ours sample: `qualify.py` had dropped
+`VERIFY_DOWN_ADD` from the stack, which R6b requires. That was fixed in af51fd1ae, and attempt 1 is kept in the evidence pack.
+
+| Cell | Metric | Defaults | **Qualified** | 95% CI | Ours | NInfer | Verdict |
+|---|---|---|---|---|---|---|---|
+| 8K | target_prefill_ms | 1.1130 | **1.0517** | [1.0482, 1.0527] | 604.69 | 575.07 | FAIL |
+| 8K | full_request_ms | 1.2940 | **0.9228** | [0.9226, 0.9302] | 2168.59 | 2349.90 | **PASS** |
+| 8K | mtp_round_ms | 1.4179 | **0.9043** | [0.9042, 0.9150] | 17.04 | 18.84 | **PASS** |
+| 8K | decode_tok_s | 0.7612 | **1.1329** | [1.1198, 1.1330] | 163.11 | 143.97 | **PASS** |
+| 32K | target_prefill_ms | 1.2315 | **1.0581** | [1.0558, 1.0584] | 2961.32 | 2798.54 | FAIL |
+| 32K | full_request_ms | 1.7839 | **1.0526** | [1.0508, 1.0528] | 4245.48 | 4033.16 | FAIL |
+| 32K | mtp_round_ms | 2.7869 | **0.9255** | [0.9250, 0.9255] | 17.68 | 19.11 | **PASS** |
+| 32K | decode_tok_s | 0.3322 | **0.9523** | [0.9522, 0.9528] | 198.61 | 208.55 | FAIL |
+
+With the qualified set, our MTP round beats NInfer's `mtp4-fp8` round by 9.6% at 8K and 7.5% at 32K. 8K full request is
+7.7% faster than NInfer. The remaining misses are target prefill (+5-6%) and the 32K full request (+5.3%), with the
+same named kernels as the `fastest` cells below: prefill kernels plus the separate draft prefill (117 ms). 32K decode
+tok/s trails because decode here includes the draft prefill.
+
 ## Remaining gaps
 
 All-flags round attribution: [round-attribution-allflags.md](../evidence/stage3-20261024/round-attribution-allflags.md).
