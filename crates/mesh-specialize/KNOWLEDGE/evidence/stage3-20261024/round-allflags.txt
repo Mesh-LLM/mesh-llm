@@ -1,0 +1,70 @@
+== pg19-8k ours rounds 90 window/round 17.171 busy/round 16.794 | ninfer rounds 96 window/round 16.923 busy/round 16.342
+-- ours top (ms/round)
+   nvfp4_swiglu_small_t_w8s2_ninf_19...            3.657
+   fp8_a16_small_t_w16s1_pair                      2.689
+   nvfp4_verify_down_add_v2                        2.089
+   fp8_a16_small_t_w8s2                            1.732
+   fp8_verify_swiglu_w4s1                          0.900
+   native_mtp_q4_head_gemv                         0.864
+   fp8_a16_head_mma_rows                           0.757
+   fp8_a16_small_t_w16s1                           0.623
+   native_mtp_q8_projection_mlp_c_17...            0.388
+   fp8_kv_verify_v2_kernel_positi_21...            0.387
+   gdn_recurrent_ninfer_record_v2                  0.380
+   native_mtp_q8_projection_mlp_d_18...            0.203
+   embedding_norm_bf16                             0.198
+   native_mtp_q8_projection_qkv_c_15...            0.182
+   residual_norm_bf16_v2                           0.169
+   gdn_fold_batched_fma                            0.166
+   native_mtp_q8_sliced_k_fc_c4                    0.129
+   gdn_gating_small_t_partial                      0.118
+-- ninfer top (ms/round)
+   fp8_a16_sliced_k_mma_kernel                     5.896
+   nvfp4_a4_mma_kernel                             3.570
+   nvfp4_a16_simt_kernel                           2.085
+   q8_a16_sliced_k_mma_kernel                      1.153
+   fp8_a8_mma_kernel                               0.904
+   q4_a16_gemv_kernel                              0.852
+   fp8_kv_grouped_mma_kernel                       0.395
+   recurrent_record_kernel                         0.332
+   norm_simt_kernel                                0.178
+   recurrent_fold_kernel                           0.164
+   rmsnorm_cta_bf16x2_kernel                       0.126
+   gdn_projected_conv_kernel                       0.119
+   causal_natural_merge_kernel                     0.077
+   nvfp4_a4_quantize_kernel                        0.070
+== wiki-32k ours rounds 66 window/round 17.809 busy/round 17.429 | ninfer rounds 65 window/round 17.252 busy/round 16.947
+-- ours top (ms/round)
+   nvfp4_swiglu_small_t_w8s2_ninf_19...            3.603
+   fp8_a16_small_t_w16s1_pair                      2.635
+   nvfp4_verify_down_add_v2                        2.058
+   fp8_a16_small_t_w8s2                            1.697
+   fp8_kv_verify_v2_kernel_positi_21...            0.908
+   fp8_verify_swiglu_w4s1                          0.886
+   native_mtp_q4_head_gemv                         0.857
+   fp8_a16_head_mma_rows                           0.746
+   fp8_a16_small_t_w16s1                           0.611
+   gdn_recurrent_ninfer_record_v2                  0.375
+   native_mtp_q8_projection_mlp_c_17...            0.363
+   native_mtp_q8_projection_mlp_d_18...            0.193
+   embedding_norm_bf16                             0.191
+   native_mtp_q8_projection_qkv_c_15...            0.172
+   residual_norm_bf16_v2                           0.166
+   fp8_kv_grouped_mma_decode                       0.159
+   native_mtp_q8_sliced_k_fc_c4                    0.121
+   native_mtp_q8_projection_mlp_c_13...            0.118
+-- ninfer top (ms/round)
+   fp8_a16_sliced_k_mma_kernel                     5.904
+   nvfp4_a4_mma_kernel                             3.574
+   nvfp4_a16_simt_kernel                           2.095
+   q8_a16_sliced_k_mma_kernel                      1.158
+   fp8_kv_grouped_mma_kernel                       1.031
+   fp8_a8_mma_kernel                               0.906
+   q4_a16_gemv_kernel                              0.851
+   recurrent_record_kernel                         0.332
+   norm_simt_kernel                                0.178
+   recurrent_fold_kernel                           0.168
+   rmsnorm_cta_bf16x2_kernel                       0.127
+   gdn_projected_conv_kernel                       0.120
+   causal_natural_merge_kernel                     0.087
+   nvfp4_a4_quantize_kernel                        0.070

@@ -203,6 +203,11 @@ PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K a
 
 ## Remaining gaps
 
+All-flags round attribution: [round-attribution-allflags.md](../evidence/stage3-20261024/round-attribution-allflags.md).
+The lanes cut 1.50 ms/round at 8K and 2.59 ms/round at 32K; rounds are now 1.015x / 1.032x NInfer. Attention,
+GDN and the verify down projection match, and the remaining +0.56 ms/round at 32K is spread over the verify
+projection GEMMs (producer/consumer warp roles, structural item 1).
+
 All-flags prefill attribution (what the lanes saved, what is left per named kernel):
 [prefill-attribution-allflags.md](../evidence/stage3-20261024/prefill-attribution-allflags.md). At 32K FP8 the
 lanes cut 164 ms of kernel time; 89 ms are left (1.031x NInfer), led by prompt attention v3 (+39.7), FP8 quantize
