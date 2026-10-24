@@ -1145,3 +1145,11 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+
+## NVFP4 verify down v2, 2026-10-24
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `a16_verify/down_add_v2.rs::e2m1x8_to_f32` | `cvt.rn.f16x2.e2m1x2` x4, `cvt.f32.f16` x8 (same sequence as `nvfp4_swiglu_a16.rs::e2m1x8_to_f32`) | SM120a | Existing `nvfp4_verify_down_add` bitwise (`nvfp4-verify-down-v2-check`) plus decoded FP64 oracle | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::weights` | `ld.global.nc.v2.u32` codes, `ld.global.nc.u8` K16 scale (same as `down_add.rs::weights`) | SM120a | Same | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::nvfp4_verify_down_add_v2` | Reused `down_add.rs::activation` and `decode_scale`, FP32 FMA/add, BF16 RNE, shuffle reduction; PTX .local count 0 | SM120a | Same | Default off; GPU NOTRUN |

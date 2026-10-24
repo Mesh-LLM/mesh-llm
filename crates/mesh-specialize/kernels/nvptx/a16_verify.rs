@@ -18,6 +18,7 @@ mod ptx;
 
 mod common;
 mod down_add;
+mod down_add_v2;
 mod extra_ptx;
 mod fp8;
 mod fp8_swiglu;
