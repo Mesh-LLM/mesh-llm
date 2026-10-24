@@ -202,6 +202,8 @@ PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K a
 
 ## Remaining gaps
 
+Full structural comparison and the re-ranked list: [ninfer-structural-comparison-20261024.md](ninfer-structural-comparison-20261024.md).
+
 PENDING: each cell above 1.00, attributed to a named kernel, with a negative result or a quantified next step.
 Known before Phase 2: BF16 prompt attention is +66 ms at 32K BF16 (not a parity cell), and the round's launch gap is
 +0.22 ms at 32K (to be rechecked after R6a and R6d remove launches).
