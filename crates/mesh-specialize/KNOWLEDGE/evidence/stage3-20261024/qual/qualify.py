@@ -98,9 +98,9 @@ fp8_base = ' '.join(f'{k}={v}' for k, v in SPEC['base_env']['fp8'].items())
 fp8_new = ' '.join(f"{r['flag']}=on" for r in picked if r['kv'] in ('any', 'fp8'))
 bf16_new = ' '.join(f"{r['flag']}=on" for r in picked if r['kv'] in ('any', 'bf16'))
 bf16_base = ' '.join(f'{k}={v}' for k, v in SPEC['base_env']['bf16'].items())
-fp8_stack = ' '.join(f'{k}={v}' for k, v in SPEC['base_env']['fp8'].items()
-                     if k not in ('MESH_SPECIALIZE_SPECULATION', 'MESH_SPECIALIZE_MTP_SESSION_REUSE',
-                                  'MESH_SPECIALIZE_VERIFY_DOWN_ADD', 'MESH_SPECIALIZE_VERIFY_FP8_SWIGLU'))
+# The runner sets SPECULATION itself; R6b (NVFP4_VERIFY_DOWN_V2) refuses to start without VERIFY_DOWN_ADD=on, so the
+# qualified mtp4-fp8 stack keeps every other base flag.
+fp8_stack = ' '.join(f'{k}={v}' for k, v in SPEC['base_env']['fp8'].items() if k != 'MESH_SPECIALIZE_SPECULATION')
 (R / 'fastest-final.env').write_text(' '.join(x for x in (fp8_base, 'MESH_SPECIALIZE_KV_DTYPE=fp8', fp8_new) if x) + '\n')
 (R / 'qualified-fp8-extra-final.env').write_text(' '.join(x for x in (fp8_stack, fp8_new) if x) + '\n')
 (R / 'qualified-bf16-final.env').write_text(' '.join(x for x in (bf16_base, bf16_new) if x) + '\n')
