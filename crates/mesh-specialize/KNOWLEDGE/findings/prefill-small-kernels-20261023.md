@@ -138,3 +138,34 @@ The initial Linux checks exited 101 on those two local defects; neither is
 suppressed. The initial PTX monitor expired waiting for the shared slot before
 Cargo started. A standalone NVPTX format command recursively formatted existing
 sources; that formatting-only diff was removed, leaving the old kernels unchanged.
+
+## 2026-10-24 R1 routing (lane r1-gate)
+
+Measured (RTX 5090, FP8 KV, wiki-32k, 16 chunks x 2048 rows, qwen3_8_27b_nvfp4), flag off -> on:
+
+| Sub-op | Off | On (row kernel) | Decision under the flag |
+| --- | --- | --- | --- |
+| FP8 quantize | 48.8 ms | 35.1 ms | row kernel `fp8_quantize_bf16_rows` (kept) |
+| GDN Q/K norm | 48.8 ms | 11.8 ms | row kernel `gdn_qk_norm_rows` (kept) |
+| attention Q/K prepare | 27.5 ms | 28.7 ms (neutral) | original `attention_qk_prepare` |
+| attention gate | 25.6 ms (grid 49152) | 90.0 + 6.0 ms (grid 6144) | original `attention_gate_bf16` |
+| gated RMS norm | 16.0 ms | 19.0 ms | original `gdn_gated_rms_norm_ninfer` |
+
+`MESH_SPECIALIZE_PREFILL_SMALL_KERNELS=on` now routes only the first two. The other three
+sub-ops launch exactly the off-path function, grid and block. The selection table is
+`prefill_small::selected`, with a host test over all five sub-ops. Off is unchanged.
+
+Gate: original vs a relaunched rows kernel. The rows kernel gives each thread 8 elements and a
+CTA 2048 (grid count/2048 = 6144), so only 6144 CTAs of 256 threads, one 16-byte load per
+operand per thread, no loop. The gate also writes four outputs (gated BF16, two F32
+diagnostics, a BF16 product), so traffic is dominated by writes (about 2+2+4+2+4 B read/written per
+element), identical for both launches. The rows kernel's grid (count/2048) is already 8x narrower than the original's count/256, and a wider relaunch could at best match the original's memory-bound time. NInfer's sigmoid_mul (4.9 ms) is faster because it is in place, caps the grid at 4096 and writes no diagnostics (sigmoid_mul.cu kBlock=256, kMaxGrid=4096, Bf16x8Pack grid-stride). Our contract needs the diagnostics, so no launch geometry reaches 4.9 ms.
+With no GPU here to show a relaunch is faster, the original is used. `attention_gate_bf16_rows`
+stays compiled and checked but is not selectable.
+
+Expected effect at 32K: ~-13.7 ms (quantize) and ~-37 ms (GDN norm) versus off, plus removal of the
++70 ms gate regression, +3 ms norm and +1.2 ms prepare. Not measured after this change.
+
+Op check: unchanged invocation. It still compares all five old/new pairs, including the three
+unselected candidates (so they stay qualified for later use), and the unit test pins which two the
+flag selects. GPU NOT RUN.

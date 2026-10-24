@@ -10,6 +10,12 @@ pub(super) fn report(enabled: bool) -> serde_json::Value {
     serde_json::json!({
         "env": crate::kernels::prefill_small::ENV,
         "enabled": enabled,
+        "selection": crate::kernels::prefill_small::ALL.map(|op| {
+            serde_json::json!({
+                "op": format!("{op:?}"),
+                "row_kernel": crate::kernels::prefill_small::selected(op, true),
+            })
+        }),
         "scope": "explicit prefill chunks only; decode/verify and vocabulary head unchanged",
     })
 }
@@ -43,23 +49,19 @@ impl StreamForward<'_, '_, '_> {
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) quantize: Function<'m, 'ctx>,
     pub(super) gdn: Function<'m, 'ctx>,
-    pub(super) prepare: Function<'m, 'ctx>,
-    pub(super) gate: Function<'m, 'ctx>,
-    pub(super) norm: Function<'m, 'ctx>,
 }
 
 impl<'m, 'ctx> Kernels<'m, 'ctx> {
     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
+        use crate::kernels::prefill_small::{SubOp, selected};
         if !crate::kernels::prefill_small::enabled()? {
             return Ok(None);
         }
-        let [q, g, p, a, n] = crate::kernels::prefill_small::NAMES;
+        let named =
+            |op| selected(op, true).ok_or_else(|| anyhow::anyhow!("{op:?} has no row kernel"));
         Ok(Some(Self {
-            quantize: module.function(q)?,
-            gdn: module.function(g)?,
-            prepare: module.function(p)?,
-            gate: module.function(a)?,
-            norm: module.function(n)?,
+            quantize: module.function(named(SubOp::Fp8Quantize)?)?,
+            gdn: module.function(named(SubOp::GdnQkNorm)?)?,
         }))
     }
 }

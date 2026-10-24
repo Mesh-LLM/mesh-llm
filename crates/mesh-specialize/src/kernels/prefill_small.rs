@@ -7,14 +7,39 @@ use std::ffi::OsStr;
 use std::sync::OnceLock;
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS";
-#[cfg(target_os = "linux")]
-pub(crate) const NAMES: [&str; 5] = [
-    "fp8_quantize_bf16_rows",
-    "gdn_qk_norm_rows",
-    "attention_qk_prepare_rows",
-    "attention_gate_bf16_rows",
-    "gdn_gated_rms_norm_ninfer_rows",
+
+/// Prefill sub-operations that have a row-oriented candidate kernel.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SubOp {
+    Fp8Quantize,
+    GdnQkNorm,
+    AttentionQkPrepare,
+    AttentionGate,
+    GatedRmsNorm,
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) const ALL: [SubOp; 5] = [
+    SubOp::Fp8Quantize,
+    SubOp::GdnQkNorm,
+    SubOp::AttentionQkPrepare,
+    SubOp::AttentionGate,
+    SubOp::GatedRmsNorm,
 ];
+
+/// Row-kernel entry the flag selects for `op`; `None` keeps the original launch.
+/// Measured on RTX 5090 (32K wiki prompt): quantize and GDN Q/K norm win, while the
+/// gate (90 ms vs 25.6 ms), gated norm (+3 ms) and attention prepare (+1.2 ms) do not.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) const fn selected(op: SubOp, enabled: bool) -> Option<&'static str> {
+    match (op, enabled) {
+        (_, false)
+        | (SubOp::AttentionQkPrepare | SubOp::AttentionGate | SubOp::GatedRmsNorm, true) => None,
+        (SubOp::Fp8Quantize, true) => Some("fp8_quantize_bf16_rows"),
+        (SubOp::GdnQkNorm, true) => Some("gdn_qk_norm_rows"),
+    }
+}
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
@@ -37,6 +62,22 @@ pub(crate) fn enabled() -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flag_on_selects_only_the_winning_row_kernels() {
+        let table = |enabled| ALL.map(|op| selected(op, enabled));
+        assert_eq!(table(false), [None; 5]);
+        assert_eq!(
+            table(true),
+            [
+                Some("fp8_quantize_bf16_rows"),
+                Some("gdn_qk_norm_rows"),
+                None,
+                None,
+                None
+            ]
+        );
+    }
+
     #[test]
     fn selector_defaults_off_and_rejects_unknown_values() {
         assert!(!parse(None).unwrap());

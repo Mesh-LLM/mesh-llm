@@ -471,14 +471,9 @@ pub(super) fn attention(
         .ptrs(&[a.output[0], a.q_prepared[3]])
         .ptrs(&a.gated)
         .u32(count);
-    let small = e.small();
     e.launch(
-        small.map_or(&k.attention_gate, |k| &k.gate),
-        [
-            count.div_ceil(if small.is_some() { 2048 } else { 256 }),
-            1,
-            1,
-        ],
+        &k.attention_gate,
+        [count.div_ceil(256), 1, 1],
         [256, 1, 1],
         gate,
     )?;
@@ -517,20 +512,9 @@ fn prepare_qk(
             Some(position) => (&position.prepare, prepare.ptr(position.past)),
             None => (&e.kernels.attention_qk_prepare, prepare),
         };
-        let small = e
-            .small()
-            .filter(|_| e.position.is_none() && matches!(shapes.attention_width, 128 | 256));
         e.launch(
-            small.map_or(function, |k| &k.prepare),
-            [
-                to_u32(if small.is_some() {
-                    (step.rows * heads).div_ceil(8)
-                } else {
-                    step.rows * heads
-                })?,
-                1,
-                1,
-            ],
+            function,
+            [to_u32(step.rows * heads)?, 1, 1],
             [256, 1, 1],
             prepare,
         )?;
