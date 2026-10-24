@@ -10,6 +10,7 @@ use super::{
 use crate::kernels::kv_fp8_prompt_direct as fp8;
 use crate::kernels::kv_fp8_prompt_mma as mma;
 use crate::kernels::kv_fp8_prompt_mma_v2 as mma_v2;
+use crate::kernels::kv_fp8_prompt_mma_v3 as mma_v3;
 use crate::kernels::{
     cuda::driver::{Function, Module},
     kv_v_format::{CacheAccess, Reader, SessionVFormat},
@@ -89,6 +90,7 @@ fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
 pub(super) struct PromptAttention<'m, 'ctx> {
     mma: Option<[Function<'m, 'ctx>; 2]>,
     mma_v2: bool,
+    mma_v3: bool,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -112,6 +114,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         let fp8_selected = fp8::from_env()? == fp8::Mode::On;
         let mma_selected = mma::from_env()? == mma::Mode::On;
         let mma_v2 = mma_v2::from_env()?;
+        let mma_v3 = mma_v3::from_env()?;
+        if mma_v3 {
+            mma_v3::ensure_prerequisites(mma_selected)?;
+        }
+        // V3 supersedes V2 but shares its split count, grid, block and shared ABI.
+        let mma_v2 = mma_v2 || mma_v3;
         if mma_v2 {
             mma_v2::ensure_prerequisites(mma_selected)?;
         }
@@ -152,6 +160,12 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 (mma::KERNEL, mma::MERGE, mma::SHARED)
             };
             let partial = module.function(kernel)?;
+            let (kernel, merge, shared) = mma_v3::entries(mma_v3, (kernel, merge, shared));
+            let partial = if mma_v3 {
+                module.function(kernel)?
+            } else {
+                partial
+            };
             partial.set_max_dynamic_shared(shared)?;
             Some([partial, module.function(merge)?])
         } else {
@@ -171,6 +185,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         Ok(Some(Self {
             mma,
             mma_v2,
+            mma_v3,
             function,
             raw,
             pipeline,
@@ -303,7 +318,9 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
     }
 
     pub(super) fn report(&self) -> Value {
-        json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": self.kernel,
+        mma_v3::report(
+            self.mma_v3,
+            json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": self.kernel,
             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
             "source": "NInfer e31bc99 prompt_bf16.cuh, V rounded BF16->FP16 at stage",
             "raw": self.raw, "pipeline": self.pipeline, "pipeline_env": PIPELINE_ENV,
@@ -323,7 +340,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 "dynamic_shared_bytes": if self.mma_v2 { mma_v2::SHARED } else { mma::SHARED },
                 "partition_target_sms": 170, "qualification": "Carrack pending"
             },
-            "status": "default; qualification evidence 15f65bfbe"})
+            "status": "default; qualification evidence 15f65bfbe"}),
+        )
     }
 }
 
