@@ -203,6 +203,11 @@ PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K a
 
 ## Remaining gaps
 
+All-flags prefill attribution (what the lanes saved, what is left per named kernel):
+[prefill-attribution-allflags.md](../evidence/stage3-20261024/prefill-attribution-allflags.md). At 32K FP8 the
+lanes cut 164 ms of kernel time; 89 ms are left (1.031x NInfer), led by prompt attention v3 (+39.7), FP8 quantize
+(+17.9), GDN gating (+17.2) and norms (+16.7). FP8 GEMMs are now 10.5 ms faster than NInfer.
+
 Full structural comparison and the re-ranked list: [ninfer-structural-comparison-20261024.md](ninfer-structural-comparison-20261024.md).
 
 PENDING: each cell above 1.00, attributed to a named kernel, with a negative result or a quantified next step.
