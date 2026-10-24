@@ -27,7 +27,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let mut output = None;
         for first in (0..prompt.len()).step_by(self.stream.max_rows()) {
             let rows = self.stream.max_rows().min(prompt.len() - first);
-            output = Some(self.stream.forward_prefill(
+            output = Some(self.stream.forward_attn_prefill(
                 &prompt[first..first + rows],
                 &mut target,
                 false,

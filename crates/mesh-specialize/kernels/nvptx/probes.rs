@@ -13,6 +13,7 @@ mod attention_reduction;
 mod attention_staged_fp64;
 mod attention_unrolled_fp64;
 mod attention_warp_fp64;
+mod attn_prep_fused;
 mod bf16_ab_decode_fp32;
 mod bf16_ab_decode_fp64;
 mod bf16_linear;

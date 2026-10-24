@@ -17,6 +17,7 @@
 
 mod ab_schedule;
 mod attention_projections;
+mod attn_prep_fused;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
@@ -755,7 +756,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     /// the head only writes arena temporaries the next forward rewrites first.
     pub(super) fn prefill(&self, tokens: &[u32], session: &mut Session<'_>) -> Result<usize> {
         match head_schedule::chunk_head()? {
-            head_schedule::ChunkHead::Run => Ok(self.forward_prefill(tokens, session, false)?.past),
+            head_schedule::ChunkHead::Run => {
+                Ok(self.forward_attn_prefill(tokens, session, false)?.past)
+            }
             head_schedule::ChunkHead::Skip => Ok(self
                 .execute(tokens, session, Head::Discarded, |_| Ok(()))?
                 .1),
@@ -777,7 +780,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         for chunk in body {
             self.prefill(chunk, session)?;
         }
-        self.forward_prefill(last, session, false)
+        self.forward_attn_prefill(last, session, false)
     }
 
     /// Row capacity of one forward.

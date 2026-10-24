@@ -376,7 +376,11 @@ pub(super) fn attention(
     let direct = direct.zip(kv_fp8.as_ref());
     if let Some((direct, binding)) = direct {
         direct.append(e, binding, [a.k_prepared[0], a.v.values], step)?;
-    } else {
+    } else if !e.kv_fp8_fused_encode(
+        kv_fp8.as_ref().filter(|_| prompt_direct.is_some()),
+        [a.k_prepared[0], a.v.values],
+        step,
+    )? {
         e.launch(
             e.position.map_or(&k.attention_kv_append, |p| &p.append),
             [to_u32((rows * kvh * aw).div_ceil(256))?, 1, 1],
@@ -472,16 +476,21 @@ pub(super) fn attention(
         .ptrs(&a.gated)
         .u32(count);
     let small = e.small();
-    e.launch(
-        small.map_or(&k.attention_gate, |k| &k.gate),
-        [
-            count.div_ceil(if small.is_some() { 2048 } else { 256 }),
-            1,
-            1,
-        ],
-        [256, 1, 1],
-        gate,
-    )?;
+    if !e.fused_gate(
+        [a.output[0], a.q_prepared[3], a.gated[0]],
+        usize::try_from(count)?,
+    )? {
+        e.launch(
+            small.map_or(&k.attention_gate, |k| &k.gate),
+            [
+                count.div_ceil(if small.is_some() { 2048 } else { 256 }),
+                1,
+                1,
+            ],
+            [256, 1, 1],
+            gate,
+        )?;
+    }
     if e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)? {
         return e.post_norm(s, [w.post_norm, a.post_raw], rows, h);
     }
@@ -500,6 +509,9 @@ fn prepare_qk(
     (w, a): (&AttentionWeights, &AttentionSlots),
     (shapes, step): (&Shapes, &Step),
 ) -> Result<()> {
+    if e.fused_prepare((w, a), (shapes, step))? {
+        return Ok(());
+    }
     for (input, weight, outputs, heads, with_gate) in [
         (a.q.values, w.q_norm, a.q_prepared, shapes.query_heads, 1),
         (a.k.values, w.k_norm, a.k_prepared, shapes.kv_heads, 0),

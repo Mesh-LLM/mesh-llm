@@ -1145,3 +1145,16 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+
+## Fused prefill attention preparation, 2026-10-24
+
+Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding
+[`attn-prep-fused-20261024.md`](findings/attn-prep-fused-20261024.md). Reference: the existing
+`attention_qk_prepare`, `attention_kv_append`, `kv_fp8_encode_bf16_width256[_hadamard]` and
+`attention_gate_bf16` kernels in `attn-prep-fused-check`; zero bit mismatches required. GPU NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `attn_prep_fused.rs::attention_prep_qk_fused` | Reuses `prefill_small_ops` register ops (mul/add/div/rsqrt, bfly and idx shuffles); aligned u32 global stores. No shared | SM120a; old Q and K prepare outputs and gate copy |
+| `attn_prep_fused.rs::attention_prep_kv_encode` | Calls the unchanged `kv_fp8::encode_row` (its existing `kv_fp8_encode_partials` shared and `bar.sync`); no new declaration | SM120a; old append then encode, ordinary K and V codes, scales, status |
+| `attn_prep_fused.rs::attention_gate_fused` | `ld.global.v4.u32`, `st.global.v4.u32` BF16x8, `ex2.approx.f32`, explicit FP32 mul/add/div | SM120a; `attention_gate_bf16` BF16 output |
