@@ -199,7 +199,32 @@ ratio (1.0006) does not grow with context (1.0002 here).
 
 ## Final matched run
 
-PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K against NInfer dev 2c94555b.
+Run root `qualF/matched` (bundle 0d01e3fde, NInfer dev 2c94555b, 7 AB/BA pairs, 256 output tokens, capacity
+40960, 56/56 samples valid, gate complete, verdict FAIL). `fastest` = Phase-0 fastest stack plus the ten qualified
+lanes (`fastest-final.env`); `mtp4-fp8` = our defaults with FP8 KV (the qualified flags are default-off), kept for
+comparability with the baseline. Baseline column is the Phase-0 run.
+
+| Cell | Metric | Baseline | **Final** | 95% CI | Ours | NInfer | Verdict |
+|---|---|---|---|---|---|---|---|
+| fastest 8K | target_prefill_ms | 1.1025 | **1.0490** | [1.0471, 1.0504] | 603.96 | 575.87 | FAIL |
+| fastest 8K | full_request_ms | 1.0578 | **0.9931** | [0.9929, 0.9937] | 2167.42 | 2182.84 | **PASS** |
+| fastest 8K | mtp_round_ms | 1.1060 | **1.0202** | [1.0199, 1.0210] | 17.04 | 16.71 | FAIL |
+| fastest 8K | decode_tok_s | 0.9580 | **1.0255** | [1.0248, 1.0258] | 163.09 | 159.01 | **PASS** |
+| fastest 32K | target_prefill_ms | 1.1166 | **1.0577** | [1.0548, 1.0594] | 2957.54 | 2794.09 | FAIL |
+| fastest 32K | full_request_ms | 1.1613 | **1.0843** | [1.0776, 1.0852] | 4241.64 | 3911.41 | FAIL |
+| fastest 32K | mtp_round_ms | 1.1842 | **1.0416** | [1.0256, 1.0421] | 17.68 | 16.97 | FAIL |
+| fastest 32K | decode_tok_s | 0.7756 | **0.8595** | [0.8589, 0.8728] | 198.65 | 231.15 | FAIL |
+| mtp4-fp8 8K (defaults) | target_prefill_ms | 1.1141 | 1.1130 | [1.1121, 1.1138] | 641.31 | 576.31 | FAIL |
+| mtp4-fp8 8K (defaults) | full_request_ms | 1.2927 | 1.2940 | [1.2909, 1.2987] | 3035.87 | 2346.39 | FAIL |
+| mtp4-fp8 32K (defaults) | target_prefill_ms | 1.2317 | 1.2315 | [1.2286, 1.2325] | 3443.19 | 2793.58 | FAIL |
+| mtp4-fp8 32K (defaults) | full_request_ms | 1.7856 | 1.7839 | [1.7821, 1.7858] | 7198.40 | 4035.22 | FAIL |
+
+- **fastest:** every metric moved toward NInfer. **8K full request is now 0.7% faster than NInfer with CI support**,
+  and decode is 2.6% faster. 32K went from 1.16x to 1.08x on full request and from 1.18x to 1.04x per round.
+  Peak memory is 20% below NInfer in every cell.
+- **mtp4-fp8 at defaults is unchanged, as it should be**: none of the qualified flags are on by default. Its 32K
+  round (2.79x) is the default verify path without grouped/MMA FP8 attention. The `mtp4q-fp8` run below enables
+  the qualified set on our side only.
 
 ## Remaining gaps
 
