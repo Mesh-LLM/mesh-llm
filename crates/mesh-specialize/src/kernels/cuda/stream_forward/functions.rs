@@ -21,6 +21,7 @@ use std::cell::Cell;
 pub(super) struct Functions<'m, 'ctx> {
     pub(super) attn_prep: Option<super::attn_prep_fused::Kernels<'m, 'ctx>>,
     pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
+    pub(super) prefill_norm: Option<super::prefill_residual_norm::Kernels<'m, 'ctx>>,
     decode_symbols: Symbols,
     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
     pub(super) embedding_norm: Function<'m, 'ctx>,
@@ -620,6 +621,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_quantize_schedule,
             small: super::prefill_small::Kernels::resolve(module)?,
             attn_prep: super::attn_prep_fused::Kernels::resolve(module)?,
+            prefill_norm: super::prefill_residual_norm::Kernels::resolve(module)?,
             fused_norm_fp8,
             fp8_decode_decisions: Decisions::default(),
             fp8_embedding_gather: get("fp8_embedding_gather")?,

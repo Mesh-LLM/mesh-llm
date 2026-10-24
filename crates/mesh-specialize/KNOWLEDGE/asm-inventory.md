@@ -1178,3 +1178,12 @@ Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding
 | `attn_prep_fused.rs::attention_prep_qk_fused` | Reuses `prefill_small_ops` register ops (mul/add/div/rsqrt, bfly and idx shuffles); aligned u32 global stores. No shared | SM120a; old Q and K prepare outputs and gate copy |
 | `attn_prep_fused.rs::attention_prep_kv_encode` | Calls the unchanged `kv_fp8::encode_row` (its existing `kv_fp8_encode_partials` shared and `bar.sync`); no new declaration | SM120a; old append then encode, ordinary K and V codes, scales, status |
 | `attn_prep_fused.rs::attention_gate_fused` | `ld.global.v4.u32`, `st.global.v4.u32` BF16x8, `ex2.approx.f32`, explicit FP32 mul/add/div | SM120a; `attention_gate_bf16` BF16 output |
+## Prefill residual/embedding norm, 2026-10-24
+
+Default off under `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`. Reference: existing
+`residual_norm_bf16_v2` / `embedding_norm_bf16_v2` in `prefill-residual-norm-check`; zero bit
+mismatches required. GPU qualification is NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `norm_prefill.rs::residual_norm_bf16_prefill`, `embedding_norm_bf16_prefill` | `.shared .align 4 .b8 prefill_residual_norm_partials[64]` / `prefill_embedding_norm_partials[64]` declarations plus `mov.u32` base. Everything else reuses sites from `norm_v2.rs` / `embedding_norm.rs` (full-mask `shfl.sync.bfly.b32`, `add.rn`/`mul.rn`/`div.rn`/`sqrt.rn`, `st.shared.f32`/`ld.shared.f32`, `bar.sync 0`) | SM120a; `residual_norm_bf16_v2`, `embedding_norm_bf16_v2` bitwise. NInfer `rmsnorm_cta_bf16x2_kernel<Kind,256,10,true,5120>` (structure only) |

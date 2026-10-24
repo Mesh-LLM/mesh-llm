@@ -64,7 +64,7 @@ pub(super) fn entry(
     } else {
         (w.embedding_table, s.tokens)
     };
-    e.embedding_norm([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
+    e.embedding_norm_entry([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
 }
 
 /// GDN input norm plus the QKV/Z projections (or the fused rows=1 conv projection).

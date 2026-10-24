@@ -1,11 +1,8 @@
 //! Opt-in fused prefill attention preparation, independent of the small-kernel flag.
 //! When both flags are on, the ops fused here take precedence over the small variants.
-use super::super::{
-    driver::{Function, Module},
-    resident_model::Session,
-};
+use super::super::driver::{Function, Module};
 use super::{
-    Head, StreamForward, StreamOutput,
+    StreamForward,
     layers::Step,
     ops::{Args, EPSILON, Enqueue, to_u32},
     program::{AttentionSlots, Shapes},
@@ -33,33 +30,7 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     }
 }
 
-impl StreamForward<'_, '_, '_> {
-    /// Prompt forward whose final chunk keeps the prefill head variant, so the fused
-    /// kernels apply to it too. Off, this is exactly `forward_prefill`.
-    pub(super) fn forward_attn_prefill(
-        &self,
-        tokens: &[u32],
-        session: &mut Session<'_>,
-        return_logits: bool,
-    ) -> Result<StreamOutput> {
-        if self.kernels.attn_prep.is_none() {
-            return self.forward_prefill(tokens, session, return_logits);
-        }
-        let ((token, logits), past) = self.execute(tokens, session, Head::Prefill, |forward| {
-            Ok((
-                forward.read_selection()?,
-                return_logits
-                    .then(|| forward.download_logits())
-                    .transpose()?,
-            ))
-        })?;
-        Ok(StreamOutput {
-            token,
-            past,
-            logits,
-        })
-    }
-}
+impl StreamForward<'_, '_, '_> {}
 
 impl Enqueue<'_, '_, '_, '_> {
     pub(super) fn attn_prep(&self) -> Option<&Kernels<'_, '_>> {

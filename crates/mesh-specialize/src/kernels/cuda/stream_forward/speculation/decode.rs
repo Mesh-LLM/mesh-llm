@@ -223,7 +223,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         let (output, hidden) = if prompt.len() <= self.stream.max_rows() {
             let output = self
                 .stream
-                .forward_attn_prefill(prompt, &mut target, false)?;
+                .forward_prompt_chunk(prompt, &mut target, false)?;
             (output, self.stream.export_hidden(0, prompt.len())?)
         } else {
             self.chunked_prefill(prompt, &mut target)?
@@ -258,7 +258,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
             let step =
                 self.stream
-                    .forward_attn_prefill(&prompt[first..first + rows], target, false)?;
+                    .forward_prompt_chunk(&prompt[first..first + rows], target, false)?;
             let offset = export_offset(first, row_bytes)?;
             self.stream.export_hidden_into(0, rows, &hidden, offset)?;
             output = Some(step);

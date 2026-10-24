@@ -21,13 +21,18 @@ pub(super) fn report(enabled: bool) -> serde_json::Value {
 }
 
 impl StreamForward<'_, '_, '_> {
-    pub(super) fn forward_prefill(
+    /// Prompt chunk forward used by every prefill caller. It runs the prefill head variant when
+    /// any prefill-only kernel family is loaded (small row kernels, fused attention prep, prefill
+    /// residual norm), so those launches can select their candidates; with all three flags off it is
+    /// exactly `forward`.
+    pub(super) fn forward_prompt_chunk(
         &self,
         tokens: &[u32],
         session: &mut Session<'_>,
         return_logits: bool,
     ) -> Result<StreamOutput> {
-        if self.kernels.small.is_none() {
+        let k = &self.kernels;
+        if k.small.is_none() && k.attn_prep.is_none() && k.prefill_norm.is_none() {
             return self.forward(tokens, session, return_logits);
         }
         let ((token, logits), past) = self.execute(tokens, session, Head::Prefill, |forward| {

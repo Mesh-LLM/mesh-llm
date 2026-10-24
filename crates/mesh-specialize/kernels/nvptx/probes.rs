@@ -73,6 +73,7 @@ mod kv_fp8;
 mod logprob_math;
 mod memory;
 mod mtp_round_control;
+mod norm_prefill;
 mod norm_v2;
 mod nvfp4_a16_linear_add;
 mod nvfp4_a4_linear_add;

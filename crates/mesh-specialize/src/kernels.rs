@@ -937,6 +937,9 @@ pub mod kv_fp8_prompt_mma_v2_check;
 pub mod kv_fp8_verify_mma_check;
 pub mod mtp_draft_prefill_wide_check;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod prefill_residual_norm;
+pub mod prefill_residual_norm_check;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod prefill_small;
 pub mod prefill_small_check;
 pub mod session_zero_check;
