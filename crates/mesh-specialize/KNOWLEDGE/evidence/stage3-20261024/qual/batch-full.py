@@ -185,7 +185,8 @@ def dispatched(report, key):
     if key is None:
         return None
     for node in find(report, key):
-        if not isinstance(node, dict) or not (node.get('selected') or node.get('on') is True):
+        if not isinstance(node, dict) or not (node.get('selected') or node.get('on') is True
+                                                  or node.get('enabled') is True):
             continue
         counters = [v for k, v in node.items()
                     if ('count' in k or k.endswith('requests') or k == 'dispatches')

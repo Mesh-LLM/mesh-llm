@@ -1,0 +1,1 @@
+R4-only quality: scoring windows prefill 256 rows, below the 512-row default of the 128x256 tile R4 splits; LARGE_ROWS=256 on both arms makes R4 dispatch (tile change alone is bit-identical by design).

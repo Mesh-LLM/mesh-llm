@@ -28,6 +28,8 @@ OURS_FASTEST_ENV=${OURS_FASTEST_ENV:-MESH_SPECIALIZE_SPECULATION=mtp4}
 OURS_FASTEST_LONG_ENV=${OURS_FASTEST_LONG_ENV:-MESH_SPECIALIZE_SPECULATION=mtp4}
 NINFER_FASTEST_ARGS=${NINFER_FASTEST_ARGS:---kv-dtype fp8 --spec mtp --draft-tokens 4 --lm-head-draft}
 NINFER_MTP_EXTRA=${NINFER_MTP_EXTRA:-}
+# Stage 3: optional ours-only env appended to plain FP8 cells (e.g. mtp4-fp8 with the qualified FP8 stack). Empty = unchanged.
+OURS_FP8_EXTRA_ENV=${OURS_FP8_EXTRA_ENV:-}
 # Stage 3: NInfer dev renamed --kv-capacity/--greedy/--default-max-tokens; override the whole base string.
 NINFER_BASE_ARGS=${NINFER_BASE_ARGS:-"--host 127.0.0.1 --port $port --device 0 --max-context $CAPACITY --kv-capacity $CAPACITY --max-concurrency 1 --prefill-chunk 2048 --no-prefix-reuse --greedy --no-thinking --default-max-tokens $OUTPUT_TOKENS"}
 
@@ -56,7 +58,7 @@ python3 "$stats" tokens --matched "$out/frozen/matched-prompts.json" --work-dir 
 sha256sum "$work/matched-prompts.json" "$work/ninfer-plan.json" "$out"/inputs/* > "$out/input-hashes.txt"
 printf '%s\n' "REPS=$REPS FP8_KV_OURS=$FP8_KV_OURS CONFIGS=$CONFIGS" "INPUTS=$INPUTS" \
   "OURS_FASTEST_ENV=$OURS_FASTEST_ENV OURS_FASTEST_LONG_ENV=$OURS_FASTEST_LONG_ENV" \
-  "NINFER_FASTEST_ARGS=$NINFER_FASTEST_ARGS NINFER_MTP_EXTRA=$NINFER_MTP_EXTRA" > "$out/run-config.txt"
+  "NINFER_FASTEST_ARGS=$NINFER_FASTEST_ARGS NINFER_MTP_EXTRA=$NINFER_MTP_EXTRA" "OURS_FP8_EXTRA_ENV=$OURS_FP8_EXTRA_ENV" > "$out/run-config.txt"
 for cfg in $CONFIGS; do
   for item in $INPUTS; do echo "$cfg,in=${item##*:}"; done
 done > "$out/cells.txt"
@@ -103,7 +105,7 @@ run_ours_one() {
     if test "$n" -le 512; then env_list=$OURS_FASTEST_ENV; else env_list=$OURS_FASTEST_LONG_ENV; fi
   else
     env_list="MESH_SPECIALIZE_SPECULATION=$spec"
-    if test "$kv" = fp8; then env_list="$env_list MESH_SPECIALIZE_KV_DTYPE=fp8"; fi
+    if test "$kv" = fp8; then env_list="$env_list MESH_SPECIALIZE_KV_DTYPE=fp8${OURS_FP8_EXTRA_ENV:+ $OURS_FP8_EXTRA_ENV}"; fi
   fi
   if test "$kv" = fp8 && test "$FP8_KV_OURS" != on; then
     unsupported="FP8 KV on ours disabled (FP8_KV_OURS=$FP8_KV_OURS)"
