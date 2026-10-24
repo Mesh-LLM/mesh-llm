@@ -169,6 +169,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "fp8-gemm-tail-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run)
         }
+        [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
+        }
         [command, rest @ ..] if command == "fp8-verify-path-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
         }

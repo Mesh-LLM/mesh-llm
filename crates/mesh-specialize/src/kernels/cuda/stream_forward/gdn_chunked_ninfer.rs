@@ -15,7 +15,7 @@ use super::{
     plan::ArenaPlan,
     program::{Shapes, Slots},
 };
-use crate::kernels::gdn_prefill_schedule::NINFER_MIN_ROWS;
+use crate::kernels::{gdn_prefill_fused, gdn_prefill_schedule::NINFER_MIN_ROWS};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 
@@ -42,6 +42,8 @@ const CONTROL: &str = "gdn.ninfer.control";
 
 pub(super) struct Kernels<'m, 'ctx> {
     prepare: Function<'m, 'ctx>,
+    /// Prepare with the Q/K L2 normalization folded in; `MESH_SPECIALIZE_GDN_PREFILL_FUSED=on`.
+    prepare_fused: Option<Function<'m, 'ctx>>,
     recurrence: Function<'m, 'ctx>,
 }
 
@@ -54,10 +56,19 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         };
         let recurrence = get(KERNELS[1])?;
         recurrence.set_max_dynamic_shared(RECURRENCE_SHARED_BYTES)?;
+        let prepare_fused = gdn_prefill_fused::enabled()?
+            .then(|| get(gdn_prefill_fused::KERNEL))
+            .transpose()?;
         Ok(Self {
             prepare: get(KERNELS[0])?,
+            prepare_fused,
             recurrence,
         })
+    }
+
+    /// Whether prefill layers skip `gdn_qk_norm` and normalize inside prepare.
+    pub(super) fn fused(&self) -> bool {
+        self.prepare_fused.is_some()
     }
 }
 
@@ -120,6 +131,8 @@ pub(super) struct Io<'a> {
     pub(super) slots: &'a Slots,
     pub(super) state: u64,
     pub(super) rows: usize,
+    /// `gdn_qk_norm` was skipped; prepare reads the conv output and normalizes Q/K.
+    pub(super) fused_prepare: bool,
 }
 
 /// Enqueue prepare and recurrence for the whole forward.
@@ -140,20 +153,33 @@ pub(super) fn enqueue(e: &Enqueue<'_, '_, '_, '_>, shapes: &Shapes, io: &Io<'_>)
     );
     let rows = to_u32(io.rows)?;
     let chunks = to_u32(io.rows.div_ceil(CHUNK_ROWS))?;
-    let prepare = Args::new()
-        .ptrs(&[
-            g.q,
-            g.k,
-            g.gates[1],
-            g.gates[0],
-            scratch.qk,
-            scratch.control,
-        ])
-        .u32(rows)
-        .u32(kh)
-        .u32(vh);
+    let (prepare_kernel, prepare) =
+        match kernels.prepare_fused.as_ref().filter(|_| io.fused_prepare) {
+            Some(fused) => (
+                fused,
+                Args::new().ptrs(&[
+                    g.conv[1],
+                    g.gates[1],
+                    g.gates[0],
+                    scratch.qk,
+                    scratch.control,
+                ]),
+            ),
+            None => (
+                &kernels.prepare,
+                Args::new().ptrs(&[
+                    g.q,
+                    g.k,
+                    g.gates[1],
+                    g.gates[0],
+                    scratch.qk,
+                    scratch.control,
+                ]),
+            ),
+        };
+    let prepare = prepare.u32(rows).u32(kh).u32(vh);
     e.launch(
-        &kernels.prepare,
+        prepare_kernel,
         [vh * chunks, 1, 1],
         [to_u32(THREADS)?, 1, 1],
         prepare,

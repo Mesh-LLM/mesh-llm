@@ -93,6 +93,50 @@ pub unsafe extern "ptx-kernel" fn gdn_chunk_ninfer_prepare(
     qk_heads: u32,
     value_heads: u32,
 ) {
+    let load = |r: Rows| -> Tile {
+        if r.row >= r.length {
+            return ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]);
+        }
+        let offset = (u64::from(r.start + r.row) * u64::from(qk_heads) + u64::from(r.qh))
+            * u64::from(STATE_DIM)
+            + u64::from(r.col);
+        // SAFETY: Row is inside the token extent; 8-float groups are 32-byte aligned.
+        unsafe {
+            let qp = q.add(offset as usize);
+            let kp = k.add(offset as usize);
+            (ld_global_v4_f32(qp), ld_global_v4_f32(qp.add(4)), ld_global_v4_f32(kp), ld_global_v4_f32(kp.add(4)))
+        }
+    };
+    // SAFETY: The entry contract is the body contract.
+    unsafe {
+        prepare_with(load, g, beta, [qk_workspace, control_workspace], [tokens, qk_heads, value_heads]);
+    }
+}
+
+/// Chunk coordinates handed to a Q/K tile loader: the 8-column group of one tile row.
+pub(super) struct Rows {
+    pub(super) start: u32,
+    pub(super) length: u32,
+    pub(super) qh: u32,
+    pub(super) row: u32,
+    pub(super) col: u32,
+}
+
+/// Q low/high and K low/high FP32 quads of one thread's 8 columns; zeros past the chunk.
+pub(super) type Tile = ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
+
+/// Shared body of the prepare entries; `load` supplies the (normalized FP32) Q/K tile.
+///
+/// # Safety
+/// The contract of `gdn_chunk_ninfer_prepare`, with `load` valid for every in-range row.
+#[inline(always)]
+pub(super) unsafe fn prepare_with<L: FnOnce(Rows) -> Tile>(
+    load: L,
+    g: *const f32,
+    beta: *const u16,
+    [qk_workspace, control_workspace]: [*mut u8; 2],
+    [tokens, qk_heads, value_heads]: [u32; 3],
+) {
     if tokens == 0 || qk_heads == 0 || value_heads == 0 || value_heads % qk_heads != 0 {
         return;
     }
@@ -113,18 +157,7 @@ pub unsafe extern "ptx-kernel" fn gdn_chunk_ninfer_prepare(
     let col = (thread & 15) * 8;
     let shared = shared_base();
 
-    let (q_low, q_high, k_low, k_high) = if row < length {
-        let offset = (u64::from(start + row) * u64::from(qk_heads) + u64::from(qh)) * u64::from(STATE_DIM)
-            + u64::from(col);
-        // SAFETY: Row is inside the token extent; 8-float groups are 32-byte aligned.
-        unsafe {
-            let qp = q.add(offset as usize);
-            let kp = k.add(offset as usize);
-            (ld_global_v4_f32(qp), ld_global_v4_f32(qp.add(4)), ld_global_v4_f32(kp), ld_global_v4_f32(kp.add(4)))
-        }
-    } else {
-        ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4])
-    };
+    let (q_low, q_high, k_low, k_high) = load(Rows { start, length, qh, row, col });
     // The XOR swizzle only touches bits >= 3, so the 8 elements stay one 16-byte vector.
     let tile = 2 * vector_index(row, col);
     st_shared_v4_u32(

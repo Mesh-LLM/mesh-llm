@@ -589,6 +589,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .resolves()
             .then(|| gdn_gating_ninfer::Kernels::resolve(module))
             .transpose()?;
+        crate::kernels::gdn_prefill_fused::enabled()?;
         let gdn_chunked_ninfer = gdn_prefill_schedule
             .is_ninfer()
             .then(|| gdn_chunked_ninfer::Kernels::resolve(module))
