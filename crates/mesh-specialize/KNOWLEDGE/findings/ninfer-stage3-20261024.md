@@ -131,6 +131,22 @@ PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANG
 (target prefill for prefill lanes, MTP round time for round lanes) is faster with no CI-supported slowdown
 (`qualify.py`).
 
+### Per-flag timing, bf16 32K (wiki-32k, 256 tokens, 7 pairs, pass-1 bundle; FP8-only lanes not armed)
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R1 | **0.987** [0.986, 0.988] | 1.000 | 0.991 |
+| R5 | **0.988** [0.987, 0.990] | 1.000 | 0.992 |
+| R3 | **0.988** [0.987, 0.989] | 1.000 | 0.992 |
+| R4 | **0.994** [0.993, 0.995] | 0.999 | 0.987 |
+| R7 | **0.998** [0.996, 0.999] | 1.000 | 0.999 |
+| R6b | 1.000 | **0.979** [0.979, 0.980] | 0.994 |
+| R6c | 1.000 | **0.986** [0.986, 0.986] | 0.996 |
+| all seven | **0.964** [0.963, 0.966] | **0.965** [0.965, 0.965] | **0.956** [0.956, 0.958] |
+
+Pass 1 is complete: all four timing cells have 7 pairs, and every lane is a CI-supported win on its primary
+metric in every cell where it is armed, with no CI-supported regression on the other metrics.
+
 ## Final matched run
 
 PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K against NInfer dev 2c94555b.
