@@ -28,6 +28,7 @@ pub(super) mod fp8_exact_trial;
 pub(super) mod fp8_mlp_trial;
 pub(super) mod fp8_quantize_trial;
 mod gdn_output;
+pub(super) mod gdn_prefill_fused_trial;
 mod gdn_prepare;
 mod gdn_recurrent;
 mod gemm;

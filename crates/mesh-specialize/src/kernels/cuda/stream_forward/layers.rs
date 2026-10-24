@@ -190,20 +190,27 @@ pub(super) fn gdn(
         )
     };
     let small = e.small().filter(|_| matches!(width, 128 | 256));
-    e.launch(
-        small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
-        [
-            to_u32(if small.is_some() {
-                (rows * kh).div_ceil(8)
-            } else {
-                rows * kh
-            })?,
-            1,
-            1,
-        ],
-        [256, 1, 1],
-        dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
-    )?;
+    let fused_prepare = prefill.is_ninfer()
+        && record.is_none()
+        && k.gdn_chunked_ninfer
+            .as_ref()
+            .is_some_and(gdn_chunked_ninfer::Kernels::fused);
+    if !fused_prepare {
+        e.launch(
+            small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
+            [
+                to_u32(if small.is_some() {
+                    (rows * kh).div_ceil(8)
+                } else {
+                    rows * kh
+                })?,
+                1,
+                1,
+            ],
+            [256, 1, 1],
+            dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
+        )?;
+    }
     if ninfer_gating {
         gdn_gating_ninfer::enqueue(e, s, [w.a, w.b, w.a_log, w.dt_bias], w.f32_params, rows)?;
     } else if !fused_gating {
@@ -238,6 +245,7 @@ pub(super) fn gdn(
             slots: s,
             state: recurrent,
             rows,
+            fused_prepare,
         };
         gdn_chunked_ninfer::enqueue(e, shapes, &io)?;
     } else {

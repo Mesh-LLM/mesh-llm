@@ -21,6 +21,9 @@ pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
 pub mod fp8_swiglu_tma_check;
 pub mod gdn_decode_schedule;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod gdn_prefill_fused;
+pub mod gdn_prefill_fused_check;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;
 #[cfg(any(test, target_os = "linux"))]

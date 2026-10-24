@@ -49,6 +49,18 @@ non-inlined accessor called from one entry. A `.shared` declared inside the asm 
 (gap-wave 2026-10-22). The local NVPTX build does not run `ptxas`, so run `ptxas` on the PTX or
 grep it for repeated `.shared` names before handing off an NVPTX change.
 
+## Fused GDN prefill prepare, 2026-10-24
+
+Flag `MESH_SPECIALIZE_GDN_PREFILL_FUSED=off|on` (default off); finding
+[`gdn-prefill-fused-20261024.md`](findings/gdn-prefill-fused-20261024.md).
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `gdn_chunked_ninfer/prepare_fused.rs::gdn_chunk_ninfer_prepare_fused` | `ld.global.v4.u32` of eight BF16 Q and K values; `mul.rn/add.rn/div.rn/sqrt.rn.f32`; `shfl.sync.bfly.b32` deltas 8/4/2/1 and `shfl.sync.idx.b32` group-leader broadcast (full mask). Shared tile, barriers and MMA reuse `prepare.rs` through `prepare_with` | SM120a | `gdn_qk_norm` then `gdn_chunk_ninfer_prepare` workspaces, rows 1/7/2048, `gdn-prefill-fused-check` | Default off; GPU NOT RUN |
+
+No new `.shared` declaration: the entry inlines the one `gdn_chunk_ninfer_prepare_tile` accessor, which
+`shared-scan.py` reports as unique (`shared-dups: []`).
+
 ## FP8 KV hardware E4M3 decode, 2026-10-22
 
 Flag `MESH_SPECIALIZE_KV_FP8_HW_DECODE=off|on` (default off); finding
