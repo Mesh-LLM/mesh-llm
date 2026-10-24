@@ -59,7 +59,7 @@ path is byte-for-byte unchanged, every invalid value fails at startup, and each 
 | R3 | `ATTN_PREP_FUSED` | EXACT | Q/K preparation, FP8 KV encode and gate in fewer launches |
 | R4 | `FP8_GEMM_TAIL` | CHANGED | half-wave split-K for FP8 projection tails (FP32 summation order only) |
 | R5 | `GDN_PREFILL_FUSED` | EXACT | GDN Q/K L2 norm folded into the chunked prepare, as NInfer does (`prepare_kernel<true>`) |
-| R6a | `KV_FP8_VERIFY_V2` | PENDING | target verify attention |
+| R6a | `KV_FP8_VERIFY_V2` | CHANGED | FP8 target verify attention v2 with natural merge, rows 2..5 (requires grouped verify and verify MMA) |
 | R6b | `NVFP4_VERIFY_DOWN_V2` | EXACT | verify down projection; requires `VERIFY_DOWN_ADD=on` |
 | R6c | `GDN_VERIFY_V2` | EXACT | verify GDN conv and record in 2 launches instead of 5 copies plus conv and record per layer |
 | R6d | `MTP_DRAFT_FP8_KV` | CHANGED | FP8 draft-layer KV and grouped FP8 draft attention (draft logits only) |
