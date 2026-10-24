@@ -5,8 +5,8 @@ A flag qualifies when all of these hold:
   select   every selection row for it is ok
   identity EXACT flags: the exact-set identity rows for every kv it applies to are identical
   quality  CHANGED flags: the quality verdict for every kv it applies to is PASS (NLL gate in compare_scores)
-  speed    in some iso cell for a kv it applies to, its primary metric median ratio is < 1.0, and no iso
-           cell shows that metric slower with CI support (CI lower bound > 1.0)
+  speed    in some iso cell for a kv it applies to, its primary metric is faster with CI support (CI upper
+           bound < 1.0), and no iso cell shows that metric slower with CI support (CI lower bound > 1.0)
 Primary metric: target_prefill_ms for prefill lanes, mtp_round_ms for round lanes.
 Identity and quality are judged on the batched set, so a failing aggregate drops every flag of that
 class for that kv; the failure is then traced by isolating flags in a follow-up run.
@@ -84,7 +84,7 @@ def judge(flag) -> dict[str, Any]:
         checks['quality'] = bool(rows) and all(r['verdict'] == 'PASS' for r in rows)
     metric = 'mtp_round_ms' if env in ROUND else 'target_prefill_ms'
     cells = {name: s.get(metric) for name, s in iso_cells(env) if s.get(metric)}
-    checks['speed'] = (any(c['median_ratio'] < 1.0 for c in cells.values())
+    checks['speed'] = (any(c['ci95'][1] < 1.0 for c in cells.values())
                        and not any(c['ci95'][0] > 1.0 for c in cells.values()))
     return {'flag': env, 'root': str(root), 'class': flag['class'], 'kv': flag['kv'], 'metric': metric, 'iso': cells,
             'checks': checks, 'qualified': all(checks.values())}
