@@ -44,6 +44,17 @@ Not copied: NInfer's `__launch_bounds__` form, TMA, or any CUDA text; the reason
 - Single-plane FP16 P loses ~11 mantissa bits of probability relative to F1b; the tolerance (2e-2 max, 2e-3 mean BF16) is the
   gate. Capture-safe: grid depends only on capacity; position is read on device; no allocation in a forward.
 
+## Spill fix (ptxas only, GPU NOT RUN)
+
+Bundle qual2 measured both partial entries at `.maxntid 256 .maxnreg 232`: 232 regs, 296 B stack, 292 B spill
+(255: 200 B). Reproduced offline: rustc NVPTX `+nightly-2026-09-25`, `-Ctarget-cpu=sm_120a`, ptxas `-arch=sm_120a -v`
+on Carrack with the `launch_bounds()` directives inserted. Cause: the fully unrolled 8 (k) x 8 (n-tile) `mma_mxf8` QK
+chain, whose fragment loads and swizzled addresses LLVM hoists above the key loop (288 values live into the loop).
+Fix: `scores` k-loop bounded by an opaque `mov.u32` so it stays rolled (n-tiles still unrolled); MMA order per
+accumulator is unchanged, so the scores and every later value are unchanged. Result: 168 regs at cap 232 (169 at 255),
+0 B stack/spill, both entries; `MAX_REGISTERS` stays 232. Tried and rejected: re-deriving the shared base per tile
+(340 B spill at 232). KEYS 64->32 and a 255 cap were not needed.
+
 ## Reproduction (GPU NOT RUN)
 
 `xtask specialize kv-fp8-verify-v2-check --ptx PATH --device N --output NEW_FILE`: rows {1,2,5} x past {0,2047,8191,32766};

@@ -152,6 +152,19 @@ fn qword(base: u32, m: usize, k: usize, rows: usize) -> u32 {
     }
 }
 
+/// `value` through a register move LLVM cannot see through. The QK k-loop bounded by it stays
+/// rolled; fully unrolled, the 8x8 MMA chain's hoisted fragment loads and addresses spilled
+/// (292 B at `.maxnreg 232`). Same MMA order per accumulator, so the scores are unchanged.
+#[inline(always)]
+fn opaque(value: usize) -> usize {
+    let out: u32;
+    // SAFETY: Register-only move.
+    unsafe {
+        asm!("mov.u32 {o}, {i};", o=out(reg32)out, i=in(reg32)value as u32, options(pure, nomem, nostack));
+    }
+    out as usize
+}
+
 #[inline(always)]
 fn scores(
     input: Inputs,
@@ -161,15 +174,15 @@ fn scores(
     g: Geometry,
 ) -> [[f32; 4]; KEY_TILES] {
     let mut s = [[0.0_f32; 4]; KEY_TILES];
-    unroll!(ks in [0,1,2,3,4,5,6,7] {
-       let k = ks * 32 + g.tid4 as usize * 4;
-       let a = [
-           qword(base, g.packed_row(0), k, input.rows),
-           qword(base, g.packed_row(1), k, input.rows),
-           qword(base, g.packed_row(0), k + 16, input.rows),
-           qword(base, g.packed_row(1), k + 16, input.rows),
-       ];
-       unroll!(nt in [0,1,2,3,4,5,6,7] { if nt < KEY_TILES {
+    for ks in 0..opaque(WIDTH / 32) {
+        let k = ks * 32 + g.tid4 as usize * 4;
+        let a = [
+            qword(base, g.packed_row(0), k, input.rows),
+            qword(base, g.packed_row(1), k, input.rows),
+            qword(base, g.packed_row(0), k + 16, input.rows),
+            qword(base, g.packed_row(1), k + 16, input.rows),
+        ];
+        unroll!(nt in [0,1,2,3,4,5,6,7] { if nt < KEY_TILES {
            let row = nt * 8 + g.gid as usize;
            let b = [
                rotation::load(code_address(base + K_CODES, row, k)),
@@ -177,7 +190,7 @@ fn scores(
            ];
            s[nt] = mma_mxf8(a, b, s[nt]);
         } });
-    });
+    }
     unroll!(nt in [0,1,2,3,4,5,6,7] { if nt < KEY_TILES {
         unroll!(c in [0,1,2,3] {
             let m = g.packed_row((c >> 1) as u32);
