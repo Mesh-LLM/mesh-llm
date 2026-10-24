@@ -240,6 +240,16 @@ lanes cut 164 ms of kernel time; 89 ms are left (1.031x NInfer), led by prompt a
 
 Full structural comparison and the re-ranked list: [ninfer-structural-comparison-20261024.md](ninfer-structural-comparison-20261024.md).
 
-PENDING: each cell above 1.00, attributed to a named kernel, with a negative result or a quantified next step.
-Known before Phase 2: BF16 prompt attention is +66 ms at 32K BF16 (not a parity cell), and the round's launch gap is
-+0.22 ms at 32K (to be rechecked after R6a and R6d remove launches).
+### Per failing cell (final matched run, `fastest`)
+
+| Cell | Gap | Named kernel(s) | Size | Next step |
+|---|---|---|---|---|
+| 8K target prefill (1.049) | +28 ms | `attention_prompt_fp8_mma_v3_k_rotated`, `fp8_quantize_bf16_rows`, GDN gating, `residual_norm_bf16_prefill` | +10.5 ms of kernel time (all-flags profile); the rest is the per-launch quantize/norm work at 2048-row chunks | single-barrier attention tile loop (NInfer `mxfp8_tiled_mma.cuh`); quantize at NInfer's vector width; fold GDN gating into the fused prepare |
+| 32K target prefill (1.058) | +163 ms | same four, led by prompt attention v3 (+39.7), FP8 quantize (+17.9), GDN gating (+17.2), norm epilogue (+16.7) | +89 ms kernel time, the rest in launch gaps across 116K launches | as above. The structural item is GEMM consumer register allocation (producer warp, 232-register consumers) |
+| 32K full request (1.084) | +330 ms | prefill +163 (above), separate draft prefill `native_mtp_q8_sliced_k_fc_c8` +117 (NInfer's in-prefill draft pass is 24 ms), rounds +46 (66 x 0.71 ms) | 116.9 ms draft prefill vs 0 | tiled Q8 prompt GEMM for the draft FC (NInfer `q8_a16_mma_r128_t64`), at most about 92 ms (2.2% of the request). Round projection GEMMs need the producer/consumer split |
+| 8K and 32K round (1.020 / 1.042, info) | +0.34 / +0.71 ms/round | `fp8_a16_small_t_*`, `nvfp4_swiglu_small_t`, `fp8_a16_head_mma_rows` vs NInfer's `fp8_a16_sliced_k_mma` / `nvfp4_a4_mma` | spread over about 140 launches per round | the same consumer register split; attention, GDN and verify-down are at parity |
+
+`mtp4-fp8` at defaults (1.11 / 1.23 prefill, 1.29 / 1.78 full request) is the default-off state. Its gap is closed by
+enabling the qualified flags, which the extra `mtp4q-fp8` run measures. Its remaining gap matches the fastest cells.
+
+Known outside the parity cells: BF16 prompt attention is +66 ms at 32K BF16 (the same kernel work as above).
