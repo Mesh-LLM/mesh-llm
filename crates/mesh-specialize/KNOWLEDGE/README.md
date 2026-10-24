@@ -12,10 +12,18 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [FP8 prompt attention v3](findings/prompt-mma-v3-20261024.md) | Default-off packed V, full-tile FMA softmax and proportional splits; CHANGED; GPU NOT RUN |
+| [FP8 verify attention v2](findings/kv-fp8-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_KV_FP8_VERIFY_V2` (needs GROUPED + VERIFY_MMA): single-plane P, warp-row query transform, SM-count split rule, natural merge; CHANGED; GPU NOT RUN |
 | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |
+| [Fused prefill attention preparation](findings/attn-prep-fused-20261024.md) | Default-off `MESH_SPECIALIZE_ATTN_PREP_FUSED`; Q/K prep, FP8 KV encode and gate in fewer launches; EXACT target; GPU NOT RUN |
+| [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |
+| [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
+| [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
+| [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
 | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
 | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |
 | [Verify down-add and FP8 SwiGLU epilogues](findings/verify-epilogues-20261021.md) | Opt-in `MESH_SPECIALIZE_VERIFY_DOWN_ADD`, `MESH_SPECIALIZE_VERIFY_FP8_SWIGLU`; CHANGED arithmetic |
+| [NVFP4 verify down v2](findings/nvfp4-verify-down-v2-20261024.md) | Opt-in `MESH_SPECIALIZE_NVFP4_VERIFY_DOWN_V2=off\|on` (needs `VERIFY_DOWN_ADD=on`); NInfer CTA row placement, EXACT, GPU NOTRUN |
 | [FP8-KV verify MMA attention](findings/kv-fp8-verify-mma-20261021.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_VERIFY_MMA`: rows 2..5 tensor-core FP8-KV verify; operator 0.147x/0.100x of v1 at 8K/32K |
 | [MTP session reuse](findings/mtp-session-reuse-20261021.md) | Opt-in `MESH_SPECIALIZE_MTP_SESSION_REUSE`: keeps target/draft arenas across requests; EXACT |
 | [Batched default-off flag qualification 2026-10-21](findings/batched-flags-qualification-20261021.md) | Operator PASS x4, selection PASS, identity PASS (EXACT session reuse 12/12), verify NLL PASS for BF16 and FP8; paired timing in progress |
@@ -56,6 +64,7 @@ below retain their original scope; they do not qualify later changes.
 | [Prompt attention without the FP32 plane](findings/prompt-attention-noraw-20261012.md) | Default: identical tokens, ~+0.1% prefill (noise), removes dead FP32 stores |
 | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
 | [Paired FP8 MLP gate/up](findings/mlp-fp8-pair-20261012.md) | Default | Gate+up share one pair launch on verify/prefill/decode; bit-identical, decode +1.4% (72.5 -> 73.6), prefill/MTP4 noise |
+| [FP8 GEMM final-wave split-K](findings/fp8-gemm-tail-20261024.md) | Opt-in `MESH_SPECIALIZE_FP8_GEMM_TAIL`; CHANGED (FP32 split order); GPU NOT RUN |
 | [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Negative: identical tokens, -0.9 to -1.6% prefill; default off |
 | [Paired FP8 verify projections](findings/verify-fp8-pair-20261012.md) | Default `VERIFY_FP8_PAIR=on`: identical, +0.5% MTP4 |
 | [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |

@@ -2,6 +2,9 @@
 
 pub mod ab_schedule;
 pub mod attention_profile;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod attn_prep_fused;
+pub mod attn_prep_fused_check;
 pub mod candidate_checks;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod committed_output_timing;
@@ -10,6 +13,7 @@ pub(crate) mod decode_attention_plan;
 pub mod decode_codegen;
 pub mod decode_load_schedule;
 mod device_probes;
+pub mod verify_down_v2;
 pub mod verify_epilogues;
 pub use device_probes::{
     device_probe, instruction_probe, nvfp4_probe, workload_check, workload_probe,
@@ -17,10 +21,15 @@ pub use device_probes::{
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod fp8_attention_schedule;
 pub mod fp8_decode_schedule;
+pub mod fp8_gemm_tail;
+pub mod fp8_gemm_tail_check;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
 pub mod fp8_swiglu_tma_check;
 pub mod gdn_decode_schedule;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod gdn_prefill_fused;
+pub mod gdn_prefill_fused_check;
 pub mod gdn_prefill_schedule;
 pub mod kv_dtype;
 #[cfg(any(test, target_os = "linux"))]
@@ -30,10 +39,17 @@ pub(crate) mod kv_fp8_prompt_mma;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_fp8_prompt_mma_v2;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod kv_fp8_prompt_mma_v3;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_fp8_verify_mma;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod kv_fp8_verify_v2;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_v_format;
 mod model_bench_request;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod mtp_draft_fp8_kv;
+pub mod mtp_draft_fp8_kv_check;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod mtp_draft_graph;
 pub mod mtp_draft_graph_check;
@@ -922,12 +938,20 @@ pub mod attention_warp_plan;
 pub mod fp8_verify_path_check;
 #[cfg(any(test, target_os = "linux"))]
 mod fp8_verify_path_fixture;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod gdn_verify_v2;
+pub mod gdn_verify_v2_check;
 pub mod kv_fp8_hw_decode_check;
 pub mod kv_fp8_prompt_direct_check;
 pub mod kv_fp8_prompt_mma_check;
 pub mod kv_fp8_prompt_mma_v2_check;
+pub mod kv_fp8_prompt_mma_v3_check;
 pub mod kv_fp8_verify_mma_check;
+pub mod kv_fp8_verify_v2_check;
 pub mod mtp_draft_prefill_wide_check;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod prefill_residual_norm;
+pub mod prefill_residual_norm_check;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod prefill_small;
 pub mod prefill_small_check;

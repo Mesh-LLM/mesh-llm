@@ -94,6 +94,17 @@ impl Enqueue<'_, '_, '_, '_> {
             )?;
         }
         let raw = |s: &ProjectionSlots| if tma.raw { s.raw } else { 0 };
+        if self.fp8_tail(
+            tma,
+            tile,
+            super::fp8_gemm_tail::Projection {
+                matrices,
+                input: [codes, scales],
+                rows,
+            },
+        )? {
+            return Ok(true);
+        }
         let mut args = Args::new()
             .ptr(scales)
             .u32(to_u32(rows)?)

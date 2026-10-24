@@ -52,6 +52,8 @@ macro_rules! unroll8 {
 mod instructions;
 #[path = "gdn_chunked_ninfer/prepare.rs"]
 mod prepare;
+#[path = "gdn_chunked_ninfer/prepare_fused.rs"]
+mod prepare_fused;
 #[path = "gdn_chunked_ninfer/recurrence.rs"]
 mod recurrence;
 

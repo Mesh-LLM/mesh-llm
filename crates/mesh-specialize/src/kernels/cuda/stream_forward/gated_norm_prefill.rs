@@ -122,15 +122,10 @@ impl Enqueue<'_, '_, '_, '_> {
             .ptrs(&pointers)
             .u32(to_u32(groups)?)
             .f32(epsilon);
-        let small = self.small();
         self.launch(
-            small.map_or(function, |k| &k.norm),
-            [
-                to_u32(groups.div_ceil(if small.is_some() { 8 } else { ROWS_PER_BLOCK }))?,
-                1,
-                1,
-            ],
-            [to_u32(if small.is_some() { 256 } else { THREADS })?, 1, 1],
+            function,
+            [to_u32(groups.div_ceil(ROWS_PER_BLOCK))?, 1, 1],
+            [to_u32(THREADS)?, 1, 1],
             args,
         )?;
         Ok(true)

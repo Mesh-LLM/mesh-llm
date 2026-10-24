@@ -13,7 +13,6 @@ use crate::{
     engine::{layout::Layout, sampling, session::Cursor},
     kernels::{
         DecoderConfig,
-        kv_dtype::KvDtype,
         kv_v_format::{SessionScope, SessionVFormat},
     },
 };
@@ -55,7 +54,10 @@ impl<'ctx> Session<'ctx> {
         validate_model_config(config)?;
         let layout = mtp_state_layout(config)?;
         let cursor = Cursor::new(config.capacity)?;
-        let format = SessionVFormat::continuation(SessionScope::Bf16Draft, KvDtype::Bf16)?;
+        let format = SessionVFormat::continuation(
+            SessionScope::Bf16Draft,
+            crate::kernels::mtp_draft_fp8_kv::state_kv_dtype()?,
+        )?;
         Ok(Self {
             state: ResidentState::new_with_format(ctx, &layout, format)?,
             cursor,
@@ -74,7 +76,10 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         // Draft attention state is always BF16 in its own `ResidentState`, independent of
         // the target KV dtype.
         validate_model_config(config)?;
-        SessionVFormat::continuation(SessionScope::Bf16Draft, KvDtype::Bf16)?;
+        SessionVFormat::continuation(
+            SessionScope::Bf16Draft,
+            crate::kernels::mtp_draft_fp8_kv::state_kv_dtype()?,
+        )?;
         let state_layout = mtp_state_layout(config)?;
         let hidden = config.hidden;
         let vocabulary = config.vocabulary;
@@ -213,19 +218,12 @@ fn validate_model_config(config: &DecoderConfig) -> Result<()> {
 
 pub(super) fn mtp_state_layout(config: &DecoderConfig) -> Result<Layout> {
     let shape = &config.attention_shape;
-    let elements = config
-        .capacity
-        .checked_mul(shape.kv_heads)
-        .and_then(|value| value.checked_mul(shape.head_width))
-        .context("MTP KV element count overflows usize")?;
-    let bytes = elements
-        .checked_mul(BF16_BYTES)
-        .context("MTP KV byte extent overflows usize")?;
-    let bytes = u64::try_from(bytes).context("MTP KV byte extent does not fit u64")?;
-    Layout::new([
-        ("mtp.attention.k".to_owned(), bytes),
-        ("mtp.attention.v".to_owned(), bytes),
-    ])
+    Layout::new(crate::kernels::mtp_draft_fp8_kv::regions(
+        crate::kernels::mtp_draft_fp8_kv::active()?,
+        config.capacity,
+        shape.kv_heads,
+        shape.head_width,
+    )?)
 }
 
 fn validate_context(owner: &ResidentWeights<'_>, ctx: &Context, module: &Module<'_>) -> Result<()> {

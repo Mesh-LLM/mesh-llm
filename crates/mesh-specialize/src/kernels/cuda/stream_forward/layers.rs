@@ -64,7 +64,7 @@ pub(super) fn entry(
     } else {
         (w.embedding_table, s.tokens)
     };
-    e.embedding_norm([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
+    e.embedding_norm_entry([table, ids, w.first_norm], &outputs, rows, shapes.hidden)
 }
 
 /// GDN input norm plus the QKV/Z projections (or the fused rows=1 conv projection).
@@ -132,7 +132,8 @@ pub(super) fn gdn(
     let record = e
         .record
         .map(|(record, ordinal)| (record, ordinal, record.mode(live_ninfer)));
-    if let Some((record, ordinal, mode)) = record {
+    let v2 = record.filter(|&(record, _, mode)| record.v2_applies(mode, rows));
+    if let Some((record, ordinal, mode)) = record.filter(|_| v2.is_none()) {
         record.save_pre(e, ordinal, [history, recurrent], mode)?;
     }
     let ninfer = k.gdn_fusion_schedule().is_ninfer()
@@ -160,12 +161,15 @@ pub(super) fn gdn(
         }
     }
     let prefill_conv = !fused_conv
+        && v2.is_none()
         && e.conv_prefill(
             [g.qkv.values, w.conv, history, g.conv[0], g.conv[1]],
             rows,
             qkv,
         )?;
-    if prefill_conv {
+    if let Some((record, ordinal, _)) = v2 {
+        record.conv_v2(e, ordinal, [g.qkv.values, w.conv, history, g.conv[1]], rows)?;
+    } else if prefill_conv {
         e.copy(history, g.conv[0], qkv * 6)?;
     } else if !fused_conv {
         let conv = Args::new()
@@ -190,20 +194,27 @@ pub(super) fn gdn(
         )
     };
     let small = e.small().filter(|_| matches!(width, 128 | 256));
-    e.launch(
-        small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
-        [
-            to_u32(if small.is_some() {
-                (rows * kh).div_ceil(8)
-            } else {
-                rows * kh
-            })?,
-            1,
-            1,
-        ],
-        [256, 1, 1],
-        dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
-    )?;
+    let fused_prepare = prefill.is_ninfer()
+        && record.is_none()
+        && k.gdn_chunked_ninfer
+            .as_ref()
+            .is_some_and(gdn_chunked_ninfer::Kernels::fused);
+    if !fused_prepare {
+        e.launch(
+            small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
+            [
+                to_u32(if small.is_some() {
+                    (rows * kh).div_ceil(8)
+                } else {
+                    rows * kh
+                })?,
+                1,
+                1,
+            ],
+            [256, 1, 1],
+            dims(Args::new().ptrs(&[g.conv[1], g.q, g.k]))?,
+        )?;
+    }
     if ninfer_gating {
         gdn_gating_ninfer::enqueue(e, s, [w.a, w.b, w.a_log, w.dt_bias], w.f32_params, rows)?;
     } else if !fused_gating {
@@ -223,7 +234,7 @@ pub(super) fn gdn(
             gates,
         )?;
     }
-    if let Some((record, ordinal, mode)) = record {
+    if let Some((record, ordinal, mode)) = record.filter(|_| v2.is_none()) {
         record.record_layer(e, (ordinal, mode), g, rows)?;
     }
     if prefill.is_chunked() {
@@ -238,6 +249,7 @@ pub(super) fn gdn(
             slots: s,
             state: recurrent,
             rows,
+            fused_prepare,
         };
         gdn_chunked_ninfer::enqueue(e, shapes, &io)?;
     } else {
@@ -249,6 +261,9 @@ pub(super) fn gdn(
             let tiles = to_u32(width / gdn_decode_schedule::NINFER_BLOCK_DV)?;
             let shape = [[to_u32(vh)?, 1, tiles], gdn_decode_schedule::NINFER_BLOCK];
             match record {
+                Some((record, ordinal, gdn_record::Mode::Fused)) if v2.is_some() => {
+                    record.launch_fused_v2(e, ordinal, dims(recurrence)?, shape)?;
+                }
                 Some((record, ordinal, gdn_record::Mode::Fused)) => {
                     record.launch_fused(e, ordinal, dims(recurrence)?, shape)?;
                 }
@@ -376,7 +391,11 @@ pub(super) fn attention(
     let direct = direct.zip(kv_fp8.as_ref());
     if let Some((direct, binding)) = direct {
         direct.append(e, binding, [a.k_prepared[0], a.v.values], step)?;
-    } else {
+    } else if !e.kv_fp8_fused_encode(
+        kv_fp8.as_ref().filter(|_| prompt_direct.is_some()),
+        [a.k_prepared[0], a.v.values],
+        step,
+    )? {
         e.launch(
             e.position.map_or(&k.attention_kv_append, |p| &p.append),
             [to_u32((rows * kvh * aw).div_ceil(256))?, 1, 1],
@@ -471,17 +490,17 @@ pub(super) fn attention(
         .ptrs(&[a.output[0], a.q_prepared[3]])
         .ptrs(&a.gated)
         .u32(count);
-    let small = e.small();
-    e.launch(
-        small.map_or(&k.attention_gate, |k| &k.gate),
-        [
-            count.div_ceil(if small.is_some() { 2048 } else { 256 }),
-            1,
-            1,
-        ],
-        [256, 1, 1],
-        gate,
-    )?;
+    if !e.fused_gate(
+        [a.output[0], a.q_prepared[3], a.gated[0]],
+        usize::try_from(count)?,
+    )? {
+        e.launch(
+            &k.attention_gate,
+            [count.div_ceil(256), 1, 1],
+            [256, 1, 1],
+            gate,
+        )?;
+    }
     if e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)? {
         return e.post_norm(s, [w.post_norm, a.post_raw], rows, h);
     }
@@ -500,6 +519,9 @@ fn prepare_qk(
     (w, a): (&AttentionWeights, &AttentionSlots),
     (shapes, step): (&Shapes, &Step),
 ) -> Result<()> {
+    if e.fused_prepare((w, a), (shapes, step))? {
+        return Ok(());
+    }
     for (input, weight, outputs, heads, with_gate) in [
         (a.q.values, w.q_norm, a.q_prepared, shapes.query_heads, 1),
         (a.k.values, w.k_norm, a.k_prepared, shapes.kv_heads, 0),
@@ -517,20 +539,9 @@ fn prepare_qk(
             Some(position) => (&position.prepare, prepare.ptr(position.past)),
             None => (&e.kernels.attention_qk_prepare, prepare),
         };
-        let small = e
-            .small()
-            .filter(|_| e.position.is_none() && matches!(shapes.attention_width, 128 | 256));
         e.launch(
-            small.map_or(function, |k| &k.prepare),
-            [
-                to_u32(if small.is_some() {
-                    (step.rows * heads).div_ceil(8)
-                } else {
-                    step.rows * heads
-                })?,
-                1,
-                1,
-            ],
+            function,
+            [to_u32(step.rows * heads)?, 1, 1],
             [256, 1, 1],
             prepare,
         )?;

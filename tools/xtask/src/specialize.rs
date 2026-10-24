@@ -151,17 +151,41 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "kv-fp8-grouped-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_dtype::grouped_check::run)
         }
+        [command, rest @ ..] if command == "kv-fp8-verify-v2-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_verify_v2_check::run)
+        }
         [command, rest @ ..] if command == "kv-fp8-prompt-mma-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_check::run)
         }
         [command, rest @ ..] if command == "kv-fp8-prompt-mma-v2-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v2_check::run)
         }
+        [command, rest @ ..] if command == "kv-fp8-prompt-mma-v3-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v3_check::run)
+        }
         [command, rest @ ..] if command == "fp8-swiglu-tma-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_swiglu_tma_check::run)
         }
+        [command, rest @ ..] if command == "attn-prep-fused-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::attn_prep_fused_check::run)
+        }
+        [command, rest @ ..] if command == "prefill-residual-norm-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
+        }
+        [command, rest @ ..] if command == "mtp-draft-fp8-kv-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::mtp_draft_fp8_kv_check::run)
+        }
         [command, rest @ ..] if command == "prefill-small-kernels-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_small_check::run)
+        }
+        [command, rest @ ..] if command == "fp8-gemm-tail-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run)
+        }
+        [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
+        }
+        [command, rest @ ..] if command == "gdn-verify-v2-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::gdn_verify_v2_check::run)
         }
         [command, rest @ ..] if command == "fp8-verify-path-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
@@ -185,6 +209,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
         [command, rest @ ..] if command == "verify-down-add-check" || command == "verify-fp8-swiglu-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::verify_epilogues::check)
+        }
+        [command, rest @ ..] if command == "nvfp4-verify-down-v2-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::verify_down_v2::check)
         }
         [command, rest @ ..] if command == "feature-gdn-replay-check" => {
             probe::feature_gdn_replay(rest)

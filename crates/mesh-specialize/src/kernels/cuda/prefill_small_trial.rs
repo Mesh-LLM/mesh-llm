@@ -1,4 +1,7 @@
 //! Compare independently compiled legacy kernels against row-oriented entries.
+//! The flag selects only the quantize and GDN Q/K norm entries (see
+//! `prefill_small::selected`); prepare, gate and gated norm stay checked as retained
+//! but unselected candidates.
 use super::driver::{Buffer, Context, Function, Module};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};

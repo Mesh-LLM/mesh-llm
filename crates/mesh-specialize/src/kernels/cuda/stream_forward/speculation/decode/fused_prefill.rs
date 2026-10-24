@@ -47,7 +47,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         let completion = ChainCompletion::new(|| drain_chain_context(self.context));
         let mut output = None;
         for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
-            output = Some(self.stream.forward_prefill(
+            output = Some(self.stream.forward_prompt_chunk(
                 &prompt[first..first + rows],
                 &mut target,
                 false,

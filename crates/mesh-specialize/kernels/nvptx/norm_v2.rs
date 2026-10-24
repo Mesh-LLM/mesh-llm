@@ -58,7 +58,7 @@ fn embedding_partials_base() -> u32 {
 /// Full-warp butterfly sum. IEEE addition is commutative, so every lane ends with the
 /// same bits (lane `i` and lane `i ^ offset` add the same two operands at every step).
 #[inline(always)]
-fn warp_butterfly_sum(mut value: f32) -> f32 {
+pub(super) fn warp_butterfly_sum(mut value: f32) -> f32 {
     let mut offset = 16_u32;
     while offset > 0 {
         let other: f32;
@@ -99,22 +99,22 @@ fn block_sum(partial: f32, base: u32, thread: u32) -> f32 {
 }
 
 #[inline(always)]
-fn low(word: u32) -> f32 {
+pub(super) fn low(word: u32) -> f32 {
     decode_bf16(word as u16)
 }
 
 #[inline(always)]
-fn high(word: u32) -> f32 {
+pub(super) fn high(word: u32) -> f32 {
     decode_bf16((word >> 16) as u16)
 }
 
 #[inline(always)]
-fn pack(low_bits: u16, high_bits: u16) -> u32 {
+pub(super) fn pack(low_bits: u16, high_bits: u16) -> u32 {
     low_bits as u32 | (high_bits as u32) << 16
 }
 
 #[inline(always)]
-fn add_square(partial: f32, value: f32) -> f32 {
+pub(super) fn add_square(partial: f32, value: f32) -> f32 {
     fp32_add_rn(partial, fp32_multiply_rn(value, value))
 }
 
@@ -127,7 +127,7 @@ fn normalize(value: f32, weight: f32, factor: f32) -> u16 {
 }
 
 #[inline(always)]
-fn normalize_pair(word: u32, weight: u32, factor: f32) -> u32 {
+pub(super) fn normalize_pair(word: u32, weight: u32, factor: f32) -> u32 {
     pack(
         normalize(low(word), low(weight), factor),
         normalize(high(word), high(weight), factor),

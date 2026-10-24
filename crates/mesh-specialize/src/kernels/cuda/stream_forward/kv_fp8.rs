@@ -15,6 +15,7 @@
 //! `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT=on` retains append/encode for prompt chunks
 //! but skips prefix decode; the tiled prompt kernel reads encoded state directly.
 
+mod attn_prep_encode;
 pub(super) mod direct;
 
 pub(super) fn resolve_hadamard<'m, 'ctx>(

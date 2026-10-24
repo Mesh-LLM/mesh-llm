@@ -1,5 +1,37 @@
 # Assembly inventory
 
+## GDN verify v2, 2026-10-24
+
+Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`. Reference: existing `causal_conv4_bf16_ninfer_silu`
+and `gdn_recurrent_ninfer_record` in `gdn-verify-v2-check`; zero bit mismatches required. GPU NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `gdn_verify_v2.rs::conv_coordinates` | `mov.u32` of `%ctaid.x`, `%tid.x` | SM120a; old conv outputs and host-copied inputs |
+| `gdn_verify_v2.rs::gdn_recurrent_ninfer_record_v2` | Reuses every `gdn_recurrent_ninfer.rs` PTX helper (shared by `pub(super)`); adds only global `st.global.v4.f32` through `store4` and a scalar f32 store | SM120a; old record kernel outputs plus host `k`/`decay` |
+| `gdn_verify_v2.rs::gdn_verify_conv_v2` | Reuses `mul.rn`/`add.rn`, BF16 RNE and `silu_ninfer` PTX; no shared declaration | SM120a; old conv output, next history, host inputs |
+## Draft-layer FP8 KV, 2026-10-24
+
+`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV` adds no PTX site. It launches the existing `attention_kv_append_fp8_hadamard[_position]`, `fp8_kv_grouped_mma_{kernel,decode}[_position]` and `attention_split_reduce_bf16` entries already inventoried above. Reference: `mtp-draft-fp8-kv-check` (host FP64). GPU NOTRUN.
+## FP8 prompt MMA v3, 2026-10-24
+
+Default-off MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V3; supersedes V2 when both are on.
+Same 256-thread producer, 99,072-byte shared arena and interleaved FP32 partials.
+No new shared declarations or module-wide register caps. GPU NOT RUN.
+
+| Source symbol | Operation | Independent reference |
+| --- | --- | --- |
+| attention_prompt_fp8_mma_v3_ops::expand | cvt.u16.u32, cvt.rn.f16x2.e4m3x2, mul.rn.f16x2 | NInfer common/quant/fp8.cuh:95-110; v1/v2 and FP64 operator check |
+| attention_prompt_fp8_mma_v3_ops::convert_v | ld.shared.v2.b32, st.shared.v4.b32; native FP16 scale duplication | NInfer mxfp8_tiled_mma.cuh:226-237; v1 FP32 multiply then FP16 rounding |
+| attention_prompt_fp8_mma_v3_ops::softmax | Reused quad max, fma.rn.f32, ex2.approx, FP16 pair packing | NInfer mxfp8_tiled_mma.cuh:310-398; v1/v2 and sampled host FP64 |
+| attention_prompt_fp8_mma_v3_k_rotated | Reused Q rotation, paired QK MMA, cp.async, barriers, PV and partial stores | New proportional-boundary tests and kv-fp8-prompt-mma-v3-check |
+| kv_fp8_prompt_mma_v3::launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 249` before JIT (v2's budget) | Host idempotence/isolation test; GPU check requires local bytes 0 |
+| attention_prompt_fp8_mma_v3_merge | Copied v2 warp merge: max/shuffle, exp2, serial sum/divide, BF16 stores | Unchanged v1/v2 merges on every channel, sampled FP64 oracle |
+
+The operation check reports CUDA registers/local bytes for every launched entry
+and rejects any nonzero local allocation. PTX virtual registers are not ptxas
+physical registers; offline assembler and GPU measurements remain required.
+
 ## FP8 prompt MMA v2, 2026-10-23
 
 Default-off `MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2`; same rotated K and
@@ -32,6 +64,7 @@ declaration. Independent reference is `fp8_a8_swiglu_prefill_mxf8` through
 All entries are default off under `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`.
 Reference: existing independently compiled kernels in `prefill-small-kernels-check`;
 every output requires zero bit mismatches. GPU qualification is NOT RUN.
+2026-10-24 R1: the flag selects only `fp8_quantize_rows.rs` and `gdn_qk_norm_rows.rs`; `attention_gate_rows.rs`, `gated_rms_norm_rows.rs` and `attention_prepare_rows.rs` remain compiled and checked but are unselected (no PTX change).
 
 | Source under kernels/nvptx | New sites | Target/reference |
 | --- | --- | --- |
@@ -48,6 +81,18 @@ non-inlined accessor called from one entry. A `.shared` declared inside the asm 
 `#[inline(always)]` helper is emitted at every inlined call site, and `ptxas` rejects the duplicates
 (gap-wave 2026-10-22). The local NVPTX build does not run `ptxas`, so run `ptxas` on the PTX or
 grep it for repeated `.shared` names before handing off an NVPTX change.
+
+## Fused GDN prefill prepare, 2026-10-24
+
+Flag `MESH_SPECIALIZE_GDN_PREFILL_FUSED=off|on` (default off); finding
+[`gdn-prefill-fused-20261024.md`](findings/gdn-prefill-fused-20261024.md).
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `gdn_chunked_ninfer/prepare_fused.rs::gdn_chunk_ninfer_prepare_fused` | `ld.global.v4.u32` of eight BF16 Q and K values; `mul.rn/add.rn/div.rn/sqrt.rn.f32`; `shfl.sync.bfly.b32` deltas 8/4/2/1 and `shfl.sync.idx.b32` group-leader broadcast (full mask). Shared tile, barriers and MMA reuse `prepare.rs` through `prepare_with` | SM120a | `gdn_qk_norm` then `gdn_chunk_ninfer_prepare` workspaces, rows 1/7/2048, `gdn-prefill-fused-check` | Default off; GPU NOT RUN |
+
+No new `.shared` declaration: the entry inlines the one `gdn_chunk_ninfer_prepare_tile` accessor, which
+`shared-scan.py` reports as unique (`shared-dups: []`).
 
 ## FP8 KV hardware E4M3 decode, 2026-10-22
 
@@ -1145,3 +1190,45 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+
+## FP8 GEMM final-wave split-K (opt-in, 2026-10-24, GPU NOT RUN)
+
+`kernels/nvptx/fp8_gemm_tail.rs` + `fp8_gemm_tail_entries.rs`: entries `fp8_gemm_tail_partial` and `fp8_gemm_tail_reduce`.
+Reuses the existing mxf8 128x256 tile MMA/TMA/mbarrier PTX through `ptx::*`; no new inline asm strings. Reference: NInfer
+`fp8_a8_tma_mma.cuh:24-220` (design only) and the current `fp8_a8_prefill_tma_mxf8_t128r256`. PTX `.local` count 0 for both entries.
+Check: `fp8-gemm-tail-check`. Finding: [fp8-gemm-tail-20261024](findings/fp8-gemm-tail-20261024.md).
+
+## Fused prefill attention preparation, 2026-10-24
+
+Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding
+[`attn-prep-fused-20261024.md`](findings/attn-prep-fused-20261024.md). Reference: the existing
+`attention_qk_prepare`, `attention_kv_append`, `kv_fp8_encode_bf16_width256[_hadamard]` and
+`attention_gate_bf16` kernels in `attn-prep-fused-check`; zero bit mismatches required. GPU NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `attn_prep_fused.rs::attention_prep_qk_fused` | Reuses `prefill_small_ops` register ops (mul/add/div/rsqrt, bfly and idx shuffles); aligned u32 global stores. No shared | SM120a; old Q and K prepare outputs and gate copy |
+| `attn_prep_fused.rs::attention_prep_kv_encode` | Calls the unchanged `kv_fp8::encode_row` (its existing `kv_fp8_encode_partials` shared and `bar.sync`); no new declaration | SM120a; old append then encode, ordinary K and V codes, scales, status |
+| `attn_prep_fused.rs::attention_gate_fused` | `ld.global.v4.u32`, `st.global.v4.u32` BF16x8, `ex2.approx.f32`, explicit FP32 mul/add/div | SM120a; `attention_gate_bf16` BF16 output |
+## Prefill residual/embedding norm, 2026-10-24
+
+Default off under `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`. Reference: existing
+`residual_norm_bf16_v2` / `embedding_norm_bf16_v2` in `prefill-residual-norm-check`; zero bit
+mismatches required. GPU qualification is NOT RUN.
+
+| Source under kernels/nvptx | New sites | Target/reference |
+| --- | --- | --- |
+| `norm_prefill.rs::residual_norm_bf16_prefill`, `embedding_norm_bf16_prefill` | `.shared .align 4 .b8 prefill_residual_norm_partials[64]` / `prefill_embedding_norm_partials[64]` declarations plus `mov.u32` base. Everything else reuses sites from `norm_v2.rs` / `embedding_norm.rs` (full-mask `shfl.sync.bfly.b32`, `add.rn`/`mul.rn`/`div.rn`/`sqrt.rn`, `st.shared.f32`/`ld.shared.f32`, `bar.sync 0`) | SM120a; `residual_norm_bf16_v2`, `embedding_norm_bf16_v2` bitwise. NInfer `rmsnorm_cta_bf16x2_kernel<Kind,256,10,true,5120>` (structure only) |
+## NVFP4 verify down v2, 2026-10-24
+
+| Source symbol | Operation | Required target | Independent reference | Status |
+| --- | --- | --- | --- | --- |
+| `a16_verify/down_add_v2.rs::e2m1x8_to_f32` | `cvt.rn.f16x2.e2m1x2` x4, `cvt.f32.f16` x8 (same sequence as `nvfp4_swiglu_a16.rs::e2m1x8_to_f32`) | SM120a | Existing `nvfp4_verify_down_add` bitwise (`nvfp4-verify-down-v2-check`) plus decoded FP64 oracle | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::weights` | `ld.global.nc.v2.u32` codes, `ld.global.nc.u8` K16 scale (same as `down_add.rs::weights`) | SM120a | Same | Default off; GPU NOTRUN |
+| `a16_verify/down_add_v2.rs::nvfp4_verify_down_add_v2` | Reused `down_add.rs::activation` and `decode_scale`, FP32 FMA/add, BF16 RNE, shuffle reduction; PTX .local count 0 | SM120a | Same | Default off; GPU NOTRUN |
+| `kv_fp8_verify_v2.rs::shared_base` and module-scope `global_asm!` | Extern dynamic shared `kv_fp8_verify_v2_tiles` (78,592 B): Q codes/scales, swizzled K/V codes, FP16 V, gathered scales (V scale as splat FP16x2), one FP16 P plane, alpha | SM120a | `kv-fp8-verify-v2-check`: F1b path and host FP64, max/mean 2e-2/2e-3 | KV_FP8_VERIFY_V2; default off; GPU NOTRUN |
+| `kv_fp8_verify_v2/tile.rs::{issue_tile,scores,stage_values,dequant_half,State::{update,consume,accumulate}}` | Copy of the F1b verify tile: `mma_mxf8` QK, single-plane `pack_f16x2` P, `mma_f16` PV, `cvt.rn.f16x2.e4m3x2` + `mul.rn.f16x2` V convert, cp.async staging via `attention_prompt_ops` | SM120a | Same op check; rows 2 and 5 | PTX `.local` count 0 |
+| `kv_fp8_verify_v2/query.rs` | Warp-per-row H256 butterfly with `shfl.sync.bfly`, register-pair stages, FP8 `cvt.rn.satfinite.e4m3x2`; no CTA barriers | SM120a | Same op check | Same arithmetic order as the F1b CTA transform |
+| `kv_fp8_verify_v2/merge.rs` | Natural merge: `shfl.sync.bfly` block max/sum, `ex2.approx`, `div.rn`, `cvt.rn.bf16.f32`; static shared 1,056 B `kv_fp8_verify_v2_merge_scratch` | SM120a | Same op check | Replaces `attention_split_reduce_bf16` only under the flag |
+| `kv_fp8_verify_v2.rs::launch_bounds` | Adds `.maxntid 256` and `.maxnreg 232` to the two v2 partial entries before JIT; no other entry changes | SM120a | Host idempotence test | Raw rustc PTX needs the same directives for offline ptxas |
+| `kv_fp8_verify_v2/tile.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound so the loop stays rolled | SM120a | Same op check; ptxas at cap 232: 168 regs, 0 B spill (was 292 B) | No arithmetic change |

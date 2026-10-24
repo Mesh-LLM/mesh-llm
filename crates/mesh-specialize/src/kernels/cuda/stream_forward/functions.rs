@@ -19,7 +19,9 @@ use std::cell::Cell;
 
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
+    pub(super) attn_prep: Option<super::attn_prep_fused::Kernels<'m, 'ctx>>,
     pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
+    pub(super) prefill_norm: Option<super::prefill_residual_norm::Kernels<'m, 'ctx>>,
     decode_symbols: Symbols,
     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
     pub(super) embedding_norm: Function<'m, 'ctx>,
@@ -588,6 +590,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .resolves()
             .then(|| gdn_gating_ninfer::Kernels::resolve(module))
             .transpose()?;
+        crate::kernels::gdn_prefill_fused::enabled()?;
         let gdn_chunked_ninfer = gdn_prefill_schedule
             .is_ninfer()
             .then(|| gdn_chunked_ninfer::Kernels::resolve(module))
@@ -617,6 +620,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_decode_schedule,
             fp8_quantize_schedule,
             small: super::prefill_small::Kernels::resolve(module)?,
+            attn_prep: super::attn_prep_fused::Kernels::resolve(module)?,
+            prefill_norm: super::prefill_residual_norm::Kernels::resolve(module)?,
             fused_norm_fp8,
             fp8_decode_decisions: Decisions::default(),
             fp8_embedding_gather: get("fp8_embedding_gather")?,

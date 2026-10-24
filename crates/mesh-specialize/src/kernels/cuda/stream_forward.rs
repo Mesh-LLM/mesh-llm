@@ -17,6 +17,7 @@
 
 mod ab_schedule;
 mod attention_projections;
+mod attn_prep_fused;
 pub(super) mod bench;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
@@ -26,6 +27,7 @@ mod decode_graph;
 mod decode_graph_exec;
 mod decode_norm;
 mod fp8_a16;
+mod fp8_gemm_tail;
 mod fp8_prefill_pair;
 mod fp8_prefill_schedule;
 mod fp8_prefill_tma;
@@ -63,6 +65,7 @@ mod nvfp4_swiglu_tma;
 mod ops;
 mod plan;
 mod prefill_dispatch_table;
+mod prefill_residual_norm;
 mod prefill_small;
 mod program;
 pub(in crate::kernels::cuda) mod prompt_attention;
@@ -428,6 +431,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             json!(self.kv_direct.as_ref().map_or(0, Direct::launches));
         report["prefill_dispatch"] = prefill_dispatch_table::report();
         report["prefill_small_kernels"] = prefill_small::report(self.kernels.small.is_some());
+        report["prefill_residual_norm"] =
+            prefill_residual_norm::report(self.kernels.prefill_norm.is_some());
         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
             [Some(&tma.function), tma.pair.as_ref()]
                 .into_iter()
@@ -755,7 +760,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
     /// the head only writes arena temporaries the next forward rewrites first.
     pub(super) fn prefill(&self, tokens: &[u32], session: &mut Session<'_>) -> Result<usize> {
         match head_schedule::chunk_head()? {
-            head_schedule::ChunkHead::Run => Ok(self.forward_prefill(tokens, session, false)?.past),
+            head_schedule::ChunkHead::Run => {
+                Ok(self.forward_prompt_chunk(tokens, session, false)?.past)
+            }
             head_schedule::ChunkHead::Skip => Ok(self
                 .execute(tokens, session, Head::Discarded, |_| Ok(()))?
                 .1),
@@ -777,7 +784,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         for chunk in body {
             self.prefill(chunk, session)?;
         }
-        self.forward_prefill(last, session, false)
+        self.forward_prompt_chunk(last, session, false)
     }
 
     /// Row capacity of one forward.

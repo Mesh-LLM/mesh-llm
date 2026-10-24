@@ -65,6 +65,9 @@ pub(super) fn run<'a>(
     );
     let extents = validate_shape(shape)?;
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
+    if super::resident_attention_draft_fp8::selected(state, state_prefix) {
+        return super::resident_attention_draft_fp8::run(context, module, input, state, shape);
+    }
 
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
@@ -419,6 +422,11 @@ pub(super) fn run_prompt<'a>(
     );
     let extents = validate_shape(shape)?;
     validate_input_lengths(input.q.len(), input.k.len(), input.v.len(), &extents)?;
+    ensure!(
+        !super::resident_attention_draft_fp8::selected(state, state_prefix),
+        "{} requires KV-only draft prefill (MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV=on): prompt attention cannot read the FP8 draft cache",
+        crate::kernels::mtp_draft_fp8_kv::ENV
+    );
 
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
@@ -485,6 +493,10 @@ pub(super) fn append_kv(
         k.len() == extents.key_value_input_bytes && v.len() == extents.key_value_input_bytes,
         "KV append K/V buffer lengths do not match the requested chunk shape"
     );
+    if super::resident_attention_draft_fp8::selected(state, state_prefix) {
+        super::resident_attention_draft_fp8::append(context, module, [k, v], state, shape)?;
+        return context.synchronize_unless_pooled();
+    }
     let (key_state, value_state) = state_pointers(state, state_prefix, extents.cache_bytes)?;
     let append = module.function(state.cache_entry(CacheAccess::Write(Writer::AppendBf16))?)?;
     let append_launch = AppendLaunch {

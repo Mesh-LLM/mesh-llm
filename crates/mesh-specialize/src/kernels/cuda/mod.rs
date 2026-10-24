@@ -1,6 +1,7 @@
 //! Linux CUDA Driver API instruction qualification.
 
 pub(super) mod a16_head_trial;
+pub(super) mod attn_prep_fused_trial;
 pub(super) mod bf16_ab_decode_trial;
 pub(super) mod candidate_fp8_add_trial;
 pub(super) mod candidate_prompt_v_trial;
@@ -25,11 +26,14 @@ mod driver;
 pub(super) mod embedding_norm;
 mod fp8_decode_trial;
 pub(super) mod fp8_exact_trial;
+pub(super) mod fp8_gemm_tail_trial;
 pub(super) mod fp8_mlp_trial;
 pub(super) mod fp8_quantize_trial;
 mod gdn_output;
+pub(super) mod gdn_prefill_fused_trial;
 mod gdn_prepare;
 mod gdn_recurrent;
+pub(super) mod gdn_verify_v2_trial;
 mod gemm;
 pub(super) mod instructions;
 mod launch_profile;
@@ -41,6 +45,7 @@ pub(super) mod nvfp4_decode_prmt_entry;
 mod nvfp4_decode_prmt_trial;
 mod nvfp4_exact_trial;
 pub(super) mod nvfp4_swiglu_a16_operator;
+pub(super) mod prefill_residual_norm_trial;
 pub(super) mod prefill_small_trial;
 pub(super) mod projections;
 pub(super) mod residency;
@@ -48,6 +53,7 @@ mod residency_entry;
 mod resident_activation;
 mod resident_attention;
 mod resident_attention_core;
+mod resident_attention_draft_fp8;
 mod resident_attention_gate;
 mod resident_attention_prepare;
 pub(super) mod resident_attention_trial;
@@ -286,6 +292,7 @@ mod fp8_projection_audit;
 
 pub(super) mod feature_gdn_ninfer_trial;
 pub(super) mod feature_gdn_replay_trial;
+pub(super) mod verify_down_v2_trial;
 pub(super) mod verify_epilogues_trial;
 pub(super) mod verify_small_t_trial;
 
@@ -341,6 +348,7 @@ pub(super) mod kv_fp8_hw_decode_trial;
 pub(super) mod kv_fp8_prompt_direct_trial;
 pub(super) mod kv_fp8_prompt_mma_trial;
 pub(super) mod kv_fp8_verify_mma_trial;
+pub(super) mod mtp_draft_fp8_kv_trial;
 pub(super) mod mtp_draft_prefill_fused;
 pub(super) mod mtp_draft_prefill_fused_check;
 pub(super) mod mtp_draft_prefill_wide_check;
