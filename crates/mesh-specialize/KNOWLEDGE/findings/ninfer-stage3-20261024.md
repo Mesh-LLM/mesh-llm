@@ -107,6 +107,25 @@ pg19-8k acceptance confound, not a kernel cost.
 
 The BF16 cell repeats the FP8 result lane for lane, so the prefill lanes do not depend on the KV dtype.
 
+### Per-flag timing, fp8 32K (wiki-32k, 256 tokens, 7 pairs, pass-1 bundle)
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R1 | **0.986** [0.985, 0.987] | 1.000 | 0.991 |
+| R3 | **0.987** [0.986, 0.988] | 1.000 | 0.991 |
+| R2 (249 cap) | **0.988** [0.987, 0.989] | 1.000 | 0.979 |
+| R5 | **0.988** [0.987, 0.990] | 1.000 | 0.992 |
+| R4 | **0.994** [0.993, 0.996] | 1.000 | 0.996 |
+| R7 | **0.997** [0.996, 0.999] | 1.000 | 0.998 |
+| R6d | 1.000 | **0.978** [0.978, 0.978] | 0.994 |
+| R6b | 1.000 | **0.980** [0.980, 0.980] | 0.994 |
+| R6c | 1.000 | **0.985** [0.985, 0.986] | 0.996 |
+| all nine | **0.951** [0.950, 0.952] | **0.940** [0.940, 0.940] | **0.945** [0.944, 0.946] |
+
+At 32K every lane is a CI-supported win on its primary metric, including R7. R2 and R6d scale with context
+(R2 prefill 0.998 at 8K, 0.988 at 32K; R6d round 0.993 at 8K, 0.978 at 32K). R4's full request is faster here
+(0.996): the wiki-32k text keeps its acceptance, unlike pg19-8k.
+
 PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANGED, NLL at most +0.1%), and per-flag
 7-pair timing at 8K/32K for fp8 and bf16. A flag qualifies only when it passes all of them and its primary metric
 (target prefill for prefill lanes, MTP round time for round lanes) is faster with no CI-supported slowdown
