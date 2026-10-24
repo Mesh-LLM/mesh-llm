@@ -22,6 +22,7 @@ pub(super) struct Launch<'m, 'ctx> {
     function: Function<'m, 'ctx>,
     grid: [u32; 3],
     block: [u32; 3],
+    shared: u32,
     args: Vec<Arg>,
 }
 
@@ -69,6 +70,15 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
         threads: u32,
         args: Vec<Arg>,
     ) -> Result<()> {
+        self.bind_shared(entry, (grid, threads, 0), args)
+    }
+    /// Dynamic shared above 48 KiB is raised here, before capture, never during it.
+    pub(super) fn bind_shared(
+        &mut self,
+        entry: &str,
+        (grid, threads, shared): ([u32; 3], u32, u32),
+        args: Vec<Arg>,
+    ) -> Result<()> {
         let function = self.module.function(entry).with_context(|| {
             format!("MESH_SPECIALIZE_MTP_DRAFT_GRAPH: resolve {entry}; rebuild PTX")
         })?;
@@ -76,10 +86,14 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
             args.len() <= 16 && function.max_threads_per_block()? >= i32::try_from(threads)?,
             "draft graph launch limit exceeded"
         );
+        if shared > 0 {
+            function.set_max_dynamic_shared(shared)?;
+        }
         self.launches.push(Launch {
             function,
             grid,
             block: [threads, 1, 1],
+            shared,
             args,
         });
         Ok(())
@@ -100,7 +114,7 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
                     &launch.function,
                     launch.grid,
                     launch.block,
-                    0,
+                    launch.shared,
                     &mut args[..launch.args.len()],
                 )?;
             }

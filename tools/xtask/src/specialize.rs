@@ -166,6 +166,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "prefill-residual-norm-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
         }
+        [command, rest @ ..] if command == "mtp-draft-fp8-kv-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::mtp_draft_fp8_kv_check::run)
+        }
         [command, rest @ ..] if command == "prefill-small-kernels-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_small_check::run)
         }

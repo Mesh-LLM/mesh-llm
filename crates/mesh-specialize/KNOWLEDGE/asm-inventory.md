@@ -10,6 +10,9 @@ and `gdn_recurrent_ninfer_record` in `gdn-verify-v2-check`; zero bit mismatches 
 | `gdn_verify_v2.rs::conv_coordinates` | `mov.u32` of `%ctaid.x`, `%tid.x` | SM120a; old conv outputs and host-copied inputs |
 | `gdn_verify_v2.rs::gdn_recurrent_ninfer_record_v2` | Reuses every `gdn_recurrent_ninfer.rs` PTX helper (shared by `pub(super)`); adds only global `st.global.v4.f32` through `store4` and a scalar f32 store | SM120a; old record kernel outputs plus host `k`/`decay` |
 | `gdn_verify_v2.rs::gdn_verify_conv_v2` | Reuses `mul.rn`/`add.rn`, BF16 RNE and `silu_ninfer` PTX; no shared declaration | SM120a; old conv output, next history, host inputs |
+## Draft-layer FP8 KV, 2026-10-24
+
+`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV` adds no PTX site. It launches the existing `attention_kv_append_fp8_hadamard[_position]`, `fp8_kv_grouped_mma_{kernel,decode}[_position]` and `attention_split_reduce_bf16` entries already inventoried above. Reference: `mtp-draft-fp8-kv-check` (host FP64). GPU NOTRUN.
 
 ## FP8 prompt MMA v2, 2026-10-23
 
