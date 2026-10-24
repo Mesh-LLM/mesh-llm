@@ -27,7 +27,7 @@ use crate::kernels::{
     cuda::driver::{Buffer, Context, Function, Module},
     kv_dtype::grouped,
     kv_dtype::{self, DIRECT_APPEND_KERNELS, DIRECT_MAX_ROWS},
-    kv_fp8_verify_mma as mma,
+    kv_fp8_verify_mma as mma, kv_fp8_verify_v2 as v2,
 };
 use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
@@ -66,6 +66,9 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     mma_enqueues: Cell<u64>,
     grouped: Option<[Function<'m, 'ctx>; 4]>,
     grouped_enqueues: Cell<u64>,
+    /// Verify v2 partial pair and its natural merge; present only under `KV_FP8_VERIFY_V2=on`.
+    verify_v2: Option<([Function<'m, 'ctx>; 2], Function<'m, 'ctx>)>,
+    verify_v2_enqueues: Cell<u64>,
 }
 
 fn resolve<'m, 'ctx, const N: usize>(
@@ -115,6 +118,16 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
                 Ok::<_, anyhow::Error>(functions)
             })
             .transpose()?;
+        let verify_v2 = (v2::from_env()? == v2::Mode::On)
+            .then(|| {
+                v2::ensure_prerequisites(grouped.is_some(), mma::from_env()? == mma::Mode::On)?;
+                let partial = resolve(module, &v2::KERNELS)?;
+                for function in &partial {
+                    function.set_max_dynamic_shared(v2::shared_bytes())?;
+                }
+                Ok::<_, anyhow::Error>((partial, module.function(v2::MERGE)?))
+            })
+            .transpose()?;
         let verify = verify::Verify::new(module, fine, hw)?;
         let mma = (mma::from_env()? == mma::Mode::On)
             .then(|| {
@@ -155,6 +168,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             mma_enqueues: Cell::new(0),
             grouped,
             grouped_enqueues: Cell::new(0),
+            verify_v2,
+            verify_v2_enqueues: Cell::new(0),
         })
     }
 
@@ -201,6 +216,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let mut plan = Plan::new(step.rows, step.past, step.capacity, self.capacity)?;
         if self.fine && step.rows > 1 {
             plan.split_slots = fine_slots(self.capacity);
+            plan.partial_grid[1] = to_u32(plan.split_slots)?;
+            plan.workspace_bytes =
+                step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
+        }
+        if self.verify_v2.is_some() && v2::uses(step.rows) {
+            plan.split_slots = v2::slots(self.capacity, v2::SM_COUNT);
             plan.partial_grid[1] = to_u32(plan.split_slots)?;
             plan.workspace_bytes =
                 step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
@@ -255,6 +276,10 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let plan = self.plan(step)?;
         self.validate_input(pointers[0], step)?;
         let fp8_grouped = self.grouped.as_ref();
+        let verify_v2 = self.verify_v2.as_ref().filter(|_| v2::uses(step.rows));
+        if verify_v2.is_some() {
+            v2::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
+        }
         let grouped = self.mma.as_ref().filter(|_| mma::uses(step.rows));
         if fp8_grouped.is_some() {
             grouped::ensure_launch(step.rows, step.past, step.capacity, plan.split_slots)?;
@@ -283,19 +308,27 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         let selected = self
             .verify
             .partial(step.rows, step.past, position.is_some())?;
-        let function = fp8_grouped
-            .map(|handles| &handles[grouped::kernel_index(step.rows, position.is_some())])
+        let function = verify_v2
+            .map(|(partial, _)| &partial[usize::from(position.is_some())])
+            .or_else(|| {
+                fp8_grouped
+                    .map(|handles| &handles[grouped::kernel_index(step.rows, position.is_some())])
+            })
             .or_else(|| grouped.map(|handles| &handles[usize::from(position.is_some())]))
             .or(selected)
             .unwrap_or(&self.split[split_index(position.is_some(), step.rows, fine)]);
-        let threads = if fp8_grouped.is_some() {
+        let threads = if verify_v2.is_some() {
+            v2::THREADS
+        } else if fp8_grouped.is_some() {
             grouped::THREADS
         } else if grouped.is_some() {
             mma::THREADS
         } else {
             SPLIT_THREADS
         };
-        let shared = if fp8_grouped.is_some() {
+        let shared = if verify_v2.is_some() {
+            v2::shared_bytes()
+        } else if fp8_grouped.is_some() {
             grouped::shared_bytes(step.rows)
         } else {
             0
@@ -306,7 +339,10 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             shared,
             args.f32(SCALE),
         )?;
-        if fp8_grouped.is_some() {
+        if verify_v2.is_some() {
+            self.verify_v2_enqueues
+                .set(self.verify_v2_enqueues.get().saturating_add(1));
+        } else if fp8_grouped.is_some() {
             self.grouped_enqueues
                 .set(self.grouped_enqueues.get().saturating_add(1));
         } else if grouped.is_some() {
@@ -319,7 +355,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             .ptrs(&[self.workspace.pointer(), pointers[1], pointers[2]])
             .u32(to_u32(step.rows)?)
             .u32(to_u32(plan.split_slots)?);
-        e.launch(&self.reduce, plan.reduce_grid, [256, 1, 1], reduce)?;
+        let merge = verify_v2.map_or(&self.reduce, |(_, merge)| merge);
+        e.launch(merge, plan.reduce_grid, [256, 1, 1], reduce)?;
         self.launches.set(self.launches.get().saturating_add(2));
         Ok(())
     }
@@ -339,6 +376,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
                 "env": grouped::ENV, "selected": self.grouped.is_some(),
                 "kernels": grouped::KERNELS, "dispatch_count": self.grouped_enqueues.get(),
                 "cache": "Hadamard K, unrotated V; FP8 QK and FP16 PV",
+                "class": "CHANGED", "default": "off"
+            },
+            "kv_fp8_verify_v2": {
+                "env": v2::ENV, "selected": self.verify_v2.is_some(),
+                "kernels": v2::KERNELS, "merge": v2::MERGE,
+                "dispatch_count": self.verify_v2_enqueues.get(),
                 "class": "CHANGED", "default": "off"
             },
             "kv_fp8_verify_mma": {

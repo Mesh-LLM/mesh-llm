@@ -13,6 +13,7 @@ below retain their original scope; they do not qualify later changes.
 | Entry | Status |
 | --- | --- |
 | [FP8 prompt attention v3](findings/prompt-mma-v3-20261024.md) | Default-off packed V, full-tile FMA softmax and proportional splits; CHANGED; GPU NOT RUN |
+| [FP8 verify attention v2](findings/kv-fp8-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_KV_FP8_VERIFY_V2` (needs GROUPED + VERIFY_MMA): single-plane P, warp-row query transform, SM-count split rule, natural merge; CHANGED; GPU NOT RUN |
 | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |
 | [Fused prefill attention preparation](findings/attn-prep-fused-20261024.md) | Default-off `MESH_SPECIALIZE_ATTN_PREP_FUSED`; Q/K prep, FP8 KV encode and gate in fewer launches; EXACT target; GPU NOT RUN |
 | [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |

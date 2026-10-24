@@ -7,6 +7,8 @@ use std::ffi::c_void;
 
 #[path = "kv_fp8_grouped_trial/reference.rs"]
 mod reference;
+#[path = "kv_fp8_grouped_trial/verify_v2.rs"]
+pub(crate) mod verify_v2;
 
 fn bytes(words: &[u16]) -> Vec<u8> {
     words.iter().flat_map(|x| x.to_le_bytes()).collect()
