@@ -39,6 +39,8 @@ pub(crate) mod kv_fp8_prompt_mma;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_fp8_prompt_mma_v2;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod kv_fp8_prompt_mma_v3;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_fp8_verify_mma;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod kv_v_format;
@@ -941,6 +943,7 @@ pub mod kv_fp8_hw_decode_check;
 pub mod kv_fp8_prompt_direct_check;
 pub mod kv_fp8_prompt_mma_check;
 pub mod kv_fp8_prompt_mma_v2_check;
+pub mod kv_fp8_prompt_mma_v3_check;
 pub mod kv_fp8_verify_mma_check;
 pub mod mtp_draft_prefill_wide_check;
 #[cfg(any(test, target_os = "linux"))]

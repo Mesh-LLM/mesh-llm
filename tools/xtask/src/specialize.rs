@@ -157,6 +157,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "kv-fp8-prompt-mma-v2-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v2_check::run)
         }
+        [command, rest @ ..] if command == "kv-fp8-prompt-mma-v3-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v3_check::run)
+        }
         [command, rest @ ..] if command == "fp8-swiglu-tma-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_swiglu_tma_check::run)
         }

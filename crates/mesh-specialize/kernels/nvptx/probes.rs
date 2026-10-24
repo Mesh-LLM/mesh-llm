@@ -204,6 +204,8 @@ mod attention_prompt_fp8_mma;
 mod attention_prompt_fp8_mma_ops;
 mod attention_prompt_fp8_mma_v2;
 mod attention_prompt_fp8_mma_v2_ops;
+mod attention_prompt_fp8_mma_v3;
+mod attention_prompt_fp8_mma_v3_ops;
 mod attention_prompt_ops;
 mod attention_prompt_pipelined;
 mod attention_prompt_tiled;

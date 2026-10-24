@@ -13,6 +13,24 @@ and `gdn_recurrent_ninfer_record` in `gdn-verify-v2-check`; zero bit mismatches 
 ## Draft-layer FP8 KV, 2026-10-24
 
 `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV` adds no PTX site. It launches the existing `attention_kv_append_fp8_hadamard[_position]`, `fp8_kv_grouped_mma_{kernel,decode}[_position]` and `attention_split_reduce_bf16` entries already inventoried above. Reference: `mtp-draft-fp8-kv-check` (host FP64). GPU NOTRUN.
+## FP8 prompt MMA v3, 2026-10-24
+
+Default-off MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V3; supersedes V2 when both are on.
+Same 256-thread producer, 99,072-byte shared arena and interleaved FP32 partials.
+No new shared declarations or module-wide register caps. GPU NOT RUN.
+
+| Source symbol | Operation | Independent reference |
+| --- | --- | --- |
+| attention_prompt_fp8_mma_v3_ops::expand | cvt.u16.u32, cvt.rn.f16x2.e4m3x2, mul.rn.f16x2 | NInfer common/quant/fp8.cuh:95-110; v1/v2 and FP64 operator check |
+| attention_prompt_fp8_mma_v3_ops::convert_v | ld.shared.v2.b32, st.shared.v4.b32; native FP16 scale duplication | NInfer mxfp8_tiled_mma.cuh:226-237; v1 FP32 multiply then FP16 rounding |
+| attention_prompt_fp8_mma_v3_ops::softmax | Reused quad max, fma.rn.f32, ex2.approx, FP16 pair packing | NInfer mxfp8_tiled_mma.cuh:310-398; v1/v2 and sampled host FP64 |
+| attention_prompt_fp8_mma_v3_k_rotated | Reused Q rotation, paired QK MMA, cp.async, barriers, PV and partial stores | New proportional-boundary tests and kv-fp8-prompt-mma-v3-check |
+| kv_fp8_prompt_mma_v3::launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 249` before JIT (v2's budget) | Host idempotence/isolation test; GPU check requires local bytes 0 |
+| attention_prompt_fp8_mma_v3_merge | Copied v2 warp merge: max/shuffle, exp2, serial sum/divide, BF16 stores | Unchanged v1/v2 merges on every channel, sampled FP64 oracle |
+
+The operation check reports CUDA registers/local bytes for every launched entry
+and rejects any nonzero local allocation. PTX virtual registers are not ptxas
+physical registers; offline assembler and GPU measurements remain required.
 
 ## FP8 prompt MMA v2, 2026-10-23
 
