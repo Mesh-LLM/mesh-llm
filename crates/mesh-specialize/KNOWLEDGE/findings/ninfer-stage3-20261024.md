@@ -181,6 +181,18 @@ pg19-8k deterministically (0.469 to 0.526, 89 to 83 rounds), so its full-request
 round time. R2 at 255 registers keeps its prefill win; its round ratio sits ~0.1% above 1.0 although R2 dispatches only
 in prompt attention (see the 32K cell).
 
+### Per-flag timing, fp8 32K, pass 2 (bundle 0d01e3fde, 7 pairs)
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R2 (255) | **0.985** [0.984, 0.985] | 1.000 [1.000, 1.000] | 0.976 |
+| R6a | 1.000 | **0.942** [0.942, 0.942] | 0.983 |
+| R6d | 1.000 | **0.978** [0.978, 0.978] | 0.994 |
+
+R6a's round win doubles from 8K to 32K (0.968 to 0.942): it attacks verify attention, which scales with context. R2 at 255
+registers is 0.3% faster in prefill than the 249-register pass-1 build at 32K (0.985 vs 0.988), and its 8K round
+ratio (1.0006) does not grow with context (1.0002 here).
+
 ## Final matched run
 
 PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K against NInfer dev 2c94555b.
