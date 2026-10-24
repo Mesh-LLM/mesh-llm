@@ -1,7 +1,7 @@
 """qualify.py ROOT [RESULT_ROOT ...]: pick the qualified flag set from batch-full and iso results; write the final run envs.
 
 A flag qualifies when all of these hold:
-  op       its op check passed (run/result.json op rows)
+  op       its op check passed (run/result.json operator rows, or run/op.rejudged.json)
   select   every selection row for it is ok
   identity EXACT flags: the exact-set identity rows for every kv it applies to are identical
   quality  CHANGED flags: the quality verdict for every kv it applies to is PASS (NLL gate in compare_scores)
@@ -71,8 +71,10 @@ def iso_cells(env):
 
 def judge(flag) -> dict[str, Any]:
     env = flag['env']
-    root = owner(env, 'op')
-    op = [r for r in result(root).get('op', []) if r['flag'] == env]
+    root = owner(env, 'operator')
+    rejudged = root / 'run' / 'op.rejudged.json'
+    op_rows = json.loads(rejudged.read_text()) if rejudged.exists() else result(root).get('operator', [])
+    op = [r for r in op_rows if r['flag'] == env]
     sel = [r for r in selection(owner(env, 'selection')) if r['flag'] == env]
     checks: dict[str, bool] = {'op': bool(op) and all(r['passed'] for r in op), 'select': bool(sel) and all(r['ok'] for r in sel)}
     if flag['class'] == 'EXACT':
