@@ -253,3 +253,20 @@ Full structural comparison and the re-ranked list: [ninfer-structural-comparison
 enabling the qualified flags, which the extra `mtp4q-fp8` run measures. Its remaining gap matches the fastest cells.
 
 Known outside the parity cells: BF16 prompt attention is +66 ms at 32K BF16 (the same kernel work as above).
+
+## Default-on proposal (not applied; needs the user's approval)
+
+All ten stage-3 flags qualified (op check, selection, identity or quality, and 7-pair speed CIs; `qualF/selection-final.json`).
+Defaults are unchanged. The proposal is to turn on, in order of evidence strength:
+
+| Group | Flags | Class | Evidence | Default-on condition |
+|---|---|---|---|---|
+| EXACT prefill | `PREFILL_SMALL_KERNELS` (R1), `ATTN_PREP_FUSED` (R3), `GDN_PREFILL_FUSED` (R5), `PREFILL_RESIDUAL_NORM` (R7) | EXACT, token-identical in 12/12 cells | prefill 0.986-0.998 per flag at 32K, CI below 1 | none: bit-identical, any KV |
+| EXACT round | `NVFP4_VERIFY_DOWN_V2` (R6b), `GDN_VERIFY_V2` (R6c) | EXACT | round 0.979 / 0.986 at 32K | R6b requires `VERIFY_DOWN_ADD=on` (already in the fastest stack) |
+| CHANGED, FP8 KV | `KV_FP8_PROMPT_MMA_V3` (R2), `KV_FP8_VERIFY_V2` (R6a), `MTP_DRAFT_FP8_KV` (R6d) | CHANGED, NLL within +0.021% worst domain | prefill 0.985 / round 0.942 / round 0.978 at 32K | only with FP8 KV and the existing FP8 verify stack (`KV_FP8_GROUPED`, `KV_FP8_VERIFY_MMA`) |
+| CHANGED, any KV | `FP8_GEMM_TAIL` (R4) | CHANGED, NLL within +0.046% worst domain | prefill 0.994 at 32K | none beyond the FP8 A8 prefill path |
+
+The larger lever is the default FP8 verify stack itself: `mtp4-fp8` at defaults runs a 2.79x NInfer round at 32K. With
+the qualified set it runs 0.93x NInfer (the `mtp4q-fp8` run below). Making `KV_FP8_GROUPED`, `KV_FP8_VERIFY_MMA`,
+`VERIFY_DOWN_ADD` and `VERIFY_FP8_SWIGLU` the FP8-KV default, together with the flags above, is worth more to users
+than any remaining kernel lane.
