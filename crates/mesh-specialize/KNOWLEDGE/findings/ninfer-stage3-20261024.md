@@ -168,6 +168,19 @@ PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANG
 Pass 1 is complete: all four timing cells have 7 pairs, and every lane is a CI-supported win on its primary
 metric in every cell where it is armed, with no CI-supported regression on the other metrics.
 
+### Per-flag timing, fp8 8K, pass 2 (bundle 0d01e3fde, 7 pairs)
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R2 (255) | 0.997 [0.995, 0.997] | 1.001 [1.000, 1.000] | 0.999 [0.999, 0.999] |
+| R6A | 1.000 [0.998, 1.001] | 0.968 [0.967, 0.968] | 0.931 [0.930, 0.931] |
+| R6D | 1.000 [0.998, 1.001] | 0.993 [0.993, 0.993] | 0.987 [0.986, 0.987] |
+
+R6a cuts round time by 3.2% with a tight CI, the largest round lane. It is CHANGED arithmetic and raises acceptance on
+pg19-8k deterministically (0.469 to 0.526, 89 to 83 rounds), so its full-request ratio is prompt-dependent; judge it on
+round time. R2 at 255 registers keeps its prefill win; its round ratio sits ~0.1% above 1.0 although R2 dispatches only
+in prompt attention (see the 32K cell).
+
 ## Final matched run
 
 PENDING: fastest and mtp4-fp8 (defaults and the qualified FP8 stack) at 8K/32K against NInfer dev 2c94555b.
