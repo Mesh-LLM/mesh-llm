@@ -87,8 +87,9 @@ from the newest pass that ran it.
 - **Quality, pass 1** (FP8, 49,148 targets): NLL −0.0127% overall, worst domain +0.0203%, top-1 97.88%, mean KL 0.0030.
   BF16 was bit-identical because no CHANGED lane dispatches in 256-row BF16 scoring windows; pass 3 rescoring R4 with
   the large-row tail forced is the real R4 check.
-- **Quality, pass 2 interim** (FP8 off vs on, before the repeat run): NLL −0.0019% overall, worst domain +0.0208%
-  (English reference), top-1 97.79%, mean KL 0.0030. Gate: +0.1%.
+- **Quality, pass 2** (FP8, R2 at 255 + R6a + R6d with the rest of the stack): PASS, repeat run record-identical.
+  NLL −0.0019% overall, worst domain +0.0208% (English reference), top-1 97.79%, mean KL 0.0030. Gate: +0.1%.
+  Batch rc=2 came only from the R6d op row; `rejudge_op.py` re-judged it passed (numerics pass, lane kernels 0 B local).
 
 ### Per-flag timing, fp8 8K (pg19-8k, 256 tokens, 7 AB/BA pairs, pass-1 bundle ba7d934af)
 
