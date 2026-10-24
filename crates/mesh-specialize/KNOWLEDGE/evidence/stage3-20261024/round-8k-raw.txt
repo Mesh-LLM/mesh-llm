@@ -1,0 +1,39 @@
+OURS {'rounds': 89, 'window_ms': 1692.445, 'busy_ms': 1628.058, 'gap_ms': 64.388, 'busy_per_round': 18.293, 'gap_per_round': 0.723}
+NINFER {'rounds': 96, 'window_ms': 1624.73, 'busy_ms': 1557.371, 'gap_ms': 67.359, 'busy_per_round': 16.223, 'gap_per_round': 0.702, 'graph_launches': 356}
+| Family | Ours ms/round | NInfer ms/round | Delta |
+|---|---|---|---|
+| attention | 1.312 | 0.470 | +0.842 |
+| draft/mtp | 2.423 | 0.000 | +2.423 |
+| fp8/bf16 gemm | 6.848 | 8.030 | -1.181 |
+| gdn | 0.747 | 0.453 | +0.294 |
+| norm/rope/elementwise | 0.553 | 0.458 | +0.095 |
+| nvfp4 gemm | 6.251 | 6.618 | -0.367 |
+| other | 0.000 | 0.009 | -0.009 |
+| sampling/acceptance | 0.213 | 0.185 | +0.027 |
+NINFER top
+  fp8_a16_sliced_k_mma_kernel                            5.884 ms/round 137.0/round
+  nvfp4_a4_mma_kernel                                    3.570 ms/round  56.0/round
+  nvfp4_a16_simt_kernel                                  2.067 ms/round  56.0/round
+  q8_a16_sliced_k_mma_kernel                             1.153 ms/round  20.7/round
+  fp8_a8_mma_kernel                                      0.904 ms/round   8.0/round
+  q4_a16_gemv_kernel                                     0.852 ms/round   4.0/round
+  fp8_kv_grouped_mma_kernel                              0.391 ms/round  20.2/round
+  recurrent_record_kernel                                0.332 ms/round  48.0/round
+  norm_simt_kernel                                       0.177 ms/round  48.5/round
+  recurrent_fold_kernel                                  0.164 ms/round   1.0/round
+  rmsnorm_cta_bf16x2_kernel                              0.125 ms/round 104.0/round
+  gdn_projected_conv_kernel                              0.119 ms/round  48.0/round
+  causal_natural_merge_kernel                            0.077 ms/round  20.2/round
+  nvfp4_a4_quantize_kernel                               0.070 ms/round  56.0/round
+  nvfp4_a16_gemv_kernel                                  0.059 ms/round   1.2/round
+  fp8_a16_gemv_kernel                                    0.052 ms/round   1.4/round
+  rmsnorm_d128_bf16x2_kernel                             0.048 ms/round  48.5/round
+  rmsnorm_warp_bf16x2_kernel                             0.039 ms/round  41.1/round
+  rope_fixed_kernel                                      0.032 ms/round  20.9/round
+  sigmoid_mul_bf16x8_kernel                              0.023 ms/round  20.2/round
+  argmax_tiled_atomic_kernel                             0.017 ms/round   5.0/round
+  q8_a16_simt_kernel                                     0.010 ms/round   1.4/round
+  fp8_a16_simt_kernel                                    0.009 ms/round   0.1/round
+  fp8_a8_quantize_kernel                                 0.009 ms/round   8.0/round
+  residual_add_bf16x8_kernel                             0.008 ms/round   8.0/round
+  embed_gather_fp8_kernel                                0.006 ms/round   5.7/round

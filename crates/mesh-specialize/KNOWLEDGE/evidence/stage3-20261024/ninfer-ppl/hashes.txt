@@ -1,0 +1,3 @@
+18324c39dbc5e7302838c8a2e4fd1c70f0e927c07798f3233c3cba1b75709451  /home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build-dev/apps/ninfer-perplexity
+6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2  /home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build-dev/apps/ninfer-serve
+74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82  /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer

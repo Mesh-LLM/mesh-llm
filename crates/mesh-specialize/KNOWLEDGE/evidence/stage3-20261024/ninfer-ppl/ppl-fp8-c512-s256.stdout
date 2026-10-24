@@ -1,0 +1,13 @@
+Perplexity result
+artifact: qwen3.8-27b
+kv: fp8-e4m3-r256, corpus: ninfer-ppl-1m-v1-slice12k / full, context/stride: 512/256
+
+domain                            tokens        mean_nll             ppl
+chinese_reference                  12287        1.946190        7.001960
+english_long_form                  12287        1.935404        6.926841
+english_reference                  12287        1.894807        6.651266
+ninfer_code                        12287        0.707036        2.027970
+overall                            49148        1.620859        5.057434
+
+score rate: 5884.2 tok/s
+report: "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/ppl/ppl-fp8-c512-s256/report.json"

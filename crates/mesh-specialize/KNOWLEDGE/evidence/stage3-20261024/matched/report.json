@@ -1,0 +1,3094 @@
+{
+  "schema": "matched-report-v1",
+  "tolerance": 0.03,
+  "bootstrap": {
+    "resamples": 10000,
+    "seed": 1393
+  },
+  "cells": [
+    {
+      "cell": "fastest,in=2048",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 144.791101,
+          "ninfer_median": 138.479645,
+          "ratio": 1.0456728496090526,
+          "boot_ci": [
+            1.043191402628293,
+            1.0501685166162913
+          ],
+          "t_ci": [
+            1.043285637604289,
+            1.0489132240108354
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 144.791101,
+          "ninfer_median": 139.932231,
+          "ratio": 1.0356335724053132,
+          "boot_ci": [
+            1.0335451115097751,
+            1.0408504095539732
+          ],
+          "t_ci": [
+            1.0325472734292929,
+            1.0397771887129204
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 215.1460475323867,
+          "ninfer_median": 239.11783343586782,
+          "ratio": 0.8998291352670262,
+          "boot_ci": [
+            0.8990262832487326,
+            0.8998537531732441
+          ],
+          "t_ci": [
+            0.8929056617686271,
+            0.9026503691237195
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1330.274698,
+          "ninfer_median": 1206.518159,
+          "ratio": 1.1023054183472096,
+          "boot_ci": [
+            1.1020827478148925,
+            1.1032293627198357
+          ],
+          "t_ci": [
+            1.0990905517353873,
+            1.110217797565351
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 7.885771999999999,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 18.11317616923077,
+          "ninfer_median": 16.406458969230773,
+          "ratio": 1.1039170562739928,
+          "boot_ci": [
+            1.1038952297091817,
+            1.1049139446517866
+          ],
+          "t_ci": [
+            1.1004702202947239,
+            1.1124922866550302
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24497.0,
+          "ninfer_median": 31131.0,
+          "ratio": 0.786900517169381,
+          "boot_ci": [
+            0.786900517169381,
+            0.786900517169381
+          ],
+          "t_ci": [
+            0.786900517169381,
+            0.786900517169381
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 5,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 66,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "fastest,in=32767",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3121.473312,
+          "ninfer_median": 2795.4289840000006,
+          "ratio": 1.1166348098507086,
+          "boot_ci": [
+            1.1153181564856054,
+            1.1197373871760175
+          ],
+          "t_ci": [
+            1.1152868619573526,
+            1.1193002232300635
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3121.473312,
+          "ninfer_median": 2809.086522,
+          "ratio": 1.1112058270734888,
+          "boot_ci": [
+            1.1099583185395105,
+            1.1151036244938284
+          ],
+          "t_ci": [
+            1.109836145189162,
+            1.1145557072082686
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 179.3681980594222,
+          "ninfer_median": 231.26495190264893,
+          "ratio": 0.7756097893792824,
+          "boot_ci": [
+            0.7755375614426553,
+            0.7761900323138305
+          ],
+          "t_ci": [
+            0.7740756690885091,
+            0.7795217830296383
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 4543.238775,
+          "ninfer_median": 3912.045364,
+          "ratio": 1.1612926615847903,
+          "boot_ci": [
+            1.1601290854275554,
+            1.1642419886767152
+          ],
+          "t_ci": [
+            1.158963165422161,
+            1.1641224606628449
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 115.92633400000001,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 20.08771446153846,
+          "ninfer_median": 16.963560153846156,
+          "ratio": 1.1841803036816791,
+          "boot_ci": [
+            1.183307342910241,
+            1.1842789580941169
+          ],
+          "t_ci": [
+            1.178211092110628,
+            1.1865211368998756
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 25065.0,
+          "ninfer_median": 31131.0,
+          "ratio": 0.8051459959525874,
+          "boot_ci": [
+            0.8051459959525874,
+            0.8051459959525874
+          ],
+          "t_ci": [
+            0.8051459959525874,
+            0.8051459959525874
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 5,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 66,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "fastest,in=512",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.720861,
+          "ninfer_median": 49.846137000000006,
+          "ratio": 0.8769761311134533,
+          "boot_ci": [
+            0.8758635087750418,
+            0.8774374563625135
+          ],
+          "t_ci": [
+            0.8761522816236347,
+            0.8775396578843894
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.720861,
+          "ninfer_median": 50.523106,
+          "ratio": 0.8650474247039464,
+          "boot_ci": [
+            0.8643156176502741,
+            0.8673411536405439
+          ],
+          "t_ci": [
+            0.8633363710730562,
+            0.8669305059698806
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 187.77461084155567,
+          "ninfer_median": 210.3831671744817,
+          "ratio": 0.8925557604158255,
+          "boot_ci": [
+            0.8924319684778521,
+            0.892711728892747
+          ],
+          "t_ci": [
+            0.892462421142685,
+            0.8926992514681832
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1401.891185,
+          "ninfer_median": 1262.9307229999997,
+          "ratio": 1.1100218270072548,
+          "boot_ci": [
+            1.1096860334189473,
+            1.110036802050079
+          ],
+          "t_ci": [
+            1.109713806140244,
+            1.1100849274697533
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2.4052800000000003,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 18.074739973333337,
+          "ninfer_median": 16.3793805,
+          "ratio": 1.1034789988445413,
+          "boot_ci": [
+            1.103286037792048,
+            1.103635033528849
+          ],
+          "t_ci": [
+            1.103305587999842,
+            1.1035971474468516
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23827.0,
+          "ninfer_median": 31131.0,
+          "ratio": 0.7653785615624298,
+          "boot_ci": [
+            0.7653785615624298,
+            0.7653785615624298
+          ],
+          "t_ci": [
+            0.7653785615624298,
+            0.7653785615624298
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 5,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 77,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "fastest,in=8192",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 634.4985720000001,
+          "ninfer_median": 575.861489,
+          "ratio": 1.1025281967142546,
+          "boot_ci": [
+            1.1014469959630513,
+            1.102653654168025
+          ],
+          "t_ci": [
+            1.1013757184435975,
+            1.103237620464996
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 634.4985720000001,
+          "ninfer_median": 578.479827,
+          "ratio": 1.0976045133549663,
+          "boot_ci": [
+            1.0962550453581639,
+            1.0977390921694232
+          ],
+          "t_ci": [
+            1.095873080444833,
+            1.0983740435290426
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 152.39177765538122,
+          "ninfer_median": 159.04426675147164,
+          "ratio": 0.9579970247147191,
+          "boot_ci": [
+            0.9441798157169226,
+            0.9586180602103515
+          ],
+          "t_ci": [
+            0.946227079622594,
+            0.959678934026395
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 2308.107416,
+          "ninfer_median": 2182.50386,
+          "ratio": 1.0577595225879692,
+          "boot_ci": [
+            1.0570572090159127,
+            1.069264391740331
+          ],
+          "t_ci": [
+            1.0561691753568505,
+            1.0676592142088475
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 29.646135,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 18.468691528089888,
+          "ninfer_median": 16.70132507291667,
+          "ratio": 1.106001303297121,
+          "boot_ci": [
+            1.1052851937898889,
+            1.1221643148940548
+          ],
+          "t_ci": [
+            1.1040701382050315,
+            1.119747113943034
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24825.0,
+          "ninfer_median": 31131.0,
+          "ratio": 0.7974366387202467,
+          "boot_ci": [
+            0.7974366387202467,
+            0.7974366387202467
+          ],
+          "t_ci": [
+            0.7974366387202467,
+            0.7974366387202467
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 5,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 89,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp0-bf16,in=2048",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 140.91160299999999,
+          "ninfer_median": 135.81354100000001,
+          "ratio": 1.0375563343911818,
+          "boot_ci": [
+            1.036175861401629,
+            1.0390521149146739
+          ],
+          "t_ci": [
+            1.0364245044513636,
+            1.0395310515924956
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 140.91160299999999,
+          "ninfer_median": 137.129235,
+          "ratio": 1.0271908338559559,
+          "boot_ci": [
+            1.0268108984929438,
+            1.0299675209474681
+          ],
+          "t_ci": [
+            1.0262108719588268,
+            1.0294616579349627
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 75.40096634960697,
+          "ninfer_median": 75.33674094017968,
+          "ratio": 1.0008227162365382,
+          "boot_ci": [
+            0.992780129759966,
+            1.0009939816660702
+          ],
+          "t_ci": [
+            0.9940893655663822,
+            1.0024738296497206
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3522.9248869999997,
+          "ninfer_median": 3522.6907169999995,
+          "ratio": 1.0000999403661246,
+          "boot_ci": [
+            0.9999818592727833,
+            1.0078226618443635
+          ],
+          "t_ci": [
+            0.9985094766678106,
+            1.006563365624958
+          ],
+          "verdict": "parity"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23723.0,
+          "ninfer_median": 31069.0,
+          "ratio": 0.7635585310116193,
+          "boot_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "t_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 1,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 255,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp0-bf16,in=32767",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3385.60449,
+          "ninfer_median": 3044.005894,
+          "ratio": 1.1123630810551908,
+          "boot_ci": [
+            1.1097598071341552,
+            1.1136329821438364
+          ],
+          "t_ci": [
+            1.1104035180390306,
+            1.1135269633677003
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3385.60449,
+          "ninfer_median": 3055.3132259999998,
+          "ratio": 1.108246364459655,
+          "boot_ci": [
+            1.1057018708942206,
+            1.1095257534045704
+          ],
+          "t_ci": [
+            1.1063157804431756,
+            1.1093834577488575
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 68.79083796421381,
+          "ninfer_median": 69.71863463882232,
+          "ratio": 0.9866922713071624,
+          "boot_ci": [
+            0.9865173444185139,
+            0.9867586399811717
+          ],
+          "t_ci": [
+            0.9865416639731013,
+            0.9867808163971179
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 7092.393994,
+          "ninfer_median": 6713.729826,
+          "ratio": 1.0564942866081903,
+          "boot_ci": [
+            1.055475662047432,
+            1.0569548590598798
+          ],
+          "t_ci": [
+            1.0556572647461475,
+            1.0569687372792744
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23723.0,
+          "ninfer_median": 31069.0,
+          "ratio": 0.7635585310116193,
+          "boot_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "t_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 1,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 255,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp0-bf16,in=512",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.574152,
+          "ninfer_median": 49.152947000000005,
+          "ratio": 0.886541071421813,
+          "boot_ci": [
+            0.8860686025394984,
+            0.8867520904953115
+          ],
+          "t_ci": [
+            0.8855947250088458,
+            0.8868948453663026
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.574152,
+          "ninfer_median": 49.766346999999996,
+          "ratio": 0.8761025196404311,
+          "boot_ci": [
+            0.873274344971713,
+            0.8763651827968428
+          ],
+          "t_ci": [
+            0.8733589830376368,
+            0.8768139036525067
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 76.43418703116444,
+          "ninfer_median": 76.18109163598464,
+          "ratio": 1.0032593007102968,
+          "boot_ci": [
+            0.9985532213357472,
+            1.0087324189927545
+          ],
+          "t_ci": [
+            0.9994916094513705,
+            1.0074666043087421
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3379.86766,
+          "ninfer_median": 3397.8160340000004,
+          "ratio": 0.9947733694754822,
+          "boot_ci": [
+            0.9894403428711059,
+            0.9993192627868327
+          ],
+          "t_ci": [
+            0.9906470753232676,
+            0.9984248854604486
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23261.0,
+          "ninfer_median": 31069.0,
+          "ratio": 0.748688403231517,
+          "boot_ci": [
+            0.748688403231517,
+            0.748688403231517
+          ],
+          "t_ci": [
+            0.748688403231517,
+            0.748688403231517
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 1,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 255,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "cell": "mtp0-bf16,in=8192",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 633.53576,
+          "ninfer_median": 572.5900750000001,
+          "ratio": 1.1064042949765165,
+          "boot_ci": [
+            1.1060891000355049,
+            1.1070697915956713
+          ],
+          "t_ci": [
+            1.1060064182563925,
+            1.1071118935925761
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 633.53576,
+          "ninfer_median": 575.310791,
+          "ratio": 1.1012892423954952,
+          "boot_ci": [
+            1.1009497855185313,
+            1.102219316922138
+          ],
+          "t_ci": [
+            1.1005593775940006,
+            1.1023141938651082
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 73.70194112322689,
+          "ninfer_median": 74.52658240137717,
+          "ratio": 0.9889349376882866,
+          "boot_ci": [
+            0.9849371892450787,
+            0.9905083460297339
+          ],
+          "t_ci": [
+            0.9847428519787055,
+            0.9932272883021422
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 4093.560641,
+          "ninfer_median": 3997.9286779999998,
+          "ratio": 1.0237401396183685,
+          "boot_ci": [
+            1.0225046189314348,
+            1.0276214520529758
+          ],
+          "t_ci": [
+            1.0201374612706706,
+            1.0277356481477782
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23723.0,
+          "ninfer_median": 31069.0,
+          "ratio": 0.7635585310116193,
+          "boot_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "t_ci": [
+            0.7635585310116193,
+            0.7635585310116193
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 1,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 255,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-bf16,in=2048",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 140.86716299999998,
+          "ninfer_median": 136.78951,
+          "ratio": 1.0298664495545018,
+          "boot_ci": [
+            1.0276332716029306,
+            1.030878844456375
+          ],
+          "t_ci": [
+            1.0273270839389739,
+            1.0334268500293922
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 140.86716299999998,
+          "ninfer_median": 138.140919,
+          "ratio": 1.0185785357342236,
+          "boot_ci": [
+            1.0179366497340145,
+            1.0201799525916369
+          ],
+          "t_ci": [
+            1.0165290873993085,
+            1.0238041954697534
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 202.86035261024202,
+          "ninfer_median": 201.77251057804253,
+          "ratio": 1.005424442870135,
+          "boot_ci": [
+            1.001666532232662,
+            1.0055671212617945
+          ],
+          "t_ci": [
+            0.9972155549138562,
+            1.0081300322168092
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1528.746557,
+          "ninfer_median": 1402.2776079999999,
+          "ratio": 1.0901914248596258,
+          "boot_ci": [
+            1.0899597909775964,
+            1.0909077196831514
+          ],
+          "t_ci": [
+            1.0866660684921579,
+            1.0981829059629904
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 7.7239580000000005,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 17.846746614285713,
+          "ninfer_median": 18.585286911764708,
+          "ratio": 0.9602322701599127,
+          "boot_ci": [
+            0.9601090608658212,
+            0.9638701409197497
+          ],
+          "t_ci": [
+            0.9576582713276597,
+            0.9681559119376283
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 25165.0,
+          "ninfer_median": 31093.0,
+          "ratio": 0.8093461550831377,
+          "boot_ci": [
+            0.8093461550831377,
+            0.8093461550831377
+          ],
+          "t_ci": [
+            0.8093461550831377,
+            0.8093461550831377
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 3,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 69,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-bf16,in=32767",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3394.153954,
+          "ninfer_median": 3063.58127,
+          "ratio": 1.107647190635814,
+          "boot_ci": [
+            1.1060996145966357,
+            1.1097824020922495
+          ],
+          "t_ci": [
+            1.1060271345514399,
+            1.109455523123207
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3394.153954,
+          "ninfer_median": 3075.054103,
+          "ratio": 1.1035258232873526,
+          "boot_ci": [
+            1.101934616707549,
+            1.1053868227886192
+          ],
+          "t_ci": [
+            1.1018581750311325,
+            1.1051644753968881
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 174.29610631951485,
+          "ninfer_median": 209.55845882336902,
+          "ratio": 0.8318463837452945,
+          "boot_ci": [
+            0.8317462753624036,
+            0.8319523512806617
+          ],
+          "t_ci": [
+            0.8316505859564959,
+            0.8319762676992328
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 4988.800418000001,
+          "ninfer_median": 4292.509966,
+          "ratio": 1.1620286546819867,
+          "boot_ci": [
+            1.1607375793718469,
+            1.1633548208220825
+          ],
+          "t_ci": [
+            1.1607404172083327,
+            1.1631875060103898
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 112.93439500000001,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 20.77030492307692,
+          "ninfer_median": 19.948265950819675,
+          "ratio": 1.0410817003547488,
+          "boot_ci": [
+            1.0409252739658195,
+            1.0412227342714517
+          ],
+          "t_ci": [
+            1.0409240906645763,
+            1.0413182383161912
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 25733.0,
+          "ninfer_median": 31093.0,
+          "ratio": 0.8276139323963593,
+          "boot_ci": [
+            0.8276139323963593,
+            0.8276139323963593
+          ],
+          "t_ci": [
+            0.8276139323963593,
+            0.8276139323963593
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 65,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-bf16,in=512",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.661484,
+          "ninfer_median": 49.657920000000004,
+          "ratio": 0.8792451234365032,
+          "boot_ci": [
+            0.8785765219640311,
+            0.8795366465595472
+          ],
+          "t_ci": [
+            0.8785887065110595,
+            0.8795201159752336
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 43.661484,
+          "ninfer_median": 50.401092000000006,
+          "ratio": 0.8662805163030991,
+          "boot_ci": [
+            0.8651129171663023,
+            0.8688948378906959
+          ],
+          "t_ci": [
+            0.8652627663771647,
+            0.8686078990695629
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 193.7701495689444,
+          "ninfer_median": 186.6509465286892,
+          "ratio": 1.0379327458372762,
+          "boot_ci": [
+            1.0373077107892317,
+            1.0381871785149097
+          ],
+          "t_ci": [
+            1.0310697109109987,
+            1.040862893566915
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1490.779091,
+          "ninfer_median": 1416.936856,
+          "ratio": 1.0523905498580666,
+          "boot_ci": [
+            1.051667844329045,
+            1.0526528051839412
+          ],
+          "t_ci": [
+            1.0492991878470113,
+            1.0590656604551136
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2.407846,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 17.51450236,
+          "ninfer_median": 18.461979486486488,
+          "ratio": 0.9488685551201347,
+          "boot_ci": [
+            0.9486348363312854,
+            0.9494424681490362
+          ],
+          "t_ci": [
+            0.9461979826645829,
+            0.9551845732003011
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24499.0,
+          "ninfer_median": 31093.0,
+          "ratio": 0.7879265429517898,
+          "boot_ci": [
+            0.7879265429517898,
+            0.7879265429517898
+          ],
+          "t_ci": [
+            0.7879265429517898,
+            0.7879265429517898
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 3,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 74,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-bf16,in=8192",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 635.412114,
+          "ninfer_median": 577.0604020000001,
+          "ratio": 1.1009902356807355,
+          "boot_ci": [
+            1.0996569563483358,
+            1.104166021267468
+          ],
+          "t_ci": [
+            1.0995796081700344,
+            1.104112200025924
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 635.412114,
+          "ninfer_median": 579.5998420000002,
+          "ratio": 1.0961663926747582,
+          "boot_ci": [
+            1.0947025222488653,
+            1.099211829709306
+          ],
+          "t_ci": [
+            1.0944693805714165,
+            1.0991476430913583
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 142.25668337379363,
+          "ninfer_median": 133.31079255203622,
+          "ratio": 1.0664318727690663,
+          "boot_ci": [
+            1.0522003321871765,
+            1.0672295363595539
+          ],
+          "t_ci": [
+            1.0549432647658108,
+            1.0682107262673475
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 2558.9722699999998,
+          "ninfer_median": 2492.712027,
+          "ratio": 1.026495004265241,
+          "boot_ci": [
+            1.026367765424995,
+            1.0382781203431666
+          ],
+          "t_ci": [
+            1.0252135764551966,
+            1.0361358452251066
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 29.208468,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 18.5630226,
+          "ninfer_median": 18.938845287128714,
+          "ratio": 0.9806562608426875,
+          "boot_ci": [
+            0.9800328339712656,
+            0.9939447747795791
+          ],
+          "t_ci": [
+            0.979071223820199,
+            0.9913774748191805
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 25493.0,
+          "ninfer_median": 31093.0,
+          "ratio": 0.8198951532499277,
+          "boot_ci": [
+            0.8198951532499277,
+            0.8198951532499277
+          ],
+          "t_ci": [
+            0.819868562735242,
+            0.8199584998506732
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 4,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 92,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-fp8,in=2048",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 142.07493,
+          "ninfer_median": 138.449339,
+          "ratio": 1.026019543205329,
+          "boot_ci": [
+            1.0251672476750133,
+            1.0270072398073908
+          ],
+          "t_ci": [
+            1.0250438756533493,
+            1.0269997570826852
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 142.07493,
+          "ninfer_median": 139.729501,
+          "ratio": 1.0168719897625746,
+          "boot_ci": [
+            1.0155769612745953,
+            1.0178413406179325
+          ],
+          "t_ci": [
+            1.0155139187500828,
+            1.017667416355859
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 188.0674964361947,
+          "ninfer_median": 219.21574165442382,
+          "ratio": 0.8577954902364489,
+          "boot_ci": [
+            0.8570125815179603,
+            0.8581298553543755
+          ],
+          "t_ci": [
+            0.8521780734218432,
+            0.8601776800420078
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1571.998005,
+          "ninfer_median": 1303.233223,
+          "ratio": 1.206477736487232,
+          "boot_ci": [
+            1.2057117865542162,
+            1.207023942410442
+          ],
+          "t_ci": [
+            1.2032680436548304,
+            1.2133907975507794
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 7.746099999999999,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 20.121642985074626,
+          "ninfer_median": 18.76189727419355,
+          "ratio": 1.0725764408974274,
+          "boot_ci": [
+            1.0722159954016668,
+            1.0735977100026028
+          ],
+          "t_ci": [
+            1.0696463909437737,
+            1.0796828115034813
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24095.0,
+          "ninfer_median": 31085.0,
+          "ratio": 0.775132700659482,
+          "boot_ci": [
+            0.775132700659482,
+            0.775132700659482
+          ],
+          "t_ci": [
+            0.775132700659482,
+            0.775132700659482
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 67,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-fp8,in=32767",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3439.1470750000003,
+          "ninfer_median": 2791.215649,
+          "ratio": 1.2317174777347346,
+          "boot_ci": [
+            1.2299457482118574,
+            1.2335525784856118
+          ],
+          "t_ci": [
+            1.2299296223809255,
+            1.233827534954466
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3439.1470750000003,
+          "ninfer_median": 2802.615939,
+          "ratio": 1.2267071813723815,
+          "boot_ci": [
+            1.2239615048806975,
+            1.2285626804402319
+          ],
+          "t_ci": [
+            1.2243901607651742,
+            1.2287520484358727
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 69.39298249901552,
+          "ninfer_median": 208.59214642486785,
+          "ratio": 0.3327005480785098,
+          "boot_ci": [
+            0.3325890470530056,
+            0.332731875911502
+          ],
+          "t_ci": [
+            0.3323897625941135,
+            0.33330762283761073
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 7189.699395,
+          "ninfer_median": 4025.2836660000007,
+          "ratio": 1.7855555817615758,
+          "boot_ci": [
+            1.7823661569178253,
+            1.7870796878923745
+          ],
+          "t_ci": [
+            1.7823810609875403,
+            1.787230553205723
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 112.999179,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 53.15983864179105,
+          "ninfer_median": 19.101270437500002,
+          "ratio": 2.782884888979797,
+          "boot_ci": [
+            2.782578547962038,
+            2.7837624184526377
+          ],
+          "t_ci": [
+            2.777819114075023,
+            2.7854443456600935
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24663.0,
+          "ninfer_median": 31085.0,
+          "ratio": 0.7934051793469519,
+          "boot_ci": [
+            0.7934051793469519,
+            0.7934051793469519
+          ],
+          "t_ci": [
+            0.7934051793469519,
+            0.7934051793469519
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 67,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-fp8,in=512",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 44.038186,
+          "ninfer_median": 49.858535,
+          "ratio": 0.8832612294523995,
+          "boot_ci": [
+            0.883244304429339,
+            0.883880165604619
+          ],
+          "t_ci": [
+            0.8793907255027009,
+            0.8912626924729498
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 44.038186,
+          "ninfer_median": 50.541818,
+          "ratio": 0.8713073795643836,
+          "boot_ci": [
+            0.8701517242735638,
+            0.8733036658878899
+          ],
+          "t_ci": [
+            0.867149253784708,
+            0.8800904593247553
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 184.42154018594826,
+          "ninfer_median": 188.657856521341,
+          "ratio": 0.9775512521786708,
+          "boot_ci": [
+            0.9653516798234679,
+            0.9776585557388889
+          ],
+          "t_ci": [
+            0.9678397265887834,
+            0.9798961460207816
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 1501.206073,
+          "ninfer_median": 1402.547051,
+          "ratio": 1.0704206336105297,
+          "boot_ci": [
+            1.070026584400725,
+            1.0833683068508144
+          ],
+          "t_ci": [
+            1.0674455223371362,
+            1.0809306383710828
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2.408404,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 18.403706133333333,
+          "ninfer_median": 18.5157975890411,
+          "ratio": 0.993950163575554,
+          "boot_ci": [
+            0.9938377518784455,
+            1.006514648363721
+          ],
+          "t_ci": [
+            0.9915703314716172,
+            1.0039249176707645
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 23429.0,
+          "ninfer_median": 31085.0,
+          "ratio": 0.7537075760012868,
+          "boot_ci": [
+            0.7537075760012868,
+            0.7537075760012868
+          ],
+          "t_ci": [
+            0.7537075760012868,
+            0.7537075760012868
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 2,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 75,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "cell": "mtp4-fp8,in=8192",
+      "pairs": 7,
+      "excluded": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 640.318215,
+          "ninfer_median": 575.103955,
+          "ratio": 1.114069077745699,
+          "boot_ci": [
+            1.1124937315671255,
+            1.1146366189978827
+          ],
+          "t_ci": [
+            1.1124473563068389,
+            1.1159971881307273
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "ttft_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 640.318215,
+          "ninfer_median": 577.7077929999999,
+          "ratio": 1.1089390005020217,
+          "boot_ci": [
+            1.1075595087742443,
+            1.1096302223398122
+          ],
+          "t_ci": [
+            1.1076668596584909,
+            1.110124454405755
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "decode_tok_s",
+          "direction": "higher",
+          "gating": true,
+          "n": 7,
+          "ours_median": 110.02301190404376,
+          "ninfer_median": 144.16643895294953,
+          "ratio": 0.7628955993912261,
+          "boot_ci": [
+            0.7547913547402605,
+            0.7640599771640963
+          ],
+          "t_ci": [
+            0.7556533746944896,
+            0.7645568783460297
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "full_request_ms",
+          "direction": "lower",
+          "gating": true,
+          "n": 7,
+          "ours_median": 3032.045223,
+          "ninfer_median": 2346.341085,
+          "ratio": 1.2927454961221039,
+          "boot_ci": [
+            1.2906345865024462,
+            1.3023068315355293
+          ],
+          "t_ci": [
+            1.2901619583358628,
+            1.3018217763347921
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "draft_prefill_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 0,
+          "ours_median": 29.165209,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "mtp_round_ms",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 26.610282767441863,
+          "ninfer_median": 18.816903414893616,
+          "ratio": 1.4147185876601533,
+          "boot_ci": [
+            1.4123743761800418,
+            1.429950115305299
+          ],
+          "t_ci": [
+            1.4115963092751678,
+            1.4282598058661362
+          ],
+          "verdict": "FAIL"
+        },
+        {
+          "metric": "peak_mem_mib",
+          "direction": "lower",
+          "gating": false,
+          "n": 7,
+          "ours_median": 24423.0,
+          "ninfer_median": 31085.0,
+          "ratio": 0.785684413704359,
+          "boot_ci": [
+            0.785684413704359,
+            0.7860061122728004
+          ],
+          "t_ci": [
+            0.7856632514479244,
+            0.7859813175247303
+          ],
+          "verdict": "PASS"
+        },
+        {
+          "metric": "graph_captures",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 4,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "graph_replays",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": 84,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "gap",
+          "note": "metric unavailable on one side"
+        },
+        {
+          "metric": "alloc_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "transfer_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        },
+        {
+          "metric": "sync_count",
+          "direction": "info",
+          "gating": false,
+          "n": 0,
+          "ours_median": null,
+          "ninfer_median": null,
+          "ratio": null,
+          "boot_ci": null,
+          "t_ci": null,
+          "verdict": "n/a",
+          "note": "metric unavailable on both sides"
+        }
+      ],
+      "verdict": "FAIL"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+Perplexity result
+artifact: qwen3.8-27b
+kv: bf16, corpus: ninfer-ppl-1m-v1-slice12k / full, context/stride: 512/256
+
+domain                            tokens        mean_nll             ppl
+chinese_reference                  12287        1.945193        6.994982
+english_long_form                  12287        1.934955        6.923731
+english_reference                  12287        1.893955        6.645603
+ninfer_code                        12287        0.708183        2.030298
+overall                            49148        1.620572        5.055979
+
+score rate: 5871.4 tok/s
+report: "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/ppl/ppl-bf16-c512-s256/report.json"

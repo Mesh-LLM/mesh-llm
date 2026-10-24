@@ -1,0 +1,12 @@
+starting engine
+loading weights | 19.0 GiB
+weights ready | 19.0 GiB | 3.3s | 5.78 GiB/s
+engine ready | qwen3.8-27b | total 3.8s | weights 19.0 GiB | CUDA sync spin
+preparing corpus
+corpus ready | 4 streams | 49,152 input tokens | 49,148 scored tokens | 188 windows | 9.83 ms
+scoring | 4 streams | 49,148 tokens | 188 windows
+[1/4] wikitext-00 | 12,287 scored tokens | PPL 6.65127 | 2.6s
+[2/4] pg19-00 | 12,287 scored tokens | PPL 6.92684 | 1.9s
+[3/4] ninfer-00 | 12,287 scored tokens | PPL 2.02797 | 1.9s
+[4/4] zhwiki-00 | 12,287 scored tokens | PPL 7.00196 | 1.9s
+scoring complete | 49,148 tokens | 188 windows | PPL 5.05743 | 8.4s | 5.88k tok/s

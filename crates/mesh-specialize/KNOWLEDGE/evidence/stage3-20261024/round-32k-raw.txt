@@ -1,0 +1,25 @@
+OURS {'rounds': 65, 'window_ms': 1438.841, 'busy_ms': 1390.861, 'gap_ms': 47.98, 'busy_per_round': 21.398, 'gap_per_round': 0.738}
+NINFER {'rounds': 65, 'window_ms': 1121.625, 'busy_ms': 1089.618, 'gap_ms': 32.007, 'busy_per_round': 16.763, 'gap_per_round': 0.492, 'graph_launches': 257}
+| Role | Ours | NInfer | Delta | Share |
+|---|---|---|---|---|
+| draft (MTP head + layer) | 3.752 | 2.023 | +1.729 | +37% |
+| verify attention | 2.858 | 1.105 | +1.753 | +38% |
+| LM head | 0.759 | 0.000 | +0.759 | +16% |
+| NVFP4 MLP down | 2.580 | 2.067 | +0.513 | +11% |
+| NVFP4 MLP gate/up | 3.671 | 3.644 | +0.027 | +1% |
+| FP8 verify swiglu | 0.905 | 0.915 | -0.010 | -0% |
+| FP8 projections | 5.059 | 5.887 | -0.828 | -18% |
+| GDN | 0.747 | 0.620 | +0.126 | +3% |
+| norms/elementwise | 0.584 | 0.466 | +0.118 | +3% |
+| sampling | 0.000 | 0.022 | -0.022 | -0% |
+| other | 0.000 | 0.013 | -0.013 | -0% |
+| busy | 21.398 | 16.763 | +4.635 | |
+| gap | 0.738 | 0.492 | +0.246 | |
+ours attention kernels:
+  fp8_kv_grouped_mma_kernel_posi_20... 1.766 16.0
+  attention_split_decode_bf16 0.564 3.0
+  attention_split_reduce_bf16 0.376 20.0
+  attention_split_fine_bf16_v2 0.151 1.0
+ninfer attention kernels:
+  fp8_kv_grouped_mma_kernel 1.019 20.0
+  causal_natural_merge_kernel 0.086 20.0

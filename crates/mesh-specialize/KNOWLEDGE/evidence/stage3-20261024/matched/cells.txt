@@ -1,0 +1,16 @@
+mtp0-bf16,in=512
+mtp0-bf16,in=2048
+mtp0-bf16,in=8192
+mtp0-bf16,in=32767
+mtp4-bf16,in=512
+mtp4-bf16,in=2048
+mtp4-bf16,in=8192
+mtp4-bf16,in=32767
+mtp4-fp8,in=512
+mtp4-fp8,in=2048
+mtp4-fp8,in=8192
+mtp4-fp8,in=32767
+fastest,in=512
+fastest,in=2048
+fastest,in=8192
+fastest,in=32767

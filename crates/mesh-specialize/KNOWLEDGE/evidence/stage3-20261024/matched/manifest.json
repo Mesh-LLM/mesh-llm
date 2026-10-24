@@ -1,0 +1,240 @@
+{
+  "schema": "matched-manifest-v1",
+  "host": "carrack",
+  "kernel": "7.2.9-1-cachyos",
+  "model": {
+    "path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "expected_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "ours_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "ninfer_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "same_file_both_sides": true
+  },
+  "gpu": {
+    "query_csv": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, NVIDIA GeForce RTX 5090, 615.71.09, 98.02.2E.40.7F, P8, 195 MHz, 195 MHz, 405 MHz, 3105 MHz, 14001 MHz, [Requested functionality has been deprecated], [Requested functionality has been deprecated], 600.00 W, 31, 32607 MiB, 429 MiB",
+    "driver": "615.71.09",
+    "clock_policy": [
+      "Clocks Event Reasons",
+      "Applications Clocks Setting                    : Not Active",
+      "Clocks Event Reasons Counters",
+      "Applications Clocks",
+      "Default Applications Clocks",
+      "Auto Boost Default                             : N/A"
+    ]
+  },
+  "toolchain": {
+    "cuda_driver_api": "",
+    "nvcc": "Cuda compilation tools, release 13.4, V13.4.92 Build cuda_13.4.r13.4/compiler.38855100_0 ",
+    "ptxas": "Cuda compilation tools, release 13.4, V13.4.92 Build cuda_13.4.r13.4/compiler.38855100_0 ",
+    "rustc": [
+      "rustc 1.99.0 (b940084d7 2026-09-28) (Arch Linux rust 1:1.99.0-1)",
+      "binary: rustc",
+      "commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+      "commit-date: 2026-09-28",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.99.0",
+      "LLVM version: 23.1.1"
+    ]
+  },
+  "ours": {
+    "xtask": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/xtask",
+    "xtask_sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060",
+    "ptx": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/probes.ptx",
+    "ptx_sha256": "68acd5b1bf702cc657e1c5024cada0761d83c404fa09e61e8842ba4c57014bf6",
+    "mesh_specialize_env_at_manifest": {}
+  },
+  "ninfer": {
+    "source": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b",
+    "git_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+    "expected_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+    "git_status_short": [
+      "?? build"
+    ],
+    "cmake_cache": [
+      "CMAKE_BUILD_TYPE:STRING=Release",
+      "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=120a",
+      "CMAKE_CUDA_COMPILER:STRING=/opt/cuda/bin/nvcc",
+      "CMAKE_CUDA_FLAGS:STRING=",
+      "CMAKE_CUDA_FLAGS_DEBUG:STRING=-g",
+      "CMAKE_CUDA_FLAGS_MINSIZEREL:STRING=-O1 -DNDEBUG",
+      "CMAKE_CUDA_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+      "CMAKE_CUDA_FLAGS_RELWITHDEBINFO:STRING=-O2 -g -DNDEBUG",
+      "CMAKE_CXX_FLAGS:STRING=",
+      "CMAKE_CXX_FLAGS_DEBUG:STRING=-g",
+      "CMAKE_CXX_FLAGS_MINSIZEREL:STRING=-Os -DNDEBUG",
+      "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+      "CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=-O2 -g -DNDEBUG",
+      "NINFER_BUILD_APPS:BOOL=ON",
+      "NINFER_BUILD_BENCHMARKS:BOOL=ON",
+      "NINFER_BUILD_ENGINE:BOOL=ON",
+      "NINFER_ENABLE_DISTRIBUTED:BOOL=OFF",
+      "NINFER_TARGET:STRING=rtx5090",
+      "NINFER_CONFIGURED_TARGET:INTERNAL=rtx5090"
+    ],
+    "serve": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build/apps/ninfer-serve",
+    "serve_sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2",
+    "serve_args": "--host 127.0.0.1 --port 18235 --device 0 --max-context 40960 --context-capacity auto --max-concurrency 1 --prefill-chunk 2048 --no-prefix-reuse --temperature 0 --no-thinking --max-tokens 256",
+    "bench_sha256": {
+      "ninfer_add_bias_bench": "169ef76c4d52baa5fc888bb0c9fef200f4a9e97c73fde239ed0c4f4b4e4ba3dd",
+      "ninfer_argmax_bench": "95af0f3b04db108ccdc78cbea1ef11658820ff4b67ff81e7bae71dd1fc6dee35",
+      "ninfer_bf16_linear_add_bench": "6e27d3e617d489b2e78c73d2feb979b5c2f400548b1c7415d0b8c19c9665d957",
+      "ninfer_candidate_selector_bench": "640ffb6e9b9d8df200fe84c59a3c5cf5d3f3089c9c43e33c946dc80795d19e4a",
+      "ninfer_cast_bench": "c9e1f1ede8bef154ed6cb75718fb2b467dfe6c9134eb3e7edc6e3b5a5eb8f6bf",
+      "ninfer_causal_conv1d_silu_bench": "d99119449b904aaaaf68a1e97e010111cbf8a573a6e3f16a0bddf68534a6fdd4",
+      "ninfer_causal_softmax_attention_bench": "68c27c8721dd80b05e913cbc2c34c66f6132f079a9835aea41939b890616fec6",
+      "ninfer_context_cost_bench": "bd890b24d7d18c61429c6df47130e01d352a47311fe9ccb1014726eecc140e39",
+      "ninfer_context_kv_materialize_bench": "7c0055166f563cd4028a6cdc4a5dea9718f3d8e43e87142ced99151ad17ff933",
+      "ninfer_context_softmax_attention_bench": "6e900adba2979b886fb7dbb49f477fe7b1e68074d5eec81538d04e73844fe07f",
+      "ninfer_cpu_execution_bench": "10ffa8b76d2c98d4db1f19a6febc57b0ebc30675ab1733ae1baa09d7020d2279",
+      "ninfer_dynamic_grouped_conv_prepare_bench": "eca64239356957e9b32872cbf79cb1e50023a737acf86b2821f617a4f0f33f0f",
+      "ninfer_embedding_bench": "1113c4ddf08c450777c4b5d1919c44dfc2499bd81c41d1c070e6210241a8f32f",
+      "ninfer_embedding_interpolate_add_bench": "ec748b6c7a68a8d742db364ffffa133764b11354d78b63753b0538cdf5fd6f2b",
+      "ninfer_expert_cache_bench": "b1b0592e21047d0fd19509ab53a97d864edb95f8540a5f97b18ba040d2f64905",
+      "ninfer_fp8_linear_add_bench": "927c432ba579181f23f49bd1069afd871271d9dca45af11b61911740493c2b07",
+      "ninfer_fp8_linear_swiglu_bench": "6f2a6ada7ce3ef0060784552d6e9b911a4a6f3615bf361c3e39d53f54ccfda6c",
+      "ninfer_gated_delta_net_bench": "ac76422191615ca255c55fc8f54fec56d0db61bdce8c992f5fdd9c4a1071b507",
+      "ninfer_gated_residual_bench": "da4dcf47642ace46b8d4a711d61c8baac94bf39fd46193709fbc950bebbbe50e",
+      "ninfer_gdn_control_bench": "917435db7eb071359ac66d62ed83ae46cebc7333375f6649cced62210d2f1616",
+      "ninfer_gdn_input_proj_bench": "ced0c970822a256813d0f768bf0e34df8703157d25eabf82334a62bde8d9f4dd",
+      "ninfer_gdn_replay_bench": "c2d7905162f551f99a860b08eff1f5d50f8950679ad9ee197e258be174b20875",
+      "ninfer_gelu_bench": "c9f0f513426d6669fe0375eb0a7fe9b858a01af9241da7b23295df21080490ab",
+      "ninfer_kimi_delta_attention_bench": "1e365fd2ab907b472dd5bfbf9a29804141859e5fa7a0d3976b89d7111cbcdc02",
+      "ninfer_kv_cache_append_bench": "4adef21c542e2b961cbb3291a92fe427ec423d6c94732c6254a15095d555bdd2",
+      "ninfer_l2norm_bench": "45695b8d87640317adb10901348cf1b58e426f6c73741f490ad3ccb1a89d7dae",
+      "ninfer_layer_norm_bench": "c3a9403732b40087f1aeabdc4f4e1069ba686e41817c186bedb64b161b9e0d05",
+      "ninfer_linear_bench": "547b60fdc112d971464641f986f196ab366c424b7bae1f32c5ac3e9285c43adb",
+      "ninfer_linear_dynamic_grouped_conv_add_bench": "279f0033f5b911ac96686d5a94d602d4afb9e79db4f1d5179c7e9949e7d16afb",
+      "ninfer_linear_pair_bench": "a9dfa3a23d0e6c39888f4eb46fcbeb6d28422f1d5c6c327fc0e2f40cb6826c8f",
+      "ninfer_linear_split_multi_output_bench": "d6da218d2f79cbe558f6a4e507222b1baa8f1955b5a11e35d593086f90b5eb97",
+      "ninfer_linear_split_two_output_bench": "313ab781d58573018712850b91bd7e81c454cdad8d9be21786db7a1c9e0c030d",
+      "ninfer_linear_swiglu_clamped_bench": "0c4e0cfda90df154b7eae1584fe257dfb1060109f4bd836e736c2b38d3cad889",
+      "ninfer_linear_topk_bench": "4e0ed7d768dd53e7de3630f46cedb657b8cb5437bbac3bb085a95bf7fc4a8315",
+      "ninfer_memory_bandwidth_bench": "902540959535b6176efcbf68a845bbe4b8673ee92d5cb003dddedaf758f21f24",
+      "ninfer_moe_bench": "6ab32872056974977f58e1f4b221b400355378d1223ed735e917a04a949ecf75",
+      "ninfer_moe_block_scaled_bench": "46722c48f3fc64d50a0d77408c3d03d0462357d6233ef73c47127745637a3764",
+      "ninfer_moe_clamped_ep_bench": "1b481176a81abcf812adb3bc0ae056b9a777b19de6942ce7571032ef99156a2b",
+      "ninfer_moe_cpu_bench": "5cbfbd404d9ea2ac35d2f87e8b97584d4f7666e4ce3eaf985d4ecdb5f2dc682c",
+      "ninfer_moe_ep_bench": "1c6d03c4267139e466bc6ce237eb83b76bfa4fc1c7bb75989431dcb788af2e7a",
+      "ninfer_mtp_pack_bench": "59d155c4673fe645b1754057b2b545d4a3336821ab4de65f1a56109974b6ebbb",
+      "ninfer_nvfp4_linear_add_bench": "b5aacc7defba0aa8feaca72d5eecf7137498cf557dc40c41da783e6c55d80e18",
+      "ninfer_nvfp4_linear_swiglu_bench": "8160619c1dc7ba40580cc9fe1acb0d8bc80710cee1af904331a4f74e23bfbf37",
+      "ninfer_packed_softmax_attention_bench": "2b7ee05d04f0f30e267045eef45051a3eb089034b843fdc765f8dc065f5e7b02",
+      "ninfer_ple_bench": "5f0e2a4d10369cdd2c23cdec79b2b949268651efa79e90c66647e76a6ebef405",
+      "ninfer_ple_disk_prepare_bench": "ac03feec0a0f776ef2687cc5cc2a3edd8eb042e70b472a61d0f307ea3fcbf3f3",
+      "ninfer_position_bench": "f67d15fd14f46bb437b6932c66ca91ed25bb13bab482aecf3be96b08f29b950b",
+      "ninfer_prepare_masked_block_bench": "944e0a8ab7dc525bcd801cb77682f99c148c3b13171f8385619e9ef2eacff0db",
+      "ninfer_prepare_ragged_prefix_bench": "7ec0486b2e618f853caf65e6338175d92f9770f39bd9bf7d3739a327205946d7",
+      "ninfer_proposal_remap_bench": "e5d4c75a7ec98648c9346b88f9274429cb16d3ada2050f6c009c1a8c67a7268b",
+      "ninfer_q4_linear_swiglu_bench": "25b550343333586780eeaef2151dc65942552423f2b2f469e4079fdf4cabc9a1",
+      "ninfer_q5_linear_add_bench": "0ee791cbf87d2411141b3c45a29559932623fc8bb73ab3a8329fc76bf27cea6b",
+      "ninfer_q8_linear_add_bench": "0c3e01ed6f8e6c58cabb99953e2305a75129e137267e1e6d098c7710bb69b57d",
+      "ninfer_q8_linear_swiglu_bench": "96a5e2320dcb0700e6f0762afe57274c3943cdb331a30580a385600693b56952",
+      "ninfer_qsa_bench": "c2feb9aa21a94916a41114266b7f38cd1bff9d6176d17196bebe43958202cd15",
+      "ninfer_qwen3_5_dflash_round_bench": "213dde41cf894f6e459c2fdf77c415e2ab138883b757bafbbe45096be439df80",
+      "ninfer_qwen3_5_moe_execution_bench": "8772e4475c91744719289b00d1bdac07b33978d090a4e0f099883ef112cb2318",
+      "ninfer_qwen3_5_mtp_round_bench": "f115dfa1fed66ed852977e41f302a3e5f44db5c89632e3a3dc6cef55dcf80c9e",
+      "ninfer_residual_add_bench": "171bd75f2f94575eb941ee1083a601c41d56e319d59ab332554170e867b3b7d2",
+      "ninfer_rmsnorm_bench": "5898e57ef902ea0951423f7aa3e9d5174f67f01d50fa0c272624badf247223fa",
+      "ninfer_rmsnorm_pack_tail_bench": "050eb4fda179f851129e2f2cf75c0801813ecce0aaa865ce9f7e2ffa222b3954",
+      "ninfer_rmsnorm_rope_bench": "d8c6b66e5fd1ff1326db690f62c37df86703c2ee9e7a8b74f19fc30f02ac1591",
+      "ninfer_rope_bench": "6828ae6b91bb73dc1aa4e4bdd91cbef2ea5eed1c19a717ce8b699bf03dfab2dd",
+      "ninfer_sampling_select_bench": "ad25b1892868c1ac5f9bc0f64078f4e9a088dbe5239bc4e14421e76bdc452d5f",
+      "ninfer_scatter_bench": "147c4c02e30e691f332d1f9b1b3c9984688fb3870aae71a394373673df5d15b1",
+      "ninfer_scatter_bf16_batch_bench": "1521a402f570e2abac721d0c3be1fe3f7954d24b0b2f0188428ea6c0ef5a417a",
+      "ninfer_sigmoid_moe_bench": "116882c10cee38be376667732a6fde6c6158d3acdded11e568d5c758a6ccafe5",
+      "ninfer_sigmoid_mul_bench": "97432e43f02675bdd5e6405240124b0946655851699170abcf7621718f3192ac",
+      "ninfer_sigmoid_route_bench": "caaa6da234eb2f9841833dd84c14ac1b2ac4e1be5b4cc8b5eec40b9bc8bbbc64",
+      "ninfer_silu_mul_bench": "87ead52c76391580709bc0489f0350b4fce87f802b31bde252c8643153cc89c0",
+      "ninfer_sliding_window_attention_bench": "9a51f51393430f509bfff3c831f5d63ae51a4579e87c64cde563d4cd6b636e78",
+      "ninfer_swiglu_bench": "4d33a1eee5bb085e47a471321d68494708be81adf224845c880288791a956724",
+      "ninfer_target_logprobs_bench": "2e8dab2d1d7027848db026176d7c9d17e5b87161749217e6b1135fc6f9d3f8bb",
+      "ninfer_vocabulary_bench": "93dee375d551fa4c7eee5a7cd92d60fcd594fea8ed60aeeb65975309e0974c9d",
+      "ninfer_vocabulary_logprobs_bench": "9f945deb9666ce270acf3846bf41a4bfa5c5ed5a9bcd152aa1a68a8b3b722b3e"
+    },
+    "driver_xtask": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/xtask",
+    "driver_xtask_sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060"
+  },
+  "scripts": {
+    "run-matched.sh": "5601b790ed59bbbd4c4436abd51f0fc143bca4e66249c8e52fa9ca967f7cfc54",
+    "stats.py": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+    "manifest.sh": "c388c6b863a12a6619658282e495fbbc2dd0c8375dac41b221aafb133b1a6a51"
+  },
+  "checks": {
+    "ninfer_head_matches": true,
+    "model_sha_matches": true
+  },
+  "artifact_binding": {
+    "xtask": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/xtask",
+      "sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060",
+      "expected_sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060"
+    },
+    "ptx": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/probes.ptx",
+      "sha256": "68acd5b1bf702cc657e1c5024cada0761d83c404fa09e61e8842ba4c57014bf6",
+      "expected_sha256": "68acd5b1bf702cc657e1c5024cada0761d83c404fa09e61e8842ba4c57014bf6"
+    },
+    "model": {
+      "path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+      "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+      "expected_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+    },
+    "serve": {
+      "path": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build/apps/ninfer-serve",
+      "sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2",
+      "expected_sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2"
+    },
+    "ninfer_xtask": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/base/bundle/xtask",
+      "sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060",
+      "expected_sha256": "8f7d4fa231f44454339157db6f9fe222fa13315be6df83bed36f41ff566ed060"
+    },
+    "prompts": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+      "expected_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23"
+    },
+    "plan": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ninfer-plan.json",
+      "sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6",
+      "expected_sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6"
+    },
+    "template": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce",
+      "expected_sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    },
+    "frozen_prompts": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/matched/frozen/matched-prompts.json",
+      "sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23"
+    },
+    "frozen_plan": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/matched/frozen/ninfer-plan.json",
+      "sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6"
+    },
+    "frozen_template": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-20261024/matched/frozen/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    }
+  },
+  "runner_scripts_sha256": {
+    "artifact_binding.py": "805a3f32bb2bb139cd96756d2d98e12d139a3347a8ac66a67fe6cf18701de771",
+    "lifecycle.sh": "e99b6be35cf7f5b7e445f6b0f348c1fbb1e2ae59bd6d5ff4526a988a5465553a",
+    "manifest.sh": "c388c6b863a12a6619658282e495fbbc2dd0c8375dac41b221aafb133b1a6a51",
+    "prompt_contract.py": "eaa05a791e3fd6dca788d95fa6da6d209005411d7d6349e0ac400b0d9585fa93",
+    "replay_item26.py": "486b7e563381218f9a74e144a17818c532a92b682590a20b4a022e63cee46ccb",
+    "report.sh": "aebecba008a2a5fb9773da9603a108abb2e1c89ef8cdfe6f8c9fcb540aefffd6",
+    "report_gate.py": "d4b0e16788237057b9f17591639cfdb40d41b9c3c4ae4eb81551e4eb7c8c1449",
+    "report_gate_check.py": "64010f55f652a73499d7c0761ab85f458e0276b8073014329bfa9e09dcee29fd",
+    "report_gate_models.py": "137fa1313f3cfe59f1e4831fd7f231899a2a2a162b709abb45667a4febb76578",
+    "report_gate_parse.py": "03cdaa88ebbb09610f93109eb50847a3bda3c2ef3001f1fba496f3bf885d5716",
+    "run-matched.sh": "5601b790ed59bbbd4c4436abd51f0fc143bca4e66249c8e52fa9ca967f7cfc54",
+    "stats.py": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+    "test_contract.py": "1c10c66f43a99dc7f68ae46c2fa00945b725e9648fa652a9ba1eaf59a03217a1",
+    "test_lifecycle.sh": "dea1a9732ece387e24460d8fb8b24ecf8b4852d338ba696d771bbb163e38a07a",
+    "validate.sh": "b0f287a7d368d0b610f5e95b309c7e5cad68717bb8211c04f5697ef8aba072fc"
+  },
+  "prompt_identity": "DOCUMENTED-LIMIT: server IDs unavailable; text SHA and counts",
+  "metric_boundary": "historical-v1; see AUDIT.md finding 7",
+  "warmup_policy": "full prompt + 2/3/6 outputs for mtp0/mtp1/mtp4; NInfer internal hi/4 remains"
+}

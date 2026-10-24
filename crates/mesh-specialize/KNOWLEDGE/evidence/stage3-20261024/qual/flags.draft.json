@@ -1,0 +1,56 @@
+{
+ "base_env": {
+  "bf16": {
+   "MESH_SPECIALIZE_SPECULATION": "mtp4",
+   "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+   "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+   "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+   "MESH_SPECIALIZE_SESSION_ZERO": "device",
+   "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+  },
+  "fp8": {
+   "MESH_SPECIALIZE_SPECULATION": "mtp4",
+   "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+   "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+   "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+   "MESH_SPECIALIZE_SESSION_ZERO": "device",
+   "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA": "on",
+   "MESH_SPECIALIZE_KV_FP8_GROUPED": "on",
+   "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "on",
+   "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2": "on",
+   "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+  }
+ },
+ "ninfer_bf16_report": "ninfer/ppl-bf16-c512-s256/report.json",
+ "ninfer_fp8_report": "ninfer/ppl-fp8-c512-s256/report.json",
+ "flags": [
+  {
+   "env": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "prefill-small-kernels-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "R1: quantize_rows + gdn_qk_norm_rows only; gate/prepare/gated norm on original kernels"
+  },
+  {
+   "env": "MESH_SPECIALIZE_FP8_GEMM_TAIL",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "fp8-gemm-tail-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "R4: NInfer half-wave split-K for FP8 projection tails (128x256 tile)"
+  }
+ ]
+}
