@@ -26,6 +26,7 @@ pub(super) const EPSILON: f32 = 1.0e-6;
 const _: () = assert!(cfg!(target_endian = "little"));
 
 /// Kernel parameters in declaration order, held on the stack.
+#[derive(Clone)]
 pub(super) struct Args {
     storage: [u64; MAX_ARGS],
     len: usize,
@@ -474,6 +475,17 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
             && let Some(tile) = tma.tile(rows, w.channels)
         {
+            if self.fp8_tail(
+                tma,
+                tile,
+                super::fp8_gemm_tail::Projection {
+                    matrices: &[(w, s)],
+                    input: [codes, scales],
+                    rows,
+                },
+            )? {
+                return Ok(());
+            }
             let maps = [
                 tma.map(codes, rows, w.width, to_u32(tile.tokens)?)?,
                 tma.map(w.weight, w.channels, w.width, to_u32(tile.rows)?)?,

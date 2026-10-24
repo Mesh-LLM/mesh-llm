@@ -312,6 +312,7 @@ impl Tile<'_, '_, '_> {
 
 /// TMA kernel handle plus the lazily encoded maps.
 pub(super) struct Fp8Tma<'m, 'ctx> {
+    pub(super) tail: Option<super::fp8_gemm_tail::Tail<'m, 'ctx>>,
     pub(super) function: Function<'m, 'ctx>,
     pub(super) shared: u32,
     pub(super) tokens: usize,
@@ -399,6 +400,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             None => None,
         };
         Ok(Some(Self {
+            tail: super::fp8_gemm_tail::Tail::load(module)?,
             function,
             shared,
             tokens,
