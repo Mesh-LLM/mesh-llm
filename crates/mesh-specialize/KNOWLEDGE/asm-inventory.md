@@ -1145,3 +1145,10 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+
+## FP8 GEMM final-wave split-K (opt-in, 2026-10-24, GPU NOT RUN)
+
+`kernels/nvptx/fp8_gemm_tail.rs` + `fp8_gemm_tail_entries.rs`: entries `fp8_gemm_tail_partial` and `fp8_gemm_tail_reduce`.
+Reuses the existing mxf8 128x256 tile MMA/TMA/mbarrier PTX through `ptx::*`; no new inline asm strings. Reference: NInfer
+`fp8_a8_tma_mma.cuh:24-220` (design only) and the current `fp8_a8_prefill_tma_mxf8_t128r256`. PTX `.local` count 0 for both entries.
+Check: `fp8-gemm-tail-check`. Finding: [fp8-gemm-tail-20261024](findings/fp8-gemm-tail-20261024.md).

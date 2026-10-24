@@ -17,6 +17,8 @@ pub use device_probes::{
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod fp8_attention_schedule;
 pub mod fp8_decode_schedule;
+pub mod fp8_gemm_tail;
+pub mod fp8_gemm_tail_check;
 pub mod fp8_profile;
 pub mod fp8_quantize_schedule;
 pub mod fp8_swiglu_tma_check;

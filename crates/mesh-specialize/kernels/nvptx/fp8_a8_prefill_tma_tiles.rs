@@ -21,6 +21,10 @@ use core::arch::asm;
 
 #[path = "fp8_a8_swiglu_bulk.rs"]
 mod swiglu_bulk;
+#[path = "fp8_gemm_tail.rs"]
+mod gemm_tail;
+#[path = "fp8_gemm_tail_entries.rs"]
+mod gemm_tail_entries;
 
 #[derive(Clone, Copy)]
 struct Maps {
