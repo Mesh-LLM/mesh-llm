@@ -92,6 +92,21 @@ R4's full request is slower although its prefill is faster: its split-K changes 
 moves, and acceptance drops from 0.469 to 0.461 (89 to 90 rounds) with time per round unchanged. That is the known
 pg19-8k acceptance confound, not a kernel cost.
 
+### Per-flag timing, bf16 8K (same prompt and stack, BF16 KV; R2, R6a and R6d need FP8 KV and are not armed)
+
+| Lane | Target prefill | MTP round | Full request |
+|---|---|---|---|
+| R1 | **0.983** [0.982, 0.983] | 1.000 | 0.995 |
+| R3 | **0.983** [0.983, 0.985] | 1.000 | 0.996 |
+| R5 | **0.985** [0.985, 0.986] | 1.000 | 0.996 |
+| R4 | **0.993** [0.991, 0.994] | 1.001 | 1.007 (acceptance, as above) |
+| R7 | **0.996** [0.995, 0.997] | 1.000 | 0.999 |
+| R6b | 0.999 | **0.977** [0.977, 0.977] | 0.983 |
+| R6c | 1.000 | **0.984** [0.984, 0.984] | 0.989 |
+| all seven | **0.954** [0.953, 0.955] | **0.962** [0.962, 0.962] | 0.968 |
+
+The BF16 cell repeats the FP8 result lane for lane, so the prefill lanes do not depend on the KV dtype.
+
 PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANGED, NLL at most +0.1%), and per-flag
 7-pair timing at 8K/32K for fp8 and bf16. A flag qualifies only when it passes all of them and its primary metric
 (target prefill for prefill lanes, MTP round time for round lanes) is faster with no CI-supported slowdown
