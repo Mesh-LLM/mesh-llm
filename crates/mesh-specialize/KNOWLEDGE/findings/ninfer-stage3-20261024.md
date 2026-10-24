@@ -70,6 +70,26 @@ uses 8 warps and 16 rows per warp, the same as our v2 (NInfer `schedule.cuh:26-3
 
 ## Qualification
 
+Harness: [qual/](../evidence/stage3-20261024/qual/) (`chain2.sh`, `qualify.py`, `flags.json`). Three passes run
+back to back on GPU0 under the single lock: pass 1 (bundle ba7d934af, nine lanes), pass 2 (bundle 0d01e3fde: R2 at
+255 registers, R6a, R6d) and pass 3 (R4 quality with the FP8 large-row tail dispatched). `qualify.py` takes each check
+from the newest pass that ran it.
+
+- **ptxas:** zero errors in both bundles.
+- **Op checks:** all numerics pass. Pass 1 failed R2 (24 B spill at the old 249-register cap) and R6d on spill gates
+  only. Pass 2: R2 v3 at 255 registers spills 0 B; R6a runs 168 registers and 0 B local memory. R6d's gate also caught
+  `fp8_kv_grouped_mma_decode` (rows 1, 88 B). That kernel is unchanged since base and spills 88 B on 6ff61c633 too
+  (ptxas with launch bounds), so d6b0d5afd exempts it like the rows-2..4 kernel, and `rejudge_op.py` applies that rule
+  to the earlier bundles. R6d's 64 numeric comparisons all pass.
+- **Selection:** every lane selects only its own kernels when on and none when off (pass-1 report keys rejudged in
+  `selection.rejudged.json`).
+- **Identity:** all 12 EXACT cells (BF16 and FP8, MTP1 and MTP4, 512/8K/32K) are token-identical with the EXACT set on.
+- **Quality, pass 1** (FP8, 49,148 targets): NLL −0.0127% overall, worst domain +0.0203%, top-1 97.88%, mean KL 0.0030.
+  BF16 was bit-identical because no CHANGED lane dispatches in 256-row BF16 scoring windows; pass 3 rescoring R4 with
+  the large-row tail forced is the real R4 check.
+- **Quality, pass 2 interim** (FP8 off vs on, before the repeat run): NLL −0.0019% overall, worst domain +0.0208%
+  (English reference), top-1 97.79%, mean KL 0.0030. Gate: +0.1%.
+
 ### Per-flag timing, fp8 8K (pg19-8k, 256 tokens, 7 AB/BA pairs, pass-1 bundle ba7d934af)
 
 Ratio = flag on / flag off on the fastest FP8 stack, median with 95% CI. R2 here runs at its old 249-register cap
