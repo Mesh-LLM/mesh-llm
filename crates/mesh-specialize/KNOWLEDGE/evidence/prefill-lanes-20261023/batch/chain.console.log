@@ -1,0 +1,13 @@
+CHAIN start 2026-10-23T15:25:14-04:00
+CHAIN ptxas rc=0 errors=0
+CHAIN batch rc=0
+CHAIN iso-fp8-8k rc=0
+CHAIN iso-bf16-8k rc=0
+CHAIN iso-fp8-32k rc=0
+CHAIN iso-bf16-32k rc=0
+CHAIN profile-fp8-pg19-8k rc=0
+CHAIN profile-fp8-wiki-32k rc=0
+CHAIN profile-bf16-pg19-8k rc=0
+CHAIN profile-bf16-wiki-32k rc=0
+CHAIN matched rc=1
+CHAIN_EXIT 2026-10-23T22:06:52-04:00

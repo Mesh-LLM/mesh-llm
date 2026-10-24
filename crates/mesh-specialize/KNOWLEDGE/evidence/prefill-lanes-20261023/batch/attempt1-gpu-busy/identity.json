@@ -1,0 +1,62 @@
+[
+  {
+    "set": "exact",
+    "kv": "bf16",
+    "mode": "mtp1",
+    "prompt": "pg19-512",
+    "first_divergence": -1,
+    "per_repetition_divergence": [
+      -1
+    ],
+    "repeat_stable": false,
+    "identical": false
+  },
+  {
+    "set": "all",
+    "kv": "bf16",
+    "mode": "mtp1",
+    "prompt": "pg19-512",
+    "first_divergence": -1,
+    "per_repetition_divergence": [
+      -1
+    ],
+    "repeat_stable": false,
+    "identical": false
+  },
+  {
+    "set": "exact",
+    "kv": "bf16",
+    "mode": "mtp1",
+    "prompt": "pg19-8k",
+    "first_divergence": -1,
+    "per_repetition_divergence": [
+      -1
+    ],
+    "repeat_stable": false,
+    "identical": false
+  },
+  {
+    "set": "all",
+    "kv": "bf16",
+    "mode": "mtp1",
+    "prompt": "pg19-8k",
+    "first_divergence": -1,
+    "per_repetition_divergence": [
+      -1
+    ],
+    "repeat_stable": false,
+    "identical": false
+  },
+  {
+    "set": "exact",
+    "kv": "bf16",
+    "mode": "mtp1",
+    "prompt": "wiki-32k",
+    "first_divergence": -1,
+    "per_repetition_divergence": [
+      -1
+    ],
+    "repeat_stable": false,
+    "identical": false
+  }
+]

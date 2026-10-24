@@ -1,0 +1,57 @@
+{
+  "kv": "bf16",
+  "prompt": "pg19-8k",
+  "base_extra": {
+    "MESH_SPECIALIZE_SESSION_ZERO": "device"
+  },
+  "arms": {
+    "off": {},
+    "p2b": {
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on"
+    }
+  },
+  "summary": {
+    "p2b": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9998141799637995,
+        "ci95": [
+          0.9996986738605693,
+          1.0004315421710999
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0001920455079842,
+        "ci95": [
+          0.9995796824573704,
+          1.0019518815242583
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9943360675476564,
+        "ci95": [
+          0.9915911698064049,
+          0.9986084911930097
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9998534224949134,
+        "ci95": [
+          0.9997275374931188,
+          1.0000447163996964
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 1.0001465989932012,
+        "ci95": [
+          0.9999552855997708,
+          1.0002725367629308
+        ]
+      }
+    }
+  }
+}

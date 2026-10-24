@@ -1,0 +1,196 @@
+{
+  "kv": "fp8",
+  "prompt": "wiki-32k",
+  "base_extra": {
+    "MESH_SPECIALIZE_SESSION_ZERO": "device",
+    "MESH_SPECIALIZE_KV_FP8_GROUPED": "on",
+    "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "on"
+  },
+  "arms": {
+    "off": {},
+    "p1": {
+      "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2": "on"
+    },
+    "p2": {
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on"
+    },
+    "p3": {
+      "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+    },
+    "all": {
+      "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2": "on",
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on",
+      "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+    }
+  },
+  "summary": {
+    "p1": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9605959123262687,
+        "ci95": [
+          0.9601237327057024,
+          0.9611429059880436
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9429892002815043,
+        "ci95": [
+          0.9423308698255459,
+          0.9437291616026331
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0027504482588088,
+        "ci95": [
+          1.002154058245365,
+          1.0037466087724018
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.002465915824144,
+        "ci95": [
+          1.002408935900485,
+          1.0025697097876691
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.997540149958997,
+        "ci95": [
+          0.9974368766953737,
+          0.9975968531262931
+        ]
+      }
+    },
+    "p2": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0068940379899107,
+        "ci95": [
+          1.0065450497721664,
+          1.007176513281184
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0098222125978007,
+        "ci95": [
+          1.0092920345065568,
+          1.01022272910184
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.997194083856621,
+        "ci95": [
+          0.9960776899466814,
+          0.9979270253996179
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0001999702327347,
+        "ci95": [
+          1.0001274399214655,
+          1.0003349950953595
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9998000697473645,
+        "ci95": [
+          0.9996651170887734,
+          0.9998725763173986
+        ]
+      }
+    },
+    "p3": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.987996834225158,
+        "ci95": [
+          0.9876485278988298,
+          0.9886088034335786
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9829178299534718,
+        "ci95": [
+          0.9824532641068057,
+          0.9837837902312314
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9985339729211977,
+        "ci95": [
+          0.998061452146705,
+          0.9999060889233291
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0001581132389221,
+        "ci95": [
+          0.9998834968492826,
+          1.0004041655476228
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9998419117569222,
+        "ci95": [
+          0.9995959977361735,
+          1.000116516725283
+        ]
+      }
+    },
+    "all": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9544778180357569,
+        "ci95": [
+          0.954148088733926,
+          0.9548325273971113
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9343786524562024,
+        "ci95": [
+          0.9339946308917323,
+          0.9348513999732507
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9988025157199641,
+        "ci95": [
+          0.9972946914128213,
+          0.9996486402246133
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0025738483923032,
+        "ci95": [
+          1.0024224431169444,
+          1.0027418130993082
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9974327592960552,
+        "ci95": [
+          0.9972656838844352,
+          0.9975834109326082
+        ]
+      }
+    }
+  }
+}

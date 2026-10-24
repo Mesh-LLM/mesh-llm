@@ -1,0 +1,3 @@
+matched-prompts.json sha256 169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23
+ninfer-plan.json sha256 176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6
+Byte-identical to ../../../rematch-20261023/matched/frozen/; removed here to avoid duplication.

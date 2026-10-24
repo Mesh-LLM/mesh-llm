@@ -1,0 +1,20 @@
+[
+  {
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/run/op-kv_fp8_prompt_mma_v2.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/run/op-prefill_small_kernels.json"
+  },
+  {
+    "flag": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+    "rc": 0,
+    "passed": true,
+    "output": "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/run/op-fp8_swiglu_tma.json"
+  }
+]

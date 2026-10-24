@@ -1,0 +1,148 @@
+{
+  "kv": "bf16",
+  "prompt": "wiki-32k",
+  "base_extra": {
+    "MESH_SPECIALIZE_SESSION_ZERO": "device"
+  },
+  "arms": {
+    "off": {},
+    "p2": {
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on"
+    },
+    "p3": {
+      "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+    },
+    "all": {
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on",
+      "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "bulk"
+    }
+  },
+  "summary": {
+    "p2": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 1.007329564204205,
+        "ci95": [
+          1.0062727772088833,
+          1.0079903428129222
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.010679938216505,
+        "ci95": [
+          1.009055518733651,
+          1.0114685476183682
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9992364277313361,
+        "ci95": [
+          0.9984056181480329,
+          1.0010352183329698
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 0.999976636359818,
+        "ci95": [
+          0.9996886556352256,
+          1.0002350401891495
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 1.0000233641860545,
+        "ci95": [
+          0.9997650150417595,
+          1.0003114413302776
+        ]
+      }
+    },
+    "p3": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9878821498379453,
+        "ci95": [
+          0.9871127344616504,
+          0.9889415924247756
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9826478234552973,
+        "ci95": [
+          0.9815518868322852,
+          0.9841371853201354
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9983854820426672,
+        "ci95": [
+          0.9977768448575302,
+          0.9997235038379071
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.000014923372263,
+        "ci95": [
+          0.9998111604140489,
+          1.000243645734335
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9999850768504407,
+        "ci95": [
+          0.9997564136144488,
+          1.0001888752530756
+        ]
+      }
+    },
+    "all": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 0.995532394578839,
+        "ci95": [
+          0.9945139939931829,
+          0.9967347647245614
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9937589840406372,
+        "ci95": [
+          0.9921562408751697,
+          0.9953493007707641
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.998511862807183,
+        "ci95": [
+          0.9974132559523151,
+          0.9994448873687786
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 0.9999263986768591,
+        "ci95": [
+          0.9997460161772385,
+          1.0003491052545364
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 1.0000736067406946,
+        "ci95": [
+          0.9996510165774102,
+          1.0002540483469318
+        ]
+      }
+    }
+  }
+}

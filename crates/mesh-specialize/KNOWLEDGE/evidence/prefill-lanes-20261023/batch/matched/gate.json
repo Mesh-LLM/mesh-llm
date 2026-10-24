@@ -1,0 +1,71 @@
+{
+  "schema": "matched-semantic-gate-v1",
+  "verdict": "FAIL",
+  "complete": true,
+  "required_pairs": 7,
+  "expected_cells": [
+    "fastest,in=8192",
+    "fastest,in=32767"
+  ],
+  "reasons": [],
+  "cells": [
+    {
+      "cell": "fastest,in=32767",
+      "verdict": "FAIL",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        }
+      ]
+    },
+    {
+      "cell": "fastest,in=8192",
+      "verdict": "FAIL",
+      "complete": true,
+      "reasons": [],
+      "metrics": [
+        {
+          "metric": "target_prefill_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "ttft_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "decode_tok_s",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        },
+        {
+          "metric": "full_request_ms",
+          "verdict": "FAIL",
+          "improvement_supported": false
+        }
+      ]
+    }
+  ],
+  "capacity_verification": "NOT VERIFIED",
+  "provenance_verification": "NOT VERIFIED"
+}

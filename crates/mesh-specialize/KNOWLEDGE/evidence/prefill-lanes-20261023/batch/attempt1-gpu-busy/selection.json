@@ -1,0 +1,82 @@
+[
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "bf16",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "bf16",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "off",
+    "flag": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  },
+  {
+    "kv": "fp8",
+    "arm": "on",
+    "flag": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+    "rc": 1,
+    "dispatched": null,
+    "ok": false
+  }
+]

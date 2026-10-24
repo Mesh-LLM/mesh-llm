@@ -1,0 +1,59 @@
+{
+  "kv": "fp8",
+  "prompt": "wiki-32k",
+  "base_extra": {
+    "MESH_SPECIALIZE_SESSION_ZERO": "device",
+    "MESH_SPECIALIZE_KV_FP8_GROUPED": "on",
+    "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "on"
+  },
+  "arms": {
+    "off": {},
+    "p2b": {
+      "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "on"
+    }
+  },
+  "summary": {
+    "p2b": {
+      "full_request_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0008815794606134,
+        "ci95": [
+          1.0004971667699083,
+          1.0014496107088298
+        ]
+      },
+      "target_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0012482838489365,
+        "ci95": [
+          1.0007464281481229,
+          1.0020826209481328
+        ]
+      },
+      "draft_prefill_ms": {
+        "pairs": 7,
+        "median_ratio": 0.996194099344981,
+        "ci95": [
+          0.9954289737722213,
+          0.9968764432278382
+        ]
+      },
+      "mtp_round_ms": {
+        "pairs": 7,
+        "median_ratio": 1.0002869737751152,
+        "ci95": [
+          1.0001049218145777,
+          1.000408630755988
+        ]
+      },
+      "decode_tok_s": {
+        "pairs": 7,
+        "median_ratio": 0.9997131085552059,
+        "ci95": [
+          0.9995915361549018,
+          0.9998950891928547
+        ]
+      }
+    }
+  }
+}

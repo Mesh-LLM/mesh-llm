@@ -1,0 +1,64 @@
+/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/matched/manifest.json
+start ours-fastest-pg19-8k-rep1
+done ours-fastest-pg19-8k-rep1 exit=0
+start ours-fastest-wiki-32k-rep1
+done ours-fastest-wiki-32k-rep1 exit=0
+start ninfer-fastest-pg19-8k-rep1
+done ninfer-fastest-pg19-8k-rep1 exit=0
+start ninfer-fastest-wiki-32k-rep1
+done ninfer-fastest-wiki-32k-rep1 exit=0
+matched rep 1/7 complete
+start ninfer-fastest-pg19-8k-rep2
+done ninfer-fastest-pg19-8k-rep2 exit=0
+start ninfer-fastest-wiki-32k-rep2
+done ninfer-fastest-wiki-32k-rep2 exit=0
+start ours-fastest-pg19-8k-rep2
+done ours-fastest-pg19-8k-rep2 exit=0
+start ours-fastest-wiki-32k-rep2
+done ours-fastest-wiki-32k-rep2 exit=0
+matched rep 2/7 complete
+start ours-fastest-pg19-8k-rep3
+done ours-fastest-pg19-8k-rep3 exit=0
+start ours-fastest-wiki-32k-rep3
+done ours-fastest-wiki-32k-rep3 exit=0
+start ninfer-fastest-pg19-8k-rep3
+done ninfer-fastest-pg19-8k-rep3 exit=0
+start ninfer-fastest-wiki-32k-rep3
+done ninfer-fastest-wiki-32k-rep3 exit=0
+matched rep 3/7 complete
+start ninfer-fastest-pg19-8k-rep4
+done ninfer-fastest-pg19-8k-rep4 exit=0
+start ninfer-fastest-wiki-32k-rep4
+done ninfer-fastest-wiki-32k-rep4 exit=0
+start ours-fastest-pg19-8k-rep4
+done ours-fastest-pg19-8k-rep4 exit=0
+start ours-fastest-wiki-32k-rep4
+done ours-fastest-wiki-32k-rep4 exit=0
+matched rep 4/7 complete
+start ours-fastest-pg19-8k-rep5
+done ours-fastest-pg19-8k-rep5 exit=0
+start ours-fastest-wiki-32k-rep5
+done ours-fastest-wiki-32k-rep5 exit=0
+start ninfer-fastest-pg19-8k-rep5
+done ninfer-fastest-pg19-8k-rep5 exit=0
+start ninfer-fastest-wiki-32k-rep5
+done ninfer-fastest-wiki-32k-rep5 exit=0
+matched rep 5/7 complete
+start ninfer-fastest-pg19-8k-rep6
+done ninfer-fastest-pg19-8k-rep6 exit=0
+start ninfer-fastest-wiki-32k-rep6
+done ninfer-fastest-wiki-32k-rep6 exit=0
+start ours-fastest-pg19-8k-rep6
+done ours-fastest-pg19-8k-rep6 exit=0
+start ours-fastest-wiki-32k-rep6
+done ours-fastest-wiki-32k-rep6 exit=0
+matched rep 6/7 complete
+start ours-fastest-pg19-8k-rep7
+done ours-fastest-pg19-8k-rep7 exit=0
+start ours-fastest-wiki-32k-rep7
+done ours-fastest-wiki-32k-rep7 exit=0
+start ninfer-fastest-pg19-8k-rep7
+done ninfer-fastest-pg19-8k-rep7 exit=0
+start ninfer-fastest-wiki-32k-rep7
+done ninfer-fastest-wiki-32k-rep7 exit=0
+matched rep 7/7 complete

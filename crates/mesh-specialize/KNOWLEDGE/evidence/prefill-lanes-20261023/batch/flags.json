@@ -1,0 +1,67 @@
+{
+ "base_env": {
+  "bf16": {
+   "MESH_SPECIALIZE_SPECULATION": "mtp4",
+   "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+   "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+   "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+   "MESH_SPECIALIZE_SESSION_ZERO": "device"
+  },
+  "fp8": {
+   "MESH_SPECIALIZE_SPECULATION": "mtp4",
+   "MESH_SPECIALIZE_MTP_SESSION_REUSE": "on",
+   "MESH_SPECIALIZE_VERIFY_DOWN_ADD": "on",
+   "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU": "on",
+   "MESH_SPECIALIZE_SESSION_ZERO": "device",
+   "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA": "on",
+   "MESH_SPECIALIZE_KV_FP8_GROUPED": "on",
+   "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA": "on"
+  }
+ },
+ "ninfer_bf16_report": "ninfer/ppl-bf16-c512-s256/report.json",
+ "ninfer_fp8_report": "ninfer/ppl-fp8-c512-s256/report.json",
+ "flags": [
+  {
+   "env": "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2",
+   "on": "on",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "fp8",
+   "report_key": null,
+   "op_check": [
+    "kv-fp8-prompt-mma-v2-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "P1: pipelined QK, resident Q scales, warp-row merge, NInfer split rule"
+  },
+  {
+   "env": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+   "on": "on",
+   "off": "off",
+   "class": "EXACT",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "prefill-small-kernels-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "P2: row-oriented quantize, GDN qk norm, qk prepare, gate, gated norm; bit-identical"
+  },
+  {
+   "env": "MESH_SPECIALIZE_FP8_SWIGLU_TMA",
+   "on": "bulk",
+   "off": "off",
+   "class": "CHANGED",
+   "kv": "any",
+   "report_key": null,
+   "op_check": [
+    "fp8-swiglu-tma-check"
+   ],
+   "op_timeout": 1800,
+   "requires": [],
+   "note": "P3: 128x256 TMA SwiGLU prefill for rows 193..2048; no split-K"
+  }
+ ]
+}

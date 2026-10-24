@@ -1,0 +1,49 @@
+{
+  "all_passed": true,
+  "bound": "at least 99.9% within one BF16 ULP of reference",
+  "cases": [
+    {
+      "all_passed": true,
+      "finite": true,
+      "guards_intact": true,
+      "max_abs_diff": 0.0,
+      "mismatch_count": 0,
+      "outputs": 3359744,
+      "outside_one_bf16_ulp": 0,
+      "rows": 193
+    },
+    {
+      "all_passed": true,
+      "finite": true,
+      "guards_intact": true,
+      "max_abs_diff": 0.0,
+      "mismatch_count": 0,
+      "outputs": 8912896,
+      "outside_one_bf16_ulp": 0,
+      "rows": 512
+    },
+    {
+      "all_passed": true,
+      "finite": true,
+      "guards_intact": true,
+      "max_abs_diff": 0.0,
+      "mismatch_count": 0,
+      "outputs": 35651584,
+      "outside_one_bf16_ulp": 0,
+      "rows": 2048
+    }
+  ],
+  "k": 5120,
+  "kind": "fp8-swiglu-tma-check",
+  "layout": "separate gate/up tensors, 32 gate then 32 up rows per shared warp tile",
+  "n_interleaved": 34816,
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/bundle/probes.ptx",
+  "ptx_sha256": "7b9c3c80a2f1815523d6c557343657336684b94b04e1aac02c6b323612ff43a8",
+  "reference": "fp8_a8_swiglu_prefill_mxf8",
+  "resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 256,
+    "registers": 210,
+    "static_shared_bytes": 0
+  }
+}

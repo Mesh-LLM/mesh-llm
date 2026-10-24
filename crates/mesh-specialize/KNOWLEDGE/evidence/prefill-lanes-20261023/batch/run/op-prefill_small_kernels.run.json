@@ -1,0 +1,22 @@
+{
+  "command": [
+    "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/bundle/xtask",
+    "specialize",
+    "prefill-small-kernels-check",
+    "--ptx",
+    "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/bundle/probes.ptx",
+    "--device",
+    "0",
+    "--output",
+    "/home/ndizazzo/dev/mesh/worktrees/prefill-lanes-20261023/run/op-prefill_small_kernels.json"
+  ],
+  "rc": 0,
+  "seconds": 1.5001187324523926,
+  "timeout": 1800,
+  "env": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "bf16",
+    "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS": "off",
+    "MESH_SPECIALIZE_FP8_SWIGLU_TMA": "off"
+  }
+}

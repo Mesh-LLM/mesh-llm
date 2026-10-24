@@ -1,0 +1,10 @@
+P2B start 2026-10-23T19:26:46-04:00
+P2B build rc=0 exit=0
+P2B waiting-for-lock 2026-10-23T19:28:57-04:00
+P2B lock-acquired 2026-10-23T20:35:05-04:00
+P2B op rc=0
+P2B iso-p2b-fp8-8k rc=0
+P2B iso-p2b-bf16-8k rc=0
+P2B iso-p2b-fp8-32k rc=0
+P2B iso-p2b-bf16-32k rc=0
+P2B_EXIT 2026-10-23T21:45:43-04:00
