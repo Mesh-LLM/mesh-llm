@@ -106,8 +106,55 @@ P2 is a regression on both KV types (+1.1 to +1.2% prefill). Cause found in sour
 matching the op check's `local_bytes`); every input pair round-trips through local memory. Follow-up lane P2b
 (`prefill/p2b`) keeps the arrays in registers with constant indices and audits the other four row kernels.
 
-32K: pending.
+| Cell | Arm | Target prefill (ms, off 3374.9) | MTP round | Full request | Rounds |
+|---|---|---|---|---|---|
+| FP8 32K | P1 | 0.943 [0.942, 0.944] (3181.8) | 1.003 | 0.961 [0.960, 0.961] | 65 (65) |
+| FP8 32K | P2 | 1.010 [1.009, 1.010] (3405.9) | 1.000 | 1.007 | 65 |
+| FP8 32K | P3 | 0.983 [0.983, 0.984] (3316.1) | 1.000 | 0.988 [0.988, 0.989] | 65 |
+| FP8 32K | all | 0.934 [0.934, 0.935] (3153.4) | 1.003 | 0.955 [0.954, 0.955] | 65 |
 
-## Comparison with NInfer
+At 32K acceptance is identical in every arm (65 rounds), so these are pure speed ratios. P1 removes 193 ms of
+32K prefill and P3 another 59 ms; all three together remove 222 ms despite P2's 31 ms penalty. Against the re-match's
+32K FP8 prefill gap to NInfer (+587 ms on today's fastest stack) that closes about 38%. P1 adds 0.3% to MTP round
+time (the verify path is unchanged; the small shift is consistent with the different split count's cache footprint).
 
-Pending.
+| Cell | Arm | Target prefill (ms, off 3398.4) | MTP round | Full request | Rounds |
+|---|---|---|---|---|---|
+| BF16 32K | P2 | 1.011 [1.009, 1.012] (3433.6) | 1.000 | 1.007 | 65 (65) |
+| BF16 32K | P3 | 0.983 [0.982, 0.984] (3338.4) | 1.000 | 0.988 [0.987, 0.989] | 65 |
+| BF16 32K | P2+P3 | 0.994 [0.992, 0.995] (3376.8) | 1.000 | 0.996 | 65 |
+
+Per-flag verdict across the four timing cells (target prefill, the metric each lane targets):
+- P1: FP8 8K 0.974, FP8 32K 0.943 (193 ms). Accepted for FP8 long-context prefill.
+- P3: 0.978 / 0.977 / 0.983 / 0.983 at FP8 8K / BF16 8K / FP8 32K / BF16 32K, tokens identical. Accepted.
+- P2 as dispatched: 1.012 / 1.011 / 1.010 / 1.011, a regression in every cell. Root cause and fix in P2b below.
+
+## Comparison with NInfer: prefill kernel attribution after the lanes
+
+Same method as `../evidence/rematch-20261023/prefill-attribution.md` (speculation off, per-launch CUDA events on
+ours, nsys on NInfer 64d10fbf). Before = today's fastest stack; after = all three flags on (P2 as dispatched, i.e.
+with the local-memory defect). Script `../evidence/prefill-lanes-20261023/attribute_after.py`.
+
+| KV | Prompt | Family | Before ms | After ms | NInfer ms | Gap before | Gap after |
+|---|---|---|---|---|---|---|---|
+| FP8 | 8K | attention | 117.7 | 116.1 | 72.1 | +45.7 | +44.1 |
+| FP8 | 8K | FP8 GEMM | 253.0 | 239.6 | 234.9 | +18.1 | +4.8 |
+| FP8 | 8K | GDN | 74.0 | 65.0 | 58.8 | +15.2 | +6.2 |
+| FP8 | 8K | total | 661.0 | 635.0 | 585.8 | +75.2 | +49.2 |
+| FP8 | 32K | attention | 1198.5 | 1062.9 | 819.8 | +378.8 | +243.1 |
+| FP8 | 32K | FP8 GEMM | 997.5 | 951.2 | 918.6 | +78.9 | +32.6 |
+| FP8 | 32K | GDN | 296.6 | 261.1 | 235.5 | +61.0 | +25.5 |
+| FP8 | 32K | total | 3346.7 | 3122.8 | 2839.0 | +507.8 | +283.8 |
+| BF16 | 8K | total | 636.1 | 629.1 | 588.4 | +47.7 | +40.8 |
+| BF16 | 32K | attention | 1259.9 | 1317.6 | 1128.4 | +131.5 | +189.2 |
+| BF16 | 32K | FP8 GEMM | 986.2 | 940.3 | 907.2 | +79.1 | +33.2 |
+| BF16 | 32K | GDN | 296.2 | 259.6 | 234.1 | +62.1 | +25.5 |
+| BF16 | 32K | total | 3385.9 | 3353.8 | 3127.3 | +258.6 | +226.5 |
+
+The FP8 32K gap to NInfer drops from +508 ms to +284 ms (44% closed). Kernel by kernel at FP8 32K:
+- P1: prompt attention 1055.4 -> 864.2 ms, merge 72.5 -> 58.3 ms (-205 ms). NInfer's kernel is 763.4 ms and its
+  merge 54.2 ms, so about 105 ms of attention gap remains; it is now the largest single item.
+- P3: FP8 SwiGLU 189.3 -> 133.1 ms, NInfer 137.0 ms. Closed.
+- P2 as dispatched: `gdn_qk_norm` 52.1 -> 12.5 ms (a win), but `attention_gate` 27.3 -> 95.8 ms and `fp8_quantize`
+  52.0 -> 67.2 ms (losses). Those two are exactly the kernels P2b found with local-memory arrays; that loss also
+  explains why BF16 32K attention rose (+58 ms), since P1 does not apply to BF16.
