@@ -1,6 +1,6 @@
 # Prefill lanes P1-P3: qualification against NInfer 64d10fbf (2026-10-23)
 
-Status: IN PROGRESS (batch running on Carrack).
+Status: COMPLETE (2026-10-23). P1 and P3 qualified; P2 negative as dispatched, neutral after P2b, with a named fix.
 
 ## Scope
 
@@ -129,6 +129,57 @@ Per-flag verdict across the four timing cells (target prefill, the metric each l
 - P3: 0.978 / 0.977 / 0.983 / 0.983 at FP8 8K / BF16 8K / FP8 32K / BF16 32K, tokens identical. Accepted.
 - P2 as dispatched: 1.012 / 1.011 / 1.010 / 1.011, a regression in every cell. Root cause and fix in P2b below.
 
+### P2b follow-up (prefill/p2b 275d7f8a1, main 9f1b14e47)
+
+Separate small Carrack run (root `prefill-p2b-20261023`, bundle from 275d7f8a1), queued behind the main batch's GPU
+lock. ptxas: `fp8_quantize_bf16_rows` 125 registers, no spill, no stack frame; other row kernels 26 to 48 registers.
+`prefill-small-kernels-check`: all five kernels 0 bit mismatches, max abs 0.0, CUDA local bytes 0 (was 136 for the
+quantizer). Local criterion-1 sequence at 275d7f8a1: all six commands exit 0, 938 tests
+(`../evidence/prefill-lanes-20261023/local/integ-checks-p2b.log`).
+
+| Cell | P2b target prefill | MTP round | Full request | Rounds |
+|---|---|---|---|---|
+| FP8 8K | 1.002 [1.001, 1.003] | 1.000 | 1.001 | 78 (78) |
+| BF16 8K | 1.000 [1.000, 1.002] | 1.000 | 1.000 | same |
+| FP8 32K | 1.001 [1.001, 1.002] | 1.000 | 1.001 | same |
+| BF16 32K | 1.002 [1.001, 1.003] | 1.000 | 1.002 | same |
+
+P2b removes P2's regression but does not make it a win. Per-kernel FP8 32K profile, P2b off vs on
+(`../evidence/prefill-lanes-20261023/p2b/run/profile-p2b-*-fp8-wiki-32k.json`, totals 3351.1 vs 3350.2 ms):
+
+| Original kernel | ms | P2b row kernel | ms | Change |
+|---|---|---|---|---|
+| `fp8_quantize_bf16` | 52.1 | `fp8_quantize_bf16_rows` | 37.4 | -14.6 |
+| `gdn_qk_norm` | 52.0 | `gdn_qk_norm_rows` | 12.5 | -39.4 |
+| `attention_qk_prepare` | 34.0 | `attention_qk_prepare_rows` | 34.8 | +0.8 |
+| `attention_gate_bf16` | 27.3 | `attention_gate_bf16_rows` | 96.0 | +68.7 |
+| `gdn_gated_rms_norm_ninfer` | 17.1 | `gdn_gated_rms_norm_ninfer_rows` | 20.2 | +3.1 |
+
+The local-memory fix worked for the quantizer (-15 ms), and the GDN Q/K norm is a large win (-39 ms), but
+`attention_gate_bf16_rows` is still 3.5x slower than the original with no local memory left. Its grid is
+`ceil(count/2048)` CTAs (one CTA per 2048 elements, bf16x8 per thread), which leaves too few CTAs to fill the GPU;
+NInfer's `sigmoid_mul_bf16x8` launches far more blocks. Routing the gate back to the original kernel while keeping
+the other four would make P2 about 54 ms faster at FP8 32K. Recorded as the next follow-up, not done here.
+
+## Comparison with NInfer: matched end-to-end
+
+Same matched runner, prompts and 7 AB/BA pairs as the re-match, fastest cells at 8K and 32K. Ratios are ours/NInfer
+64d10fbf (lower is better except decode tok/s). Table: `../evidence/prefill-lanes-20261023/ninfer-comparison.md`.
+
+| Cell | Metric | Oct 21 | Re-match | + P1, P2, P3 | + P1, P2b, P3 | Ours / NInfer ms (final) |
+|---|---|---|---|---|---|---|
+| 8K | target prefill | 1.1205 | 1.1603 | 1.1162 | 1.1058 | 636.0 / 575.2 |
+| 8K | MTP round | 1.1872 | 1.1252 | 1.1263 | 1.1264 | 18.47 / 16.40 |
+| 8K | full request | 1.0390 | 0.9919 | 1.0753 | 1.0726 | 2309 / 2153 |
+| 32K | target prefill | 1.2332 | 1.2112 | 1.1309 | 1.1225 | 3129.3 / 2788.1 |
+| 32K | MTP round | 1.4092 | 1.1876 | 1.1905 | 1.1908 | 20.09 / 16.87 |
+| 32K | full request | 1.3221 | 1.2306 | 1.1737 | 1.1676 | 4551 / 3897 |
+
+Both runs 28/28 valid, gate `complete=true`, verdict FAIL (not parity in every cell, expected). The 32K prefill gap
+falls from 21% to 12%, full request from 23% to 17%. At 8K full request moved from 0.992 to 1.073 because P1 flips
+a near-tied token on this prompt (re-match acceptance 0.571 against NInfer's 0.414 was prompt luck that P1 loses);
+8K prefill still improves (1.160 -> 1.106). Round time is unchanged by these prefill flags.
+
 ## Comparison with NInfer: prefill kernel attribution after the lanes
 
 Same method as `../evidence/rematch-20261023/prefill-attribution.md` (speculation off, per-launch CUDA events on
@@ -158,3 +209,15 @@ The FP8 32K gap to NInfer drops from +508 ms to +284 ms (44% closed). Kernel by 
 - P2 as dispatched: `gdn_qk_norm` 52.1 -> 12.5 ms (a win), but `attention_gate` 27.3 -> 95.8 ms and `fp8_quantize`
   52.0 -> 67.2 ms (losses). Those two are exactly the kernels P2b found with local-memory arrays; that loss also
   explains why BF16 32K attention rose (+58 ms), since P1 does not apply to BF16.
+
+## Verdicts and follow-ups
+
+- P1 `KV_FP8_PROMPT_MMA_V2`: qualified (CHANGED, FP8 NLL +0.011%). Prefill -2.6% at 8K, -5.7% at 32K. Default-on
+  candidate for long-context FP8. Remaining: its main kernel is 864 vs NInfer's 763 ms at 32K.
+- P3 `FP8_SWIGLU_TMA=bulk`: qualified (bit-identical in op check and identity). Prefill -1.7 to -2.3% in every cell;
+  closes the FP8 SwiGLU gap (133 vs 137 ms). Default-on candidate.
+- P2 `PREFILL_SMALL_KERNELS`: negative as dispatched (+1.0 to +1.2%); neutral after P2b (local-memory fix). Next:
+  keep `fp8_quantize_bf16_rows`, `gdn_qk_norm_rows`, `attention_qk_prepare_rows`, `gdn_gated_rms_norm_ninfer_rows`,
+  route the gate to the original kernel (expected about -54 ms at FP8 32K).
+- Still open against NInfer at FP8 32K (+284 ms in the profile): prompt attention about +100 ms, attention merge and
+  small attention kernels, FP8 activation quantize, GDN gated norm; and MTP round time (+19% at 32K, +13% at 8K).
