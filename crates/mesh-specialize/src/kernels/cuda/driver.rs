@@ -641,6 +641,7 @@ impl<'ctx> Module<'ctx> {
         }
         let ptx = crate::kernels::kv_dtype::grouped::launch_bounds(ptx)?;
         let ptx = crate::kernels::kv_fp8_prompt_mma_v2::launch_bounds(&ptx)?;
+        let ptx = crate::kernels::kv_fp8_verify_v2::launch_bounds(&ptx)?;
         let ptx = CString::new(ptx.as_ref())
             .map_err(|error| anyhow!("PTX contains an interior NUL: {error}"))?;
         let mut info_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];

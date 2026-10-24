@@ -195,6 +195,7 @@ mod kv_fp8_append;
 mod kv_fp8_append_hadamard;
 mod kv_fp8_grouped_mma;
 mod kv_fp8_hadamard;
+mod kv_fp8_verify_v2;
 
 mod attention_prompt;
 mod attention_prompt_fp8_mma;

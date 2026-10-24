@@ -1145,3 +1145,8 @@ schedule.
 Arithmetic correctness, driver-JIT resource comparison, GPU safety, long quality,
 paired model timing, and default promotion remain NOTRUN. The classification is
 `offline-ptxas-not-driver-jit`; no driver JIT or GPU execution was used.
+| `kv_fp8_verify_v2.rs::shared_base` and module-scope `global_asm!` | Extern dynamic shared `kv_fp8_verify_v2_tiles` (78,592 B): Q codes/scales, swizzled K/V codes, FP16 V, gathered scales (V scale as splat FP16x2), one FP16 P plane, alpha | SM120a | `kv-fp8-verify-v2-check`: F1b path and host FP64, max/mean 2e-2/2e-3 | KV_FP8_VERIFY_V2; default off; GPU NOTRUN |
+| `kv_fp8_verify_v2/tile.rs::{issue_tile,scores,stage_values,dequant_half,State::{update,consume,accumulate}}` | Copy of the F1b verify tile: `mma_mxf8` QK, single-plane `pack_f16x2` P, `mma_f16` PV, `cvt.rn.f16x2.e4m3x2` + `mul.rn.f16x2` V convert, cp.async staging via `attention_prompt_ops` | SM120a | Same op check; rows 2 and 5 | PTX `.local` count 0 |
+| `kv_fp8_verify_v2/query.rs` | Warp-per-row H256 butterfly with `shfl.sync.bfly`, register-pair stages, FP8 `cvt.rn.satfinite.e4m3x2`; no CTA barriers | SM120a | Same op check | Same arithmetic order as the F1b CTA transform |
+| `kv_fp8_verify_v2/merge.rs` | Natural merge: `shfl.sync.bfly` block max/sum, `ex2.approx`, `div.rn`, `cvt.rn.bf16.f32`; static shared 1,056 B `kv_fp8_verify_v2_merge_scratch` | SM120a | Same op check | Replaces `attention_split_reduce_bf16` only under the flag |
+| `kv_fp8_verify_v2.rs::launch_bounds` | Adds `.maxntid 256` and `.maxnreg 232` to the two v2 partial entries before JIT; no other entry changes | SM120a | Host idempotence test | Raw rustc PTX needs the same directives for offline ptxas |
