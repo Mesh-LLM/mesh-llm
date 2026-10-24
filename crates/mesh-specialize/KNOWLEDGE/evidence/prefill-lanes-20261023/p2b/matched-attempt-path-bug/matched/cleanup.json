@@ -1,0 +1,9 @@
+{
+  "restored": true,
+  "health_http": "0",
+  "run_rc": 2,
+  "initial": {
+    "ninfer": "not-observed",
+    "comfy": "not-observed"
+  }
+}
