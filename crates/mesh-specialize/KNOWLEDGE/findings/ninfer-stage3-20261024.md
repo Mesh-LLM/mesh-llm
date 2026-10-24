@@ -1,6 +1,7 @@
 # NInfer parity stage 3: dev 2c94555b baseline, ten gap lanes (2026-10-24)
 
-Status: DRAFT. Phase 2 results land in the sections marked PENDING.
+Status: FINAL. All ten lanes qualified (default-off); parity is reached for `fastest` and qualified `mtp4-fp8` full request
+at 8K, and every remaining miss is attributed to named kernels below. Defaults unchanged pending the proposal.
 
 Model `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer` (sha256 74d2c571...7d82), Carrack GPU0 (RTX 5090, sm_120a).
 NInfer origin/dev 2c94555b8a74c3feff25df8a50b767c22961e559, built in its own worktree and build directory
@@ -151,10 +152,10 @@ At 32K every lane is a CI-supported win on its primary metric, including R7. R2 
 (R2 prefill 0.998 at 8K, 0.988 at 32K; R6d round 0.993 at 8K, 0.978 at 32K). R4's full request is faster here
 (0.996): the wiki-32k text keeps its acceptance, unlike pg19-8k.
 
-PENDING: ptxas resources, op checks, selection, identity (EXACT), quality (CHANGED, NLL at most +0.1%), and per-flag
-7-pair timing at 8K/32K for fp8 and bf16. A flag qualifies only when it passes all of them and its primary metric
-(target prefill for prefill lanes, MTP round time for round lanes) is faster with no CI-supported slowdown
-(`qualify.py`).
+Rule (`qualify.py`): a flag qualifies only when it passes ptxas, its op check, selection, identity (EXACT) or quality
+(CHANGED, NLL at most +0.1%), and its primary metric (target prefill for prefill lanes, MTP round time for round lanes)
+is faster with CI support in some cell with no CI-supported slowdown in any. Final selection: all ten qualified
+(`qualF/selection-final.json`, packed in `stage3-build-state-final.tar.xz`).
 
 ### Per-flag timing, bf16 32K (wiki-32k, 256 tokens, 7 pairs, pass-1 bundle; FP8-only lanes not armed)
 
