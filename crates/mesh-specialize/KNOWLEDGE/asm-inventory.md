@@ -1,5 +1,9 @@
 # Assembly inventory
 
+## Draft-layer FP8 KV, 2026-10-24
+
+`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV` adds no PTX site. It launches the existing `attention_kv_append_fp8_hadamard[_position]`, `fp8_kv_grouped_mma_{kernel,decode}[_position]` and `attention_split_reduce_bf16` entries already inventoried above. Reference: `mtp-draft-fp8-kv-check` (host FP64). GPU NOTRUN.
+
 ## FP8 prompt MMA v2, 2026-10-23
 
 Default-off `MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2`; same rotated K and

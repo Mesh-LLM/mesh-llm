@@ -12,6 +12,8 @@ use crate::kernels::{
 };
 use anyhow::Result;
 
+use crate::kernels::{kv_dtype::grouped, mtp_draft_fp8_kv as layout};
+
 pub(super) fn build<'ctx>(
     p: &mut Program<'_, 'ctx>,
     ctx: &'ctx Context,
@@ -122,6 +124,91 @@ fn prepare<'ctx>(
     )
 }
 
+fn core_fp8<'ctx>(
+    p: &mut Program<'_, 'ctx>,
+    ctx: &'ctx Context,
+    capacity: usize,
+    state: &ResidentState<'_>,
+    plan: &Plan,
+) -> Result<()> {
+    let planes = super::super::resident_attention_draft_fp8::planes(state, capacity, 4, 256)?;
+    let capacity = u32::try_from(capacity)?;
+    let past = p.pointer("past")?;
+    let [kc, vc] = planes.codes;
+    let [ks, vs] = planes.scales;
+    let [kt, vt] = planes.status;
+    p.bind(
+        grouped::APPEND[1],
+        [8, 1, 1],
+        grouped::APPEND_THREADS,
+        vec![
+            P(p.pointer("prepared_key")?),
+            P(p.pointer("value")?),
+            P(kc),
+            P(vc),
+            P(ks),
+            P(vs),
+            P(kt),
+            P(vt),
+            W(1),
+            W(4),
+            P(past),
+            W(capacity),
+        ],
+    )?;
+    let workspace = p.allocate(ctx, "split", plan.workspace_bytes)?;
+    let slots = u32::try_from(plan.split_slots)?;
+    p.bind_shared(
+        grouped::KERNELS[grouped::kernel_index(1, true)],
+        (
+            plan.partial_grid,
+            grouped::THREADS,
+            grouped::shared_bytes(1),
+        ),
+        vec![
+            P(p.pointer("query")?),
+            P(kc),
+            P(vc),
+            P(ks),
+            P(vs),
+            P(workspace),
+            P(past),
+            W(1),
+            W(24),
+            W(4),
+            W(256),
+            W(capacity),
+            W(slots),
+            F(0.0625),
+        ],
+    )?;
+    finish(p, ctx, plan, workspace)
+}
+
+fn finish<'ctx>(
+    p: &mut Program<'_, 'ctx>,
+    ctx: &'ctx Context,
+    plan: &Plan,
+    workspace: u64,
+) -> Result<()> {
+    let slots = u32::try_from(plan.split_slots)?;
+    let output = p.allocate(ctx, "attended", 6144 * 2)?;
+    let raw = p.allocate(ctx, "attention_raw", 6144 * 4)?;
+    p.bind(
+        "attention_split_reduce_bf16",
+        plan.reduce_grid,
+        256,
+        vec![P(workspace), P(output), P(raw), W(1), W(slots)],
+    )?;
+    let gated = p.allocate(ctx, "gated", 6144 * 2)?;
+    p.bind(
+        "native_mtp_attention_gate",
+        [24, 1, 1],
+        256,
+        vec![P(output), P(p.pointer("gate")?), P(gated), W(6144)],
+    )
+}
+
 fn core<'ctx>(
     p: &mut Program<'_, 'ctx>,
     ctx: &'ctx Context,
@@ -129,6 +216,9 @@ fn core<'ctx>(
     state: &ResidentState<'_>,
 ) -> Result<()> {
     let plan = Plan::new(1, 0, capacity, capacity)?;
+    if state.layout().region(layout::K_SCALE).is_ok() {
+        return core_fp8(p, ctx, capacity, state, &plan);
+    }
     let capacity = u32::try_from(capacity)?;
     let bytes = usize::try_from(capacity)? * 1024 * 2;
     let k = state.pointer("mtp.attention.k", bytes)?;
