@@ -1,5 +1,6 @@
 //! Deterministic greedy selection at the model's BF16 logit boundary.
 use anyhow::{Result, ensure};
+pub mod distribution;
 pub fn greedy(logits: &[u16]) -> Result<u32> {
     ensure!(
         !logits.is_empty() && logits.len() <= 262144,
