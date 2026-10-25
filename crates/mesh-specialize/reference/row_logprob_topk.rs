@@ -52,12 +52,17 @@ pub fn score_row(logits: &[u16], target: u32) -> Result<RowScore, String> {
     let logprob = |value: f64| (value - maximum) - log_sum;
 
     let mut order = (0..values.len()).collect::<Vec<_>>();
-    order.sort_by(|&left, &right| {
+    let compare = |&left: &usize, &right: &usize| {
         values[right]
             .partial_cmp(&values[left])
             .expect("finite logits are ordered")
             .then(left.cmp(&right))
-    });
+    };
+    if order.len() > TOP_K {
+        order.select_nth_unstable_by(TOP_K, compare);
+        order.truncate(TOP_K);
+    }
+    order.sort_by(compare);
     order.truncate(TOP_K.min(values.len()));
     Ok(RowScore {
         target,
@@ -188,6 +193,46 @@ mod tests {
         assert!(score_row(&[ONE, 0x7fc0], 0).is_err());
         assert!(score_row(&[ONE], 1).is_err());
         assert!(score_row(&[], 0).is_err());
+    }
+
+    #[test]
+    fn partial_selection_matches_complete_order_at_ties_and_vocabulary_tails() {
+        for length in [1, 63, 64, 65, 257, 248_320] {
+            let logits = (0..length)
+                .map(|i| {
+                    let value = ((i * 37) % 127) as f32 / 8.0 - 8.0;
+                    (value.to_bits() >> 16) as u16
+                })
+                .collect::<Vec<_>>();
+            let mut expected = (0..length).collect::<Vec<_>>();
+            expected.sort_by(|&a, &b| {
+                bf16_to_f64(logits[b])
+                    .partial_cmp(&bf16_to_f64(logits[a]))
+                    .unwrap()
+                    .then(a.cmp(&b))
+            });
+            expected.truncate(TOP_K.min(length));
+            let result = score_row(&logits, 0).unwrap();
+            assert_eq!(
+                result.top_ids,
+                expected.iter().map(|&i| i as u32).collect::<Vec<_>>()
+            );
+            let values = logits.iter().map(|&b| bf16_to_f64(b)).collect::<Vec<_>>();
+            let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let logsum = values.iter().map(|v| (v - max).exp()).sum::<f64>().ln();
+            assert_eq!(result.logsumexp.to_bits(), (max + logsum).to_bits());
+            assert_eq!(
+                result.target_logprob.to_bits(),
+                ((values[0] - max) - logsum).to_bits()
+            );
+            assert_eq!(
+                result.top_logprobs,
+                expected
+                    .iter()
+                    .map(|&i| (values[i] - max) - logsum)
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]

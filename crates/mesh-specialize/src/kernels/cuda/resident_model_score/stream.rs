@@ -80,8 +80,12 @@ pub(super) fn push(
     logit_hash: Option<&mut Sha256>,
 ) -> Result<()> {
     if let Some(hash) = logit_hash {
-        for value in logits {
-            hash.update(value.to_le_bytes());
+        let mut bytes = [0_u8; 8192];
+        for chunk in logits.chunks(bytes.len() / 2) {
+            for (word, value) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(chunk) {
+                word.copy_from_slice(&value.to_le_bytes());
+            }
+            hash.update(&bytes[..chunk.len() * 2]);
         }
     }
     records.push(record(logits, target)?);
@@ -112,4 +116,25 @@ fn record(logits: &[u16], target: u32) -> Result<Record> {
 )]
 fn narrow(value: f64) -> f32 {
     value as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batched_logit_hash_preserves_all_little_endian_bytes_across_tail() {
+        let logits = (0..8193)
+            .map(|i| if i % 2 == 0 { 0x3f80_u16 } else { 0x8000_u16 })
+            .collect::<Vec<_>>();
+        let mut expected = Sha256::new();
+        for value in &logits {
+            expected.update(value.to_le_bytes());
+        }
+        let mut actual = Sha256::new();
+        let mut records = Vec::new();
+        push(&mut records, &logits, 0, Some(&mut actual)).unwrap();
+        assert_eq!(actual.finalize(), expected.finalize());
+        assert_eq!(records.len(), 1);
+    }
 }
