@@ -1,6 +1,6 @@
-//! Opt-in FP8 K/V cache for the native MTP draft layer (`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`).
+//! Native MTP draft FP8 K/V cache, default on with an FP8 target and split-decode attention.
 //!
-//! Unset or `off` keeps the BF16 `mtp.attention.{k,v}` regions and every existing launch.
+//! Explicit `off` keeps the BF16 `mtp.attention.{k,v}` regions and every existing launch.
 //! `on` stores the draft cache in the target's FP8 format (E4M3FN codes `[capacity, kv_heads,
 //! 256]`, one FP16 scale and one u32 encode status per row, K rows Hadamard-rotated) and runs
 //! attention through the grouped FP8 kernel plus the unchanged split reduce. Class CHANGED.
@@ -30,9 +30,9 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn parse(value: Option<&OsStr>) -> Result<Self> {
+    fn parse(value: Option<&OsStr>, default_on: bool) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(if default_on { Self::On } else { Self::Off }),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -55,7 +55,11 @@ fn fixed_selection(
 
 pub(crate) fn from_env() -> Result<Mode> {
     static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
-    fixed_selection(&SELECTED, || Mode::parse(std::env::var_os(ENV).as_deref()))
+    fixed_selection(&SELECTED, || {
+        let default_on = kv_dtype::current()? == KvDtype::Fp8
+            && attention_profile::current()? == Profile::SplitDecode;
+        Mode::parse(std::env::var_os(ENV).as_deref(), default_on)
+    })
 }
 
 /// The target cache must be FP8 and attention the split-decode profile, whose D256 24:4
@@ -155,13 +159,23 @@ mod tests {
     use crate::engine::layout::Layout;
 
     #[test]
-    fn selection_defaults_off_and_rejects_unknown_values() {
+    fn selection_defaults_follow_eligibility_and_reject_unknown_values() {
         // Given an unset or explicit value, when parsed, then admit only off/on.
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
+        assert_eq!(Mode::parse(None, false).unwrap(), Mode::Off);
+        assert_eq!(Mode::parse(None, true).unwrap(), Mode::On);
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("off")), true).unwrap(),
+            Mode::Off
+        );
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("on")), false).unwrap(),
+            Mode::On
+        );
         for value in ["", "ON", "on ", "1", "true", "fp8"] {
-            assert!(Mode::parse(Some(OsStr::new(value))).is_err(), "{value:?}");
+            assert!(
+                Mode::parse(Some(OsStr::new(value)), true).is_err(),
+                "{value:?}"
+            );
         }
     }
 
@@ -169,7 +183,7 @@ mod tests {
     #[test]
     fn non_unicode_value_is_rejected_not_defaulted() {
         use std::os::unix::ffi::OsStrExt;
-        assert!(Mode::parse(Some(OsStr::from_bytes(&[0xff]))).is_err());
+        assert!(Mode::parse(Some(OsStr::from_bytes(&[0xff])), true).is_err());
     }
 
     #[test]

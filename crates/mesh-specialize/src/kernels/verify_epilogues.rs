@@ -1,4 +1,4 @@
-//! Process-fixed, default-off verify-only epilogues. Both change arithmetic.
+//! Process-fixed, default-on verify-only epilogues. Both change arithmetic.
 #[cfg(any(test, target_os = "linux"))]
 use anyhow::anyhow;
 use anyhow::{Result, bail};
@@ -18,9 +18,9 @@ pub(crate) struct Selection {
 }
 
 #[cfg(any(test, target_os = "linux"))]
-fn parse(env: &str, value: Option<&OsStr>) -> Result<bool> {
+fn parse(env: &str, value: Option<&OsStr>, default_on: bool) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(default_on),
         Some(value) => match value.to_str() {
             Some("off") => Ok(false),
             Some("on") => Ok(true),
@@ -41,13 +41,19 @@ fn fixed(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn current() -> Result<Selection> {
     static SELECTED: OnceLock<Result<Selection, String>> = OnceLock::new();
     fixed(&SELECTED, || {
+        let default_on = std::env::var_os("MESH_SPECIALIZE_VERIFY_SCHEDULE")
+            .is_none_or(|value| value == "ninfer");
         Ok(Selection {
-            down_add: parse(DOWN_ENV, std::env::var_os(DOWN_ENV).as_deref())?,
-            fp8_swiglu: parse(SWIGLU_ENV, std::env::var_os(SWIGLU_ENV).as_deref())?,
+            down_add: parse(DOWN_ENV, std::env::var_os(DOWN_ENV).as_deref(), default_on)?,
+            fp8_swiglu: parse(
+                SWIGLU_ENV,
+                std::env::var_os(SWIGLU_ENV).as_deref(),
+                default_on,
+            )?,
         })
     })
 }
@@ -67,13 +73,14 @@ pub fn check(ptx: &str, device: i32) -> Result<serde_json::Value> {
 mod tests {
     use super::*;
     #[test]
-    fn selectors_default_off_and_reject_invalid_values() {
+    fn selectors_default_on_and_reject_invalid_values() {
         for env in [DOWN_ENV, SWIGLU_ENV] {
-            assert!(!parse(env, None).unwrap());
-            assert!(!parse(env, Some(OsStr::new("off"))).unwrap());
-            assert!(parse(env, Some(OsStr::new("on"))).unwrap());
+            assert!(parse(env, None, true).unwrap());
+            assert!(!parse(env, None, false).unwrap());
+            assert!(!parse(env, Some(OsStr::new("off")), true).unwrap());
+            assert!(parse(env, Some(OsStr::new("on")), false).unwrap());
             for bad in ["", "ON", "yes", " on"] {
-                assert!(parse(env, Some(OsStr::new(bad))).is_err());
+                assert!(parse(env, Some(OsStr::new(bad)), true).is_err());
             }
         }
     }
@@ -81,7 +88,7 @@ mod tests {
     #[test]
     fn selectors_reject_non_unicode() {
         use std::os::unix::ffi::OsStrExt;
-        assert!(parse(DOWN_ENV, Some(OsStr::from_bytes(&[0xff]))).is_err());
+        assert!(parse(DOWN_ENV, Some(OsStr::from_bytes(&[0xff])), true).is_err());
     }
     #[test]
     fn selection_and_failure_are_process_fixed() {

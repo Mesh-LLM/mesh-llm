@@ -1,4 +1,4 @@
-//! Default-off v3 policy. V3 supersedes V2 and retains its launch/merge ABI.
+//! Default-on v3 policy when prompt MMA is enabled. V3 retains V2's launch/merge ABI.
 use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
 
@@ -10,9 +10,9 @@ pub(crate) const SHARED: u32 = super::kv_fp8_prompt_mma_v2::SHARED;
 /// one CTA per SM at both caps (256 threads x 249 already exceeds half the register file).
 pub(crate) const MAX_REGISTERS: u32 = 255;
 
-fn parse(value: Option<&OsStr>) -> Result<bool> {
+fn parse(value: Option<&OsStr>, default_on: bool) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(default_on),
         Some(v) if v == "off" => Ok(false),
         Some(v) if v == "on" => Ok(true),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -21,7 +21,14 @@ fn parse(value: Option<&OsStr>) -> Result<bool> {
 
 pub(crate) fn from_env() -> Result<bool> {
     static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    match MODE.get_or_init(|| parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string())) {
+    match MODE.get_or_init(|| {
+        let selected = || {
+            let default_on =
+                super::kv_fp8_prompt_mma::from_env()? == super::kv_fp8_prompt_mma::Mode::On;
+            parse(std::env::var_os(ENV).as_deref(), default_on)
+        };
+        selected().map_err(|e: anyhow::Error| e.to_string())
+    }) {
         Ok(mode) => Ok(*mode),
         Err(error) => Err(anyhow!(error.clone())),
     }
@@ -84,7 +91,7 @@ pub(crate) fn report(selected: bool, mut report: serde_json::Value) -> serde_jso
         mma["v2_selected"] = false.into();
         mma["v3_selected"] = true.into();
         mma["v3_env"] = ENV.into();
-        mma["qualification"] = "GPU NOT RUN".into();
+        mma["qualification"] = "stage3-20261024 qualified".into();
     }
     report
 }
@@ -94,12 +101,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flag_defaults_off_and_rejects_invalid_values() {
-        for (input, expected) in [(None, false), (Some("off"), false), (Some("on"), true)] {
-            assert_eq!(parse(input.map(OsStr::new)).unwrap(), expected);
+    fn flag_defaults_follow_parent_and_reject_invalid_values() {
+        assert!(!parse(None, false).unwrap());
+        for (input, expected) in [(None, true), (Some("off"), false), (Some("on"), true)] {
+            assert_eq!(parse(input.map(OsStr::new), true).unwrap(), expected);
         }
         for input in ["", "ON", "true", "on "] {
-            assert!(parse(Some(OsStr::new(input))).is_err());
+            assert!(parse(Some(OsStr::new(input)), true).is_err());
         }
         assert!(ensure_prerequisites(true).is_ok());
         assert!(ensure_prerequisites(false).is_err());

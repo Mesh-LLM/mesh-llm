@@ -1,4 +1,4 @@
-//! Default-off fused prefill attention preparation: selection and launch geometry.
+//! Default-on fused prefill attention preparation: selection and launch geometry.
 use anyhow::{Result, bail};
 use std::ffi::OsStr;
 #[cfg(target_os = "linux")]
@@ -12,7 +12,7 @@ const GATE_PACKS_PER_CTA: usize = 256;
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(true),
         Some(v) if v == "off" => Ok(false),
         Some(v) if v == "on" => Ok(true),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -51,8 +51,8 @@ mod tests {
 
     #[test]
     fn selection_when_unset_or_explicit() {
-        // Given process-fixed text inputs, when parsed, then only `on` enables fusion.
-        for (value, expected) in [(None, false), (Some("off"), false), (Some("on"), true)] {
+        // An explicit off overrides the qualified default.
+        for (value, expected) in [(None, true), (Some("off"), false), (Some("on"), true)] {
             assert_eq!(parse(value.map(OsStr::new)).unwrap(), expected);
         }
         for value in ["", "ON", "true", "1"] {

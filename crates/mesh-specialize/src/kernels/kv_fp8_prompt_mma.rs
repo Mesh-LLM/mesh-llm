@@ -1,4 +1,4 @@
-//! Process-fixed CHANGED prompt attention, default off. Requires session-wide rotated K.
+//! Process-fixed CHANGED prompt attention, default on with session-wide rotated FP8 K.
 use super::kv_dtype::KvDtype;
 use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
@@ -18,9 +18,9 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn parse(value: Option<&OsStr>) -> Result<Self> {
+    fn parse(value: Option<&OsStr>, default_on: bool) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(if default_on { Self::On } else { Self::Off }),
             Some(v) if v == "off" => Ok(Self::Off),
             Some(v) if v == "on" => Ok(Self::On),
             Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -30,9 +30,20 @@ impl Mode {
 
 pub(crate) fn from_env() -> Result<Mode> {
     static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
-    match MODE
-        .get_or_init(|| Mode::parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string()))
-    {
+    match MODE.get_or_init(|| {
+        let selected = || {
+            let default_on = super::kv_dtype::grouped::from_env()?
+                == super::kv_dtype::grouped::Mode::On
+                && std::env::var_os("MESH_SPECIALIZE_PROMPT_ATTENTION")
+                    .is_none_or(|value| value == "ninfer")
+                && std::env::var_os("MESH_SPECIALIZE_PROMPT_ATTENTION_PIPELINE")
+                    .is_none_or(|value| value == "on")
+                && std::env::var_os("MESH_SPECIALIZE_PROMPT_ATTENTION_TILED")
+                    .is_none_or(|value| value == "on");
+            Mode::parse(std::env::var_os(ENV).as_deref(), default_on)
+        };
+        selected().map_err(|e: anyhow::Error| e.to_string())
+    }) {
         Ok(mode) => Ok(*mode),
         Err(error) => Err(anyhow!(error.clone())),
     }
@@ -81,9 +92,17 @@ mod tests {
     #[test]
     fn admission_fails_closed() {
         assert!(matches!(from_env().unwrap(), Mode::Off | Mode::On));
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
-        assert!(Mode::parse(Some(OsStr::new("true"))).is_err());
+        assert_eq!(Mode::parse(None, false).unwrap(), Mode::Off);
+        assert_eq!(Mode::parse(None, true).unwrap(), Mode::On);
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("off")), true).unwrap(),
+            Mode::Off
+        );
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("on")), false).unwrap(),
+            Mode::On
+        );
+        assert!(Mode::parse(Some(OsStr::new("true")), true).is_err());
         assert!(ensure_prerequisites(KvDtype::Fp8, true, false, true).is_ok());
         for (kv, g, d, t) in [
             (KvDtype::Bf16, true, false, true),

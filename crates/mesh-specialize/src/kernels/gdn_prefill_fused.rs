@@ -1,4 +1,4 @@
-//! Process-fixed, default-off fused GDN prefill prepare.
+//! Process-fixed, default-on fused GDN prefill prepare.
 //!
 //! `MESH_SPECIALIZE_GDN_PREFILL_FUSED=on` folds the Q/K L2 normalization of
 //! `gdn_qk_norm` into `gdn_chunk_ninfer_prepare` (NInfer's `prepare_kernel<true>`), so a
@@ -17,7 +17,7 @@ pub(crate) const KERNEL: &str = "gdn_chunk_ninfer_prepare_fused";
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(true),
         Some(v) if v == "off" => Ok(false),
         Some(v) if v == "on" => Ok(true),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -41,8 +41,8 @@ mod tests {
     const GROUP: usize = 16;
 
     #[test]
-    fn selector_defaults_off_and_rejects_unknown_values() {
-        assert!(!parse(None).unwrap());
+    fn selector_defaults_on_and_rejects_unknown_values() {
+        assert!(parse(None).unwrap());
         assert!(!parse(Some(OsStr::new("off"))).unwrap());
         assert!(parse(Some(OsStr::new("on"))).unwrap());
         for value in ["", "ON", "true", "1"] {

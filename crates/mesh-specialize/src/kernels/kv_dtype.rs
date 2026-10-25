@@ -216,6 +216,10 @@ pub fn is_kv_region(name: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "kv_dtype/defaults_tests.rs"]
+mod defaults_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
         DECODE_KERNEL, DECODE_KERNEL_HW, DIRECT_SPLIT_KERNELS, DIRECT_SPLIT_KERNELS_HW,

@@ -1,4 +1,4 @@
-//! Process-fixed, default-off GDN verify-round selection and its pure helpers.
+//! Process-fixed, default-on GDN verify-round selection and its pure helpers.
 #[cfg(target_os = "linux")]
 use anyhow::anyhow;
 use anyhow::{Result, bail};
@@ -22,7 +22,7 @@ const WIDTH: usize = 128;
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(true),
         Some(v) if v == "off" => Ok(false),
         Some(v) if v == "on" => Ok(true),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -32,7 +32,18 @@ fn parse(value: Option<&OsStr>) -> Result<bool> {
 #[cfg(target_os = "linux")]
 pub(crate) fn enabled() -> Result<bool> {
     static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    match MODE.get_or_init(|| parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string())) {
+    match MODE.get_or_init(|| {
+        let selected = || {
+            let value = std::env::var_os(ENV);
+            if value.is_none() {
+                return Ok(
+                    super::decode_codegen::current_silu()? == super::decode_codegen::Silu::Ninfer
+                );
+            }
+            parse(value.as_deref())
+        };
+        selected().map_err(|e: anyhow::Error| e.to_string())
+    }) {
         Ok(mode) => Ok(*mode),
         Err(error) => Err(anyhow!(error.clone())),
     }
@@ -57,8 +68,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selector_defaults_off_and_rejects_unknown_values() {
-        assert!(!parse(None).unwrap());
+    fn selector_defaults_on_and_rejects_unknown_values() {
+        assert!(parse(None).unwrap());
         assert!(!parse(Some(OsStr::new("off"))).unwrap());
         assert!(parse(Some(OsStr::new("on"))).unwrap());
         for value in ["", "ON", "true", "1"] {

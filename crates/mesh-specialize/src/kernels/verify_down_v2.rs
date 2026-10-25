@@ -1,4 +1,4 @@
-//! Process-fixed, default-off NVFP4 verify down projection v2 (NInfer CTA row placement).
+//! Process-fixed NVFP4 verify down projection v2, default on with the down-add epilogue.
 //! Selected only together with `MESH_SPECIALIZE_VERIFY_DOWN_ADD=on`; EXACT versus that kernel.
 #[cfg(any(test, target_os = "linux"))]
 use anyhow::anyhow;
@@ -16,9 +16,9 @@ const CHANNELS_PER_CTA: usize = 8;
 const TILE_ROWS: usize = 128;
 
 #[cfg(any(test, target_os = "linux"))]
-fn parse(value: Option<&OsStr>) -> Result<bool> {
+fn parse(value: Option<&OsStr>, default_on: bool) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(default_on),
         Some(value) => match value.to_str() {
             Some("off") => Ok(false),
             Some("on") => Ok(true),
@@ -39,10 +39,15 @@ fn fixed(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn enabled() -> Result<bool> {
     static SELECTED: OnceLock<Result<bool, String>> = OnceLock::new();
-    fixed(&SELECTED, || parse(std::env::var_os(ENV).as_deref()))
+    fixed(&SELECTED, || {
+        parse(
+            std::env::var_os(ENV).as_deref(),
+            super::verify_epilogues::current()?.down_add,
+        )
+    })
 }
 
 /// Grid size for `channels` output rows, or `None` when the row permutation does not apply.
@@ -81,12 +86,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selector_defaults_off_and_rejects_invalid_values() {
-        assert!(!parse(None).unwrap());
-        assert!(!parse(Some(OsStr::new("off"))).unwrap());
-        assert!(parse(Some(OsStr::new("on"))).unwrap());
+    fn selector_defaults_follow_parent_and_reject_invalid_values() {
+        assert!(!parse(None, false).unwrap());
+        assert!(parse(None, true).unwrap());
+        assert!(!parse(Some(OsStr::new("off")), true).unwrap());
+        assert!(parse(Some(OsStr::new("on")), false).unwrap());
         for bad in ["", "ON", "yes", " on", "1"] {
-            assert!(parse(Some(OsStr::new(bad))).is_err());
+            assert!(parse(Some(OsStr::new(bad)), true).is_err());
         }
     }
 
@@ -94,7 +100,7 @@ mod tests {
     #[test]
     fn selector_rejects_non_unicode() {
         use std::os::unix::ffi::OsStrExt;
-        assert!(parse(Some(OsStr::from_bytes(&[0xff]))).is_err());
+        assert!(parse(Some(OsStr::from_bytes(&[0xff])), true).is_err());
     }
 
     #[test]

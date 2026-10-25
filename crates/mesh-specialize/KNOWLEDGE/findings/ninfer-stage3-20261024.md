@@ -1,7 +1,8 @@
 # NInfer parity stage 3: dev 2c94555b baseline, ten gap lanes (2026-10-24)
 
-Status: FINAL. All ten lanes qualified (default-off); parity is reached for `fastest` and qualified `mtp4-fp8` full request
-at 8K, and every remaining miss is attributed to named kernels below. Defaults unchanged pending the proposal.
+Status: FINAL. All ten lanes qualified; parity is reached for `fastest` and qualified `mtp4-fp8` full request
+at 8K, and every remaining miss is attributed to named kernels below. The user subsequently approved the defaults;
+see [stage3-default-promotion-20261025.md](stage3-default-promotion-20261025.md) for selection and opt-out behavior.
 
 Model `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer` (sha256 74d2c571...7d82), Carrack GPU0 (RTX 5090, sm_120a).
 NInfer origin/dev 2c94555b8a74c3feff25df8a50b767c22961e559, built in its own worktree and build directory
@@ -276,10 +277,11 @@ enabling the qualified flags, which the extra `mtp4q-fp8` run measures. Its rema
 
 Known outside the parity cells: BF16 prompt attention is +66 ms at 32K BF16 (the same kernel work as above).
 
-## Default-on proposal (not applied; needs the user's approval)
+## Default-on proposal (approved; promotion recorded separately)
 
 All ten stage-3 flags qualified (op check, selection, identity or quality, and 7-pair speed CIs; `qualF/selection-final.json`).
-Defaults are unchanged. The proposal is to turn on, in order of evidence strength:
+At measurement time defaults were unchanged. The user subsequently approved this set; the
+[promotion note](stage3-default-promotion-20261025.md) records its current defaults. The proposal grouped the flags by evidence:
 
 | Group | Flags | Class | Evidence | Default-on condition |
 |---|---|---|---|---|

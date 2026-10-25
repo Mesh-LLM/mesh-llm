@@ -8,8 +8,8 @@ pub const TILE: usize = 128 * 256;
 
 pub fn parse(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{ENV} must be off or on, got {other:?}"),
     }
 }
@@ -18,7 +18,7 @@ pub fn current() -> Result<bool> {
     static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
     match VALUE.get_or_init(|| match std::env::var(ENV) {
         Ok(value) => parse(Some(&value)).map_err(|error| error.to_string()),
-        Err(std::env::VarError::NotPresent) => Ok(false),
+        Err(std::env::VarError::NotPresent) => parse(None).map_err(|error| error.to_string()),
         Err(error) => Err(error.to_string()),
     }) {
         Ok(value) => Ok(*value),
@@ -79,11 +79,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flag_defaults_off_and_rejects_invalid_when_parsed() {
+    fn flag_defaults_on_and_rejects_invalid_when_parsed() {
         // Given / When: absent, explicit, and malformed settings cross the boundary.
         let settings = [None, Some("off"), Some("on")].map(parse);
-        // Then: only the explicit on setting enables the experiment.
-        assert_eq!(settings.map(Result::unwrap), [false, false, true]);
+        // Then: explicit off overrides the qualified default.
+        assert_eq!(settings.map(Result::unwrap), [true, false, true]);
         for invalid in ["", "ON", "1", "on "] {
             assert!(parse(Some(invalid)).is_err());
         }

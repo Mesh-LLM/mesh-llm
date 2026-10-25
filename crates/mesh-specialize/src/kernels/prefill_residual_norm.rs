@@ -1,4 +1,4 @@
-//! Process-fixed, default-off prefill residual/embedding RMSNorm kernel selection.
+//! Process-fixed, default-on prefill residual/embedding RMSNorm kernel selection.
 #[cfg(target_os = "linux")]
 use anyhow::anyhow;
 use anyhow::{Result, bail};
@@ -18,7 +18,7 @@ pub(crate) const WIDTH: usize = 5120;
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(true),
         Some(v) if v == "off" => Ok(false),
         Some(v) if v == "on" => Ok(true),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
@@ -59,8 +59,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selector_defaults_off_and_rejects_unknown_values() {
-        assert!(!parse(None).unwrap());
+    fn selector_defaults_on_and_rejects_unknown_values() {
+        assert!(parse(None).unwrap());
         assert!(!parse(Some(OsStr::new("off"))).unwrap());
         assert!(parse(Some(OsStr::new("on"))).unwrap());
         for value in ["", "ON", "true", "1", "v2"] {

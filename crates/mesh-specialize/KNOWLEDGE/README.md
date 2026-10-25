@@ -12,6 +12,7 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [Stage-3 default promotion](findings/stage3-default-promotion-20261025.md) | Approved defaults for all ten lanes and the FP8 verify stack; explicit off and parent opt-outs retained; stage-3 qualification evidence linked |
 | [FP8 prompt attention v3](findings/prompt-mma-v3-20261024.md) | Default-off packed V, full-tile FMA softmax and proportional splits; CHANGED; GPU NOT RUN |
 | [FP8 verify attention v2](findings/kv-fp8-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_KV_FP8_VERIFY_V2` (needs GROUPED + VERIFY_MMA): single-plane P, warp-row query transform, SM-count split rule, natural merge; CHANGED; GPU NOT RUN |
 | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |

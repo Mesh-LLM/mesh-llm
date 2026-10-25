@@ -1,6 +1,6 @@
-//! Process-fixed opt-in selector for the grouped tensor-core FP8-KV verify attention.
+//! Process-fixed tensor-core FP8-KV verify attention, default on for direct FP8 split decode.
 //!
-//! `off` (default) keeps the selected v2/v1 partial kernel. `on` replaces the partial
+//! Explicit `off` keeps the selected v2/v1 partial kernel. `on` replaces the partial
 //! kernel with `attention_split_fine_fp8_mma[_position]` for verify rows 2..=5 at any
 //! past; other row counts keep the existing kernel. The entry packs `rows * 6` GQA
 //! query heads into `mma.sync.m16n8k16` BF16 (FP32 accumulate) and writes the v2
@@ -44,9 +44,9 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn parse(value: Option<&OsStr>) -> Result<Self> {
+    fn parse(value: Option<&OsStr>, default_on: bool) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(if default_on { Self::On } else { Self::Off }),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -67,10 +67,18 @@ fn fixed_selection(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn from_env() -> Result<Mode> {
     static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
-    fixed_selection(&SELECTED, || Mode::parse(std::env::var_os(ENV).as_deref()))
+    fixed_selection(&SELECTED, || {
+        let default_on = super::kv_dtype::current()? == KvDtype::Fp8
+            && super::kv_dtype::direct_requested()?
+            && std::env::var_os("MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE")
+                .is_none_or(|value| value == "fine")
+            && super::attention_profile::current()?
+                == super::attention_profile::Profile::SplitDecode;
+        Mode::parse(std::env::var_os(ENV).as_deref(), default_on)
+    })
 }
 
 /// Startup admission for `on`: every unmet prerequisite is an error, never a fallback.
@@ -111,19 +119,26 @@ pub(crate) fn ensure_launch(rows: usize, past: usize, capacity: usize, slots: us
 mod tests {
     use super::*;
     #[test]
-    fn selector_defaults_off_and_rejects_invalid_values() {
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
+    fn selector_defaults_follow_eligibility_and_reject_invalid_values() {
+        assert_eq!(Mode::parse(None, false).unwrap(), Mode::Off);
+        assert_eq!(Mode::parse(None, true).unwrap(), Mode::On);
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("off")), true).unwrap(),
+            Mode::Off
+        );
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("on")), false).unwrap(),
+            Mode::On
+        );
         for value in ["", "ON", "on ", "v1", "true"] {
-            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
+            assert!(Mode::parse(Some(OsStr::new(value)), true).is_err());
         }
     }
     #[cfg(unix)]
     #[test]
     fn non_unicode_is_rejected() {
         use std::os::unix::ffi::OsStrExt;
-        assert!(Mode::parse(Some(OsStr::from_bytes(b"on\xff"))).is_err());
+        assert!(Mode::parse(Some(OsStr::from_bytes(b"on\xff")), true).is_err());
     }
     #[test]
     fn selection_and_error_are_process_fixed() {
@@ -134,7 +149,7 @@ mod tests {
             Mode::On
         );
         let error = OnceLock::new();
-        assert!(fixed_selection(&error, || Mode::parse(Some(OsStr::new("bad")))).is_err());
+        assert!(fixed_selection(&error, || Mode::parse(Some(OsStr::new("bad")), true)).is_err());
         assert!(fixed_selection(&error, || panic!("reread")).is_err());
     }
     #[test]

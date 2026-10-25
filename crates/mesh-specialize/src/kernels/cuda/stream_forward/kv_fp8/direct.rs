@@ -376,13 +376,13 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
                 "env": grouped::ENV, "selected": self.grouped.is_some(),
                 "kernels": grouped::KERNELS, "dispatch_count": self.grouped_enqueues.get(),
                 "cache": "Hadamard K, unrotated V; FP8 QK and FP16 PV",
-                "class": "CHANGED", "default": "off"
+                "class": "CHANGED", "default": "on when direct FP8 split-decode is enabled"
             },
             "kv_fp8_verify_v2": {
                 "env": v2::ENV, "selected": self.verify_v2.is_some(),
                 "kernels": v2::KERNELS, "merge": v2::MERGE,
                 "dispatch_count": self.verify_v2_enqueues.get(),
-                "class": "CHANGED", "default": "off"
+                "class": "CHANGED", "default": "on when grouped and verify MMA are enabled"
             },
             "kv_fp8_verify_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),

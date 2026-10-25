@@ -86,9 +86,9 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn parse(value: Option<&OsStr>) -> Result<Self> {
+    fn parse(value: Option<&OsStr>, default_on: bool) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(if default_on { Self::On } else { Self::Off }),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -111,7 +111,15 @@ fn fixed_selection(
 
 pub(crate) fn from_env() -> Result<Mode> {
     static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
-    fixed_selection(&SELECTED, || Mode::parse(std::env::var_os(ENV).as_deref()))
+    fixed_selection(&SELECTED, || {
+        let default_on = super::current()? == KvDtype::Fp8
+            && super::direct_requested()?
+            && std::env::var_os("MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT")
+                .is_none_or(|value| value == "off")
+            && super::super::attention_profile::current()?
+                == super::super::attention_profile::Profile::SplitDecode;
+        Mode::parse(std::env::var_os(ENV).as_deref(), default_on)
+    })
 }
 
 pub(crate) fn ensure_prerequisites(
@@ -193,13 +201,20 @@ mod tests {
     }
 
     #[test]
-    fn selection_defaults_off_and_rejects_unknown_values() {
+    fn selection_defaults_follow_eligibility_and_reject_unknown_values() {
         // Given an unset or explicitly selected mode, when parsed, then admit only off/on.
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
+        assert_eq!(Mode::parse(None, false).unwrap(), Mode::Off);
+        assert_eq!(Mode::parse(None, true).unwrap(), Mode::On);
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("off")), true).unwrap(),
+            Mode::Off
+        );
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("on")), false).unwrap(),
+            Mode::On
+        );
         for value in ["", "ON", "on ", "true"] {
-            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
+            assert!(Mode::parse(Some(OsStr::new(value)), true).is_err());
         }
     }
 

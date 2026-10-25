@@ -1,4 +1,4 @@
-//! Process-fixed opt-in selector for the FP8-KV verify attention v2 (arithmetic class CHANGED).
+//! FP8-KV verify attention v2, default on with grouped verify MMA (arithmetic class CHANGED).
 //!
 //! `on` replaces, for verify rows 2..=5 only, the F1b grouped partial and the BF16 split-reduce
 //! with `fp8_kv_verify_v2_kernel[_position]` and `fp8_kv_verify_v2_merge`. It requires
@@ -64,9 +64,9 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn parse(value: Option<&OsStr>) -> Result<Self> {
+    fn parse(value: Option<&OsStr>, default_on: bool) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(if default_on { Self::On } else { Self::Off }),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -87,10 +87,15 @@ fn fixed_selection(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn from_env() -> Result<Mode> {
     static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
-    fixed_selection(&SELECTED, || Mode::parse(std::env::var_os(ENV).as_deref()))
+    fixed_selection(&SELECTED, || {
+        let default_on = super::kv_dtype::grouped::from_env()?
+            == super::kv_dtype::grouped::Mode::On
+            && super::kv_fp8_verify_mma::from_env()? == super::kv_fp8_verify_mma::Mode::On;
+        Mode::parse(std::env::var_os(ENV).as_deref(), default_on)
+    })
 }
 
 /// Startup admission for `on`: every unmet prerequisite is an error, never a fallback.
@@ -175,13 +180,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_defaults_off_and_rejects_unknown_values() {
+    fn selection_defaults_follow_parents_and_reject_unknown_values() {
         // Given unset or explicit values, when parsed, then admit only off/on.
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
-        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
+        assert_eq!(Mode::parse(None, false).unwrap(), Mode::Off);
+        assert_eq!(Mode::parse(None, true).unwrap(), Mode::On);
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("off")), true).unwrap(),
+            Mode::Off
+        );
+        assert_eq!(
+            Mode::parse(Some(OsStr::new("on")), false).unwrap(),
+            Mode::On
+        );
         for value in ["", "ON", "on ", "v2", "true"] {
-            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
+            assert!(Mode::parse(Some(OsStr::new(value)), true).is_err());
         }
     }
 
