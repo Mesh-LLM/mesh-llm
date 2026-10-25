@@ -349,6 +349,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         serde_json::json!({
             "requested": self.gdn_fusion_schedule.name(),
             "env": gdn_fusion_schedule::ENV,
+            "verify_env": gdn_fusion_schedule::VERIFY_ENV,
+            "verify_fused_rows_enabled": gdn_fusion_schedule::verify_rows(2).ok(),
             "kernels": [gdn_fusion_schedule::NORM_GATING_KERNEL, self.decode_symbols.gdn_conv],
             "baseline_conv_kernel": gdn_fusion_schedule::CONV_KERNEL,
             "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",

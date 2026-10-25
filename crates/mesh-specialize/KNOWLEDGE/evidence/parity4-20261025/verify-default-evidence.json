@@ -1,0 +1,241 @@
+{
+  "schema": "verify-gdn-default-restoration-v1",
+  "quality": {
+    "verdict": "PASS",
+    "targets": 49148,
+    "overall": {
+      "scored_tokens": 49148,
+      "control_mean_nll": 1.6147444441640724,
+      "candidate_mean_nll": 1.6145000908682978,
+      "nll_relative_increase": -0.00015132629603258632,
+      "tail_loss_fraction": 0.00002034670790266135,
+      "top1_agreement": 0.9900097664197933,
+      "mean_kl": 0.0006491053279578879,
+      "p999_kl": 0.01835167477265754,
+      "max_kl": 1.0612182558737744,
+      "mean_union_estimate_kl": 0.0006503286381212538,
+      "p999_union_estimate_kl": 0.01838184029614202
+    },
+    "gates": [
+      {
+        "gate": "NLL increase overall",
+        "value": -0.00015132629603258632,
+        "op": "<=",
+        "threshold": 0.005,
+        "status": "PASS"
+      },
+      {
+        "gate": "NLL increase chinese_reference",
+        "value": -0.000015719075296498423,
+        "op": "<=",
+        "threshold": 0.01,
+        "status": "PASS"
+      },
+      {
+        "gate": "NLL increase english_long_form",
+        "value": -0.00024556470758148877,
+        "op": "<=",
+        "threshold": 0.01,
+        "status": "PASS"
+      },
+      {
+        "gate": "NLL increase english_reference",
+        "value": -0.00005432919198505002,
+        "op": "<=",
+        "threshold": 0.01,
+        "status": "PASS"
+      },
+      {
+        "gate": "NLL increase ninfer_code",
+        "value": -0.0005256572587357995,
+        "op": "<=",
+        "threshold": 0.01,
+        "status": "PASS"
+      },
+      {
+        "gate": "Targets losing > 2.0 nats",
+        "value": 0.00002034670790266135,
+        "op": "<",
+        "threshold": 0.001,
+        "status": "PASS"
+      },
+      {
+        "gate": "NLL vs Ninfer",
+        "value": -0.00392329936524428,
+        "op": "<=",
+        "threshold": 0.001,
+        "status": "PASS"
+      },
+      {
+        "gate": "Full-logit determinism",
+        "value": true,
+        "op": "==",
+        "threshold": true,
+        "status": "PASS"
+      }
+    ],
+    "pinned_ninfer_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+    "ninfer_protocol": "VALID",
+    "full_logit_hashes": [
+      {
+        "stream": "wikitext-00",
+        "candidate": "f62b0fb3c2c50bfb19395db5e5650c66e7dc5cf1cd696f18ae3f2030eaf84323",
+        "repeat": "f62b0fb3c2c50bfb19395db5e5650c66e7dc5cf1cd696f18ae3f2030eaf84323"
+      },
+      {
+        "stream": "pg19-00",
+        "candidate": "7276599847931633b22c97032cb4928ef1d925c2802469a3403f4b4f80ac587e",
+        "repeat": "7276599847931633b22c97032cb4928ef1d925c2802469a3403f4b4f80ac587e"
+      },
+      {
+        "stream": "ninfer-00",
+        "candidate": "86de9b6850d2d08eb42d0a476c6dba47e9cb858486f5f0d7aae695be8456110b",
+        "repeat": "86de9b6850d2d08eb42d0a476c6dba47e9cb858486f5f0d7aae695be8456110b"
+      },
+      {
+        "stream": "zhwiki-00",
+        "candidate": "ee4a0ce099ebd7e9758b82064b230575452fad0c27ed6c04d149ad9cbbec3630",
+        "repeat": "ee4a0ce099ebd7e9758b82064b230575452fad0c27ed6c04d149ad9cbbec3630"
+      }
+    ],
+    "raw_score_archive_sha256": "34cbaf10103f8dcc5674ed696a7ca99880944678e0c43af5ab5e8ffb9051ac92",
+    "raw_score_archive_bytes": 23643512
+  },
+  "default_proof": {
+    "binary_sha256": "32c2ae7bd16e6b2063c3615edb4c32a61a776164d1cb9444fb496a68bc4abd68",
+    "ptx_sha256": "19bba9506bc80ca4a4c846427b80f87637e73eaebd839cb5b04d8f6cade7e011",
+    "cases": [
+      {
+        "mode": "unset",
+        "passed": true,
+        "error": null,
+        "ordinary": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248068,
+          198,
+          760,
+          1156,
+          682
+        ],
+        "speculative": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248068,
+          198,
+          760,
+          1156,
+          682
+        ]
+      },
+      {
+        "mode": "on",
+        "passed": true,
+        "error": null,
+        "ordinary": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248068,
+          198,
+          760,
+          1156,
+          682
+        ],
+        "speculative": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248068,
+          198,
+          760,
+          1156,
+          682
+        ]
+      },
+      {
+        "mode": "off",
+        "passed": false,
+        "error": "ordinary/speculative continuation mismatch",
+        "ordinary": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248068,
+          198,
+          760,
+          1156,
+          682
+        ],
+        "speculative": [
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          86198,
+          248046,
+          198,
+          248045,
+          248045,
+          248046,
+          198,
+          248045,
+          248046
+        ]
+      }
+    ]
+  },
+  "checks": {
+    "isolated_library_tests": 998,
+    "native_resolver_tests": 5,
+    "cross_linux_clippy": true,
+    "workspace_format": true,
+    "privacy_hits": 0
+  },
+  "scope": "restored existing promoted default; long 8192-row ordinary/speculative divergence remains unresolved"
+}

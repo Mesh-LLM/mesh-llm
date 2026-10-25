@@ -59,13 +59,19 @@ fn parse_verify(value: Option<&str>) -> Result<bool> {
     }
 }
 
+fn resolve_verify(value: Result<String, std::env::VarError>) -> Result<bool> {
+    match value {
+        Ok(value) => parse_verify(Some(&value)),
+        Err(std::env::VarError::NotPresent) => parse_verify(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Whether the fused norm + gating kernel also serves `rows` verify rows.
 pub(super) fn verify_rows(rows: usize) -> Result<bool> {
     static VERIFY: OnceLock<Result<bool, String>> = OnceLock::new();
-    let enabled = match VERIFY.get_or_init(|| match std::env::var(VERIFY_ENV) {
-        Ok(value) => parse_verify(Some(&value)).map_err(|error| error.to_string()),
-        Err(std::env::VarError::NotPresent) => Ok(false),
-        Err(error) => Err(error.to_string()),
+    let enabled = match VERIFY.get_or_init(|| {
+        resolve_verify(std::env::var(VERIFY_ENV)).map_err(|error| error.to_string())
     }) {
         Ok(enabled) => *enabled,
         Err(error) => return Err(anyhow!(error.clone())),
@@ -87,7 +93,16 @@ pub(super) fn current() -> Result<Schedule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse, parse_verify};
+    use super::{Schedule, parse, parse_verify, resolve_verify};
+
+    #[test]
+    fn absent_process_value_uses_the_promoted_parser_default() {
+        assert!(resolve_verify(Err(std::env::VarError::NotPresent)).unwrap());
+        assert!(resolve_verify(Ok("on".into())).unwrap());
+        assert!(!resolve_verify(Ok("off".into())).unwrap());
+        assert!(resolve_verify(Ok("".into())).is_err());
+        assert!(resolve_verify(Err(std::env::VarError::NotUnicode("bad".into()))).is_err());
+    }
 
     #[test]
     fn verify_fusion_defaults_on_and_rejects_junk() {
