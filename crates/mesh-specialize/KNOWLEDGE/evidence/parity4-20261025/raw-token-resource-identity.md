@@ -31,6 +31,14 @@ public entry to typed result return. Target prefill remains engine-local phase
 attribution. No allocator payload peak is relabeled as actual device high-water;
 missing independently measured peak memory keeps the final gate incomplete.
 
+Admission distinguishes the configured 2048-row chunk ceiling from the
+workspace's active row extent, which is 106 for a 106-token prompt. It requires
+both observed values, so a valid short prompt is admitted without accepting a
+changed configured chunk size. Warmup must explicitly report the actual
+prepared prompt IDs; a missing vector cannot inherit the manifest's vector.
+Both fixes have rejecting regressions. All 32 current parity-contract tests,
+xtask check, and warning-denying Clippy pass locally and on Carrack.
+
 The resource/hash tests pass locally and on Carrack. All 29 parity-contract
 tests, including the actual file importer/collector round trip, pass on both
 hosts. Warning-denying Clippy and checks pass for mesh-specialize and xtask.

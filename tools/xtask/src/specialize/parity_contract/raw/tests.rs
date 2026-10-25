@@ -38,7 +38,8 @@ fn fixture() -> (Manifest, serde_json::Value, Launch) {
             "head_domain_sha256":cell.resolved.head_domain_sha256,"prompt_transform":"raw-ids-no-transform"},
         "model_source":{"source_sha256":build.model_sha256,"source_dirty":false},
         "device":{"uuid":build.gpu_uuid,"driver_version":13040},
-        "execution":{"execution":"stream","prefix_cache":null,"stream_forward":{"kv_dtype":"bf16","max_rows":2048}},
+        "execution":{"execution":"stream","prefix_cache":null,"stream_forward":{"kv_dtype":"bf16",
+            "max_rows":cell.key.input_tokens.min(2048),"stream_max_rows":2048}},
         "warmup":warm,"repetitions":[measured],
     });
     let launch = Launch {
@@ -100,6 +101,25 @@ fn rejects_failed_process_and_incorrect_alternating_launch_position() {
     assert!(receipts(&raw, &manifest.cells[0], &manifest, &launch).is_err());
     launch.exit_code = 0;
     launch.pair_position = 1;
+    assert!(receipts(&raw, &manifest.cells[0], &manifest, &launch).is_err());
+}
+
+#[test]
+fn rejects_warmup_without_actual_prepared_prompt_ids() {
+    let (manifest, mut value, launch) = fixture();
+    value["warmup"]
+        .as_object_mut()
+        .unwrap()
+        .remove("input_token_ids");
+    let raw = serde_json::from_value(value).unwrap();
+    assert!(receipts(&raw, &manifest.cells[0], &manifest, &launch).is_err());
+}
+
+#[test]
+fn rejects_configured_chunk_ceiling_even_when_active_short_prompt_extent_matches() {
+    let (manifest, mut value, launch) = fixture();
+    value["execution"]["stream_forward"]["stream_max_rows"] = json!(512);
+    let raw = serde_json::from_value(value).unwrap();
     assert!(receipts(&raw, &manifest.cells[0], &manifest, &launch).is_err());
 }
 

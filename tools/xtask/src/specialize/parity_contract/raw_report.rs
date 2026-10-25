@@ -65,6 +65,7 @@ pub(super) struct Execution {
 pub(super) struct Stream {
     pub kv_dtype: String,
     pub max_rows: usize,
+    pub stream_max_rows: usize,
 }
 
 #[derive(Deserialize)]

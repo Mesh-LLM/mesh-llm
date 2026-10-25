@@ -43,7 +43,9 @@ pub(super) fn receipts(
             && raw.configured_capacity == cell.resolved.capacity
             && raw.execution.execution == "stream"
             && raw.execution.stream_forward.kv_dtype == cell.resolved.kv
-            && raw.execution.stream_forward.max_rows == cell.resolved.chunk_rows
+            && raw.execution.stream_forward.stream_max_rows == cell.resolved.chunk_rows
+            && raw.execution.stream_forward.max_rows
+                == cell.key.input_tokens.min(cell.resolved.chunk_rows)
             && raw.gpu_greedy
             && raw.execution.sampling.is_none()
             && raw.execution.prefix_cache.is_none(),
@@ -63,6 +65,10 @@ pub(super) fn receipts(
         "raw proposal domain or prompt transform mismatch",
     )?;
     selectors(raw, &cell.resolved)?;
+    require(
+        raw.warmup.input_token_ids.as_ref() == Some(&cell.prompt_token_ids),
+        "warmup omitted the actual prepared prompt IDs",
+    )?;
     let warm = receipt(raw, &raw.warmup, (cell, build), launch, Role::Warmup)?;
     let measured = receipt(
         raw,
