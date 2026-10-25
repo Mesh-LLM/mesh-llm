@@ -1,4 +1,6 @@
+mod bench;
 mod collect;
+mod execute;
 pub mod model;
 mod quality;
 mod raw;
@@ -19,6 +21,13 @@ use std::{
     path::Path,
 };
 
+pub(super) fn run_bench(args: &[String]) -> DynResult<()> {
+    bench::run(args)
+}
+
+pub(super) fn run_execute(args: &[String]) -> DynResult<()> {
+    execute::run(args)
+}
 pub use validate::validate;
 
 pub(super) fn run_raw(args: &[String]) -> DynResult<()> {
