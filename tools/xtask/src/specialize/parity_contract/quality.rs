@@ -156,7 +156,7 @@ fn evidence(row: &QualityRow, tasks: &mut (usize, usize)) -> DynResult<bool> {
                 *targets > 0
             };
             count
-                && candidate / control <= if *overall { 1.005 } else { 1.01 }
+                && candidate / control <= if *overall { 1.001 } else { 1.01 }
                 && candidate / reference <= 1.001
                 && *tail_loss_fraction < 0.001
                 && logits_sha256 == repeated_logits_sha256

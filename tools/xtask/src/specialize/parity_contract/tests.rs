@@ -428,6 +428,41 @@ fn incomplete_sanitizer_is_not_pass() {
 }
 
 #[test]
+fn overall_nll_above_one_tenth_percent_fails_even_when_reference_is_worse() {
+    let (manifest, mut rows) = fixture();
+    let overall = rows
+        .iter_mut()
+        .find(|row| {
+            row.key.kind == QualityKind::Nll
+                && row.key.domain == "overall"
+                && row.key.kv == "fp8"
+                && row.key.context == 4096
+        })
+        .unwrap();
+    if let QualityEvidence::Nll {
+        control,
+        candidate,
+        reference,
+        ..
+    } = &mut overall.evidence
+    {
+        *control = 2.0;
+        *candidate = 2.004;
+        *reference = 2.01;
+    } else {
+        panic!("fixture is not NLL");
+    }
+    let report = validate(&manifest, &[], &rows).unwrap();
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|failure| failure.contains("quality threshold failed"))
+    );
+}
+
+#[test]
 fn hand_numeric_cases_keep_point_and_uncertainty_separate() {
     assert_eq!(statistics::median(&[4.0, 1.0, 2.0, 3.0]), 2.5);
     assert_eq!(
