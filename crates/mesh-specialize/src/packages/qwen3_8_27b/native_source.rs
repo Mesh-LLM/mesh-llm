@@ -65,6 +65,39 @@ impl NativeModelSource {
         &self.directory
     }
 
+    /// Hash the actual embedded tokenizer resource through the retained descriptor.
+    pub(crate) fn tokenizer_sha256(&mut self) -> Result<String> {
+        ensure!(!self.dirty, "native source is dirty after a failed copy");
+        let result = self.hash_tokenizer();
+        if result.is_err() {
+            self.dirty = true;
+        }
+        result
+    }
+
+    fn hash_tokenizer(&mut self) -> Result<String> {
+        let id = self
+            .source
+            .directory()
+            .components
+            .get("text")
+            .and_then(|text| text.pointer("/resources/tokenizer.json"))
+            .and_then(serde_json::Value::as_str)
+            .context("native text tokenizer resource is missing")?;
+        let object = self
+            .source
+            .directory()
+            .objects
+            .iter()
+            .find(|object| object.id == id && object.kind == "resource")
+            .context("native tokenizer does not name a resource")?;
+        let (id, bytes) = (object.id.clone(), object.bytes);
+        let mut destination = io::sink();
+        let mut checked = HashWriter::new(&mut destination);
+        self.source.copy_object(&id, &mut checked)?;
+        checked.finish(bytes, None)
+    }
+
     pub fn verification_report(&self) -> serde_json::Value {
         serde_json::json!({
             "container": "ninfer-single-file-v3",
@@ -401,8 +434,14 @@ mod tests {
     // Deliberately bypass model admission for a tiny copy/lifetime test only.
     // The public open below must reject this otherwise structurally valid file.
     fn tiny_source() -> (tempfile::NamedTempFile, NativeModelSource) {
+        tiny_source_with_resources(serde_json::json!({"tokenizer.json":"storage"}))
+    }
+
+    fn tiny_source_with_resources(
+        resources: serde_json::Value,
+    ) -> (tempfile::NamedTempFile, NativeModelSource) {
         let raw = serde_json::to_vec(&serde_json::json!({
-            "components":{"text":{"config":{}}},
+            "components":{"text":{"config":{},"resources":resources}},
             "objects":[{"id":"storage", "kind":"resource", "encoding":"raw_bytes_v1", "offset":0, "bytes":8}],
             "bindings":{}, "uses":[], "files":[{"path":null, "payload_bytes":8}],
             "metadata":{}, "provenance":{}
@@ -450,6 +489,36 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("BF16")
+        );
+    }
+
+    #[test]
+    fn tokenizer_hash_uses_embedded_resource_bytes() {
+        let (_file, mut source) = tiny_source();
+        assert_eq!(
+            source.tokenizer_sha256().unwrap(),
+            hex::encode(Sha256::digest([9, 1, 2, 3, 4, 5, 6, 9]))
+        );
+    }
+
+    #[test]
+    fn missing_tokenizer_binding_poisons_source() {
+        let (_file, mut source) = tiny_source_with_resources(serde_json::json!({}));
+        assert!(source.tokenizer_sha256().is_err());
+        assert!(source.dirty);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tokenizer_hash_retains_descriptor_after_path_replacement() {
+        let (file, mut source) = tiny_source();
+        let mut replacement =
+            tempfile::NamedTempFile::new_in(file.path().parent().unwrap()).unwrap();
+        replacement.write_all(b"unrelated replacement").unwrap();
+        replacement.persist(file.path()).unwrap();
+        assert_eq!(
+            source.tokenizer_sha256().unwrap(),
+            hex::encode(Sha256::digest([9, 1, 2, 3, 4, 5, 6, 9]))
         );
     }
 

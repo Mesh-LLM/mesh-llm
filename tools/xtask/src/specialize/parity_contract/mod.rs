@@ -1,6 +1,8 @@
 mod collect;
 pub mod model;
 mod quality;
+mod raw;
+mod raw_report;
 mod statistics;
 mod validate;
 
@@ -18,6 +20,42 @@ use std::{
 };
 
 pub use validate::validate;
+
+pub(super) fn run_raw(args: &[String]) -> DynResult<()> {
+    let [mf, manifest, rf, report, lf, launch, of, output] = args else {
+        return Err("usage: parity-import-ours --manifest FILE --raw-report FILE --launch FILE --output NEW_DIRECTORY".into());
+    };
+    require(
+        mf == "--manifest" && rf == "--raw-report" && lf == "--launch" && of == "--output",
+        "wrong parity-import-ours flags",
+    )?;
+    let manifest: Manifest = load(manifest)?;
+    validate::manifest(&manifest)?;
+    let launch: raw_report::Launch = load(launch)?;
+    let bytes = fs::read(report)?;
+    require(
+        hex::encode(Sha256::digest(&bytes)) == launch.raw_sha256,
+        "raw report differs from process launch digest",
+    )?;
+    let report: raw_report::RawReport = serde_json::from_slice(&bytes)?;
+    let cell = manifest
+        .cells
+        .iter()
+        .find(|cell| cell.key == launch.cell)
+        .ok_or("launch cell is outside manifest")?;
+    let receipts = raw::receipts(&report, cell, &manifest, &launch)?;
+    fs::create_dir(output)?;
+    for (name, receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
+        write_new(
+            Path::new(output)
+                .join(name)
+                .to_str()
+                .ok_or("non-UTF8 output path")?,
+            &receipt,
+        )?;
+    }
+    Ok(())
+}
 
 pub(super) fn run(args: &[String]) -> DynResult<()> {
     let [mf, manifest, sf, samples, qf, quality, of, output] = args else {

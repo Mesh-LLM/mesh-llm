@@ -40,6 +40,7 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
         [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
         [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
+        [command, rest @ ..] if command == "parity-import-ours" => parity_contract::run_raw(rest),
         [command, rest @ ..] if command == "parity-ptx" => parity_diagnostics::run(rest),
         [command, rest @ ..] if command == "mtp-draft-graph-check" => mtp_draft_graph::run(rest),
         [command, rest @ ..] if command == "native-mtp-forward-check" => {

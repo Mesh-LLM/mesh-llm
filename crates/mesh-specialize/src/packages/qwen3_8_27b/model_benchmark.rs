@@ -6,19 +6,25 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
+mod identity;
+
 pub fn run(
     path: &Path,
     ptx: &str,
     device: i32,
     request: &ModelBenchRequest<'_>,
 ) -> Result<serde_json::Value> {
-    let capacity = resolve_capacity(request, speculation::mode::current()?)?;
+    let mode = speculation::mode::current()?;
+    let capacity = resolve_capacity(request, mode)?;
     let mut artifact = ModelArtifact::open(path)?;
     super::inventory::validate(artifact.directory())?;
     let objects = super::schedule::text_objects(artifact.directory())?;
     let config = super::decoder::config(capacity)?;
     let mut report =
         crate::kernels::model_benchmark(ptx, device, &mut artifact, &objects, &config, request)?;
+    if let ModelArtifact::Ninfer(source) = &mut artifact {
+        report["raw_token_identity"] = identity::report(source, mode)?;
+    }
     report["identity"] = serde_json::json!(artifact.identity());
     report["model_source"] = artifact.verification_report();
     Ok(report)

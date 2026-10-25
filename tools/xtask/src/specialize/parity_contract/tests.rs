@@ -67,7 +67,7 @@ fn quality_key(
     }
 }
 
-fn fixture() -> (Manifest, Vec<QualityRow>) {
+pub(super) fn fixture() -> (Manifest, Vec<QualityRow>) {
     let cells = Profile::ALL
         .into_iter()
         .flat_map(|profile| {

@@ -4,7 +4,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::Path,
     time::Instant,
 };
@@ -83,8 +83,11 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let mut report =
         result.unwrap_or_else(|error| json!({"completed":false,"error":format!("{error:#}")}));
     report["harness_elapsed_seconds"] = json!(started.elapsed().as_secs_f64());
+    report["process_id"] = json!(std::process::id());
     report["artifact_path"] = json!(artifact);
     report["ptx_sha256"] = json!(hex::encode(Sha256::digest(ptx.as_bytes())));
+    report["executable_sha256"] = json!(executable_sha256()?);
+    report["benchmark_selectors"] = benchmark_selectors()?;
     serde_json::to_writer_pretty(&mut file, &report)?;
     file.write_all(b"\n")?;
     file.sync_all()?;
@@ -93,6 +96,41 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         return Err("model benchmark failed; inspect saved report".into());
     }
     Ok(())
+}
+
+fn executable_sha256() -> DynResult<String> {
+    let mut executable = fs::File::open(std::env::current_exe()?)?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 65_536];
+    loop {
+        let count = executable.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    Ok(hex::encode(digest.finalize()))
+}
+
+fn benchmark_selectors() -> DynResult<serde_json::Value> {
+    let mut selectors = serde_json::Map::new();
+    for name in [
+        "MESH_SPECIALIZE_BENCH_TIMING",
+        "MESH_SPECIALIZE_DECODE_GRAPH",
+        "MESH_SPECIALIZE_VERIFY_GRAPH",
+        "MESH_SPECIALIZE_DEVICE_POOL",
+        "MESH_SPECIALIZE_SAMPLING",
+        "MESH_SPECIALIZE_PREFIX_CACHE",
+        "MESH_SPECIALIZE_SPECULATION_STOP",
+    ] {
+        let value = match std::env::var(name) {
+            Ok(value) => Some(value),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(error) => return Err(error.into()),
+        };
+        selectors.insert(name.into(), json!(value));
+    }
+    Ok(selectors.into())
 }
 
 #[cfg(test)]
