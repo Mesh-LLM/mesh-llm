@@ -73,6 +73,8 @@ pub mod nvfp4_profile;
 pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;
+pub mod ptx_diagnostics;
+mod ptx_launch_bounds;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod session_zero;
 #[cfg(any(test, target_os = "linux"))]

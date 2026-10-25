@@ -1,0 +1,6 @@
+//! Driver-independent entry transforms shared by offline export and CUDA loading.
+
+pub(crate) mod grouped;
+pub(crate) mod prompt_v2;
+pub(crate) mod prompt_v3;
+pub(crate) mod verify_v2;

@@ -1,12 +1,15 @@
 //! Default-off scheduling refinement of the rotated FP8 prompt MMA contract.
 use anyhow::{Result, anyhow, bail, ensure};
-use std::{borrow::Cow, ffi::OsStr, sync::OnceLock};
+#[cfg(test)]
+use std::borrow::Cow;
+use std::{ffi::OsStr, sync::OnceLock};
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V2";
-pub(crate) const KERNEL: &str = "attention_prompt_fp8_mma_v2_k_rotated";
+pub(crate) use super::ptx_launch_bounds::prompt_v2::KERNEL;
+#[cfg(target_os = "linux")]
+pub(crate) use super::ptx_launch_bounds::prompt_v2::MAX_REGISTERS;
 pub(crate) const MERGE: &str = "attention_prompt_fp8_mma_v2_merge";
 pub(crate) const SHARED: u32 = 99_072;
-pub(crate) const MAX_REGISTERS: u32 = 249;
 
 fn parse(value: Option<&OsStr>) -> Result<bool> {
     match value {
@@ -56,37 +59,9 @@ pub(crate) fn merge_grid(rows: usize) -> Result<[u32; 3]> {
 /// Entry-local compiler budget. Never cap registers for the v1/control kernels.
 /// This prepares new entries even when the production flag is off, so the op
 /// check can load both versions in one module without changing process settings.
+#[cfg(test)]
 pub(crate) fn launch_bounds(ptx: &str) -> Result<Cow<'_, str>> {
-    let mut result = Cow::Borrowed(ptx);
-    let entry = format!(".entry {KERNEL}(");
-    let Some(start) = result.find(&entry) else {
-        return Ok(result);
-    };
-    let end = start
-        + result[start..]
-            .find(')')
-            .ok_or_else(|| anyhow!("unterminated {KERNEL} PTX entry"))?
-        + 1;
-    let body = end
-        + result[end..]
-            .find('{')
-            .ok_or_else(|| anyhow!("missing {KERNEL} PTX body"))?;
-    let directives = format!("\n.maxntid 256, 1, 1\n.maxnreg {MAX_REGISTERS}\n");
-    let header = result[end..body]
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or_default().trim())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if header.contains(".maxntid") || header.contains(".maxnreg") {
-        ensure!(
-            header.trim() == directives.trim(),
-            "unexpected launch bounds for {KERNEL}"
-        );
-    } else {
-        result.to_mut().insert_str(end, &directives);
-    }
-    Ok(result)
+    super::ptx_launch_bounds::prompt_v2::launch_bounds(ptx)
 }
 
 #[cfg(test)]

@@ -18,8 +18,8 @@ pub(crate) const KERNELS: [&str; 2] = [
 pub(crate) const MERGE: &str = "fp8_kv_verify_v2_merge";
 #[cfg(target_os = "linux")]
 pub(crate) const THREADS: u32 = 256;
-/// Registers the partial entry may use; the op check rejects any spill below it.
-pub(crate) const MAX_REGISTERS: u32 = 232;
+#[cfg(target_os = "linux")]
+pub(crate) use super::ptx_launch_bounds::verify_v2::MAX_REGISTERS;
 /// Multiprocessors of the target part (RTX 5090). NInfer reads the live count; the host driver
 /// wrapper has no attribute query, so the rule is pinned to the qualification device.
 pub(crate) const SM_COUNT: usize = 170;
@@ -139,40 +139,7 @@ pub(crate) fn ensure_launch(rows: usize, past: usize, capacity: usize, slots: us
 /// only. Idempotent; every other entry stays borrowed and byte-identical.
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
-    let mut result = std::borrow::Cow::Borrowed(ptx);
-    let directives = format!("\n.maxntid 256, 1, 1\n.maxnreg {MAX_REGISTERS}\n");
-    for name in [
-        "fp8_kv_verify_v2_kernel",
-        "fp8_kv_verify_v2_kernel_position",
-    ] {
-        let Some(start) = result.find(&format!(".entry {name}(")) else {
-            continue;
-        };
-        let end = start
-            + result[start..]
-                .find(')')
-                .ok_or_else(|| anyhow!("unterminated {name} PTX entry"))?
-            + 1;
-        let body = end
-            + result[end..]
-                .find('{')
-                .ok_or_else(|| anyhow!("missing {name} PTX body"))?;
-        let header = result[end..body]
-            .lines()
-            .map(|line| line.split("//").next().unwrap_or_default().trim())
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        if header.contains(".maxntid") || header.contains(".maxnreg") {
-            ensure!(
-                header.trim() == directives.trim(),
-                "unexpected launch bounds for {name}"
-            );
-        } else {
-            result.to_mut().insert_str(end, &directives);
-        }
-    }
-    Ok(result)
+    super::ptx_launch_bounds::verify_v2::launch_bounds(ptx)
 }
 
 #[cfg(test)]

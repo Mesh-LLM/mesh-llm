@@ -1,0 +1,133 @@
+//! Shared, driver-independent PTX preparation. No device or environment access.
+
+use anyhow::Result;
+
+/// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-v1";
+
+/// Apply exactly the loader's existing transformations, in its existing order.
+///
+/// This deliberately preserves each family's accepted directives and errors.
+/// Interior NUL validation remains at the CString boundary after preparation.
+pub fn prepare_ptx(raw: &str) -> Result<String> {
+    let ptx = super::ptx_launch_bounds::grouped::launch_bounds(raw)?;
+    let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
+    Ok(ptx.into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    const ENTRIES: [&str; 8] = [
+        "fp8_kv_grouped_mma_kernel",
+        "fp8_kv_grouped_mma_kernel_position",
+        "fp8_kv_grouped_mma_decode",
+        "fp8_kv_grouped_mma_decode_position",
+        "attention_prompt_fp8_mma_v2_k_rotated",
+        "attention_prompt_fp8_mma_v3_k_rotated",
+        "fp8_kv_verify_v2_kernel",
+        "fp8_kv_verify_v2_kernel_position",
+    ];
+
+    // Independent call sequence retained from Module::load_with_register_limit.
+    fn current_composition(raw: &str) -> Result<String> {
+        let grouped = super::super::kv_dtype::grouped::launch_bounds(raw)?;
+        let prompt_v2 = super::super::kv_fp8_prompt_mma_v2::launch_bounds(&grouped)?;
+        let prompt_v3 = super::super::kv_fp8_prompt_mma_v3::launch_bounds(&prompt_v2)?;
+        Ok(super::super::kv_fp8_verify_v2::launch_bounds(&prompt_v3)?.into_owned())
+    }
+
+    fn combined() -> String {
+        let mut raw = ".version 8.8\n.target sm_120a\n.address_size 64\n".to_owned();
+        for entry in ENTRIES {
+            raw.push_str(&format!(
+                ".visible .entry {entry}(\n.param .u64 q\n) // entry\n{{ ret; }}\n"
+            ));
+        }
+        raw.push_str(".entry control() .maxntid 32, 1, 1 { ret; }\n");
+        raw
+    }
+
+    #[test]
+    fn combined_families_match_current_composition_byte_for_byte() {
+        // Given all four families and a control, when prepared, then preserve composition bytes.
+        let raw = combined();
+        let actual = prepare_ptx(&raw).unwrap();
+        assert_eq!(
+            actual.as_bytes(),
+            current_composition(&raw).unwrap().as_bytes()
+        );
+        assert_ne!(actual, raw);
+        assert!(actual.ends_with(".entry control() .maxntid 32, 1, 1 { ret; }\n"));
+    }
+
+    #[test]
+    fn extracted_families_retain_original_entry_directives() {
+        // Given each original entry, when composed, then retain its exact local bounds.
+        for (entry, bounds) in ENTRIES.into_iter().zip([
+            ".maxntid 256, 1, 1\n.minnctapersm 1",
+            ".maxntid 256, 1, 1\n.minnctapersm 1",
+            ".maxntid 256, 1, 1\n.minnctapersm 2",
+            ".maxntid 256, 1, 1\n.minnctapersm 2",
+            ".maxntid 256, 1, 1\n.maxnreg 249",
+            ".maxntid 256, 1, 1\n.maxnreg 255",
+            ".maxntid 256, 1, 1\n.maxnreg 232",
+            ".maxntid 256, 1, 1\n.maxnreg 232",
+        ]) {
+            let raw = format!(".entry {entry}() {{ ret; }}");
+            let actual = prepare_ptx(&raw).unwrap();
+            assert_eq!(actual, format!(".entry {entry}()\n{bounds}\n {{ ret; }}"));
+            assert_eq!(actual, current_composition(&raw).unwrap());
+        }
+    }
+
+    #[test]
+    fn prepared_combined_input_is_idempotent() {
+        // Given independently prepared input, when prepared again, then retain every byte.
+        let bounded = current_composition(&combined()).unwrap();
+        assert_eq!(prepare_ptx(&bounded).unwrap(), bounded);
+    }
+
+    #[test]
+    fn no_matching_entries_preserve_bytes() {
+        // Given unrelated entries, when prepared, then neither headers nor whitespace change.
+        let raw = "// untouched\r\n.entry other() .maxnreg 64 { ret; }\n";
+        assert_eq!(prepare_ptx(raw).unwrap().as_bytes(), raw.as_bytes());
+    }
+
+    #[test]
+    fn existing_v3_directives_remain_accepted() {
+        // Given duplicate v3 directives accepted today, when prepared, then do not reject them.
+        let raw =
+            ".entry attention_prompt_fp8_mma_v3_k_rotated()\n.maxnreg 64\n.maxnreg 64\n{ ret; }";
+        assert_eq!(prepare_ptx(raw).unwrap(), current_composition(raw).unwrap());
+        assert_eq!(prepare_ptx(raw).unwrap(), raw);
+    }
+
+    #[test]
+    fn malformed_and_conflicting_headers_preserve_existing_errors() {
+        // Given each malformed family, when prepared, then fail as the current composition does.
+        for entry in ENTRIES {
+            for suffix in ["(", "()", "() .maxntid 1, 1, 1 { ret; }"] {
+                let raw = format!(".entry {entry}{suffix}");
+                let old = current_composition(&raw).map_err(|error| error.to_string());
+                let new = prepare_ptx(&raw).map_err(|error| error.to_string());
+                assert_eq!(new, old);
+            }
+        }
+    }
+
+    #[test]
+    fn nul_is_rejected_at_the_same_post_transform_boundary() {
+        // Given embedded NUL input, when adapted to CString, then match the loader boundary.
+        let raw = format!("{}\0", combined());
+        let old = CString::new(current_composition(&raw).unwrap()).unwrap_err();
+        let new = CString::new(prepare_ptx(&raw).unwrap()).unwrap_err();
+        assert_eq!(new.nul_position(), old.nul_position());
+        assert_eq!(new.into_vec(), old.into_vec());
+    }
+}

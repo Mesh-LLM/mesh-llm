@@ -639,11 +639,8 @@ impl<'ctx> Module<'ctx> {
         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
             bail!("register limit must be a multiple of eight from 24 through 256");
         }
-        let ptx = crate::kernels::kv_dtype::grouped::launch_bounds(ptx)?;
-        let ptx = crate::kernels::kv_fp8_prompt_mma_v2::launch_bounds(&ptx)?;
-        let ptx = crate::kernels::kv_fp8_prompt_mma_v3::launch_bounds(&ptx)?;
-        let ptx = crate::kernels::kv_fp8_verify_v2::launch_bounds(&ptx)?;
-        let ptx = CString::new(ptx.as_ref())
+        let ptx = crate::kernels::ptx_diagnostics::prepare_ptx(ptx)?;
+        let ptx = CString::new(ptx.as_str())
             .map_err(|error| anyhow!("PTX contains an interior NUL: {error}"))?;
         let mut info_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];
         let mut error_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];
