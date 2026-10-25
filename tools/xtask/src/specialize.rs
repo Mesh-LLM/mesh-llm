@@ -25,6 +25,7 @@ mod ninfer_inspect;
 mod nvfp4_a16_down;
 mod nvfp4_prmt;
 mod observations;
+mod parity_contract;
 mod probe;
 mod session_zero_model;
 mod stream_check;
@@ -36,6 +37,8 @@ use crate::command::DynResult;
 
 pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
+        [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
+        [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
         [command, rest @ ..] if command == "mtp-draft-graph-check" => mtp_draft_graph::run(rest),
         [command, rest @ ..] if command == "native-mtp-forward-check" => {
             native_mtp_forward::run(rest)
