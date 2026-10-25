@@ -329,6 +329,10 @@ fn analyze_cell(
         }
     }
     for (metric, higher) in statistics::METRICS {
+        let gating = matches!(
+            metric,
+            "target_prefill_ms" | "decode_tok_s" | "full_request_ms"
+        );
         let ratios: Vec<_> = pairs
             .iter()
             .filter_map(|(o, n)| {
@@ -338,7 +342,13 @@ fn analyze_cell(
             })
             .collect();
         if ratios.len() >= 2 {
-            record_metric(cell, metric, &ratios, (higher, false), rng, report)?;
+            record_metric(cell, metric, &ratios, (higher, gating), rng, report)?;
+        }
+        if gating && ratios.len() != expected_pairs {
+            report.incomplete.push(format!(
+                "missing required {metric} pairs for {:?}",
+                cell.key
+            ));
         }
     }
     if pairs.len() != expected_pairs || pairs.len() < 2 {

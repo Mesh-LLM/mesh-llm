@@ -233,7 +233,9 @@ fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
         request_enter_ns: 0,
         result_return_ns: 10,
         request_wall_ns: 10.0,
-        attribution_metrics: BTreeMap::new(),
+        attribution_metrics: ["target_prefill_ms", "decode_tok_s", "full_request_ms"]
+            .map(|name| (name.into(), Some(1.0)))
+            .into(),
         peak_memory_bytes: Some(100.0),
         peak_memory_method: "actual-device-high-water".into(),
         exit_code: Some(0),
@@ -278,7 +280,7 @@ fn complete_evidence_passes_with_certified_statistics() {
     let report = validate(&manifest, &samples, &rows).unwrap();
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.failures.is_empty());
-    assert_eq!(report.metrics.len(), 70);
+    assert_eq!(report.metrics.len(), 175);
     assert!(report.incomplete.is_empty());
     assert!(report.statistics_verified);
 }
@@ -289,6 +291,39 @@ fn missing_samples_and_quality_are_incomplete() {
     let report = validate(&manifest, &[], &[]).unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
     assert!(report.failures.is_empty());
+}
+
+#[test]
+fn missing_or_slower_prefill_decode_and_full_request_cannot_pass() {
+    let (manifest, rows) = fixture();
+    let baseline: Vec<_> = manifest
+        .cells
+        .iter()
+        .flat_map(|c| {
+            (0..7).flat_map(move |p| [Side::Ours, Side::Ninfer].map(move |s| sample(c, s, p)))
+        })
+        .collect();
+    for name in ["target_prefill_ms", "decode_tok_s", "full_request_ms"] {
+        let mut missing = baseline.clone();
+        missing[0].measured.attribution_metrics.remove(name);
+        assert_ne!(
+            validate(&manifest, &missing, &rows).unwrap().verdict,
+            Verdict::Pass
+        );
+        let mut slower = baseline.clone();
+        for sample in &mut slower {
+            if sample.measured.side == Side::Ours {
+                sample.measured.attribution_metrics.insert(
+                    name.into(),
+                    Some(if name == "decode_tok_s" { 0.8 } else { 1.2 }),
+                );
+            }
+        }
+        assert_eq!(
+            validate(&manifest, &slower, &rows).unwrap().verdict,
+            Verdict::Fail
+        );
+    }
 }
 
 #[test]
@@ -700,7 +735,11 @@ fn gate_orders_attribution_cells_and_metrics_like_archived_analyze() {
     let actual: Vec<_> = report
         .metrics
         .iter()
-        .filter(|metric| !metric.gating)
+        .filter(|metric| {
+            statistics::METRICS
+                .iter()
+                .any(|(name, _)| *name == metric.metric)
+        })
         .collect();
     assert_eq!(actual.len(), 24);
     for (cell_index, cell) in reference["traversal"]["cells"]
