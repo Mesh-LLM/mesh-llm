@@ -206,6 +206,13 @@ fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
         cell: cell.key.clone(),
         side,
         pair,
+        pair_position: u8::from(
+            side != if pair.is_multiple_of(2) {
+                Side::Ours
+            } else {
+                Side::Ninfer
+            },
+        ),
         role: Role::Warmup,
         request_id: format!("{id}-w"),
         result_request_id: format!("{id}-w"),
@@ -371,6 +378,27 @@ fn receipt_contract_mutations_fail_closed() {
         assert!(collect::validate_sample(&value, cell, &manifest).is_err());
     }
     assert!(collect::validate_sample(&original, cell, &manifest).is_ok());
+}
+
+#[test]
+fn fixed_engine_order_and_missing_position_cannot_qualify_alternating_pairs() {
+    let (manifest, _) = fixture();
+    let cell = &manifest.cells[0];
+    for pair in 0..7 {
+        for side in [Side::Ours, Side::Ninfer] {
+            let original = sample(cell, side, pair);
+            assert!(collect::validate_sample(&original, cell, &manifest).is_ok());
+            let mut wrong = original.clone();
+            wrong.measured.pair_position ^= 1;
+            assert!(collect::validate_sample(&wrong, cell, &manifest).is_err());
+            let mut wrong_warmup = original.clone();
+            wrong_warmup.warmup.pair_position ^= 1;
+            assert!(collect::validate_sample(&wrong_warmup, cell, &manifest).is_err());
+            let mut missing = serde_json::to_value(&original.measured).unwrap();
+            missing.as_object_mut().unwrap().remove("pair_position");
+            assert!(serde_json::from_value::<RequestReceipt>(missing).is_err());
+        }
+    }
 }
 
 #[test]

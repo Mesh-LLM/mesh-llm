@@ -124,6 +124,8 @@ pub struct RequestReceipt {
     pub cell: ScenarioKey,
     pub side: Side,
     pub pair: usize,
+    /// Observed serial position within this pair, zero for the first engine.
+    pub pair_position: u8,
     pub role: Role,
     pub request_id: String,
     pub result_request_id: String,

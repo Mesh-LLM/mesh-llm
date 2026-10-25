@@ -20,6 +20,15 @@ pub fn validate_receipt(
         "missing/wrong request identity join",
     )?;
     require(receipt.pair < manifest.pairs, "pair index outside contract")?;
+    let first = if receipt.pair.is_multiple_of(2) {
+        Side::Ours
+    } else {
+        Side::Ninfer
+    };
+    require(
+        receipt.pair_position == u8::from(receipt.side != first),
+        "pair execution order must alternate ours/ninfer then ninfer/ours",
+    )?;
     for (metric, value) in &receipt.attribution_metrics {
         require(
             super::statistics::METRICS
