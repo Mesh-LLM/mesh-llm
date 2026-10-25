@@ -1,0 +1,28 @@
+/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/matched-defaults/manifest.json
+start ours-mtp4-fp8-pg19-8k-rep1
+done ours-mtp4-fp8-pg19-8k-rep1 exit=0
+start ours-mtp4-fp8-wiki-32k-rep1
+done ours-mtp4-fp8-wiki-32k-rep1 exit=0
+start ninfer-mtp4-fp8-pg19-8k-rep1
+done ninfer-mtp4-fp8-pg19-8k-rep1 exit=0
+start ninfer-mtp4-fp8-wiki-32k-rep1
+done ninfer-mtp4-fp8-wiki-32k-rep1 exit=0
+matched rep 1/3 complete
+start ninfer-mtp4-fp8-pg19-8k-rep2
+done ninfer-mtp4-fp8-pg19-8k-rep2 exit=0
+start ninfer-mtp4-fp8-wiki-32k-rep2
+done ninfer-mtp4-fp8-wiki-32k-rep2 exit=0
+start ours-mtp4-fp8-pg19-8k-rep2
+done ours-mtp4-fp8-pg19-8k-rep2 exit=0
+start ours-mtp4-fp8-wiki-32k-rep2
+done ours-mtp4-fp8-wiki-32k-rep2 exit=0
+matched rep 2/3 complete
+start ours-mtp4-fp8-pg19-8k-rep3
+done ours-mtp4-fp8-pg19-8k-rep3 exit=0
+start ours-mtp4-fp8-wiki-32k-rep3
+done ours-mtp4-fp8-wiki-32k-rep3 exit=0
+start ninfer-mtp4-fp8-pg19-8k-rep3
+done ninfer-mtp4-fp8-pg19-8k-rep3 exit=0
+start ninfer-mtp4-fp8-wiki-32k-rep3
+done ninfer-mtp4-fp8-wiki-32k-rep3 exit=0
+matched rep 3/3 complete

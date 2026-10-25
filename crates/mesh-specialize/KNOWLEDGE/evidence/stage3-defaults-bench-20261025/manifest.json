@@ -1,0 +1,144 @@
+{
+  "schema": "matched-manifest-v1",
+  "host": "carrack",
+  "kernel": "7.2.9-1-cachyos",
+  "model": {
+    "path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "expected_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+    "ours_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "ninfer_path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+    "same_file_both_sides": true
+  },
+  "gpu": {
+    "query_csv": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d, NVIDIA GeForce RTX 5090, 615.71.09, 98.02.2E.40.7F, P8, 195 MHz, 195 MHz, 405 MHz, 3105 MHz, 14001 MHz, [Requested functionality has been deprecated], [Requested functionality has been deprecated], 600.00 W, 32, 32607 MiB, 429 MiB",
+    "driver": "615.71.09",
+    "clock_policy": [
+      "Clocks Event Reasons",
+      "Applications Clocks Setting                    : Not Active",
+      "Clocks Event Reasons Counters",
+      "Applications Clocks",
+      "Default Applications Clocks",
+      "Auto Boost Default                             : N/A"
+    ]
+  },
+  "toolchain": {
+    "cuda_driver_api": "",
+    "nvcc": "Cuda compilation tools, release 13.4, V13.4.92 Build cuda_13.4.r13.4/compiler.38855100_0 ",
+    "ptxas": "Cuda compilation tools, release 13.4, V13.4.92 Build cuda_13.4.r13.4/compiler.38855100_0 ",
+    "rustc": [
+      "rustc 1.99.0 (b940084d7 2026-09-28) (Arch Linux rust 1:1.99.0-1)",
+      "binary: rustc",
+      "commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+      "commit-date: 2026-09-28",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.99.0",
+      "LLVM version: 23.1.1"
+    ]
+  },
+  "ours": {
+    "xtask": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/xtask",
+    "xtask_sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c",
+    "ptx": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/probes.ptx",
+    "ptx_sha256": "335af8392e63783c18865355918d634aeb8e8ac4042b300ed8d8e2b3d02eff6c",
+    "mesh_specialize_env_at_manifest": {}
+  },
+  "ninfer": {
+    "source": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b",
+    "git_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+    "expected_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+    "git_status_short": [],
+    "cmake_cache": [
+      "CMakeCache.txt unavailable"
+    ],
+    "serve": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build/apps/ninfer-serve",
+    "serve_sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2",
+    "serve_args": "--host 127.0.0.1 --port 18235 --device 0 --max-context 40960 --context-capacity auto --max-concurrency 1 --prefill-chunk 2048 --no-prefix-reuse --temperature 0 --no-thinking --max-tokens 256",
+    "bench_sha256": {},
+    "driver_xtask": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/xtask",
+    "driver_xtask_sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c"
+  },
+  "scripts": {
+    "run-matched.sh": "62fb567f4e54d0c1f2aa903be1f06bc9e4ae775484177d7ca4421a97d169df45",
+    "stats.py": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+    "manifest.sh": "c388c6b863a12a6619658282e495fbbc2dd0c8375dac41b221aafb133b1a6a51"
+  },
+  "checks": {
+    "ninfer_head_matches": true,
+    "model_sha_matches": true
+  },
+  "artifact_binding": {
+    "xtask": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/xtask",
+      "sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c",
+      "expected_sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c"
+    },
+    "ptx": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/probes.ptx",
+      "sha256": "335af8392e63783c18865355918d634aeb8e8ac4042b300ed8d8e2b3d02eff6c",
+      "expected_sha256": "335af8392e63783c18865355918d634aeb8e8ac4042b300ed8d8e2b3d02eff6c"
+    },
+    "model": {
+      "path": "/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer",
+      "sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+      "expected_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+    },
+    "serve": {
+      "path": "/home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build/apps/ninfer-serve",
+      "sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2",
+      "expected_sha256": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2"
+    },
+    "ninfer_xtask": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/xtask",
+      "sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c",
+      "expected_sha256": "aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c"
+    },
+    "prompts": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/matched-prompts.json",
+      "sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23",
+      "expected_sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23"
+    },
+    "plan": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ninfer-plan.json",
+      "sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6",
+      "expected_sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6"
+    },
+    "template": {
+      "path": "/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce",
+      "expected_sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    },
+    "frozen_prompts": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/matched-defaults/frozen/matched-prompts.json",
+      "sha256": "169f711cb76e60d8365306fa085edd3a678265fed9a46b4d75e2e79d77499d23"
+    },
+    "frozen_plan": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/matched-defaults/frozen/ninfer-plan.json",
+      "sha256": "176756bdcb121cd0436346d889868c22462e030bccceb2af3d286ba1e75211f6"
+    },
+    "frozen_template": {
+      "path": "/home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/matched-defaults/frozen/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    }
+  },
+  "runner_scripts_sha256": {
+    "artifact_binding.py": "805a3f32bb2bb139cd96756d2d98e12d139a3347a8ac66a67fe6cf18701de771",
+    "lifecycle.sh": "e99b6be35cf7f5b7e445f6b0f348c1fbb1e2ae59bd6d5ff4526a988a5465553a",
+    "manifest.sh": "c388c6b863a12a6619658282e495fbbc2dd0c8375dac41b221aafb133b1a6a51",
+    "prompt_contract.py": "eaa05a791e3fd6dca788d95fa6da6d209005411d7d6349e0ac400b0d9585fa93",
+    "replay_item26.py": "486b7e563381218f9a74e144a17818c532a92b682590a20b4a022e63cee46ccb",
+    "report.sh": "aebecba008a2a5fb9773da9603a108abb2e1c89ef8cdfe6f8c9fcb540aefffd6",
+    "report_gate.py": "d4b0e16788237057b9f17591639cfdb40d41b9c3c4ae4eb81551e4eb7c8c1449",
+    "report_gate_check.py": "64010f55f652a73499d7c0761ab85f458e0276b8073014329bfa9e09dcee29fd",
+    "report_gate_models.py": "137fa1313f3cfe59f1e4831fd7f231899a2a2a162b709abb45667a4febb76578",
+    "report_gate_parse.py": "03cdaa88ebbb09610f93109eb50847a3bda3c2ef3001f1fba496f3bf885d5716",
+    "run-matched.sh": "62fb567f4e54d0c1f2aa903be1f06bc9e4ae775484177d7ca4421a97d169df45",
+    "stats.py": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+    "test_contract.py": "1c10c66f43a99dc7f68ae46c2fa00945b725e9648fa652a9ba1eaf59a03217a1",
+    "test_lifecycle.sh": "dea1a9732ece387e24460d8fb8b24ecf8b4852d338ba696d771bbb163e38a07a",
+    "validate.sh": "b0f287a7d368d0b610f5e95b309c7e5cad68717bb8211c04f5697ef8aba072fc"
+  },
+  "prompt_identity": "DOCUMENTED-LIMIT: server IDs unavailable; text SHA and counts",
+  "metric_boundary": "historical-v1; see AUDIT.md finding 7",
+  "warmup_policy": "full prompt + 2/3/6 outputs for mtp0/mtp1/mtp4; NInfer internal hi/4 remains"
+}

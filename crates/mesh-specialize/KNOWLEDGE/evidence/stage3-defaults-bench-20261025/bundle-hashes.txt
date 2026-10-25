@@ -1,0 +1,3 @@
+bc45c9ee79fdbf8792be71f8e6ac7a92acc3c7389f9bbf29dabae7e1b7913056  /home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/source.tar.gz
+aba276f375fd4c6ca42d9ac34cceb50657fd2b9623e4f9b6dfcec8f90283504c  /home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/xtask
+335af8392e63783c18865355918d634aeb8e8ac4042b300ed8d8e2b3d02eff6c  /home/ndizazzo/dev/mesh/worktrees/stage3-defaults-20261025/bundle/probes.ptx
