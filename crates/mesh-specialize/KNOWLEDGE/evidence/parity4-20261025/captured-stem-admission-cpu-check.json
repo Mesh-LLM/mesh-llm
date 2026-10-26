@@ -1,0 +1,79 @@
+{
+  "schema": "captured-stem-admission-cpu-check-v1",
+  "scope": "Synthetic receipt mutation checks only; no actual GPU result",
+  "predicate_sha256": "1a51fefe6b969caebf89bbfd12661564f7db4b6a654466418131aa81e21f3a37",
+  "positive_cases": 1,
+  "rejected_mutations": 11,
+  "reproduction_script": "check-captured-stem-admission.sh",
+  "reproduction_script_sha256": "1551ff9649060f35ba9675e707af3a137c59b22da3c54e49e4b29c27919bbf0c",
+  "local_jq": "jq-1.7.1-apple",
+  "native_jq": "jq-1.8.2",
+  "local_reproduction_exit": 0,
+  "native_reproduction_exit": 0,
+  "native_script_and_predicate_hashes_match": true,
+  "owned_scratch_removed_on_exit": true,
+  "results": [
+    {
+      "case": "complete diagnostic receipt",
+      "exit": 0,
+      "accepted": true
+    },
+    {
+      "case": "missing equal output hashes",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "null parent hashes",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "short digest",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "missing case",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "wrong target provenance",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "partial run count",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "guard corruption",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "wrong live geometry",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "mutated original input",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "independent admission invented",
+      "exit": 1,
+      "accepted": false
+    },
+    {
+      "case": "off arm changed",
+      "exit": 1,
+      "accepted": false
+    }
+  ],
+  "hardware_admission_pending": true,
+  "defaults_changed": false
+}
