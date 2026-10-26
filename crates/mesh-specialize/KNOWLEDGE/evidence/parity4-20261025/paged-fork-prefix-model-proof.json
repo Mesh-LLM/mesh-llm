@@ -1,0 +1,284 @@
+{
+  "schema": "paged-fork-prefix-four-partition-proof-v1",
+  "all_passed": true,
+  "batch_exit": 0,
+  "scope": "Real sparse target fork, defined-state and hidden/logit continuation, prefix eviction/restore across both KV and graph modes; not complete graph lifetime, safety or performance parity",
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "all_passed": true,
+      "context": {
+        "actual_prompt_forwards": 3,
+        "all_passed": true,
+        "continuation_logits_exact": true,
+        "defined_state_equal": true,
+        "final_storage": {
+          "kind": "paged",
+          "logical_bytes": 2838298624,
+          "physical_mapped_bytes": 220200960
+        },
+        "independent_owners": true,
+        "initial_storage": {
+          "kind": "paged",
+          "logical_bytes": 2838298624,
+          "physical_mapped_bytes": 220200960
+        },
+        "scope": "real target prefix fork and continuation; dense/paged memory and safety qualification separate",
+        "stable_addresses": true
+      },
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 128,
+        "capture_state_bytes": 154140672,
+        "capture_status_read_bytes": 0,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154171392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "raw_report_sha256": "4ba3465729ce6ab191266ae1009b58c8db208a827ce1900a9fe11022a2fe7850"
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "all_passed": true,
+      "context": {
+        "actual_prompt_forwards": 3,
+        "all_passed": true,
+        "continuation_logits_exact": true,
+        "defined_state_equal": true,
+        "final_storage": {
+          "kind": "paged",
+          "logical_bytes": 2838298624,
+          "physical_mapped_bytes": 220200960
+        },
+        "independent_owners": true,
+        "initial_storage": {
+          "kind": "paged",
+          "logical_bytes": 2838298624,
+          "physical_mapped_bytes": 220200960
+        },
+        "scope": "real target prefix fork and continuation; dense/paged memory and safety qualification separate",
+        "stable_addresses": true
+      },
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 128,
+        "capture_state_bytes": 154140672,
+        "capture_status_read_bytes": 0,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154171392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "raw_report_sha256": "7b17703769767dde3ae4191a0680b3c6ff425d87734fa8acbdf51b51c5371fa5"
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "all_passed": true,
+      "context": {
+        "actual_prompt_forwards": 3,
+        "all_passed": true,
+        "continuation_logits_exact": true,
+        "defined_state_equal": true,
+        "final_storage": {
+          "kind": "paged",
+          "logical_bytes": 1527578624,
+          "physical_mapped_bytes": 253755392
+        },
+        "independent_owners": true,
+        "initial_storage": {
+          "kind": "paged",
+          "logical_bytes": 1527578624,
+          "physical_mapped_bytes": 253755392
+        },
+        "scope": "real target prefix fork and continuation; dense/paged memory and safety qualification separate",
+        "stable_addresses": true
+      },
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 192,
+        "capture_state_bytes": 154044672,
+        "capture_status_read_bytes": 1536,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154075392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "raw_report_sha256": "c64fd1b53d92742239ba7eedc85b46065e1b5a777bbe0d8f134698d4161a3859"
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "context": {
+        "actual_prompt_forwards": 3,
+        "all_passed": true,
+        "continuation_logits_exact": true,
+        "defined_state_equal": true,
+        "final_storage": {
+          "kind": "paged",
+          "logical_bytes": 1527578624,
+          "physical_mapped_bytes": 253755392
+        },
+        "independent_owners": true,
+        "initial_storage": {
+          "kind": "paged",
+          "logical_bytes": 1527578624,
+          "physical_mapped_bytes": 253755392
+        },
+        "scope": "real target prefix fork and continuation; dense/paged memory and safety qualification separate",
+        "stable_addresses": true
+      },
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 192,
+        "capture_state_bytes": 154044672,
+        "capture_status_read_bytes": 1536,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154075392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "raw_report_sha256": "e00345fc03a7334c0eecfb44bc046b8f5fbc7b76aa3a405f12906f2884f9d7a4"
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "f9b49628e30ed73a05bec3a8b1494bc78d00c6940c37d053a74ce8f1a567e91c",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-fork-bundle/xtask"
+    },
+    {
+      "sha256": "b6ff5218309955d69d37d4831ffebb95b900d376eeba87cdc8ddfa7f0969f6e8",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-fork-bundle/probes.ptx"
+    },
+    {
+      "sha256": "aac044eab28534788db48cc00f879ab03b2e8d24fc661542c45f4263a1580b59",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-paged-fork.sh"
+    }
+  ],
+  "remaining": [
+    "Explicit graph owner lifetime",
+    "Affected-stack sanitizers",
+    "Draft cache rebuild with prefix reuse",
+    "Matched request performance"
+  ]
+}
