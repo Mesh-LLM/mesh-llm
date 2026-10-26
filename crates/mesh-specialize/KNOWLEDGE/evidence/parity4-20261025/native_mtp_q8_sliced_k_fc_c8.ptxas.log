@@ -1,0 +1,6 @@
+ptxas info    : 248 bytes gmem
+ptxas info    : Compiling entry function 'native_mtp_q8_sliced_k_fc_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_sliced_k_fc_c8
+    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32 bytes cumulative stack size, 17408 bytes smem
+ptxas info    : Compile time = 30.835 ms

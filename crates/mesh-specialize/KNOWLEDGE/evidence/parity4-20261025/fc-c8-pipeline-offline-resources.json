@@ -1,0 +1,59 @@
+{
+  "schema": "fc-c8-pipeline-offline-resources-v1",
+  "scope": "CPU-only ptxas/nvdisasm, no CUDA context or GPU execution; not JIT allocation, occupancy or throughput",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "architecture": "sm_120a",
+  "ptxas_version": "13.4.92",
+  "register_cap_override": false,
+  "exit_code": 0,
+  "artifacts_sha256": {
+    "native_mtp_q8_sliced_k_fc_c8.cubin": "5965c9a10006e07dc5904a2660e29b0871bd0d57b631bf00a6390e7a4d2c0b7e",
+    "native_mtp_q8_sliced_k_fc_c8_pipeline.cubin": "174cd4ed5b41e438e9e9c809beef8163421508546b9b88ab5f68c83c4b751452",
+    "native_mtp_q8_sliced_k_fc_c8.sass": "62b4b9c14ba8a7b848919e2a4fb1ff3063d27f134a897c027b946a7d8355ce41",
+    "native_mtp_q8_sliced_k_fc_c8_pipeline.sass": "e11040f1021ee8e1af8de022062b9e9cbc58d9bc21176e62bfd02f151e000da4",
+    "native_mtp_q8_sliced_k_fc_c8.ptxas.log": "7f85aab9286f269db23a325561f4b323c1ce4594226c3cade7a124a6d8032599",
+    "native_mtp_q8_sliced_k_fc_c8_pipeline.ptxas.log": "d42eb6e385bedb937e5270b58dde7fd2b1bcb7c31ee90cfb1e7efd6c5b897446"
+  },
+  "entries": [
+    {
+      "entry": "native_mtp_q8_sliced_k_fc_c8",
+      "registers": 48,
+      "stack_frame_bytes": 32,
+      "cumulative_stack_bytes": 32,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0,
+      "static_shared_bytes": 17408
+    },
+    {
+      "entry": "native_mtp_q8_sliced_k_fc_c8_pipeline",
+      "registers": 48,
+      "stack_frame_bytes": 32,
+      "cumulative_stack_bytes": 32,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0,
+      "static_shared_bytes": 33792
+    }
+  ],
+  "pipeline_static_sass_order": {
+    "next_tile_copy_address_first": "0x0fc0",
+    "next_tile_commit_address": "0x1880",
+    "current_mma_addresses": [
+      "0x1b70",
+      "0x1d80",
+      "0x2030",
+      "0x2220"
+    ],
+    "wait_address": "0x22e0",
+    "publication_barrier_address": "0x2300",
+    "limitation": "Instruction order inspected; no dynamic copy completion, stall or latency evidence"
+  },
+  "remaining": [
+    "Driver JIT resources",
+    "Exact current-C8 operator comparison",
+    "Strict sanitizers",
+    "Seven paired event confidence",
+    "Actual retained FC weights and captured stem inputs",
+    "Model quality, acceptance and matched request costs"
+  ],
+  "promoted": false
+}
