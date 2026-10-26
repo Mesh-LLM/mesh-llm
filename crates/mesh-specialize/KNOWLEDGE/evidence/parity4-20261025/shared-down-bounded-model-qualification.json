@@ -1,0 +1,207 @@
+{
+  "schema": "shared-down-bounded-model-qualification-v1",
+  "verdict": "PASS",
+  "scope": "Explicit canonical shared-down selector only: bounded sanitizers, four 2049-input partitions, two alternating 8192/256 pairs per KV; not full promotion or NInfer parity",
+  "batch_exit": 0,
+  "default_enabled": false,
+  "safety": {
+    "schema": "shared-down-bounded-safety-v1",
+    "scope": "All five shared-down capacities and active prefixes, three patterns, one channel CTA; no full model-stack safety claim",
+    "all_passed": true,
+    "timings_disabled": true,
+    "tools": [
+      {
+        "tool": "memcheck",
+        "cases": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+        "log_sha256": "1778672f5ca0615863af857d4a7aaf34152b630b4c883a92f00d26f33b74284e",
+        "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+      },
+      {
+        "tool": "synccheck",
+        "cases": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+        "log_sha256": "bf13e6518e8d690dfcf029d44c1ad83c4b0b5f62638a363f53ab8ffbddcdfdec",
+        "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+      },
+      {
+        "tool": "racecheck",
+        "cases": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+        "log_sha256": "408cfaccf4859fe79a339c503ccc8e4205081c0a2f91f104d66796d228c72183",
+        "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+      }
+    ]
+  },
+  "model_boundaries": {
+    "schema": "shared-down-four-partition-boundaries-v1",
+    "scope": "2049-input retained-fused depth4 canonical target off/on, 16 outputs per Run/Skip; not full boundary matrix or quality promotion",
+    "all_passed": true,
+    "partitions": [
+      {
+        "kv": "bf16",
+        "graph": "off",
+        "all_passed": true,
+        "exact_ids": true,
+        "control_enqueues": 0,
+        "candidate_enqueues": 448
+      },
+      {
+        "kv": "bf16",
+        "graph": "auto",
+        "all_passed": true,
+        "exact_ids": true,
+        "control_enqueues": 0,
+        "candidate_enqueues": 112
+      },
+      {
+        "kv": "fp8",
+        "graph": "off",
+        "all_passed": true,
+        "exact_ids": true,
+        "control_enqueues": 0,
+        "candidate_enqueues": 448
+      },
+      {
+        "kv": "fp8",
+        "graph": "auto",
+        "all_passed": true,
+        "exact_ids": true,
+        "control_enqueues": 0,
+        "candidate_enqueues": 112
+      }
+    ],
+    "receipts": [
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-off-off/case-0000.json",
+        "sha256": "0e6eb79c2ce5a68c17c56806829050f5eb5865ffe756997a62c3e4a4f8521fc1"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-off-on/case-0000.json",
+        "sha256": "ef8309e1947a6c093dc3ef6c8efc5aa461e5ba426efa583a6369987337590774"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-auto-off/case-0000.json",
+        "sha256": "1ef6856e6221917b96a3ce8e5fb9bc03162fd378f183da329f74fa725e383f37"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-auto-on/case-0000.json",
+        "sha256": "0af1158e83784cf152cef8b13c1c49c26b638da69866c8521c5a4221d6962f6b"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-off-off/case-0000.json",
+        "sha256": "e075158f9610f8721c8bbf94b5b470e7ba386a2b07caf264aad4e60c33ea6fea"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-off-on/case-0000.json",
+        "sha256": "2460f35d2bd5d0e5cfbe7ac1d38d84b048e8ad9ec57303157282cb124537192b"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-auto-off/case-0000.json",
+        "sha256": "7bbf016773b3d9b11d6b1ee8bf7ad015402d195db3f0186bbfd308f834f499e6"
+      },
+      {
+        "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-auto-on/case-0000.json",
+        "sha256": "8adea462e322b77297ea09f762eef045407ad47fa445918e6d5085b49c04487b"
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "pair": 0,
+      "order": [
+        "off",
+        "on"
+      ],
+      "control_request_wall_ns": 3797159171,
+      "candidate_request_wall_ns": 3625069392,
+      "candidate_over_control": 0.9546793349316776,
+      "control_sha256": "f04077c7541f8015b2a1f10923e383821b22ba6c8860dd0bee14665510abdc40",
+      "candidate_sha256": "b36731ec8a62dcde075208114e8146ed521a8c57c5b4c6a69c98130b58db0dd0",
+      "kv": "bf16",
+      "rounds": 84,
+      "ids_exact": true,
+      "acceptance_exact": true
+    },
+    {
+      "pair": 1,
+      "order": [
+        "on",
+        "off"
+      ],
+      "control_request_wall_ns": 3795401584,
+      "candidate_request_wall_ns": 3624160990,
+      "candidate_over_control": 0.9548820881769438,
+      "control_sha256": "8352933c9f5001be6aa8899840d26c1af2c3a35e39ad06dcc1bd64f20a506d9e",
+      "candidate_sha256": "7e4deb10a03aefa2dac1ca300bc4ef10a0ecfee122d82c73e355816f4c1e9a64",
+      "kv": "bf16",
+      "rounds": 84,
+      "ids_exact": true,
+      "acceptance_exact": true
+    },
+    {
+      "kv": "fp8",
+      "pair": 0,
+      "order": [
+        "off",
+        "on"
+      ],
+      "control_request_wall_ns": 4047063557,
+      "candidate_request_wall_ns": 3855756482,
+      "candidate_over_control": 0.9527294117560605,
+      "control_sha256": "83c9137a06e4cbbec477f964a3ad9da5c876adb3c6c5cd79dba4a216c9cb9570",
+      "candidate_sha256": "417aae1ab3e42e09da5f59d5922564e4c98765f81806efb8df8f59274a28c93b",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "rounds": 93
+    },
+    {
+      "kv": "fp8",
+      "pair": 1,
+      "order": [
+        "on",
+        "off"
+      ],
+      "control_request_wall_ns": 4051440273,
+      "candidate_request_wall_ns": 3856655039,
+      "candidate_over_control": 0.9519219781424135,
+      "control_sha256": "22a26853d502fcd916962caba8416ccb01415fd0f725fe9bb1bbf6c11ce9b2f5",
+      "candidate_sha256": "92e8b0d9f1373a3759f09f19cc27a3414a23b23e7d58b94d0cf59f424adc9ecc",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "rounds": 93
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "aee73d01751757470384d4f5dc05e0b0538c81ef17a6d7497261cc8ea13d6b9b",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-down-safety-bundle/xtask"
+    },
+    {
+      "sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-down-safety-bundle/probes.ptx"
+    },
+    {
+      "sha256": "34b43431ab126ccf17bc31e14e5a200f68fc239c48f5a823195c516b661c7d5f",
+      "path": "/data/parity4-evidence-20261025/post-reboot-shared-down/operator.json"
+    },
+    {
+      "sha256": "538fd8f677121973fce033b1ddb6d91b12cf4999e90f399482a0e145a96da772",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/retry3-shared-down-model.sh"
+    }
+  ],
+  "does_not_qualify": [
+    "Complete affected-stack sanitizers",
+    "Long-window canonical quality",
+    "All 224 literal boundaries under shared-down",
+    "Seven-pair final statistics",
+    "Matched pinned NInfer performance matrix"
+  ],
+  "reader_owner_clock_limitation": "Older bundle reports null reader/owner clocks; timing covers only its reported raw call-return interval"
+}
