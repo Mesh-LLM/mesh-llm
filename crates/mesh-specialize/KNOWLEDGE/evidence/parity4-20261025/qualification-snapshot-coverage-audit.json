@@ -1,0 +1,101 @@
+{
+  "schema": "qualification-snapshot-coverage-audit-v1",
+  "scope": "CPU audit of six completed qualification indexes; distinct source/arithmetic snapshots cannot be unioned into final qualification",
+  "current_required_rows": 406,
+  "snapshots": [
+    {
+      "root": "qualification-bounded-entry",
+      "inventory": 340,
+      "observed": 8,
+      "passed": 3,
+      "failures": [
+        "failure/fp8/auto/capacity",
+        "failure/fp8/auto/forward",
+        "failure/fp8/auto/export",
+        "failure/fp8/auto/drain",
+        "failure/fp8/auto/wrongextent"
+      ],
+      "families": [
+        "boundary",
+        "eos"
+      ],
+      "index_sha256": "d2e107060695de5e06781f5c0655ccd613ab8e4d255d9aff05e7bf55feb1b327"
+    },
+    {
+      "root": "qualification-bf16-eager-short",
+      "inventory": 360,
+      "observed": 8,
+      "passed": 6,
+      "failures": [
+        "boundary/bf16/off/fresh/2047/1",
+        "boundary/bf16/off/fresh/2047/4"
+      ],
+      "families": [
+        "boundary"
+      ],
+      "valid": true,
+      "index_sha256": "e92f58f5bb661e9c04cead61a29308be0ec081f7ec837d30ed2fdd95240d2af7"
+    },
+    {
+      "root": "interleaving-four-partitions",
+      "inventory": 382,
+      "observed": 4,
+      "passed": 4,
+      "failures": [],
+      "families": [
+        "interleaving"
+      ],
+      "valid": true,
+      "index_sha256": "ecfafcfad690a315a274182741478421286dd20f875e99cd8fe693b2ab551cb9"
+    },
+    {
+      "root": "generation-quality-exact-control",
+      "inventory": 382,
+      "observed": 8,
+      "passed": 8,
+      "failures": [],
+      "families": [
+        "generation"
+      ],
+      "valid": true,
+      "index_sha256": "1215a34ce839040fae23c2743e7d0fbff80f25618cd97c0ff65cb33ab23c7ac9"
+    },
+    {
+      "root": "quality-default-fp8-short",
+      "inventory": 382,
+      "observed": 1,
+      "passed": 1,
+      "failures": [],
+      "families": [
+        "quality"
+      ],
+      "valid": true,
+      "index_sha256": "71311b8ffd7617bc7ca751392b89a28a1125e226d657941463fd0d054855edaa"
+    },
+    {
+      "root": "retry3-canonical-edges",
+      "inventory": 406,
+      "observed": 28,
+      "passed": 26,
+      "failures": [
+        "eos/bf16/off/midround",
+        "eos/bf16/auto/midround"
+      ],
+      "families": [
+        "eos",
+        "failure"
+      ],
+      "valid": true,
+      "index_sha256": "f2e13bd1e6c1ed028405d7999e1ee04b886c705eba69b215a4e72033f524016b"
+    }
+  ],
+  "same_stack_complete": false,
+  "final_qualification_complete": false,
+  "findings": [
+    "Historical indexes contain 340, 360, or 382 rows; the current 406-row inventory remains binding.",
+    "Default BF16 eager 2047-row ordinary/speculative identity failures remain retained negatives; canonical-candidate passes do not fix the default stack.",
+    "The current selected canonical edge index passed 26 of 28 rows, with two unmet BF16 midround EOS scenarios.",
+    "The independent 224-case canonical boundary proof and recovered 56-case combined BF16 eager proof are separate bounded snapshots, not admission for missing operator, quality, or sanitizer rows.",
+    "Queued long quality, combined quality, three combined boundary partitions, and stack racecheck must be adjudicated from their actual outputs."
+  ]
+}
