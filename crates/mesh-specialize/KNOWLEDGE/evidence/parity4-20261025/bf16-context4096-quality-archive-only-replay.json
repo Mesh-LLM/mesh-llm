@@ -1,0 +1,31 @@
+{
+  "schema": "bf16-context4096-quality-archive-only-replay-v1",
+  "archive_sha256": "fda712c1e3e6842945f22f5f41abeb91272e698d563ecd1a512056d4f0afb172",
+  "scope": "Independent comparator replay from extracted archive only; no inference or active remote run data",
+  "exit": 0,
+  "results": [
+    {
+      "mode": "verify",
+      "gates": 8,
+      "verdict": "PASS",
+      "repeatable": true,
+      "strict_control_ceiling_passed": true,
+      "candidate_mean_nll": 1.4565082081821228,
+      "relative_control_nll": -0.0049872657778151554,
+      "result_sha256": "8d1c338a407c2640633911b7f10adbdc49c89e60dc5541bcbd5ea59db9716157"
+    },
+    {
+      "mode": "decode",
+      "gates": 9,
+      "verdict": "PASS",
+      "repeatable": true,
+      "strict_control_ceiling_passed": true,
+      "candidate_mean_nll": 1.456556368902736,
+      "relative_control_nll": -0.004954364809574564,
+      "result_sha256": "b79c7a557adcb3e0b45ef6b63909164be819ebe3b31f85f78be01f2001ec712c"
+    }
+  ],
+  "comparison_mean_nll_agrees_with_original_within": 1e-12,
+  "inference_repeated": false,
+  "final_parity_complete": false
+}

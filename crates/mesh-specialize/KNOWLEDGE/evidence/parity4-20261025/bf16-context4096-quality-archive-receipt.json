@@ -1,0 +1,43 @@
+{
+  "schema": "bf16-context4096-quality-archive-receipt-v1",
+  "scope": "Completed BF16 context4096 control, optimized verify/decode and fresh repeats only; not final parity archive or cleanup",
+  "archive_name": "bf16-context4096-quality-complete.tar.xz",
+  "archive_sha256": "fda712c1e3e6842945f22f5f41abeb91272e698d563ecd1a512056d4f0afb172",
+  "compressed_bytes": 39692836,
+  "data_uncompressed_bytes": 129367661,
+  "members": 35,
+  "data_files": 31,
+  "score_files": 20,
+  "source_files": [
+    {
+      "path": "crates/mesh-specialize/validation/scripts/compare_scores.py",
+      "bytes": 21194,
+      "sha256": "c84aab9a869609fa4f339d21c77d3e45c8cd97fe7d3ba1b893e20993be10c95c"
+    },
+    {
+      "path": "crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/score-dispatch.jq",
+      "bytes": 3487,
+      "sha256": "4e02ed489048592e13d539a0eecda5978f8e95cec15aa6c0ea70aace397e6183"
+    },
+    {
+      "path": "crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/quality-corpus-contract.json",
+      "bytes": 812,
+      "sha256": "df02adb0b8ce79eec027ab4708f67bd87167763033c2ec617ce59648bf9c44b4"
+    }
+  ],
+  "extraction_exit": 0,
+  "extracted_data_hashes_verified": 31,
+  "extracted_source_hashes_verified": 3,
+  "member_paths_relative": true,
+  "credential_pattern_findings": 0,
+  "privacy_scope": "Reviewed score data, run manifests, corpus IDs and comparator sources only; no journals, private notes or unrelated user files",
+  "storage": "/data/parity4-evidence-20261025/completed-quality-archives/bf16-context4096-quality-complete.tar.xz",
+  "storage_checksum_exit": 0,
+  "archive_only_quality_replay_exit": 0,
+  "archive_only_verify_gates_passed": 8,
+  "archive_only_decode_gates_passed": 9,
+  "archive_only_strict_control_nll_ceiling_passed": true,
+  "binary_archive_tracked_in_git": false,
+  "original_reports_preserved": true,
+  "final_goal_complete": false
+}
