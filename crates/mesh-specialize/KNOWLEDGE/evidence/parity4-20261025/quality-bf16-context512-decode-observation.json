@@ -1,0 +1,65 @@
+{
+  "schema": "bf16-context512-decode-score-observation-v1",
+  "scope": "Completed optimized BF16 decode scorer and all-record checks; repeat and quality comparison pending",
+  "records": 49148,
+  "context_tokens": 512,
+  "stride_tokens": 256,
+  "score_mode": "decode",
+  "manifest_sha256": "064cf8c711e9dc5b5ff9948915c059b8887de00f6e4380f12f8e411be0bfb21b",
+  "mean_nll": 1.6140329006201761,
+  "relative_control_nll": -0.0045544990174613,
+  "relative_reference_nll": -0.0040347645783203046,
+  "dispatch_contract_passed": true,
+  "record_checks": [
+    {
+      "id": "wikitext-00",
+      "domain": "english_reference",
+      "records": 12287,
+      "sha256": "7f99ab5d4e96e60bb3f15611117b12b8c011071d6fe65261ffb5452c8d08e87a",
+      "target_ids_exact": true,
+      "finite_ordered_probabilities": true,
+      "mean_nll": 1.8855263024498576,
+      "relative_control_nll": -0.002067356215680105,
+      "tail_loss_count": 5
+    },
+    {
+      "id": "pg19-00",
+      "domain": "english_long_form",
+      "records": 12287,
+      "sha256": "de68cc014cae8a77877b382e4e02a2188bda8772724b9c72e7c43894d2fdcc59",
+      "target_ids_exact": true,
+      "finite_ordered_probabilities": true,
+      "mean_nll": 1.930033308487494,
+      "relative_control_nll": -0.0042492200693237114,
+      "tail_loss_count": 1
+    },
+    {
+      "id": "ninfer-00",
+      "domain": "ninfer_code",
+      "records": 12287,
+      "sha256": "b5ef84d9ba7dfe1b78a80cf899fb421b10e282ff9920c3fa24fbab921aabb4d6",
+      "target_ids_exact": true,
+      "finite_ordered_probabilities": true,
+      "mean_nll": 0.7036559486865083,
+      "relative_control_nll": -0.006495540494034668,
+      "tail_loss_count": 0
+    },
+    {
+      "id": "zhwiki-00",
+      "domain": "chinese_reference",
+      "records": 12287,
+      "sha256": "c7bc4a163a6b5a05c5413a6fd5a28e7b3ed2c54717688de69ea5a9b2aea958a9",
+      "target_ids_exact": true,
+      "finite_ordered_probabilities": true,
+      "mean_nll": 1.9369160428568457,
+      "relative_control_nll": -0.006563126684327569,
+      "tail_loss_count": 4
+    }
+  ],
+  "tail_loss_fraction": 0.0002034670790266135,
+  "canonical_enabled": false,
+  "model_quality_passed": null,
+  "repeatability": "pending",
+  "quality_verdict": "pending",
+  "promoted": false
+}
