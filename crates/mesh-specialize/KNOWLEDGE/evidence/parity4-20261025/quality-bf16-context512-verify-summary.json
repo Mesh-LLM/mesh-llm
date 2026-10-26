@@ -31,5 +31,7 @@
     "Full406row qualification",
     "Final matched35cell performance/technique proof"
   ],
+  "remote_independent_comparison_consistent": true,
+  "remote_comparison_sha256": "9a2643d0952b79da556581160bef4b1ab5d072ed86b21623d7a6309073ce628e",
   "promoted": false
 }

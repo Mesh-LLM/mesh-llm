@@ -12,7 +12,13 @@ their top-64 mass is bounded. Per-domain NLL reconstructs the manifest.
 Ten targets lost more than two nats, a fraction of 0.0002034671. The JSON
 observation retains all four score-file hashes and numerical summaries.
 
-Fresh-process decode repeat scoring and the complete independent comparison
-remain pending. This observation does not establish determinism, full quality,
-canonical arithmetic, other windows, performance or promotion. The separately
-completed verify slice is not substituted for decode repeatability.
+Fresh-process decode repeat subsequently matched all four score files byte for
+byte and all full-vocabulary logit hashes exactly. The independent comparator
+completed on Carrack with all nine gates passing, including decode-mode scoring,
+and the additional +0.1% control-relative ceiling passed. Parent checked the
+actual repeat dispatch and comparison bindings. The summary and comparison JSON
+retain that bounded quality result.
+
+This closes only the BF16 context512 decode slice. It does not qualify canonical
+arithmetic, other windows, performance or promotion. The separately completed
+verify slice was not substituted for decode repeatability.

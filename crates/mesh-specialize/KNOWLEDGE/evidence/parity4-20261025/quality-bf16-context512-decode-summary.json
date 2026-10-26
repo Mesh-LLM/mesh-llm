@@ -1,0 +1,60 @@
+{
+  "schema": "bf16-context512-decode-quality-summary-v1",
+  "scope": "Optimized default BF16 decode context512 stride256 only; not canonical arithmetic or other windows",
+  "verdict": "PASS",
+  "records": 49148,
+  "domains": 4,
+  "comparison_gates_passed": 9,
+  "strict_control_relative_nll_ceiling": 0.001,
+  "strict_ceiling_passed": true,
+  "control_mean_nll": 1.6214176456943856,
+  "candidate_mean_nll": 1.6140329006201761,
+  "relative_control_nll": -0.004554499017461165,
+  "relative_pinned_reference_nll": -0.004034764578320217,
+  "tail_loss_fraction": 0.0002034670790266135,
+  "candidate_manifest_sha256": "064cf8c711e9dc5b5ff9948915c059b8887de00f6e4380f12f8e411be0bfb21b",
+  "repeat_manifest_sha256": "1aa887e5d5815d28af2ae267b8c98c986a027e1cf54ba8d22d7b6f6d99cd552b",
+  "comparison_sha256": "5fd67e33f14ab6f3446ff6aeee60054d0491d71eea61c69f8ec95460db978a9f",
+  "score_record_repeatable": true,
+  "full_logits_repeatable": true,
+  "dispatch_contract_passed": true,
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "record_bytes_exact": true,
+      "full_logits_exact": true,
+      "record_sha256": "7f99ab5d4e96e60bb3f15611117b12b8c011071d6fe65261ffb5452c8d08e87a",
+      "full_logits_sha256": "2c3b51f9ecca01444fe77367b61df8e8745036deb84c19fe99de99f2670d79d1"
+    },
+    {
+      "id": "pg19-00",
+      "record_bytes_exact": true,
+      "full_logits_exact": true,
+      "record_sha256": "de68cc014cae8a77877b382e4e02a2188bda8772724b9c72e7c43894d2fdcc59",
+      "full_logits_sha256": "bab7f2c5912f6f2b155b372a03a35d74a61860e7adcdd329da93af30f70dd716"
+    },
+    {
+      "id": "ninfer-00",
+      "record_bytes_exact": true,
+      "full_logits_exact": true,
+      "record_sha256": "b5ef84d9ba7dfe1b78a80cf899fb421b10e282ff9920c3fa24fbab921aabb4d6",
+      "full_logits_sha256": "455b4122a08866d965544c7670b4a6f88f2af180d1d626f0f7c8e2f64060a686"
+    },
+    {
+      "id": "zhwiki-00",
+      "record_bytes_exact": true,
+      "full_logits_exact": true,
+      "record_sha256": "c7bc4a163a6b5a05c5413a6fd5a28e7b3ed2c54717688de69ea5a9b2aea958a9",
+      "full_logits_sha256": "a91e545f24216bb1fdc2e9c01455dd836f6e47be2ef2dc76b2c41b3a057d0b87"
+    }
+  ],
+  "canonical_enabled": false,
+  "promoted": false,
+  "remaining": [
+    "BF16 context4096 and8192 quality",
+    "FP8 context8192 quality",
+    "Canonical and combined quality",
+    "Current full406row qualification",
+    "Final35cell matched performance and technique proof"
+  ]
+}
