@@ -1,0 +1,31 @@
+{
+  "schema": "canonical-bf16-isolated-gates-v1",
+  "scope": "Inactive standalone per-query BF16 attention, not model integration or full safety parity",
+  "staged_source_tree": "ff87509ca15b76268b1efbdf46ba44b28be665d3",
+  "host": {"geometry_tests_passed": 4, "linux_check_exit": 0, "linux_clippy_exit": 0, "xtask_clippy_exit": 0, "workspace_format_exit": 0, "rust_ptx_build_exit": 0},
+  "native": {
+    "tests_command": "just with-lld cargo test -p mesh-specialize --lib",
+    "passed": 1706,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "tests_exit": 0,
+    "check_command": "just with-lld cargo check -p mesh-specialize",
+    "check_exit": 0,
+    "clippy_command": "just with-lld cargo clippy -p mesh-specialize --all-targets -- -D warnings",
+    "clippy_exit": 0,
+    "build_command": "just specialize-tools-build",
+    "build_exit": 0
+  },
+  "native_log_sha256": {
+    "tests": "1c56b526b379b5d3dc0aed171526c5c8bf1ecfe0f3498285ff2308d0cd4c42e9",
+    "check": "e8e087e601ead51080b944536f8d715625936fff86b7504a3fd8ff0265646b43",
+    "clippy": "8bba42c0be12fcf9d747533555b6921dab18bc04d4cc202e3362751760cb79a1",
+    "build": "95a38b1f650883f219bd23dda444000ec65d22e7be6c3f398d0b0376634cce77"
+  },
+  "retained_operator_cases": 43,
+  "position_abis_per_case": 2,
+  "poison_variants_per_case": 2,
+  "ordinary_ptx_entries_unchanged": true,
+  "existing_ordinary_local_bytes": 416,
+  "defaults_changed": false
+}

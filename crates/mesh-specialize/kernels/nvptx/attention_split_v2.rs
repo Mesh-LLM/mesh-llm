@@ -158,7 +158,10 @@ unsafe fn stage_tile(
         if position < total {
             // SAFETY: position < past+rows <= capacity; the 16-byte chunk is in-row.
             unsafe {
-                ops::copy_16(address, source.add((position * 4 + head) * WIDTH + column * 8));
+                ops::copy_16(
+                    address,
+                    source.add((position * 4 + head) * WIDTH + column * 8),
+                );
             }
         } else {
             ops::store_zero_16(address);
@@ -262,7 +265,9 @@ impl<const M: usize> State<M> {
             }
         }
         for key in 0..count {
-            let v = unpack(load_shared_v4(vbuf + key as u32 * ROW_BYTES + lane as u32 * 16));
+            let v = unpack(load_shared_v4(
+                vbuf + key as u32 * ROW_BYTES + lane as u32 * 16,
+            ));
             for r in 0..M {
                 let weight = shuffle_index(p[r], key as u32);
                 for i in 0..8 {
@@ -463,6 +468,126 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_v2_position(
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
         dispatch(
+            Inputs {
+                q,
+                k,
+                v,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+// Inactive per-query lift. Ordinary entries and their arithmetic above stay intact.
+#[inline(always)]
+unsafe fn canonical_dispatch(mut input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+    let token: u32;
+    // SAFETY: Reading the CTA z coordinate has no memory effects.
+    unsafe {
+        asm!("mov.u32 {token}, %ctaid.z;", token=out(reg32)token, options(nomem, nostack));
+    }
+    let token = token as usize;
+    if !(1..=5).contains(&input.rows)
+        || token >= input.rows
+        || input.capacity == 0
+        || input.capacity > 262144
+        || input.past > input.capacity
+        || input.rows > input.capacity - input.past
+        || input.slots == 0
+        || input.slots > 85
+    {
+        return;
+    }
+    // SAFETY: Caller allocates all T compact Q/workspace rows; each z CTA selects
+    // one disjoint row. The unchanged dispatch validates geometry and alignment.
+    unsafe {
+        input.q = input.q.add(token * 24 * WIDTH);
+        input.partial = input.partial.add(token * 24 * input.slots * STRIDE);
+        input.past += token;
+        input.rows = 1;
+        dispatch(input, qheads, kvheads, width);
+    }
+}
+
+/// Inactive canonical BF16 per-query ordinary M1 v2 partials.
+///
+/// # Safety
+/// Grid [4,slots,T], block [192,1,1], dynamic shared 0, static shared 49152.
+/// Q is aligned BF16 [T,24,256], K/V aligned BF16 [capacity,4,256], partial
+/// FP32 [T,24,slots,258]. T=1..5, slots=1..85 frozen by the ordinary session.
+/// Inputs are finite through past+T; past+T<=capacity<=262144. Every z executes
+/// unchanged M1 v2 at past+z with active=min(ceil((past+z+1)/32),slots).
+/// Merge with unchanged attention_split_reduce_bf16 over T rows and frozen slots.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_canonical_bf16_v2(
+    q: *const u16,
+    k: *const u16,
+    v: *const u16,
+    partial: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Caller provides the allocations and exact launch contract above.
+    unsafe {
+        canonical_dispatch(
+            Inputs {
+                q,
+                k,
+                v,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+/// Device-position form of attention_split_canonical_bf16_v2.
+///
+/// # Safety
+/// Same allocation/launch contract as the value-past entry. Position is one live
+/// aligned initialized device u32, stream-ordered before launch; it stores base
+/// past, not past+z. Its replay interval must fit the frozen allocation and slots.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_split_canonical_bf16_v2_position(
+    q: *const u16,
+    k: *const u16,
+    v: *const u16,
+    partial: *mut f32,
+    position: *const u32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Position is a live device scalar initialized earlier on this stream.
+    let past = unsafe { position.read_volatile() };
+    // SAFETY: Caller provides all rows and exact launch geometry as above.
+    unsafe {
+        canonical_dispatch(
             Inputs {
                 q,
                 k,

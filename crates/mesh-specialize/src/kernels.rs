@@ -6,6 +6,7 @@ pub mod attention_profile;
 pub(crate) mod attn_prep_fused;
 pub mod attn_prep_fused_check;
 pub mod candidate_checks;
+pub mod canonical_bf16_attention;
 pub mod canonical_fp8_add_rows;
 pub mod canonical_fp8_rows;
 pub mod canonical_gdn_conv;

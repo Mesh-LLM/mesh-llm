@@ -1,0 +1,16 @@
+{
+  "schema": "canonical-bf16-ordinary-ptx-identity-v1",
+  "scope": "Prior isolated NVFP4 snapshot versus isolated BF16 per-query operator; normalize compiler-local block labels and local-depot symbol numbers, comments and whitespace only; existing416-byte local storage retained",
+  "entries": [
+    {
+      "entry": "attention_split_fine_bf16_v2",
+      "unchanged": true,
+      "existing_local_bytes": 416
+    },
+    {
+      "entry": "attention_split_fine_bf16_v2_position",
+      "unchanged": true,
+      "existing_local_bytes": 416
+    }
+  ]
+}

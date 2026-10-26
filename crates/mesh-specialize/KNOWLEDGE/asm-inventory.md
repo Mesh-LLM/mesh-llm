@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Standalone canonical BF16 attention, 2026-10-26
+
+| Source symbol | New sites and reused arithmetic | Independent evidence |
+| --- | --- | --- |
+| `attention_split_v2.rs` canonical value and position entries | `%ctaid.z` per-query coordinate; ordinary M1 v2 dispatch, frozen slot stride, causal split policy, and unchanged reduction | Existing complete-dot FP64 attention oracle plus 43 exact full-partial/raw/BF16 GPU comparisons; [checkpoint](evidence/parity4-20261025/canonical-bf16-operator-checkpoint.md) |
+
+The entries are inactive outside the explicit standalone diagnostic. Shared
+storage and arithmetic are inherited from ordinary v2, not a barrier advantage.
+
 ## Standalone ordinary NVFP4 token operators, 2026-10-26
 
 | Source | Sites and arithmetic ownership | Independent evidence |
