@@ -31,7 +31,8 @@ def clock($outputs):
             $group.cumulative_retained_outputs==1 and
             $group.at_ns==$clock.first_accepted_output_ns
          else $group.at_ns>=$clock.groups[$i-1].at_ns and
-            $group.cumulative_retained_outputs>$clock.groups[$i-1].cumulative_retained_outputs
+            $group.cumulative_retained_outputs>$clock.groups[$i-1].cumulative_retained_outputs and
+            ($group.cumulative_retained_outputs-$clock.groups[$i-1].cumulative_retained_outputs)<=($depth+1)
          end)) and
     .groups[-1].at_ns==.last_accepted_output_ns and
     .groups[-1].cumulative_retained_outputs==$outputs;
