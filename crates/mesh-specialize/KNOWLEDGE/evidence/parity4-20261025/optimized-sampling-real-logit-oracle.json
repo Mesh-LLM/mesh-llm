@@ -1,0 +1,580 @@
+{
+  "schema": "optimized-sampling-real-logit-oracle-v1",
+  "all_passed": true,
+  "batch_exit": 0,
+  "scope": "Actual ordinary optimized top-k probability path,64full-vocabulary rows across bothKV/seeds42/99; not speculative RNG or final sampling parity",
+  "rows": [
+    {
+      "kv": "bf16",
+      "seed": 42,
+      "observed_rows": 16,
+      "vocabulary": 248320,
+      "all_probability_support_checks_passed": true,
+      "max_absolute_error": 0,
+      "report_sha256": "fabef75e6f3dc44e2657fbc1b4079a0b5b489164c7eb3ffff7c61b82ec045abd",
+      "logit_rows": [
+        {
+          "history_tokens": 106,
+          "logits_sha256_le_bf16": "c213142b6b6fe42d55cfb34c247191845fc2d3bc6de89df1ae0b8785315e8443",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 107,
+          "logits_sha256_le_bf16": "b63012363fd77df635b5701b02b7af03db3d80fb7e361a826818917602ca4b17",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 108,
+          "logits_sha256_le_bf16": "239cde98277fef3ad68243454f48c97380e2152386e113e874e4a119a94f7857",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 109,
+          "logits_sha256_le_bf16": "ed789828db5ee515254c54622ccbfe2a5f220db626b5d96b33c1411a545cfa9f",
+          "max_absolute_error": 0,
+          "support": 6,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 110,
+          "logits_sha256_le_bf16": "995fa7c21b4070eb13a328122fb9e7cabc728e88202b7c64e03d8ec95733b6ef",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 111,
+          "logits_sha256_le_bf16": "6fedfa778eb1dbdb50a5de12bf09771c1cbfcef0b2dba265ee4b89c3fc555a95",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 112,
+          "logits_sha256_le_bf16": "985b155c9dc507abcdf302705b8ba660af9c3eea43c25c71c2db96ad03d62643",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 113,
+          "logits_sha256_le_bf16": "bdbfab249475b8af5086ce04f75bae9abb12104308f2bb22d28826a6614648de",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 114,
+          "logits_sha256_le_bf16": "416ac49af3cd3404b0f5a982b7b49f91c490a819bad5cc32fedd1592b07b221b",
+          "max_absolute_error": 0,
+          "support": 3,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 115,
+          "logits_sha256_le_bf16": "e5e67f9186855aa3a6f6a43b66385f657dbbb219ab5e947f3368381b4b5b04dd",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 116,
+          "logits_sha256_le_bf16": "2015a572ff0b84f70d5764729559c4219dbe8a49a91a41b57b131d7e0981c7b2",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 117,
+          "logits_sha256_le_bf16": "8f532b3bd1be48131a8adb7e2435255f4a93a0d761427d97d0fe1ef8e1f2d1eb",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 118,
+          "logits_sha256_le_bf16": "10379c528cb4325d487ffd6fdff0bc814ba22a792b169c0a27d8689f06d8f36f",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 119,
+          "logits_sha256_le_bf16": "ec542c4f777b5e45d47b013383ee08404db97601eac3524f016b16589fd931ff",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 120,
+          "logits_sha256_le_bf16": "5b3eca13113f37e8541b9647491e93b38a0f3b2b208a0ab1643812c902c8c6ea",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 121,
+          "logits_sha256_le_bf16": "9de24a7b2873e6ea78c4224865f47d87809c4df7b748627b426362d7d8d31ae8",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        }
+      ]
+    },
+    {
+      "kv": "bf16",
+      "seed": 99,
+      "observed_rows": 16,
+      "vocabulary": 248320,
+      "all_probability_support_checks_passed": true,
+      "max_absolute_error": 0,
+      "report_sha256": "11ca8d06265743990a82a5aa686c3b5855acd6fb81c5b7c7a9a4cc155d18544b",
+      "logit_rows": [
+        {
+          "history_tokens": 106,
+          "logits_sha256_le_bf16": "c213142b6b6fe42d55cfb34c247191845fc2d3bc6de89df1ae0b8785315e8443",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 107,
+          "logits_sha256_le_bf16": "b63012363fd77df635b5701b02b7af03db3d80fb7e361a826818917602ca4b17",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 108,
+          "logits_sha256_le_bf16": "239cde98277fef3ad68243454f48c97380e2152386e113e874e4a119a94f7857",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 109,
+          "logits_sha256_le_bf16": "ed789828db5ee515254c54622ccbfe2a5f220db626b5d96b33c1411a545cfa9f",
+          "max_absolute_error": 0,
+          "support": 6,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 110,
+          "logits_sha256_le_bf16": "b2b151e69eac49641cd790ab69a8e78a7fd3200075074db365597518a0aae97b",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 111,
+          "logits_sha256_le_bf16": "0b5a4809d324923bd915fa57e0c4f81d54aca94a84efd4eaf5dd80d913da07b0",
+          "max_absolute_error": 0,
+          "support": 5,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 112,
+          "logits_sha256_le_bf16": "4dcd7535db824ee873499ffcd256899d42d9bb7786e29435d3af46a3316a2b28",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 113,
+          "logits_sha256_le_bf16": "28fbac03c53ed4d24e1dc7366d4520b817bacd0bf773ea6983c13b6794cf266d",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 114,
+          "logits_sha256_le_bf16": "1959fb046d5db74758a0b6d7ae07d20c82743fa06684a9904a75e316efc58aba",
+          "max_absolute_error": 0,
+          "support": 3,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 115,
+          "logits_sha256_le_bf16": "809e7421a5b3729933046386b19f9ee18aa8455bebe4adee1ea2376a2c3ec7d5",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 116,
+          "logits_sha256_le_bf16": "045138ac9c9548c913a1aee54b41632553554eee271ac7cbea4384bd73380e28",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 117,
+          "logits_sha256_le_bf16": "6d8136a1aaa43c2b10d35337c9e32f3c5393ca749a9a059b70e621ccd187216c",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 118,
+          "logits_sha256_le_bf16": "dce2e675e2fc0a23bdf89490ab39c93a519af7652881478a77244005321d6b0a",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 119,
+          "logits_sha256_le_bf16": "8a7a9daa71a994155ee35ce33d29e227238ce3fca502472fb91346d037d91fd4",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 120,
+          "logits_sha256_le_bf16": "b034d9a80c319f1f8880018d71ee7e87777dec59369d9240e311dceb68547ab9",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 121,
+          "logits_sha256_le_bf16": "f81f5ddda935220cb7bee910289f3a51b6935393af58fd5a4e8fd8e4d3d90f75",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        }
+      ]
+    },
+    {
+      "kv": "fp8",
+      "seed": 42,
+      "observed_rows": 16,
+      "vocabulary": 248320,
+      "all_probability_support_checks_passed": true,
+      "max_absolute_error": 0,
+      "report_sha256": "62fff67690e4cc7fb88720e432158d3fad3086fbe92ede8adb45a66ee81b91a4",
+      "logit_rows": [
+        {
+          "history_tokens": 106,
+          "logits_sha256_le_bf16": "2b14a693c543468ee0c0a623bff3a0f113c5920d037d0cce0afdda98b9c786e4",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 107,
+          "logits_sha256_le_bf16": "420f4c396aa61f3e6efbd0e3ee6004102a58a1116d3e8e1ceee124e0590f6a34",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 108,
+          "logits_sha256_le_bf16": "c8187337113d777f2a2f13c8a15dda6d62c9b0a3865f2dccfe266dee1d4c392f",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 109,
+          "logits_sha256_le_bf16": "f23da200db581fab9ff3fa906fdc4415fb5427915df0fc25ce3305ea79362369",
+          "max_absolute_error": 0,
+          "support": 5,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 110,
+          "logits_sha256_le_bf16": "0f11e094a2313d0d2ca6bc8e840ec157dff8b4d62de9abf31797c6fc9a864f7f",
+          "max_absolute_error": 0,
+          "support": 3,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 111,
+          "logits_sha256_le_bf16": "c2084ff32ff1d0583c5fd608af4deef96bf982e22911826043315fe39955073d",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 112,
+          "logits_sha256_le_bf16": "be8e74056186239f06bf324008644197deb11afb1b88d680017f3b933f67d5c8",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 113,
+          "logits_sha256_le_bf16": "979d135b1b55ab86bb2729db08380447d308a6973f7c16e79d6212594e6680ac",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 114,
+          "logits_sha256_le_bf16": "43788375d014724d0af83ce14ec297d63ae8dd77b122a95f5cfb32926b5d24b0",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 115,
+          "logits_sha256_le_bf16": "641e4c55f2d4b1c983e09da1a162d6a66ef88bc7420925bc399e63451b9d7916",
+          "max_absolute_error": 0,
+          "support": 3,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 116,
+          "logits_sha256_le_bf16": "509b5fab39d2f73213a332e5a98ce26eadb3297573efb6b6b006351fa1632be2",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 117,
+          "logits_sha256_le_bf16": "07e908bc966c684110cd30b6d1c02e7a0dabc098886d088ad2392dd544be5182",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 118,
+          "logits_sha256_le_bf16": "c96015a097d57e839d3ccb67573907e96e20bf184af717d62cc49a17efd3dc1b",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 119,
+          "logits_sha256_le_bf16": "c4950de88b2d20be1d2e6072872e183415dc5aeaff52713bd9f932c25f96dde0",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 120,
+          "logits_sha256_le_bf16": "7c7e451b4ff24c7e567b2d46fa2d063c08ae6533deeb69898bd297bbc552433a",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 121,
+          "logits_sha256_le_bf16": "491eccc85fa81847d3027a62259c723b8fe67f5e635c38f7428ef75d7a84082d",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        }
+      ]
+    },
+    {
+      "kv": "fp8",
+      "seed": 99,
+      "observed_rows": 16,
+      "vocabulary": 248320,
+      "all_probability_support_checks_passed": true,
+      "max_absolute_error": 0,
+      "report_sha256": "8a3733c024cf06db91d5f597537de1a829fccdb987c12cd7b3c65cc996bb3673",
+      "logit_rows": [
+        {
+          "history_tokens": 106,
+          "logits_sha256_le_bf16": "2b14a693c543468ee0c0a623bff3a0f113c5920d037d0cce0afdda98b9c786e4",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 107,
+          "logits_sha256_le_bf16": "420f4c396aa61f3e6efbd0e3ee6004102a58a1116d3e8e1ceee124e0590f6a34",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 108,
+          "logits_sha256_le_bf16": "c8187337113d777f2a2f13c8a15dda6d62c9b0a3865f2dccfe266dee1d4c392f",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 109,
+          "logits_sha256_le_bf16": "f23da200db581fab9ff3fa906fdc4415fb5427915df0fc25ce3305ea79362369",
+          "max_absolute_error": 0,
+          "support": 5,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 110,
+          "logits_sha256_le_bf16": "ebad4a25de7d6d3fb48b660e8a64a3ee8e122b7d75de864103c428c5607fe95f",
+          "max_absolute_error": 0,
+          "support": 4,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 111,
+          "logits_sha256_le_bf16": "e8ff8f6207b1544cd0d3586cb7c46f212766439ace045a7b56097f9c9ef87470",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 112,
+          "logits_sha256_le_bf16": "953dafa24b37a2058d485a35ce9987d8a4e15f96f4b181a0d0acd6c2a514c974",
+          "max_absolute_error": 0,
+          "support": 8,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 113,
+          "logits_sha256_le_bf16": "d7167acc8565d81dc380e5b28c1d26995b8a0eab6ae5bbf1207e6bc4dddcd6d5",
+          "max_absolute_error": 0,
+          "support": 2,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 114,
+          "logits_sha256_le_bf16": "a4e3c2ab660c4c15e32907db70467972a61846d4e88e76eff6ea444ffe42263b",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 115,
+          "logits_sha256_le_bf16": "2dc7751110cbf7884a39cfd06a662d07666ca4c0597e93ff4718ef1f0bc332ae",
+          "max_absolute_error": 0,
+          "support": 3,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 116,
+          "logits_sha256_le_bf16": "f6a29397f8104ec7813d4a53e915771e1c3eb40f7a959e751ee44f9e4f4fb875",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 117,
+          "logits_sha256_le_bf16": "2825ecf321453983a9b265ee44267dc51d155bd707b4d1e3e238418c88d7ae5d",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 118,
+          "logits_sha256_le_bf16": "93670023496f264637be520043dac3c33c7e8c26edcd4b3bc52ea2c3bdd3696a",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 119,
+          "logits_sha256_le_bf16": "07cf318804671f594e2758bc53a537d75a410374d2b204e0dc70a2e3b8df7665",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 120,
+          "logits_sha256_le_bf16": "6a72e6e42f82dbc2a2adca284bd6bde355114fc84036778401e75e6dec96aa07",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        },
+        {
+          "history_tokens": 121,
+          "logits_sha256_le_bf16": "7dd15c55d4e662454aec5835edd5d890124689200fb98d6987633b434f1404ae",
+          "max_absolute_error": 0,
+          "support": 1,
+          "support_mismatches": 0,
+          "vocabulary": 248320
+        }
+      ]
+    }
+  ],
+  "seed_outputs_differ_per_kv": true,
+  "launch_bindings": [
+    {
+      "sha256": "9259f30f552a84e76a6e94dcf1caacea652b084807fd6d2725975c784cacf73f",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/sampling-topk-bundle/xtask"
+    },
+    {
+      "sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/sampling-topk-bundle/probes.ptx"
+    },
+    {
+      "sha256": "c6a393bee1584349d9a75605a326629200312c8c3096ed2440efbeaee9a9da74",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-sampling-topk-oracle.sh"
+    }
+  ],
+  "default_promotion": false
+}
