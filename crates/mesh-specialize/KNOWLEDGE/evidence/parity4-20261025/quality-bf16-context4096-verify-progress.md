@@ -12,6 +12,12 @@ bounded top-64 mass. Reconstructed domain NLL matches the manifest. All four
 domain means improved; four targets lost more than two nats, a fraction of
 0.0000813868. The JSON observation preserves score hashes and full-logit digests.
 
-The fresh-process repeat is active, and full quality adjudication remains
-pending. Scorer success alone does not qualify repeatability, all quality gates,
-decode-mode behavior, other windows, device safety, performance or promotion.
+The fresh-process repeat subsequently matched all four score files byte for
+byte and all full-vocabulary logit hashes exactly. Repeat dispatch admission
+passed. The unchanged independent comparator passed all eight quality gates,
+including VALID same-KV/window reference comparison and full-logit determinism.
+The stricter +0.1% control-relative ceiling also passed.
+
+The summary and complete comparator artifact bind those results. This closes
+the BF16 context4096 verify slice only; decode-mode quality, other windows,
+canonical arithmetic, device safety, performance and promotion remain open.
