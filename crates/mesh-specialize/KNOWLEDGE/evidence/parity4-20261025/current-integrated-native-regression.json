@@ -1,0 +1,28 @@
+{
+  "schema": "current-integrated-native-regression-v1",
+  "scope": "Current retained-source boundary loader and FP8 projection diagnostic integrated CPU regression; no hardware qualification",
+  "engine_tests_passed": 1816,
+  "engine_tests_failed": 0,
+  "runner_tests_passed": 194,
+  "runner_tests_failed": 0,
+  "ignored_child_fixtures_per_suite": 1,
+  "engine_exit": 0,
+  "runner_exit": 0,
+  "source_binding_exit": 0,
+  "source_files_verified": 933,
+  "local_remote_source_hashes_match": true,
+  "logs_sha256": {
+    "engine.log": "171e258c13e6e2e40d3470ce59bb1379a5c6a0fbb844a40f27ff4858afb8c8b3",
+    "runner.log": "45aef1d8d988e717f5ac5f41e44aeed4cf7008b3b0e1cd091604ff6304dd01f3",
+    "source-after-check.log": "3196834232a828c1ec0c509d58ee44afc395f593e7f03452a2042278369795ea",
+    "result.json": "2878cf1d8f003ea3f3415eb9502607fc091a8ef9d5ff358a0219ea614ce16aaa"
+  },
+  "source_inventory_sha256": "19b7c15ec66d8ba68c0e631f233b733a2e0e6ecdf2a4b76b8e4c6cb83f0f8f0d",
+  "remaining": [
+    "Actual retained-source multi-case model proof",
+    "Actual projection-family numerical and timing results",
+    "Lifecycle owner timestamps in observable model use",
+    "Complete quality, safety, matched performance and technique parity"
+  ],
+  "promoted": false
+}
