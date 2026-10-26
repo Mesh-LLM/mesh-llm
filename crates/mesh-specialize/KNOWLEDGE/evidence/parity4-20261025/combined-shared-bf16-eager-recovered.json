@@ -1,0 +1,472 @@
+{
+  "schema": "combined-shared-bf16-eager-recovered-v1",
+  "all_passed": true,
+  "scope": "One complete56caseBF16eager combined-shared boundary partition; threepartitions pending",
+  "cases": 56,
+  "original_runner_exit": 5,
+  "recovery_exit": 0,
+  "inference_repeated": false,
+  "predicate_fix": "Preserve null pre-initialization draft snapshots; compare full defined draft state when present",
+  "actual_null_receipt_passed": true,
+  "synthetic_one_sided_null_mutation_rejected": true,
+  "all_raw_hashes_parent_verified": true,
+  "all_run_skip_state_hidden_equal": true,
+  "ordinary_speculative_ids_exact": true,
+  "rows": [
+    {
+      "file": "case-0000.json",
+      "sha256": "900f71da5c2202c74978e3ffa5fe76670e10862e6bb73a270e92a8b5d1a70f40",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0001.json",
+      "sha256": "13f7125620d9dba369c9092675e0c904e41e55a088fd05b8612b8d7e379b4e38",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0002.json",
+      "sha256": "d715af9bb6cba88fbe814497bf6fd009c622ba1e7f909e35d64fa9e75322e356",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0003.json",
+      "sha256": "258a686d1901ce91dd93accfc93eed6fd5b907dad1afadb1bf73005ac3e11caa",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0004.json",
+      "sha256": "f22cfe073549e8c12b7bf52066eb7e1ffcdd339ce1dd0ff455b8e40a3f12a57b",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0005.json",
+      "sha256": "fa3528e6f5c6e06723c53a0132e584de62e5e0075fa3e7c379da9102c5952808",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0006.json",
+      "sha256": "ad02fe35e117c324f352af0b006ced620ce045cbe325c14b3d7933116e6f99b7",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0007.json",
+      "sha256": "142fce16267a0dfe95cee7ac5fc5354f4ac19482a48227926e3c9ba3d53a4977",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0008.json",
+      "sha256": "266ff97e088612cf184998067d5644088568dcf78651610c75be8ee33ac20e68",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0009.json",
+      "sha256": "48393bffe0a3de76ca1c4a30c752711f801191404b0881d0e084095ba548d2d4",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0010.json",
+      "sha256": "d4361ed772644e0fc6f840cbc9ad6a6ac8e417a398b16fd1978be7f6f4fe9c08",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0011.json",
+      "sha256": "9458b0951779bc8fb8132d245d3c1e15c77a599c135aedf0ce654edf2cb5c36f",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0012.json",
+      "sha256": "a499e5ca97f6d251e98de0a12bdd70aa3232eb3ee87bf4c45309a3c9e9d408c7",
+      "path": "fresh",
+      "depth": 1,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0013.json",
+      "sha256": "cf7ef928e06db5ac103ab37670dd0d272da4fa23479abd7d14d6bfc7309f84af",
+      "path": "fresh",
+      "depth": 4,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0014.json",
+      "sha256": "1e84923bdbe910c796869869b4601ffcfd1252a4b6215f2578d47aec0759fcc8",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0015.json",
+      "sha256": "7c670a25c2e679f09590eb8d89b43e9e18ac67d2adb693998d2dc665bea3d287",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0016.json",
+      "sha256": "9c2aca1ff0ea55e8dff9be57e67cabdb16589969b3fbb09bdb1a93598ad64652",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0017.json",
+      "sha256": "319c56e67bed1f19afd17b6b05c705f9a17a98ff3d72ed95aca8ca5f2505e43e",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0018.json",
+      "sha256": "5b6045a863fac72adb8f391c15d9bd6119f4046025e4ccc0e54ed690b908ee6c",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0019.json",
+      "sha256": "f0ce6a908245c0e2e0ea0b15cae7aa75512092ac7b4766eeaee2c6c5c526222e",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0020.json",
+      "sha256": "9d5578a9705367376756b5c01c8262ff88f750cf14fdedd5d4ef17851e079a47",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0021.json",
+      "sha256": "0c2335b78a6726286983728b622f2a22f6220f593acd35ef3eba985d2ee68c8e",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0022.json",
+      "sha256": "3eca549c1b41a8ca4be611232243fc1cfd36fc74cab58fbc38f07f29405e63d5",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0023.json",
+      "sha256": "bf88dde4dafaf31e3463c92275b4f65d88362893331e2ca8a4aace04788fae8b",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0024.json",
+      "sha256": "232bcb08ba6d786da4985db38f846a26594446e00e44fda3d0acd86170f77e55",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0025.json",
+      "sha256": "b939748020ef23583a9aaf4b34b47fe282a65e7f81b7f75b7b01983e1fa1df80",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0026.json",
+      "sha256": "de1762abd667bc7d50155473576e87334c79ee2d94bf1bacd37b8ea4dfd7bcb6",
+      "path": "retained",
+      "depth": 1,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0027.json",
+      "sha256": "047449790f884ad3d17811eff8c2686755d577ba4b5b4a474e8f9597e90fa612",
+      "path": "retained",
+      "depth": 4,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0028.json",
+      "sha256": "72abc182568ce013546e64457750eb5a8d4654a51127c275a1a6b2eca29d0f5e",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0029.json",
+      "sha256": "feef8fcb311cda74271f9e6fbdc87560c5952dbe7c3bd256f70a313d3b857389",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0030.json",
+      "sha256": "3fedab0cec21d83beae520e3dc45c1076b2543e11535488523d763263a189900",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0031.json",
+      "sha256": "85a203e4cca8d03ff893d7ce1d6107b7c81aed8e6bd02a6fab67bfad968d2d9a",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0032.json",
+      "sha256": "271ff220bdd7ffd9e9b63fcceec45746307d3b94ae9ff79bfee4121b618eead2",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0033.json",
+      "sha256": "b80d9c9885eac2a7497fff67f0c4d067657d39202bb014808f5042ff99825407",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0034.json",
+      "sha256": "3cf15fa8bc4574143344e7dbf91434052fe424f138d2118c516249d239b59c8a",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0035.json",
+      "sha256": "daccfc4740d252f7558471d2eac27f888c57b70ec8401b42306fc4c6a2c2f6c2",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0036.json",
+      "sha256": "97581f7a574611062489c33d2c3c5ae950aa322be52f2cb818db8f2471cc0d43",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0037.json",
+      "sha256": "e43d24dddd053ebf3d549aa43e08488e8b0f9799f9a6085d70c724b6cfa9b493",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0038.json",
+      "sha256": "57db03e40ea553b8be11f7ed5db900773a4f5f7522e26b281a020fa1b50b45a9",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0039.json",
+      "sha256": "8f602b97ce7e13b2504ed23a54467c6e934ad8c5dc430151c060fb05bd259db0",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0040.json",
+      "sha256": "bee862af6fee417281a8da7a4edda664da6e3326c3c47b21e20dbcc1607c598a",
+      "path": "fused",
+      "depth": 1,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0041.json",
+      "sha256": "62c638834643b202c0c4a60f456c7981be00f038d581d6006a8119ae1c35c972",
+      "path": "fused",
+      "depth": 4,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0042.json",
+      "sha256": "01df6608abe1143c58bb202d142e9a6e3745784ea621e64a0de2d52f1fabaa34",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0043.json",
+      "sha256": "522ea42f5a00668766b8b3d5b19fc5288f5dcf5637590261a3d15cf799d56d1b",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 1,
+      "outputs": 16
+    },
+    {
+      "file": "case-0044.json",
+      "sha256": "71ab6fb6d33e54200122bc9f41d616730086e6b8acec78986357f76dc68cadb5",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0045.json",
+      "sha256": "fc7e85c999762cd34125e8466d71a898f170d81828f29265fc3e193ef10167dd",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 2047,
+      "outputs": 16
+    },
+    {
+      "file": "case-0046.json",
+      "sha256": "98d2cb1dda6f4da690362712c34a48c96bfd0d993ad8aba8d32da9c9e96ea5f9",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0047.json",
+      "sha256": "f5fd27f041922486a1d7e5b4b632e4b1f38951f36fd1f9e5e44625da6e0eedab",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 2048,
+      "outputs": 16
+    },
+    {
+      "file": "case-0048.json",
+      "sha256": "f681d7336f9159b15ca28364c0dbffc9c926d86382a908d05a1299143f774344",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0049.json",
+      "sha256": "820f228f5a19c14192458ff61361192fd789cd2bbf0f16bec7a3c7d3a65f198c",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 2049,
+      "outputs": 16
+    },
+    {
+      "file": "case-0050.json",
+      "sha256": "65191fc207e7b008836c895fd54577a2c8a0fa87c44ef399eff235215da94a00",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0051.json",
+      "sha256": "b89318fc4d9b771cc44e1837b70d5f89ea69e83ed2074a4b3847243bfa2eec4a",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 4096,
+      "outputs": 16
+    },
+    {
+      "file": "case-0052.json",
+      "sha256": "d4ef8fc0edc4165911855909df29e6455a34c2be6d28f804355196561d338ada",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0053.json",
+      "sha256": "ce56888b0d289a4aa1692242de76a8f8786e281c129dc7a37d6b67c4872c6dd1",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 8192,
+      "outputs": 256
+    },
+    {
+      "file": "case-0054.json",
+      "sha256": "eff868f42c764d4ac49330486cf8dcd6d6fce7c147cd70eebebdae72a56aca52",
+      "path": "retained_fused",
+      "depth": 1,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    },
+    {
+      "file": "case-0055.json",
+      "sha256": "67e21743b52b94c5d5fa0e575594512c258b8d39106938d3e6d8ecd748d1e938",
+      "path": "retained_fused",
+      "depth": 4,
+      "prompt_tokens": 32767,
+      "outputs": 256
+    }
+  ],
+  "remaining": [
+    "bf16-auto",
+    "fp8-off",
+    "fp8-auto"
+  ],
+  "full_matrix_complete": false,
+  "promoted": false
+}
