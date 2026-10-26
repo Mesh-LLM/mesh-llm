@@ -1,0 +1,98 @@
+{
+  "schema": "canonical-literal-boundary-matrix-v1",
+  "completed": true,
+  "exit_code": 0,
+  "all_passed": true,
+  "required_cases": 224,
+  "observed_cases": 224,
+  "lengths": [
+    1,
+    2047,
+    2048,
+    2049,
+    4096,
+    8192,
+    32767
+  ],
+  "placements": [
+    "fresh",
+    "retained",
+    "fused",
+    "retained_fused"
+  ],
+  "depths": [
+    1,
+    4
+  ],
+  "kv": [
+    "bf16",
+    "fp8"
+  ],
+  "graph": [
+    "off",
+    "auto"
+  ],
+  "capacity": 40960,
+  "chunk_rows": 2048,
+  "outputs": "16 below8192;256 at8192/32767",
+  "arithmetic": "explicit default-off canonical target; ordinary M1/prompt unchanged",
+  "parent_verification": "read every case; exact ordinary/speculative IDs, complete budgets, no stop/discard, matching Run/Skip active state/hidden/continuation digests; device checker compared saved bytes",
+  "bindings": [
+    {
+      "sha256": "a2e866559c6299f53817d210c47af015a9f162b141ad1ef480d269cb1f1cf14d",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/boundary-storage-bundle/xtask"
+    },
+    {
+      "sha256": "467215bcb3c4dc1dd05601911b5107b339d46637313910862a3ba7515e797372",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/boundary-storage-bundle/probes.ptx"
+    },
+    {
+      "sha256": "7c0c7d151c87ee5d768285d01f1177129e53127f0e1b59cdb40e9e7a9486485b",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/wiki-32k.txt"
+    },
+    {
+      "sha256": "14d7c0119ca0d145f4abcdfdd03ed355e9221d09fb0ac35e46c09544105c605c",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-canonical-boundaries-v2.sh"
+    }
+  ],
+  "partitions": [
+    {
+      "path": "canonical-bf16-eager-boundary-summary.json",
+      "sha256": "d07d8d241ad968168c240c199164e4501c5cb74228a3c26752af2aaaaf045496",
+      "kv": "bf16",
+      "graph": "off",
+      "cases": 56,
+      "all_passed": true
+    },
+    {
+      "path": "canonical-bf16-graph-boundary-summary.json",
+      "sha256": "c908d8768605a485368f84b13820cc3a38bff10b1f57bb7a91dc2f15abde9608",
+      "kv": "bf16",
+      "graph": "auto",
+      "cases": 56,
+      "all_passed": true
+    },
+    {
+      "path": "canonical-fp8-eager-boundary-summary.json",
+      "sha256": "8a469afa0839df0263a1818f0bf5ed685e0ec232d21fefb6b18017160b5a86a9",
+      "kv": "fp8",
+      "graph": "off",
+      "cases": 56,
+      "all_passed": true
+    },
+    {
+      "path": "canonical-fp8-graph-boundary-summary.json",
+      "sha256": "ccb4dd7846e48120c15eceb711a0c28021d59adc97419a39c21debdd25461455",
+      "kv": "fp8",
+      "graph": "auto",
+      "cases": 56,
+      "all_passed": true
+    }
+  ],
+  "does_not_qualify": [
+    "noncanonical default ordinary/MTP identity",
+    "separate EOS/rejection/failure inventory",
+    "full sanitizer/long-quality rows",
+    "performance or final technique parity"
+  ]
+}

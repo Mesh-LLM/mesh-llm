@@ -1,0 +1,515 @@
+{
+  "schema": "canonical-boundary-partition-parent-audit-v1",
+  "kv": "fp8",
+  "graph": "off",
+  "cases": 56,
+  "all_passed": true,
+  "scope": "seven literal lengths x four placements x two depths; parent checks all full output budgets, no stop/discard, exact ordinary/speculative IDs, Run/Skip state/hidden/continuation digests; checker independently compares snapshot bytes",
+  "raw_root": "/data/parity4-evidence-20261025/canonical-full-boundaries-v2/fp8-off",
+  "rows": [
+    {
+      "file": "case-0000.json",
+      "sha256": "6fbb683878f672f2a8112310b37027a916cd93138ae7a8382f0014e66915e614",
+      "input_tokens": 1,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0001.json",
+      "sha256": "c9d552c701c14b9d21dd62a84c0fd941657b0fcc7b8c8190292ae66ff02d3bcb",
+      "input_tokens": 1,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0002.json",
+      "sha256": "224a5c24e08241f26f5facb4fc0aeddd72191cd707000bbd1d4613e1f385641e",
+      "input_tokens": 2047,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0003.json",
+      "sha256": "43cc91170432e6617e8e395ece242d5300624a09d698ae5b1e35d9ee289d9e6c",
+      "input_tokens": 2047,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0004.json",
+      "sha256": "42c2cf2d754ed4924b306b63a33acea89fb7c2b7d631c3079e8f785ce12e4906",
+      "input_tokens": 2048,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0005.json",
+      "sha256": "a6442ecf3532aab2d4d262828e8bff48c99e7ce2032f384edb56cc597642c232",
+      "input_tokens": 2048,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0006.json",
+      "sha256": "8bb3f9a08f25109dfad37a2ae2c3f82e081261b85183b97e8ddd525ccd89b3c6",
+      "input_tokens": 2049,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0007.json",
+      "sha256": "25c221d50dcc8709c92d22281d2ff9e01ade00a33ae98a00f9e6e612f3914150",
+      "input_tokens": 2049,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0008.json",
+      "sha256": "7299018c74fcf1c273c88cb27dfa5fa3c9d1c79a971b559dbb275c5ed08592d6",
+      "input_tokens": 4096,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0009.json",
+      "sha256": "10d15b26566d3391cd04cc473ff1e685750a4f3d34c31ba77feda1d9cb500c7b",
+      "input_tokens": 4096,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0010.json",
+      "sha256": "d64ae6db12363a547da9b732e770efc3c74a69eb0949e1ec7ede9820de9e8955",
+      "input_tokens": 8192,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0011.json",
+      "sha256": "e249c131e04c930fbaa91879139142d2f45d4d3b4657ac919876404f4f296b08",
+      "input_tokens": 8192,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0012.json",
+      "sha256": "c09c378471ae337191145fba4985380102a5f89c99cc80bce3bb0dcb71176839",
+      "input_tokens": 32767,
+      "path": "fresh",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0013.json",
+      "sha256": "dae753cae8743e715a7047fdbf4485ed2bd0f1b4634c28b3843fae125d4c1084",
+      "input_tokens": 32767,
+      "path": "fresh",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0014.json",
+      "sha256": "16d80830d5d52ef760869d67495c8bf2bffdb47c04fb89a6b474ad66579abd95",
+      "input_tokens": 1,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0015.json",
+      "sha256": "05d6005f69231e519989f4207935eafe5389a9b40897818c5fcf9a07e2cc7614",
+      "input_tokens": 1,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0016.json",
+      "sha256": "4cba6f207ff384f9c2f6ef632f95f677300b579affefb3ebe7e7354cd7e0a56f",
+      "input_tokens": 2047,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0017.json",
+      "sha256": "97ef1908aae95c6edd3477e33e37c85206a720c252f173c5cd0f082c06ca5159",
+      "input_tokens": 2047,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0018.json",
+      "sha256": "4dc745bdb73a03dad8cc3de1362ffd524a21d1936b5ce4298ca826060726bb93",
+      "input_tokens": 2048,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0019.json",
+      "sha256": "0eee4c4e095dbe520e4a65adae34114d3f6bbbc3c82d6f7f77ff1af0ad50086f",
+      "input_tokens": 2048,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0020.json",
+      "sha256": "379f0f47ff7176acd73eaa8a8d6c9f3ed9ba2e6f9948806e9b77aad22f5624cb",
+      "input_tokens": 2049,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0021.json",
+      "sha256": "00ac01ae02e52320f1573b81b6eb3b1671cb423c79f04f3458090089d44fe6ed",
+      "input_tokens": 2049,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0022.json",
+      "sha256": "08713240d4b217ac6550bbf21bcc5d2286614c7ac5334db605453f149986f9c1",
+      "input_tokens": 4096,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0023.json",
+      "sha256": "c73926dc328765dc2e7c4bebadd833aa23ab90c346cdd30e1c700f1a7bf0a51a",
+      "input_tokens": 4096,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0024.json",
+      "sha256": "9f025f60dddcaf9561943a5eecc6467ca507349697e7e4ebd2843c6d919bd00c",
+      "input_tokens": 8192,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0025.json",
+      "sha256": "435af17ad6e2d1126f9ae6297fc9247647fcf1f3f06a814fe2773b96a09b9c85",
+      "input_tokens": 8192,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0026.json",
+      "sha256": "66f2522353faf5bc5e0dd042da8d56040188b7c65415944f1b22a5dc3d1921d9",
+      "input_tokens": 32767,
+      "path": "retained",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0027.json",
+      "sha256": "526b317d53218a2f810396f52e9579b62cc14b0917f1bdde95e8e7a25aa7c23d",
+      "input_tokens": 32767,
+      "path": "retained",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0028.json",
+      "sha256": "7142f6bbc873a570ca6b8a49a587d5dfd6103da623dd0440ddcf5bf02e252199",
+      "input_tokens": 1,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0029.json",
+      "sha256": "4e621d708204b98176e41865c5f16c20a01f8489ee34e486fe72cca9b0d77964",
+      "input_tokens": 1,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0030.json",
+      "sha256": "9f8a82e703a93bcd0b771b7f1743c2cbf1caffccc7b9016dbaa880c8ca808989",
+      "input_tokens": 2047,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0031.json",
+      "sha256": "d7f1572ed7be395ec895c08b722945474baf29f6f60b9603cc2db6cea7f7f80b",
+      "input_tokens": 2047,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0032.json",
+      "sha256": "4fba4999e0c3a97cd570d89e483144b72aa561ff82cbca5c7e27abacb3ec92e4",
+      "input_tokens": 2048,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0033.json",
+      "sha256": "0d69fef7b87181dbda216b8191fc5fd0ad739f5362dcbe4da3f0f3a6a708f6af",
+      "input_tokens": 2048,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0034.json",
+      "sha256": "93a8951c4c41ecc222c5eb031678b6f936b010b95a2e468240b68d3d43f00b0a",
+      "input_tokens": 2049,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0035.json",
+      "sha256": "6f815d06e52d65cbbc6d33c06d77ea84f94b96702499ac7183f22028c943efdc",
+      "input_tokens": 2049,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0036.json",
+      "sha256": "380bae8172777373bac7ffa4bddff910e2e60f34a9b9f88e3aedcbbb3dbaa129",
+      "input_tokens": 4096,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0037.json",
+      "sha256": "005e7c82ec51ab7bfd725e6ea0dcdb9af1e4fb95f1adb8ee385729190d1e123f",
+      "input_tokens": 4096,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0038.json",
+      "sha256": "d628ea6b00bdae8230d9b23f355d09d8203512c3fc7761c5c0fb6d397649c8da",
+      "input_tokens": 8192,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0039.json",
+      "sha256": "c62851e3b84cf13a345adefebf1af1ae9aab2a048ceb0dc4c4893f6495ab1d08",
+      "input_tokens": 8192,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0040.json",
+      "sha256": "ae6d94e6f90233c308b522e39c373ceecda1cf819cb7b157c4f27b7b7bd39a3b",
+      "input_tokens": 32767,
+      "path": "fused",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0041.json",
+      "sha256": "6bfa32a546596d3127ace7cb37dfe2382f1cd8f9a14cb13ec8fff69d4b55bca2",
+      "input_tokens": 32767,
+      "path": "fused",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0042.json",
+      "sha256": "bfb52009715c29e22f43d77d1ad9c5bafcf4163eceaacf00e0024e2600b877a2",
+      "input_tokens": 1,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0043.json",
+      "sha256": "894267c02663e087f0665ebf6eb4789347df2acc83f6624e2c4edbca26360d4d",
+      "input_tokens": 1,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0044.json",
+      "sha256": "7019019faab9a2ea78e985c0d9995bec4e54b0016214d8b5e2964b4eef45c12c",
+      "input_tokens": 2047,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0045.json",
+      "sha256": "07858213675f9bcabef476d461f2735bb8caa1b73b5f830f2388321dfe8222c5",
+      "input_tokens": 2047,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0046.json",
+      "sha256": "e452c76ddaabfd34411b1447c9f0eb0a2ba464851918a78c5339ae6c298958f8",
+      "input_tokens": 2048,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0047.json",
+      "sha256": "90f48150ba180e6239e1810d4f5f65b24c4c0ef710a84f56fdee1129e3be4584",
+      "input_tokens": 2048,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0048.json",
+      "sha256": "0799e6e1eda8c4250efd5176273d1053bcffad8014e6b56d3b0742026a823bec",
+      "input_tokens": 2049,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0049.json",
+      "sha256": "a40f4fba8253bdc7a3adf74ca12f35100ee80f737678b9e2191ff01b5fa1d4d9",
+      "input_tokens": 2049,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0050.json",
+      "sha256": "7a3683439d598fc1ab1ed08081b669b362e040ec5bfc9eb92c6415f1df57eb17",
+      "input_tokens": 4096,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0051.json",
+      "sha256": "bfb8b40e9561c26a4212a9fb3ca072368dedbb6e1a2ecb299e7eb3025d3b100d",
+      "input_tokens": 4096,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 16,
+      "all_passed": true
+    },
+    {
+      "file": "case-0052.json",
+      "sha256": "6cd2a3a09ec9c851f3c0b34dbf576bceadc9386f6cf69c84647d2016da6e8c2e",
+      "input_tokens": 8192,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0053.json",
+      "sha256": "578060ca83f6fd14e4845169800948c8de8e0f1e23f1400525f246d8998f9d88",
+      "input_tokens": 8192,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0054.json",
+      "sha256": "5293b505834726821aea29b22fc8b7c4c199652ec7a9e052c8774851f5ebca74",
+      "input_tokens": 32767,
+      "path": "retained_fused",
+      "depth": 1,
+      "output_tokens": 256,
+      "all_passed": true
+    },
+    {
+      "file": "case-0055.json",
+      "sha256": "7980b515c6e127c22e186e5c50961485bb3692e16c073df43acae6edc5545855",
+      "input_tokens": 32767,
+      "path": "retained_fused",
+      "depth": 4,
+      "output_tokens": 256,
+      "all_passed": true
+    }
+  ]
+}
