@@ -14,7 +14,13 @@ means improved. Four targets lost more than two nats, a fraction of
 0.0000813868. Raw score hashes and full-vocabulary logit digests are retained
 in the JSON observation.
 
-Fresh-process repeatability and the independent full comparison remain pending.
-The earlier verify pass does not substitute for decode evidence. No complete
-decode quality, other-window, canonical, safety, performance or promotion claim
-is made from this observation.
+The fresh-process repeat subsequently matched all four score files byte for
+byte and all full-vocabulary logit hashes. Actual repeat dispatch admission
+passed. The independent remote comparator passed all nine gates, including
+decode-mode scoring, VALID same-KV reference protocol and full-logit determinism.
+The stricter +0.1% control-relative ceiling also passed. The summary and full
+comparison artifact bind these results.
+
+This closes only the default BF16 context4096 decode slice. The earlier verify
+pass was not substituted for decode evidence. Other windows, canonical
+arithmetic, safety, performance and promotion remain unqualified.
