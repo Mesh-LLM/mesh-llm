@@ -1,0 +1,29 @@
+{
+  "corpus_id": "ninfer-ppl-1m-v1-slice12k",
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "domain": "english_reference",
+      "tokens": 12288,
+      "sha256_le_u32": "06276cdf972fd597b2ea3380e0b8cfabb722eaf477838f14daf542da9520ee06"
+    },
+    {
+      "id": "pg19-00",
+      "domain": "english_long_form",
+      "tokens": 12288,
+      "sha256_le_u32": "ebb21937d9882fb375e8bd23c43b2fd56a5b2b744a9fe4f2028b640f0b04ec32"
+    },
+    {
+      "id": "ninfer-00",
+      "domain": "ninfer_code",
+      "tokens": 12288,
+      "sha256_le_u32": "136e31b77f5ed3098709355f973a72dd02d78c68573b81ed5c1692cfa0acd6a3"
+    },
+    {
+      "id": "zhwiki-00",
+      "domain": "chinese_reference",
+      "tokens": 12288,
+      "sha256_le_u32": "924921ef6c03d519c378f33529b7f42b7dbc5b0709e068a668854f41a550b544"
+    }
+  ]
+}

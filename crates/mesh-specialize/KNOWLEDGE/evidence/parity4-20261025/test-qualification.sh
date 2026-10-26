@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Reducer/admission tests only. No GPU command, service probe, build, or cleanup.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/run-qualification.sh"
+base=/tmp/ninfer-parity-ulw.eusdSw/qualification-runner-tmp
+mkdir -p "$base"
+OUT=$(mktemp -d "$base/script-tests.XXXXXX")
+inventory > "$OUT/required-rows.txt"
+: > "$OUT/rows.jsonl"
+jq -Rn '[inputs]|{all:length,unique:(unique|length),
+    boundary:(map(select(startswith("boundary/")))|length),
+    eos:(map(select(startswith("eos/")))|length),
+    failure:(map(select(startswith("failure/")))|length),
+    sanitizer:(map(select(startswith("sanitizer/")))|length),
+    quality:(map(select(startswith("quality/")))|length)}' < "$OUT/required-rows.txt" |
+    jq -e '.all == 406 and .unique == 406 and .boundary == 224 and .eos == 8 and
+        .failure == 20 and .sanitizer == 66 and .quality == 42' >/dev/null
+for op in canonical-fp8-rows-check canonical-fp8-add-rows-check \
+    canonical-nvfp4-rows-check canonical-gdn-conv-check canonical-fp8-attention-check \
+    canonical-bf16-attention-check; do
+    grep -Fxq "operator/$op" "$OUT/required-rows.txt"
+    for tool in memcheck synccheck racecheck; do
+        grep -Fxq "sanitizer/$tool/$op" "$OUT/required-rows.txt"
+    done
+done
+aggregate 0
+jq -e '.complete == false and .all_passed == false and (.failed_ids|length)==406 and
+    (.unrun_sanitizer_ids|length)==66 and (.unrun_quality_ids|length)==42' "$OUT/qualification.json" >/dev/null
+
+# Literal jq records exercise missing, duplicate, failed report and bad process exit.
+printf '{"fixture":true}\n' > "$OUT/reducer-evidence.json"
+while read -r id; do record "$id" 0 true "$OUT/reducer-evidence.json"; done < "$OUT/required-rows.txt"
+aggregate 0
+jq -e '.complete == true and .all_passed == true and .failed_ids == []' "$OUT/qualification.json" >/dev/null
+cp "$OUT/rows.jsonl" "$OUT/valid-rows.jsonl"
+record unknown/extra-scenario 0 true "$OUT/reducer-evidence.json"
+aggregate 0
+jq -e '.complete==false and .evidence_and_inventory_valid==false' "$OUT/qualification.json" >/dev/null
+cp "$OUT/valid-rows.jsonl" "$OUT/rows.jsonl"
+jq -c 'if .id=="operator/prefill-small-kernels-check" then .exit_code=3 else . end' \
+    "$OUT/valid-rows.jsonl" > "$OUT/rows.jsonl"
+aggregate 0
+jq -e '.complete==false and .evidence_and_inventory_valid==false' "$OUT/qualification.json" >/dev/null
+cp "$OUT/valid-rows.jsonl" "$OUT/rows.jsonl"
+cp "$OUT/required-rows.txt" "$OUT/original-inventory.txt"
+: > "$OUT/required-rows.txt"
+aggregate 0
+jq -e '.complete == false and .evidence_and_inventory_valid == false' "$OUT/qualification.json" >/dev/null
+cp "$OUT/original-inventory.txt" "$OUT/required-rows.txt"
+printf '{"fixture":false}\n' > "$OUT/reducer-evidence.json"
+aggregate 0
+jq -e '.complete == false and .evidence_and_inventory_valid == false' "$OUT/qualification.json" >/dev/null
+printf '{"fixture":true}\n' > "$OUT/reducer-evidence.json"
+record operator/prefill-small-kernels-check 0 true "$OUT/reducer-evidence.json"
+aggregate 0
+jq -e '.complete == false and .all_passed == false and
+    .failed_ids == ["operator/prefill-small-kernels-check"]' "$OUT/qualification.json" >/dev/null
+jq -c 'select(.id != "operator/prefill-small-kernels-check")' "$OUT/rows.jsonl" > "$OUT/no-duplicate.jsonl"
+mv "$OUT/no-duplicate.jsonl" "$OUT/rows.jsonl"
+record operator/prefill-small-kernels-check 7 true "$OUT/reducer-evidence.json"
+aggregate 0
+jq -e '.complete == false and .all_passed == false and
+    .failed_ids == ["operator/prefill-small-kernels-check"]' "$OUT/qualification.json" >/dev/null
+aggregate 2
+jq -e '.complete == false and .all_passed == false and .runner_exit_code == 2' "$OUT/qualification.json" >/dev/null
+
+ROW_IDS=boundary/fp8/auto/fresh/2049/4
+selected boundary/fp8/auto/fresh/2049/4
+if selected boundary/fp8/auto/fresh/2047/4; then exit 1; fi
+phase_selected boundary
+if phase_selected quality; then exit 1; fi
+unset ROW_IDS
+
+# Final summaries must match the actual tool and reject contradictory findings.
+printf '========= ERROR SUMMARY: 0 errors\n' > "$OUT/memory-clean.log"
+sanitizer_passed memcheck "$OUT/memory-clean.log"
+sanitizer_passed synccheck "$OUT/memory-clean.log"
+if sanitizer_passed racecheck "$OUT/memory-clean.log"; then exit 1; fi
+printf '========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)\n' > "$OUT/race-clean.log"
+sanitizer_passed racecheck "$OUT/race-clean.log"
+for finding in '========= RACECHECK SUMMARY: 1 hazards displayed (0 errors, 1 warnings)' \
+    '========= ERROR SUMMARY: 1 errors' '========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 1 warnings)'; do
+    printf '%s\n' "$finding" > "$OUT/sanitizer-contradiction.log"
+    printf '========= ERROR SUMMARY: 0 errors\n' >> "$OUT/sanitizer-contradiction.log"
+    if sanitizer_passed racecheck "$OUT/sanitizer-contradiction.log"; then exit 1; fi
+    if sanitizer_passed memcheck "$OUT/sanitizer-contradiction.log"; then exit 1; fi
+done
+if sanitizer_passed memcheck "$OUT/absent-sanitizer.log"; then exit 1; fi
+
+# Actual generated-ID arrays, not a mocked model, exercise the degeneration reducer.
+jq -n '{repetitions:[{generated_token_ids:[range(0;256)]}]}' > "$OUT/generation-control.json"
+generation_passed "$OUT/generation-control.json" "$OUT/generation-control.json"
+jq -n '{repetitions:[{generated_token_ids:[range(0;256)|. % 8]}]}' > "$OUT/generation-loop.json"
+if generation_passed "$OUT/generation-control.json" "$OUT/generation-loop.json"; then exit 1; fi
+jq -n '{repetitions:[{generated_token_ids:[range(0;256)|248046]}]}' > "$OUT/generation-special.json"
+if generation_passed "$OUT/generation-control.json" "$OUT/generation-special.json"; then exit 1; fi
+jq -n '{repetitions:[{generated_token_ids:[]}]}' > "$OUT/generation-empty.json"
+if generation_passed "$OUT/generation-control.json" "$OUT/generation-empty.json"; then exit 1; fi
+
+# Reject plausible reports lacking strict ordinary identity or real EOS evidence.
+jq -n '[{prompt_tokens:2,chunk_rows:2048,capacity:40960,output_tokens:16,
+    path:"fresh",depth:4,graph:"auto",kv:"fp8",stop_tokens:[248046],failure:"none"}]' > "$OUT/case.json"
+jq -n --slurpfile case "$OUT/case.json" '{schema:"prefill-boundary-v2",all_passed:true,
+    request:($case[0][0]|del(.prompt_tokens)|.tokens=[8,9]),
+    run:{continuation:{ordinary_ids:[248046],speculative_ids:[248046],stopped:true,discarded_after_stop:0}},
+    skip:{continuation:{ordinary_ids:[248046],speculative_ids:[248046],stopped:true,discarded_after_stop:0}}}' > "$OUT/report.json"
+case_passed "$OUT/report.json" first "$OUT/case.json"
+if case_passed "$OUT/report.json" midround "$OUT/case.json"; then exit 1; fi
+jq '.run.continuation.ordinary_ids=[123]' "$OUT/report.json" > "$OUT/divergent.json"
+if case_passed "$OUT/divergent.json" first "$OUT/case.json"; then exit 1; fi
+jq '.all_passed=false' "$OUT/report.json" > "$OUT/failed.json"
+if case_passed "$OUT/failed.json" first "$OUT/case.json"; then exit 1; fi
+if case_passed "$OUT/absent.json" first "$OUT/case.json"; then exit 1; fi
+jq '.request.depth=1' "$OUT/report.json" > "$OUT/wrong-case.json"
+if case_passed "$OUT/wrong-case.json" first "$OUT/case.json"; then exit 1; fi
+jq '.[0].stop_tokens=[]' "$OUT/case.json" > "$OUT/fixed-count-case.json"
+jq '.request.stop_tokens=[] |
+    .run.continuation={ordinary_ids:[range(0;16)],speculative_ids:[range(0;16)],stopped:false,discarded_after_stop:0} |
+    .skip.continuation=.run.continuation' "$OUT/report.json" > "$OUT/fixed-count-report.json"
+case_passed "$OUT/fixed-count-report.json" boundary "$OUT/fixed-count-case.json"
+for mutation in '.run.continuation.ordinary_ids=[range(0;15)] | .run.continuation.speculative_ids=[range(0;15)]' \
+    '.skip.continuation.ordinary_ids=[range(0;17)] | .skip.continuation.speculative_ids=[range(0;17)]' \
+    '.run.continuation.stopped=true' '.skip.continuation.discarded_after_stop=1'; do
+    jq "$mutation" "$OUT/fixed-count-report.json" > "$OUT/wrong-output-count.json"
+    if case_passed "$OUT/wrong-output-count.json" boundary "$OUT/fixed-count-case.json"; then exit 1; fi
+done
+jq '.run.failure={site:"capacity",streams_drained:true,live_readers:0,retained_owner:false,next_request_succeeded:true} |
+    .skip.failure=.run.failure' "$OUT/report.json" > "$OUT/fault.json"
+case_passed "$OUT/fault.json" failure "$OUT/case.json"
+for mutation in '.run.failure.live_readers=1' '.skip.failure.streams_drained=false' \
+    '.run.failure.retained_owner=true' '.skip.failure.next_request_succeeded=false' '.run.failure.site="final_drain"'; do
+    jq "$mutation" "$OUT/fault.json" > "$OUT/fault-mutated.json"
+    if case_passed "$OUT/fault-mutated.json" failure "$OUT/case.json"; then exit 1; fi
+done
+
+for pair in '"none"|"capacity"' '{"forward_at":0}|{"forward":0}' \
+    '{"export_at":1}|{"export":1}' '"final_drain"|"final_drain"' \
+    '"wrong_extent_reuse"|"wrong_extent_reuse"'; do
+    failure=${pair%%|*}; site=${pair#*|}
+    jq --argjson failure "$failure" '.[0].failure=$failure' "$OUT/case.json" > "$OUT/site-case.json"
+    jq --argjson failure "$failure" --argjson site "$site" \
+        '.request.failure=$failure | .run.failure.site=$site | .skip.failure.site=$site' \
+        "$OUT/fault.json" > "$OUT/site-report.json"
+    case_passed "$OUT/site-report.json" failure "$OUT/site-case.json"
+done
+
+# Projected measured counters from the completed 49,148-target FP8 verify run.
+# This proves admission behavior only, not a fresh model-quality result.
+CONTROL="$here/exact-control-env.json"
+score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512
+if score_passed "$here/score-dispatch-fixture.json" off fp8 decode 512; then exit 1; fi
+for mutation in '.stream_forward.fp8_decode_schedule.selected_a16=0' \
+    '.stream_forward.verify_schedule.epilogues.down_add.dispatches=0' \
+    '.stream_forward.kv_fp8_direct.kv_fp8_verify_v2.dispatch_count=0' \
+    '.streams[0].full_logits_sha256=null' '.streams[0].input_tokens_sha256=("0"*64)' \
+    '.streams[0].domain="other"' '.score_mode="decode"'; do
+    jq "$mutation" "$here/score-dispatch-fixture.json" > "$OUT/dispatch-mutated.json"
+    if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
+done
+
+# Quality control is never inferred from current default-on selectors.
+CONTROL="$OUT/absent-control.json"
+rc=0
+(precheck_quality) || rc=$?
+[[ $rc == 2 ]]
+CONTROL="$OUT/empty-control.json"
+printf '{"bf16":{},"fp8":{}}\n' > "$CONTROL"
+rc=0
+(precheck_quality) || rc=$?
+[[ $rc == 2 ]]
+CONTROL="$OUT/invalid-control.json"
+printf '{"bf16":{"MESH_SPECIALIZE_KV_DTYPE":"bf16"},"fp8":{"MESH_SPECIALIZE_SCORE_MODE":"prefill"}}\n' > "$CONTROL"
+rc=0
+(precheck_quality) || rc=$?
+[[ $rc == 2 ]]
+CONTROL="$here/exact-control-env.json"
+precheck_control
+jq '.bf16.MESH_SPECIALIZE_UNUSED_SELECTOR="off"' "$CONTROL" > "$OUT/unknown-control.json"
+CONTROL="$OUT/unknown-control.json"
+rc=0
+(precheck_control) || rc=$?
+[[ $rc == 2 ]]
+
+# Inspect the actual affected-stack command construction without launching CUDA.
+(
+    ROW_IDS=stack-sanitizer/fp8/auto/memcheck
+    ROOT=$OUT X=/unused/xtask P=/unused/probes.ptx ARTIFACT=/unused/model
+    SANITIZER=/unused/compute-sanitizer
+    run_command() { printf '%s\n' "$@" > "$OUT/stack-command-args.txt"; COMMAND_RC=1; }
+    record() { :; }
+    for choice in off on; do
+        BOUNDARY_TARGET_ARITHMETIC=$choice
+        stack_safety fp8 auto memcheck
+        grep -Fxq "MESH_SPECIALIZE_CANONICAL_TARGET=$choice" "$OUT/stack-command-args.txt"
+        grep -Fxq "$SANITIZER" "$OUT/stack-command-args.txt"
+    done
+)
+printf 'QUALIFICATION_SCRIPT_TESTS_PASS evidence=%s\n' "$OUT"

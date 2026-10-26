@@ -1,0 +1,382 @@
+{
+  "all_passed": true,
+  "execution": "stream",
+  "score_mode": "verify",
+  "forward_rows": 512,
+  "context_tokens": 512,
+  "stride_tokens": 256,
+  "full_logit_hash": {
+    "enabled": true,
+    "scope": "SHA-256 of every little-endian BF16 vocabulary value at scored positions, in window order"
+  },
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "full_logits_sha256": "f62b0fb3c2c50bfb19395db5e5650c66e7dc5cf1cd696f18ae3f2030eaf84323",
+      "domain": "english_reference",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "06276cdf972fd597b2ea3380e0b8cfabb722eaf477838f14daf542da9520ee06"
+    },
+    {
+      "id": "pg19-00",
+      "full_logits_sha256": "7276599847931633b22c97032cb4928ef1d925c2802469a3403f4b4f80ac587e",
+      "domain": "english_long_form",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "ebb21937d9882fb375e8bd23c43b2fd56a5b2b744a9fe4f2028b640f0b04ec32"
+    },
+    {
+      "id": "ninfer-00",
+      "full_logits_sha256": "86de9b6850d2d08eb42d0a476c6dba47e9cb858486f5f0d7aae695be8456110b",
+      "domain": "ninfer_code",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "136e31b77f5ed3098709355f973a72dd02d78c68573b81ed5c1692cfa0acd6a3"
+    },
+    {
+      "id": "zhwiki-00",
+      "full_logits_sha256": "ee4a0ce099ebd7e9758b82064b230575452fad0c27ed6c04d149ad9cbbec3630",
+      "domain": "chinese_reference",
+      "input_tokens": 12288,
+      "input_tokens_sha256": "924921ef6c03d519c378f33529b7f42b7dbc5b0709e068a668854f41a550b544"
+    }
+  ],
+  "profiles": {
+    "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+    "fp8": "native-fp8-prefill-v1",
+    "fp8_split_k": null,
+    "mlp_workspace": false,
+    "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+    "nvfp4_decode_schedule": "prmt",
+    "nvfp4_mlp_profile": "baseline"
+  },
+  "environment": {
+    "MESH_SPECIALIZE_EXECUTION": "stream",
+    "MESH_SPECIALIZE_KV_DTYPE": "fp8",
+    "MESH_SPECIALIZE_SCORE_LOGITS_HASH": "on",
+    "MESH_SPECIALIZE_SCORE_MODE": "verify",
+    "MESH_SPECIALIZE_VERIFY_FUSED_GDN": "on"
+  },
+  "stream_forward": {
+    "kv_dtype": "fp8",
+    "fp8_prefill_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_PREFILL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a8_prefill_ninfer",
+      "profile_compatible": true,
+      "quantizer": "existing fp8_quantize_bf16, not Ninfer reciprocal-multiply quantization",
+      "requested": "ninfer",
+      "scope": "stream FP8 prefill, rows 9..2048, pinned A8 shape crossovers, aligned codes/weights/output; native-prefill and native-prefill-audit profiles only",
+      "selected_ninfer": 39744
+    },
+    "fp8_decode_schedule": {
+      "a16_handle_resolved": true,
+      "a16_kernel": "fp8_a16_decode",
+      "baseline_pair_kernel": "fp8_a16_decode_pair",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "fallback_alignment": 0,
+      "fallback_width": 0,
+      "ineligible_profile_or_rows": 0,
+      "pair_handle_resolved": true,
+      "pair_kernel": "fp8_a16_decode_pair_loads_first",
+      "requested": "a16",
+      "scope": "exact-profile M=1 resident_fp8 and stream projections; MLP workspace/prepared paths unchanged",
+      "selected_a16": 64,
+      "selected_baseline": 0,
+      "selected_vector16": 0,
+      "vector16_handle_resolved": false,
+      "vector16_kernel": "fp8_linear_exact_vector16"
+    },
+    "fp8_residual_schedule": {
+      "add_decode": "static",
+      "add_decode_env": "MESH_SPECIALIZE_FP8_ADD_DECODE",
+      "baseline_kernel": "fp8_a16_linear_add_decode",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_FP8_RESIDUAL_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_linear_add_decode",
+      "requested": "fused",
+      "scope": "stream FP8 GDN/attention out and FP8 MLP down, M=1 under the a16 decode admission",
+      "selected_fused": 72,
+      "selected_static": 72,
+      "static_handles_resolved": true,
+      "static_kernels": [
+        "fp8_a16_linear_add_decode_k6144",
+        "fp8_a16_linear_add_decode_k17408"
+      ]
+    },
+    "nvfp4_swiglu_schedule": {
+      "a16_handle_resolved": true,
+      "baseline_kernel": "nvfp4_swiglu_a16_act",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_SWIGLU_SCHEDULE",
+      "kernel": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+      "requested": "a16",
+      "scope": "stream NVFP4 MLP, M=1 only; other rows and FP8 MLPs use the separate path",
+      "selected_a16": 56
+    },
+    "nvfp4_down_decode": {
+      "a16_add_handle_resolved": true,
+      "a16_add_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_NVFP4_DOWN_DECODE",
+      "requested": "default",
+      "resolved_kernel": "nvfp4_a16_linear_add_decode_k17408",
+      "scope": "stream NVFP4 MLP down projection, M=1 decode only, K17408; prefill, verify and FP8 MLPs keep their paths",
+      "selected_a16_add": 56
+    },
+    "gdn_fusion_schedule": {
+      "baseline_conv_kernel": "fp8_a16_gdn_conv_decode",
+      "conv_handle_resolved": true,
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_GDN_FUSION_SCHEDULE",
+      "kernels": [
+        "gdn_norm_gating_ninfer",
+        "fp8_a16_gdn_conv_decode_ninfer_silu"
+      ],
+      "norm_gating_handle_resolved": true,
+      "requested": "ninfer",
+      "scope": "stream GDN decode, M=1 only; QKV/Z conv fusion needs a16 admission for both matrices and an even QKV boundary",
+      "selected_conv": 48,
+      "selected_norm_gating": 470064
+    },
+    "head_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "env": "MESH_SPECIALIZE_HEAD_SCHEDULE",
+      "handle_resolved": true,
+      "kernel": "fp8_a16_head_mma",
+      "requested": "batched",
+      "rows_handle_resolved": true,
+      "rows_kernel": "fp8_a16_head_mma_rows",
+      "scope": "stream output head, N248320/K5120 FP8 with 16-byte aligned input and weight; mma admits one row, batched admits 1..=8 rows in one launch; otherwise the ordinary FP8 projection",
+      "selected_mma": 9977
+    },
+    "norm_kernel": {
+      "arithmetic": "sum-of-squares reduction order differs from legacy; normalized output not bit-identical; FP32 raw slot not written",
+      "env": "MESH_SPECIALIZE_NORM_KERNEL",
+      "kernels": [
+        "residual_norm_bf16_v2",
+        "embedding_norm_bf16_v2"
+      ],
+      "schedule": "v2",
+      "scope": "all stream residual/embedding norms, every row count; even width <= 6144 and 4-byte aligned BF16 pointers, else legacy",
+      "threads": 512
+    },
+    "prefill_residual_norm": {
+      "arithmetic": "exact",
+      "arithmetic_env": "MESH_SPECIALIZE_PREFILL_NORM_ARITHMETIC",
+      "arithmetic_error": null,
+      "classification": "EXACT",
+      "enabled": true,
+      "env": "MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM",
+      "kernels": [
+        "residual_norm_bf16_prefill",
+        "embedding_norm_bf16_prefill"
+      ],
+      "scope": "explicit prefill chunks only, width 5120 with the v2 norm schedule; decode/verify/graph capture unchanged",
+      "threads": 256,
+      "width": 5120
+    },
+    "prefill_small_kernels": {
+      "enabled": true,
+      "env": "MESH_SPECIALIZE_PREFILL_SMALL_KERNELS",
+      "fp8_quantize": {
+        "arithmetic": "EXACT",
+        "decode_verify_entry": "fp8_quantize_bf16",
+        "env": "MESH_SPECIALIZE_PREFILL_FP8_QUANTIZE",
+        "mode": "Exact",
+        "other_widths_entry": "fp8_quantize_bf16",
+        "selected_entries": [
+          {
+            "entry": "fp8_quantize_bf16_rows",
+            "width": 5120
+          },
+          {
+            "entry": "fp8_quantize_bf16_rows",
+            "width": 6144
+          },
+          {
+            "entry": "fp8_quantize_bf16_rows",
+            "width": 17408
+          }
+        ]
+      },
+      "scope": "explicit prefill chunks only; decode/verify and vocabulary head unchanged",
+      "selection": [
+        {
+          "op": "Fp8Quantize",
+          "row_kernel": "fp8_quantize_bf16_rows"
+        },
+        {
+          "op": "GdnQkNorm",
+          "row_kernel": "gdn_qk_norm_rows"
+        },
+        {
+          "op": "AttentionQkPrepare",
+          "row_kernel": null
+        },
+        {
+          "op": "AttentionGate",
+          "row_kernel": null
+        },
+        {
+          "op": "GatedRmsNorm",
+          "row_kernel": null
+        }
+      ]
+    },
+    "verify_schedule": {
+      "counts_are": "host selection decisions, including capture, excluding graph replays; not GPU launch counts",
+      "device_round": {
+        "env": "MESH_SPECIALIZE_MTP_DEVICE_ROUND",
+        "kernel_resolved": false,
+        "mode": "off"
+      },
+      "env": "MESH_SPECIALIZE_VERIFY_SCHEDULE",
+      "epilogues": {
+        "counts_are": "host dispatches including graph capture, excluding graph replays",
+        "down_add": {
+          "arithmetic": "CHANGED",
+          "dispatches": 548352,
+          "env": "MESH_SPECIALIZE_VERIFY_DOWN_ADD",
+          "kernel": "nvfp4_verify_down_add",
+          "selected": true
+        },
+        "down_v2": {
+          "arithmetic": "EXACT",
+          "dispatches": 548352,
+          "env": "MESH_SPECIALIZE_NVFP4_VERIFY_DOWN_V2",
+          "kernel": "nvfp4_verify_down_add_v2",
+          "selected": true
+        },
+        "fp8_swiglu": {
+          "arithmetic": "CHANGED",
+          "dispatches": 78336,
+          "env": "MESH_SPECIALIZE_VERIFY_FP8_SWIGLU",
+          "kernel": "fp8_verify_swiglu_w4s1",
+          "selected": true
+        }
+      },
+      "fallback_in_range": 0,
+      "fp8_pair": {
+        "env": "MESH_SPECIALIZE_VERIFY_FP8_PAIR",
+        "kernel": "fp8_a16_small_t_w16s1_pair",
+        "launches": 626688,
+        "resolved": true
+      },
+      "handles_resolved": true,
+      "kernels": [
+        "fp8_a16_small_t_w16s1",
+        "fp8_a16_small_t_w8s2",
+        "nvfp4_a16_small_t_w4s2",
+        "nvfp4_swiglu_small_t_w8s2",
+        "fp8_a16_simt_r2v16s_t2",
+        "fp8_a16_simt_r2v16s_t3",
+        "fp8_a16_simt_r2v16s_t4",
+        "fp8_a16_simt_r2v16p_t2",
+        "fp8_a16_simt_r2v8p_t4",
+        "fp8_a16_simt_r1v16p_t2",
+        "fp8_a16_simt_r1v16p_t3",
+        "fp8_a16_simt_r1v16p_t4"
+      ],
+      "requested": "ninfer",
+      "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+      "selected_fp8_simt": {
+        "fp8_a16_simt_r1v16p_t2": 0,
+        "fp8_a16_simt_r1v16p_t3": 0,
+        "fp8_a16_simt_r1v16p_t4": 0,
+        "fp8_a16_simt_r2v16p_t2": 0,
+        "fp8_a16_simt_r2v16s_t2": 0,
+        "fp8_a16_simt_r2v16s_t3": 0,
+        "fp8_a16_simt_r2v16s_t4": 0,
+        "fp8_a16_simt_r2v8p_t4": 0
+      },
+      "selected_fp8_w16s1": 156672,
+      "selected_fp8_w8s2": 705024,
+      "selected_nvfp4_down": 0,
+      "selected_nvfp4_swiglu": 548352
+    },
+    "kv_fp8_direct_launches": 470064,
+    "kv_fp8_direct": {
+      "append_kernels": [
+        "attention_kv_append_fp8",
+        "attention_kv_append_fp8_position"
+      ],
+      "dequant": "E4M3FN code * FP16 scale in FP32, rounded to BF16, into the shared tile; equals stage-1 decode",
+      "env": "MESH_SPECIALIZE_KV_FP8_DIRECT",
+      "hw_decode": {
+        "env": "MESH_SPECIALIZE_KV_FP8_HW_DECODE",
+        "on": false
+      },
+      "kv_fp8_grouped": {
+        "cache": "Hadamard K, unrotated V; FP8 QK and FP16 PV",
+        "class": "CHANGED",
+        "default": "on when direct FP8 split-decode is enabled",
+        "dispatch_count": 16,
+        "env": "MESH_SPECIALIZE_KV_FP8_GROUPED",
+        "kernels": [
+          "fp8_kv_grouped_mma_kernel",
+          "fp8_kv_grouped_mma_kernel_position",
+          "fp8_kv_grouped_mma_decode",
+          "fp8_kv_grouped_mma_decode_position"
+        ],
+        "selected": true
+      },
+      "kv_fp8_verify_mma": {
+        "dispatch_count": 0,
+        "dispatch_count_scope": "host enqueues including capture, excluding graph replays",
+        "env": "MESH_SPECIALIZE_KV_FP8_VERIFY_MMA",
+        "kernels": [
+          "attention_split_fine_fp8_mma",
+          "attention_split_fine_fp8_mma_position"
+        ],
+        "rows": [
+          2,
+          5
+        ],
+        "selected": true,
+        "threads": 128
+      },
+      "kv_fp8_verify_v2": {
+        "class": "CHANGED",
+        "default": "on when grouped and verify MMA are enabled",
+        "dispatch_count": 156672,
+        "env": "MESH_SPECIALIZE_KV_FP8_VERIFY_V2",
+        "kernels": [
+          "fp8_kv_verify_v2_kernel",
+          "fp8_kv_verify_v2_kernel_position"
+        ],
+        "merge": "fp8_kv_verify_v2_merge",
+        "selected": true
+      },
+      "launch_counts_are": "host enqueue counts of GPU launches (append 1, attend 2)",
+      "position_abi": "device u32 under graph capture; by-value u32 eagerly",
+      "reduce_kernel": "attention_split_reduce_bf16",
+      "rows": "1..=8; larger chunks use stage 1",
+      "split_kernels": [
+        "attention_split_decode_fp8",
+        "attention_split_fp8",
+        "attention_split_fine_fp8",
+        "attention_split_decode_fp8_position",
+        "attention_split_fp8_position",
+        "attention_split_fine_fp8_position"
+      ],
+      "status": "unqualified opt-in; no Hadamard rotation",
+      "verify_kernel": {
+        "admission": "fine rows 2..=8 with nonzero actual past; M1 and zero-past verify retain v1",
+        "counts_are": "host partial enqueues, including capture, excluding graph replays",
+        "env": "MESH_SPECIALIZE_KV_FP8_ATTENTION_KERNEL",
+        "graph": "positive-past v2 capture uses a representative host past; every replay reads actual ingress past",
+        "kernels": [
+          "attention_split_fine_fp8_v2",
+          "attention_split_fine_fp8_v2_position"
+        ],
+        "requested": "v1",
+        "resolved": false,
+        "selected": 0,
+        "status": "v2 correctness, quality, safety and speed gates pending"
+      },
+      "verify_schedule": "fine",
+      "workspace_bytes": 6340608
+    }
+  }
+}

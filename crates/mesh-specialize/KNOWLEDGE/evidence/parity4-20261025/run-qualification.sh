@@ -1,0 +1,575 @@
+#!/usr/bin/env bash
+# Real serial qualification. Invoke with bash; never reuses or deletes evidence.
+set -euo pipefail
+
+operators() {
+    printf '%s\n' prefill-small-kernels-check kv-fp8-prompt-mma-v3-check \
+        attn-prep-fused-check fp8-gemm-tail-check gdn-prefill-fused-check \
+        nvfp4-verify-down-v2-check gdn-verify-v2-check mtp-draft-fp8-kv-check \
+        prefill-residual-norm-check kv-fp8-verify-v2-check kv-fp8-grouped-check \
+        kv-fp8-prompt-mma-check kv-fp8-verify-mma-check verify-down-add-check \
+        verify-fp8-swiglu-check fp8-verify-path-check canonical-fp8-rows-check \
+        canonical-fp8-add-rows-check canonical-nvfp4-rows-check canonical-gdn-conv-check \
+        canonical-fp8-attention-check canonical-bf16-attention-check
+}
+
+inventory() {
+    local op kv graph n path depth tool window arm
+    while read -r op; do
+        printf 'operator/%s\n' "$op"
+        for tool in memcheck synccheck racecheck; do printf 'sanitizer/%s/%s\n' "$tool" "$op"; done
+    done < <(operators)
+    for kv in bf16 fp8; do
+        for graph in off auto; do
+            printf 'interleaving/%s/%s\n' "$kv" "$graph"
+            for path in fresh retained fused retained_fused; do
+                for n in 1 2047 2048 2049 4096 8192 32767; do
+                    for depth in 1 4; do printf 'boundary/%s/%s/%s/%s/%s\n' "$kv" "$graph" "$path" "$n" "$depth"; done
+                done
+            done
+            for n in first midround; do printf 'eos/%s/%s/%s\n' "$kv" "$graph" "$n"; done
+            for n in capacity forward export drain wrongextent; do printf 'failure/%s/%s/%s\n' "$kv" "$graph" "$n"; done
+        done
+        for window in 512 4096 8192; do
+            for arm in off on repeat compare on-decode repeat-decode compare-decode; do
+                printf 'quality/%s/%s/%s\n' "$kv" "$window" "$arm"
+            done
+        done
+        for n in story-128 pg19-512; do
+            for arm in off on; do printf 'generation/%s/%s/%s\n' "$kv" "$n" "$arm"; done
+        done
+        for graph in off auto; do
+            for tool in memcheck synccheck racecheck; do printf 'stack-sanitizer/%s/%s/%s\n' "$kv" "$graph" "$tool"; done
+        done
+    done
+}
+
+selected() { [[ -z ${ROW_IDS:-} || ,$ROW_IDS, == *",$1,"* ]]; }
+
+phase_selected() {
+    local id
+    while read -r id; do
+        if [[ $id == "$1/"* ]] && selected "$id"; then return 0; fi
+    done < "$OUT/required-rows.txt"
+    return 1
+}
+
+record() {
+    local id=$1 rc=$2 passed=$3 report=$4
+    local digest=""
+    if [[ -f $report ]]; then digest=$(sha256sum "$report"); digest=${digest%% *}; fi
+    jq -nc --arg id "$id" --argjson exit_code "$rc" --argjson passed "$passed" \
+        --arg report "$report" --arg digest "$digest" \
+        '{id:$id,exit_code:$exit_code,passed:$passed,report:$report,report_sha256:$digest}' >> "$OUT/rows.jsonl"
+}
+
+aggregate() {
+    local contract_ok=true id report expected actual
+    cmp -s <(inventory) "$OUT/required-rows.txt" || contract_ok=false
+    jq -e -s --rawfile expected "$OUT/required-rows.txt" '
+        ($expected|split("\n")|map(select(length>0))) as $ids |
+        all(.[]; . as $row | type=="object" and
+            (.id|type)=="string" and ($ids|index($row.id))!=null and
+            (.exit_code|type)=="number" and (.exit_code|floor)==.exit_code and
+            (.passed|type)=="boolean" and (.report|type)=="string" and
+            (.report_sha256|type)=="string" and
+            (if .passed then .exit_code==0 and (.report_sha256|test("^[0-9a-f]{64}$")) else true end))
+        ' "$OUT/rows.jsonl" >/dev/null || contract_ok=false
+    while IFS=$'\t' read -r id report expected; do
+        [[ -f $report ]] || { contract_ok=false; continue; }
+        actual=$(sha256sum "$report"); actual=${actual%% *}
+        [[ "$actual" == "$expected" ]] || contract_ok=false
+    done < <(jq -r 'select(.passed == true)|[.id,.report,.report_sha256]|@tsv' "$OUT/rows.jsonl")
+    jq -n --rawfile expected "$OUT/required-rows.txt" --slurpfile rows "$OUT/rows.jsonl" \
+        --argjson contract_ok "$contract_ok" --argjson rc "$1" --arg error "${PRECHECK_ERROR:-}" '
+        ($expected | split("\n") | map(select(length > 0))) as $ids |
+        [$ids[] as $id | ($rows | map(select(.id == $id))) as $found |
+          if ($found|length) == 1 then $found[0]
+          else {id:$id,passed:false,exit_code:null,report:null,
+                reason: (if ($found|length)==0 then "unrun" else "duplicate" end)} end] as $actual |
+        {schema:"parity4-qualification-v1", required_ids:$ids, rows:$actual,
+         complete: ($contract_ok and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
+         all_passed: ($contract_ok and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
+         evidence_and_inventory_valid:$contract_ok,
+         failed_ids:[$actual[]|select(.passed != true or .exit_code != 0)|.id],
+         unrun_ids:[$actual[]|select(.reason == "unrun")|.id],
+         requested_quality_ids:[$ids[]|select(startswith("quality/"))],
+         requested_sanitizer_ids:[$ids[]|select(startswith("sanitizer/"))],
+         unrun_quality_ids:[$actual[]|select(.reason == "unrun" and (.id|startswith("quality/")))|.id],
+         unrun_sanitizer_ids:[$actual[]|select(.reason == "unrun" and (.id|startswith("sanitizer/")))|.id],
+         runner_exit_code:$rc,precheck_error:$error,
+         claim:"qualification evidence only; no kernel self-certification"}' > "$OUT/qualification.json"
+}
+
+snapshot_environment() {
+    local suffix=$1 unit state rc
+    docker ps --format '{{.ID}} {{.Names}}' | LC_ALL=C sort > "$OUT/containers-$suffix.txt" || return 1
+    docker inspect --format '{{.State.Running}}' comfyui-mcp > "$OUT/comfy-$suffix.txt" || return 1
+    [[ $(<"$OUT/comfy-$suffix.txt") == false ]] || return 1
+    for unit in ninfer-qwen38.service battlecity-comfy.service; do
+        rc=0; state=$(systemctl --user is-active "$unit") || rc=$?
+        [[ $rc == 0 || $rc == 3 ]] || return 1
+        printf '%s %s\n' "$unit" "$state"
+    done > "$OUT/services-$suffix.txt"
+}
+
+finish() {
+    local rc=$? failed=0
+    trap - EXIT
+    if [[ ${OBSERVED:-0} == 1 ]]; then
+        snapshot_environment after || failed=1
+        cmp -s "$OUT/services-before.txt" "$OUT/services-after.txt" || failed=1
+        cmp -s "$OUT/containers-before.txt" "$OUT/containers-after.txt" || failed=1
+        [[ $failed == 0 ]] || { PRECHECK_ERROR="service/container postcheck failed"; rc=2; }
+    fi
+    aggregate "$rc"
+    if [[ $rc == 0 ]] && ! jq -e '.all_passed == true' "$OUT/qualification.json" >/dev/null; then
+        rc=1
+        aggregate "$rc"
+    fi
+    printf 'QUALIFICATION exit=%s report=%s\n' "$rc" "$OUT/qualification.json"
+    exit "$rc"
+}
+
+require_file() {
+    [[ $1 == /* && -f $1 && -r $1 ]] || { PRECHECK_ERROR="missing_required_input: $1"; exit 2; }
+}
+
+precheck_control() {
+    require_file "$CONTROL"
+    # JSON only: do not execute an unreviewed shell environment file.
+    jq -e 'type == "object" and ([keys[]]|sort) == ["bf16","fp8"] and
+        all(.[]; type == "object" and length > 0 and
+            all(to_entries[]; (.key|test("^MESH_SPECIALIZE_[A-Z0-9_]+$")) and
+                (.value|type == "string")) and
+            has("MESH_SPECIALIZE_KV_DTYPE") == false and
+            has("MESH_SPECIALIZE_SCORE_LOGITS_HASH") == false)' "$CONTROL" >/dev/null || {
+        PRECHECK_ERROR="missing_required_input: SOURCECONTROL_ENV must be checked per-KV JSON selector objects"; exit 2;
+    }
+    jq -e -s '.[0] == .[1]' "$CONTROL" "$here/exact-control-env.json" >/dev/null || {
+        PRECHECK_ERROR="SOURCECONTROL_ENV differs from reviewed canonical exact control"; exit 2;
+    }
+}
+
+precheck_quality() {
+    local kv window ref
+    precheck_control
+    require_file "$STREAMS"
+    jq -e '.corpus_id == "ninfer-ppl-1m-v1-slice12k" and
+        ([.streams[].id]|sort) == ["ninfer-00","pg19-00","wikitext-00","zhwiki-00"] and
+        all(.streams[]; (.domain|type == "string") and (.tokens|length) == 12288 and
+            all(.tokens[]; type == "number" and floor == . and . >= 0 and . <= 4294967295))' "$STREAMS" >/dev/null || {
+        PRECHECK_ERROR="missing_required_input: pinned four-domain 12288-token quality streams"; exit 2;
+    }
+    require_file "$COMPARATOR"
+    for kv in bf16 fp8; do for window in 512 4096 8192; do
+        ref="$REFS/ppl-$kv-c$window-s$((window / 2))/report.json"
+        require_file "$ref"
+        jq -e --arg kv "$kv" --argjson c "$window" '(.execution.kv_dtype == $kv or
+            ($kv == "fp8" and .execution.kv_dtype == "fp8-e4m3-r256")) and
+            .execution.context_tokens == $c and .execution.stride_tokens == ($c/2)' "$ref" >/dev/null || {
+            PRECHECK_ERROR="missing_required_input: same-KV/window Ninfer report $ref"; exit 2;
+        }
+    done; done
+}
+
+run_command() {
+    local id=$1; shift
+    local stem=${id//\//__}
+    printf '%q ' "$@" > "$OUT/$stem.command"
+    printf '\n' >> "$OUT/$stem.command"
+    COMMAND_RC=0
+    timeout --kill-after=15s "${ROW_TIMEOUT:-7200}" "$@" > "$OUT/$stem.log" 2>&1 || COMMAND_RC=$?
+    sha256sum "$OUT/$stem.log" "$OUT/$stem.command" > "$OUT/$stem.sha256"
+    printf 'QUALIFICATION_ROW id=%s exit=%s\n' "$id" "$COMMAND_RC"
+}
+
+sanitizer_passed() {
+    local tool=$1 log=$2
+    [[ -f $log ]] || return 1
+    if grep -Eq '(ERROR SUMMARY:[[:space:]]*[1-9][0-9,]* errors|RACECHECK SUMMARY:[[:space:]]*[1-9][0-9,]* hazards|[1-9][0-9,]* warnings\))' "$log"; then
+        return 1
+    fi
+    if [[ $tool == racecheck ]]; then
+        grep -Eq 'RACECHECK SUMMARY: 0 hazards displayed \(0 errors, 0 warnings\)' "$log"
+    else
+        grep -q 'ERROR SUMMARY: 0 errors' "$log"
+    fi
+}
+
+run_operator() {
+    local op=$1 tool=${2:-} id="operator/$1" passed=false
+    local prefix=()
+    if [[ -n $tool ]]; then
+        id="sanitizer/$tool/$op"
+        prefix=("$SANITIZER" --tool "$tool" --error-exitcode 3)
+    fi
+    selected "$id" || return 0
+    local report="$OUT/${id//\//__}.json"
+    run_command "$id" "${prefix[@]}" "$X" specialize "$op" --ptx "$P" --device 0 --output "$report"
+    if [[ $COMMAND_RC == 0 ]] && jq -e '.all_passed == true' "$report" >/dev/null 2>&1; then
+        passed=true
+        if [[ -n $tool ]]; then
+            # A missing final sanitizer summary is not evidence of completion.
+            sanitizer_passed "$tool" "$OUT/${id//\//__}.log" || passed=false
+        fi
+    fi
+    record "$id" "$COMMAND_RC" "$passed" "$report"
+}
+
+case_passed() {
+    local report=$1 kind=$2
+    jq -e --arg kind "$kind" --slurpfile expected "$3" '
+        . as $receipt |
+        (if .request.failure == "none" then "capacity"
+         elif .request.failure == "final_drain" then "final_drain"
+         elif .request.failure == "wrong_extent_reuse" then "wrong_extent_reuse"
+         elif (.request.failure|type) == "object" and (.request.failure|has("forward_at"))
+             then {forward:.request.failure.forward_at}
+         elif (.request.failure|type) == "object" then {export:.request.failure.export_at}
+         else null end) as $site |
+        .all_passed == true and .schema == "prefill-boundary-v2" and
+        (.request | del(.tokens)) == ($expected[0][0] | del(.prompt_tokens)) and
+        (.request.tokens|length) == $expected[0][0].prompt_tokens and
+        (if $kind == "failure" then
+            all(.run.failure,.skip.failure; .streams_drained == true and .live_readers == 0 and
+                .retained_owner == false and .next_request_succeeded == true) and
+             $receipt.run.failure.site == $site and $receipt.skip.failure.site == $site
+         else all(.run.continuation,.skip.continuation;
+             .ordinary_ids == .speculative_ids and (.ordinary_ids|length) > 0) end) and
+        (if $kind == "boundary" then
+            all(.run.continuation,.skip.continuation;
+                (.ordinary_ids|length)==$receipt.request.output_tokens and
+                .stopped==false and .discarded_after_stop==0)
+         else true end) and
+        (if $kind == "first" then all(.run.continuation,.skip.continuation;
+            .stopped == true and (.speculative_ids|length) == 1)
+         elif $kind == "midround" then all(.run.continuation,.skip.continuation;
+            .stopped == true and (.speculative_ids|length) > 1 and
+            (.speculative_ids|length) < 16 and .discarded_after_stop > 0)
+         else true end)' "$report" >/dev/null 2>&1
+}
+
+run_case() {
+    local id=$1 input=$2 kind=$3 passed=false
+    selected "$id" || return 0
+    local dir="$OUT/${id//\//__}"
+    local corpus=wiki-32k
+    [[ $kind == first || $kind == midround ]] && corpus=pg19-8k
+    run_command "$id" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" "$X" specialize qwen-prefill-boundary-check \
+        --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/$corpus.txt" --ptx "$P" \
+        --device 0 --cases "$input" --output "$dir"
+    if [[ $COMMAND_RC == 0 ]] && jq -e '.all_passed == true and .cases == 1' "$dir/summary.json" >/dev/null 2>&1 &&
+        case_passed "$dir/case-0000.json" "$kind" "$input"; then passed=true; fi
+    if [[ -f $dir/case-0000.json ]]; then
+        # Keep full report and content-addressed sidecars; compact index avoids copying state.
+        jq '{schema,all_passed,error,request:(.request|del(.tokens)),
+            run:{failure:.run.failure,continuation:(.run.continuation|{ordinary_ids,speculative_ids,stopped,discarded_after_stop})},
+            skip:{failure:.skip.failure,continuation:(.skip.continuation|{ordinary_ids,speculative_ids,stopped,discarded_after_stop})}}' \
+            "$dir/case-0000.json" > "$dir/compact.json"
+    fi
+    record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
+}
+
+boundary_cases() {
+    local kv=$1 graph=$2 n path depth id input index=0 selected_count=0 passed
+    local generated="$OUT/cases-$kv-$graph.json"
+    "$X" specialize qwen-prefill-boundary-check cases "$kv" "$graph" --output "$generated" \
+        > "$OUT/cases-$kv-$graph.log" 2>&1 || { PRECHECK_ERROR="native case generator failed"; exit 2; }
+    # Compare the entire native inventory, not an arbitrary minimum count.
+    jq -n --arg kv "$kv" --arg graph "$graph" '[
+        ["fresh","retained","fused","retained_fused"][] as $path |
+        [1,2047,2048,2049,4096,8192,32767][] as $n | [1,4][] as $d |
+        {prompt_tokens:$n,chunk_rows:2048,capacity:40960,
+         output_tokens:(if $n>=8192 then 256 else 16 end),path:$path,depth:$d,
+         graph:$graph,kv:$kv,stop_tokens:[],failure:"none"}]' > "$OUT/expected-$kv-$graph.json"
+    jq -e -s '.[0] == .[1]' "$generated" "$OUT/expected-$kv-$graph.json" >/dev/null || {
+        PRECHECK_ERROR="native case inventory differs: $kv/$graph"; exit 2;
+    }
+    local batch="$OUT/boundary-$kv-$graph-cases.json" ids="$OUT/boundary-$kv-$graph-ids.txt"
+    local dir="$OUT/boundary-$kv-$graph"
+    : > "$ids"
+    printf '[]\n' > "$batch"
+    for path in fresh retained fused retained_fused; do
+        for n in 1 2047 2048 2049 4096 8192 32767; do for depth in 1 4; do
+            id="boundary/$kv/$graph/$path/$n/$depth"
+            if selected "$id"; then
+                printf '%s\n' "$id" >> "$ids"
+                jq --argjson i "$index" --slurpfile generated "$generated" \
+                    '. + [$generated[0][$i]]' "$batch" > "$batch.next"
+                mv "$batch.next" "$batch"
+                selected_count=$((selected_count + 1))
+            fi
+            index=$((index + 1))
+        done; done
+    done
+    [[ $selected_count -gt 0 ]] || return 0
+    run_command "boundary/$kv/$graph" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" "$X" specialize qwen-prefill-boundary-check \
+        --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" --ptx "$P" \
+        --device 0 --cases "$batch" --output "$dir"
+    index=0
+    while read -r id; do
+        local report
+        printf -v report '%s/case-%04d.json' "$dir" "$index"
+        input="$OUT/boundary-$kv-$graph-$index.json"
+        jq --argjson i "$index" '[.[$i]]' "$batch" > "$input"
+        passed=false
+        # Preserve each real row verdict even if a different row failed the process.
+        if jq -e --argjson n "$selected_count" '.cases == $n' "$dir/summary.json" >/dev/null 2>&1 &&
+            case_passed "$report" boundary "$input"; then passed=true; fi
+        if [[ -f $report ]]; then
+            jq '{schema,all_passed,error,request:(.request|del(.tokens)),
+                ordinary_ids:.run.continuation.ordinary_ids,
+                speculative_ids:.run.continuation.speculative_ids}' "$report" > "${report%.json}.compact.json"
+        fi
+        record "$id" "$COMMAND_RC" "$passed" "$report"
+        index=$((index + 1))
+    done < "$ids"
+}
+
+edge_cases() {
+    local kv=$1 graph=$2 kind input n path capacity failure
+    for kind in first midround capacity forward export drain wrongextent; do
+        n=2049; path=retained_fused; capacity=40960; failure='"none"'
+        case $kind in
+            first) n=2047; path=fresh;;
+            midround) path=fresh;;
+            capacity) capacity=2068;;
+            forward) failure='{"forward_at":0}';;
+            export) failure='{"export_at":1}';;
+            drain) failure='"final_drain"';;
+            wrongextent) failure='"wrong_extent_reuse"';;
+        esac
+        input="$OUT/edge-$kv-$graph-$kind.json"
+        jq -n --arg kv "$kv" --arg graph "$graph" --arg path "$path" --arg kind "$kind" \
+            --argjson n "$n" --argjson capacity "$capacity" --argjson failure "$failure" \
+            '[{prompt_tokens:$n,chunk_rows:2048,capacity:$capacity,output_tokens:16,
+               path:$path,depth:4,graph:$graph,kv:$kv,failure:$failure,
+               stop_tokens:(if $kind == "first" or $kind == "midround" then [248044,248046] else [] end)}]' > "$input"
+        if [[ $kind == first || $kind == midround ]]; then
+            run_case "eos/$kv/$graph/$kind" "$input" "$kind"
+        else run_case "failure/$kv/$graph/$kind" "$input" failure; fi
+    done
+}
+
+score_passed() {
+    jq -e --arg arm "$2" --arg kv "$3" --arg mode "$4" --argjson context "$5" \
+        --slurpfile control "$CONTROL" --slurpfile corpus "$here/quality-corpus-contract.json" \
+        -f "$here/score-dispatch.jq" "$1" >/dev/null 2>&1
+}
+
+quality() {
+    local kv=$1 window=$2 arm id dest passed env_pair
+    for arm in off on repeat on-decode repeat-decode; do
+        id="quality/$kv/$window/$arm"
+        selected "$id" || continue
+        dest="$OUT/${id//\//__}"
+        local control_env=()
+        if [[ $arm == off ]]; then
+            while IFS= read -r env_pair; do control_env+=("$env_pair"); done < <(
+                jq -r --arg kv "$kv" '.[$kv]|to_entries[]|"\(.key)=\(.value)"' "$CONTROL")
+        fi
+        local score_mode=verify
+        [[ $arm == off || $arm == *-decode ]] && score_mode=decode
+        run_command "$id" env "${control_env[@]}" MESH_SPECIALIZE_SPECULATION=off \
+            MESH_SPECIALIZE_SCORE_MODE="$score_mode" MESH_SPECIALIZE_SCORE_LOGITS_HASH=on \
+            "$X" specialize qwen-model-score --artifact "$ARTIFACT" --streams "$STREAMS" \
+            --context "$window" --stride "$((window/2))" --ptx "$P" --device 0 --output "$dest"
+        passed=false
+        if [[ $COMMAND_RC == 0 ]] && score_passed "$dest/manifest.json" "$arm" "$kv" "$score_mode" "$window"; then passed=true; fi
+        record "$id" "$COMMAND_RC" "$passed" "$dest/manifest.json"
+    done
+    for arm in compare compare-decode; do
+        id="quality/$kv/$window/$arm"
+        selected "$id" || continue
+        dest="$OUT/${id//\//__}.json"
+        local candidate=on repeat=repeat compare_options=()
+        if [[ $arm == compare-decode ]]; then
+            candidate="on-decode"; repeat="repeat-decode"; compare_options=(--decode-only)
+        fi
+        run_command "$id" python3 "$COMPARATOR" --control "$OUT/quality__${kv}__${window}__off" \
+            --candidate "$OUT/quality__${kv}__${window}__$candidate" --repeat "$OUT/quality__${kv}__${window}__$repeat" \
+            --ninfer "$REFS/ppl-$kv-c$window-s$((window/2))/report.json" "${compare_options[@]}" --output "$dest"
+        passed=false
+        if [[ $COMMAND_RC == 0 ]] && jq -e '.verdict == "PASS" and (.gates|length)>0 and
+            all(.gates[]; .status == "PASS") and .score_record_repeatable == true and
+            .overall.nll_relative_increase <= 0.001' "$dest" >/dev/null 2>&1; then passed=true; fi
+        record "$id" "$COMMAND_RC" "$passed" "$dest"
+    done
+}
+
+generation() {
+    local kv=$1 name=$2 arm id report passed pair
+    for arm in off on; do
+        id="generation/$kv/$name/$arm"
+        selected "$id" || continue
+        report="$OUT/${id//\//__}.json"
+        local control_env=()
+        if [[ $arm == off ]]; then
+            while IFS= read -r pair; do control_env+=("$pair"); done < <(
+                jq -r --arg kv "$kv" '.[$kv]|to_entries[]|"\(.key)=\(.value)"' "$CONTROL")
+        fi
+        run_command "$id" env "${control_env[@]}" MESH_SPECIALIZE_SPECULATION=off \
+            "$X" specialize qwen-model-bench --artifact "$ARTIFACT" \
+            --tokens "@$ROOT/inputs/$name.txt" --output-tokens 256 --repetitions 1 \
+            --ptx "$P" --device 0 --output "$report" --capacity 40960
+        passed=false
+        if [[ $COMMAND_RC == 0 ]] && jq -e '.completed == true and
+            (.repetitions[0].generated_token_ids|length)==256' "$report" >/dev/null 2>&1; then passed=true; fi
+        if [[ $arm == on && $passed == true ]]; then
+            generation_passed "$OUT/generation__${kv}__${name}__off.json" "$report" || passed=false
+        fi
+        record "$id" "$COMMAND_RC" "$passed" "$report"
+    done
+}
+
+generation_passed() {
+    jq -e -s '
+        def loop8: . as $t | any(range(0; ([length-23,0]|max));
+            . as $i | all(range(0;8); . as $j |
+                $t[$i+$j] == $t[$i+8+$j] and $t[$i+$j] == $t[$i+16+$j]));
+        def runaway: . as $t | any(range(0; ([length-7,0]|max));
+            . as $i | all($t[$i:$i+8][]; . >= 248044));
+        .[0].repetitions[0].generated_token_ids as $control |
+        .[1].repetitions[0].generated_token_ids as $candidate |
+        ($candidate|length)==256 and ($control|length)==256 and
+        (($candidate|loop8|not) or ($control|loop8)) and
+        (($candidate|runaway|not) or ($control|runaway))' "$1" "$2" >/dev/null 2>&1
+}
+
+stack_safety() {
+    local kv=$1 graph=$2 tool=$3 id="stack-sanitizer/$1/$2/$3" passed=false
+    selected "$id" || return 0
+    local cases="$OUT/stack-$kv-$graph-$tool-cases.json" dir="$OUT/${id//\//__}"
+    jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
+        capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
+        stop_tokens:[],failure:"none"}]' > "$cases"
+    run_command "$id" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
+        "$SANITIZER" --tool "$tool" --error-exitcode 3 "$X" specialize \
+        qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
+        --ptx "$P" --device 0 --cases "$cases" --output "$dir"
+    if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases"; then
+        if sanitizer_passed "$tool" "$OUT/${id//\//__}.log"; then passed=true; fi
+    fi
+    record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
+}
+
+interleaving() {
+    local kv=$1 graph=$2 id="interleaving/$1/$2" passed=false
+    selected "$id" || return 0
+    local cases="$OUT/interleaving-$kv-$graph-cases.json" dir="$OUT/${id//\//__}"
+    jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:9,chunk_rows:2048,
+        capacity:40960,output_tokens:2,path:"fresh",depth:1,graph:$graph,kv:$kv,
+        stop_tokens:[],failure:"none"}]' > "$cases"
+    run_command "$id" env MESH_SPECIALIZE_BOUNDARY_INTERLEAVING=on "$X" specialize \
+        qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
+        --ptx "$P" --device 0 --cases "$cases" --output "$dir"
+    if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases" &&
+        jq -e --arg graph "$graph" '.interleaving.all_passed == true and
+            (.interleaving.observations|length)==24 and
+            ([.interleaving.observations[].owner]|unique)==[0,1] and
+            ([.interleaving.observations[].rows]|unique)==[1,2,3,4,5] and
+            (.interleaving.states|length)==2 and
+            (if $graph == "auto" then
+                .interleaving.decode_graph.launches > 0 and
+                .interleaving.decode_graph.updates > 0 and
+                .interleaving.verify_graph.launches > 0 and
+                .interleaving.verify_graph.updates > 0 and
+                all(.interleaving.verify_graph.launches_by_rows[]; . > 0)
+             else .interleaving.decode_graph.mode == "off" and
+                .interleaving.verify_graph.mode == "off" end)' "$dir/case-0000.json" >/dev/null; then passed=true; fi
+    record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
+}
+
+main() {
+    ROOT=$(cd "${1:?usage: bash run-qualification.sh ROOT}" && pwd)
+    [[ ${BOUNDARY_TARGET_ARITHMETIC:-off} == off || ${BOUNDARY_TARGET_ARITHMETIC:-off} == on ]] || {
+        printf 'BOUNDARY_TARGET_ARITHMETIC must be off or on\n' >&2; exit 2;
+    }
+    local here kv graph op tool window key
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    OUT=${EVIDENCE_ROOT:-$ROOT/evidence/qualification-$(date -u +%Y%m%dT%H%M%SZ)-$$}
+    [[ $OUT == /* ]] || { printf 'EVIDENCE_ROOT must be absolute\n' >&2; exit 2; }
+    mkdir -p "$(dirname "$OUT")"
+    mkdir "$OUT" # Refuse overwrite, including a caller-supplied directory.
+    : > "$OUT/rows.jsonl"
+    inventory > "$OUT/required-rows.txt"
+    trap finish EXIT
+    if [[ -n ${ROW_IDS:-} ]]; then
+        local requested
+        while IFS= read -r requested; do
+            grep -Fxq "$requested" "$OUT/required-rows.txt" || {
+                PRECHECK_ERROR="unknown requested row: $requested"; exit 2;
+            }
+        done < <(printf '%s' "$ROW_IDS" | tr ',' '\n'; printf '\n')
+    fi
+    X=${OURS_XTASK:-$ROOT/bundle/xtask}; P=${PTX:-$ROOT/bundle/probes.ptx}
+    ARTIFACT=${ARTIFACT:-/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer}
+    CONTROL=${SOURCECONTROL_ENV:-$ROOT/sourcecontrol-env.json}
+    STREAMS=${QUALITY_STREAMS:-$ROOT/inputs/ppl-slice-streams.json}
+    REFS=${NINFER_QUALITY_ROOT:-$ROOT/inputs/ninfer-ppl}
+    COMPARATOR=${SCORE_COMPARATOR:-$(cd "$here/../../.." && pwd)/validation/scripts/compare_scores.py}
+    SANITIZER=${COMPUTE_SANITIZER:-/usr/local/cuda/bin/compute-sanitizer}
+    for key in jq timeout sha256sum flock docker systemctl nvidia-smi python3; do
+        command -v "$key" >/dev/null || { PRECHECK_ERROR="missing_required_input: command $key"; exit 2; }
+    done
+    for key in "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt"; do require_file "$key"; done
+    [[ -x $X ]] || { PRECHECK_ERROR="missing_required_input: executable xtask"; exit 2; }
+    if phase_selected sanitizer || phase_selected stack-sanitizer; then
+        require_file "$SANITIZER"
+        [[ -x $SANITIZER ]] || { PRECHECK_ERROR="missing_required_input: executable sanitizer"; exit 2; }
+    fi
+    if phase_selected quality; then precheck_quality; fi
+    if phase_selected generation; then
+        precheck_control
+        require_file "$ROOT/inputs/story-128.txt"
+        require_file "$ROOT/inputs/pg19-512.txt"
+    fi
+    sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" \
+        "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt" > "$OUT/inputs.sha256"
+    if phase_selected quality; then
+        sha256sum "$CONTROL" "$STREAMS" "$COMPARATOR" "$here/score-dispatch.jq" >> "$OUT/inputs.sha256"
+        for kv in bf16 fp8; do for window in 512 4096 8192; do
+            sha256sum "$REFS/ppl-$kv-c$window-s$((window/2))/report.json" >> "$OUT/inputs.sha256"
+        done; done
+    fi
+    if phase_selected generation; then
+        sha256sum "$CONTROL" "$ROOT/inputs/story-128.txt" "$ROOT/inputs/pg19-512.txt" >> "$OUT/inputs.sha256"
+    fi
+    export TMPDIR="$ROOT/tmp/qualification"
+    export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda" XDG_CACHE_HOME="$TMPDIR/cache"
+    export PYTHONPYCACHEPREFIX="$TMPDIR/python" PYTHONDONTWRITEBYTECODE=1
+    mkdir -p "$TMPDIR" "$CUDA_CACHE_PATH" "$XDG_CACHE_HOME"
+    exec 9>/tmp/mesh-specialize-gpu0.lock
+    flock -w "${GPU_LOCK_WAIT:-0}" 9 || { PRECHECK_ERROR="GPU lock busy"; exit 2; }
+    OBSERVED=1
+    snapshot_environment before || { PRECHECK_ERROR="service/container precheck failed"; exit 2; }
+    local free
+    free=$(nvidia-smi -i 0 --query-gpu=memory.free --format=csv,noheader,nounits)
+    [[ $free =~ ^[[:space:]]*[0-9]+[[:space:]]*$ && $free -ge 30000 ]] || {
+        nvidia-smi -i 0 --query-compute-apps=pid,process_name,used_gpu_memory --format=csv,noheader;
+        PRECHECK_ERROR="GPU requires >=30000 MiB free"; exit 2;
+    }
+    for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
+    export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_STREAM_MAX_ROWS=2048
+    env | LC_ALL=C sort | grep -E '^(MESH_SPECIALIZE_|CUDA_VISIBLE_DEVICES=)' > "$OUT/environment.txt"
+    while read -r op; do
+        run_operator "$op"
+        for tool in memcheck synccheck racecheck; do run_operator "$op" "$tool"; done
+    done < <(operators)
+    for kv in bf16 fp8; do
+        export MESH_SPECIALIZE_KV_DTYPE="$kv"
+        for graph in off auto; do
+            export MESH_SPECIALIZE_DECODE_GRAPH="$graph" MESH_SPECIALIZE_VERIFY_GRAPH="$graph"
+            interleaving "$kv" "$graph"
+            boundary_cases "$kv" "$graph"
+            edge_cases "$kv" "$graph"
+            for tool in memcheck synccheck racecheck; do stack_safety "$kv" "$graph" "$tool"; done
+        done
+        unset MESH_SPECIALIZE_DECODE_GRAPH MESH_SPECIALIZE_VERIFY_GRAPH
+        for window in 512 4096 8192; do quality "$kv" "$window"; done
+        for op in story-128 pg19-512; do generation "$kv" "$op"; done
+    done
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
