@@ -1,0 +1,66 @@
+{
+  "schema": "bf16-context8192-verify-quality-summary-v1",
+  "scope": "Optimized default BF16 verify context8192 stride4096 only; not canonical or combined arithmetic",
+  "verdict": "PASS",
+  "scored_targets": 49148,
+  "domains": 4,
+  "comparison_gates_passed": 8,
+  "strict_control_relative_nll_ceiling": 0.001,
+  "strict_ceiling_passed": true,
+  "control_mean_nll": 1.4454882524944068,
+  "candidate_mean_nll": 1.4387418857557408,
+  "relative_control_nll": -0.004667188907985733,
+  "relative_pinned_reference_nll": -0.004107227782773072,
+  "tail_loss_fraction": 0.0000813868316106454,
+  "score_record_repeatable": true,
+  "full_logits_repeatable": true,
+  "dispatch_contract_passed": true,
+  "control_manifest_sha256": "001c1500690ef5c6011ed8f46bb4a5533ba0d5f84c5703ab83436e32d12bee63",
+  "candidate_manifest_sha256": "4b2f3ef0bb801d76264140b8964d784923d05e09a077dfdd747dcca27d2927b4",
+  "repeat_manifest_sha256": "9ad36850ad6122c5b98806b947dada5bab70b460137cc026644964b07f4a53f2",
+  "comparison_sha256": "f99ebbe8d225cde331b67af0fee7bebda9008afce8370677fb3a9deed6783a4c",
+  "reference_sha256": "feba358856eb9c82f379e99f787528d46a3dee3d6d3afd8d9a71edea73d1ddfa",
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "bytes_exact": true,
+      "full_logits_exact": true,
+      "score_sha256": "836283463363dfa3e126fc2abc10096568704787572dbf201889c3c4a06770db",
+      "full_logits_sha256": "231d5f9819a7bfc6c4e035bb2254508653f25fe26e9f7542e407b0454671f3a1",
+      "records": 12287
+    },
+    {
+      "id": "pg19-00",
+      "bytes_exact": true,
+      "full_logits_exact": true,
+      "score_sha256": "fdb7c576a7c39a5582457c16076002f049bec9034672b7a6f4aed90ffda39db9",
+      "full_logits_sha256": "de4a2cf20201ff765c403909a30edc95066b0d827c94ea9323dcf462dce107a1",
+      "records": 12287
+    },
+    {
+      "id": "ninfer-00",
+      "bytes_exact": true,
+      "full_logits_exact": true,
+      "score_sha256": "64a320a03e86cfe0f87f7b4af3607a3505c0058a8395d7c427746a3199b2ca56",
+      "full_logits_sha256": "9f79142a7d55517b9bc0803b5f8b084712500480c8af2985061e1621089f144e",
+      "records": 12287
+    },
+    {
+      "id": "zhwiki-00",
+      "bytes_exact": true,
+      "full_logits_exact": true,
+      "score_sha256": "01253752d0f165b1b2e3c0827905ec82d2c3fc2a3bb913a9cf283d73e890a667",
+      "full_logits_sha256": "a078704dba966c6dc8a3a80bb72554d7659f2e3ad257b32f2bf9825499261544",
+      "records": 12287
+    }
+  ],
+  "canonical_enabled": false,
+  "promoted": false,
+  "remaining": [
+    "BF16 context8192 decode quality",
+    "FP8 context8192 quality",
+    "Canonical and combined candidate quality",
+    "Complete406row qualification",
+    "Final35cell matched performance and technique proof"
+  ]
+}

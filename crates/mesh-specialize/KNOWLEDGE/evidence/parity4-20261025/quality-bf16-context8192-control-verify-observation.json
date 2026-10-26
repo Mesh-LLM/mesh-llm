@@ -1,0 +1,96 @@
+{
+  "schema": "bf16-context8192-control-verify-observation-v1",
+  "scope": "Default stack only; completed exact control and verify candidate raw-record and dispatch validation, not full quality acceptance",
+  "context_tokens": 8192,
+  "stride_tokens": 4096,
+  "domains": 4,
+  "records_per_arm": 49148,
+  "control": {
+    "manifest_sha256": "001c1500690ef5c6011ed8f46bb4a5533ba0d5f84c5703ab83436e32d12bee63",
+    "mean_nll": 1.4454882524944068,
+    "pinned_reference_mean_nll": 1.4446754970944995,
+    "relative_reference_nll": 0.0005625868241981844,
+    "matched_scoring_protocol": true,
+    "dispatch_checked": true
+  },
+  "verify": {
+    "manifest_sha256": "4b2f3ef0bb801d76264140b8964d784923d05e09a077dfdd747dcca27d2927b4",
+    "mean_nll": 1.4387418857557408,
+    "relative_control_nll": -0.004667188907986041,
+    "dispatch_checked": true,
+    "fresh_repeat_pending": true,
+    "independent_quality_comparator_pending": true
+  },
+  "raw_record_checks": [
+    {
+      "arm": "control",
+      "id": "wikitext-00",
+      "records": 12287,
+      "sha256": "84346cd340d821ead2c403c073fbaa829b72361672748f24fa6117866b67919e",
+      "reconstructed_mean_nll": 1.7026083129580343
+    },
+    {
+      "arm": "control",
+      "id": "pg19-00",
+      "records": 12287,
+      "sha256": "0c57804674842562f1ae0ea957b5235376303df2a1b0d9766da6fdbb60f61a88",
+      "reconstructed_mean_nll": 1.7909879364717467
+    },
+    {
+      "arm": "control",
+      "id": "ninfer-00",
+      "records": 12287,
+      "sha256": "6abd6e37d9eaddb66f347022c6d58ccbc6fa3b9a752784bb80940dff215b106c",
+      "reconstructed_mean_nll": 0.4547880266762153
+    },
+    {
+      "arm": "control",
+      "id": "zhwiki-00",
+      "records": 12287,
+      "sha256": "0295c2e8ae2b2f59c94db89468c58d5c6e40bb4174b5173b376509cfaf2e52a9",
+      "reconstructed_mean_nll": 1.8335687338716293
+    },
+    {
+      "arm": "verify",
+      "id": "wikitext-00",
+      "records": 12287,
+      "sha256": "836283463363dfa3e126fc2abc10096568704787572dbf201889c3c4a06770db",
+      "reconstructed_mean_nll": 1.6923951547663492
+    },
+    {
+      "arm": "verify",
+      "id": "pg19-00",
+      "records": 12287,
+      "sha256": "fdb7c576a7c39a5582457c16076002f049bec9034672b7a6f4aed90ffda39db9",
+      "reconstructed_mean_nll": 1.7836847742784294
+    },
+    {
+      "arm": "verify",
+      "id": "ninfer-00",
+      "records": 12287,
+      "sha256": "64a320a03e86cfe0f87f7b4af3607a3505c0058a8395d7c427746a3199b2ca56",
+      "reconstructed_mean_nll": 0.45381787681381897
+    },
+    {
+      "arm": "verify",
+      "id": "zhwiki-00",
+      "records": 12287,
+      "sha256": "01253752d0f165b1b2e3c0827905ec82d2c3fc2a3bb913a9cf283d73e890a667",
+      "reconstructed_mean_nll": 1.8250697371643665
+    }
+  ],
+  "pinned_reference_report_sha256": "feba358856eb9c82f379e99f787528d46a3dee3d6d3afd8d9a71edea73d1ddfa",
+  "control_reference_comparison_sha256": "cf9ffde4615c1cec49980c91249179273975e187c624a40042ea57690ded840a",
+  "record_contract": "All target IDs equal frozen corpus successors; finite log-probability/logsumexp/top64, unique in-vocabulary descending top64, mass<=1.00001; NLL reconstructed within1e-12",
+  "canonical_enabled": false,
+  "quality_verdict": "PENDING",
+  "performance_claim": false,
+  "promoted": false,
+  "limitations": [
+    "Reference comparator confirms matched scoring protocol only, not complete weight/tokenizer equivalence",
+    "Verify fresh-process repeat and complete eight quality gates pending",
+    "Decode candidate/repeat pending",
+    "No canonical or combined candidate qualification",
+    "No NInfer performance parity claim"
+  ]
+}
