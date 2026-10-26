@@ -18,7 +18,7 @@ use super::fp8_a16_decode::{
 };
 
 #[inline(always)]
-unsafe fn load_bf16(pointer: *const u16) -> f32 {
+pub(super) unsafe fn load_bf16(pointer: *const u16) -> f32 {
     let bits: u32;
     // SAFETY: The caller supplies one aligned, readable BF16 residual value.
     unsafe {
@@ -113,7 +113,9 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_v2(
     let rows = warp.rows.map(|row| row.min(last));
     // A tail row past N loads nothing (lane 1 never passes the lane-0 predicate), so no
     // warp reads another warp's possibly aliased output row.
-    let lanes = warp.rows.map(|row| if row < warp.n { warp.lane } else { 1 });
+    let lanes = warp
+        .rows
+        .map(|row| if row < warp.n { warp.lane } else { 1 });
     // SAFETY: Rows below N are in range; lane 0 alone dereferences and the residual
     // is read before any (possibly aliased) output write by the same thread.
     let (scales, residuals) = unsafe {
@@ -153,7 +155,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_linear_add_decode_v2(
 /// # Safety
 /// `fp8_a16_linear_add_decode`'s contract with `k == K` and `n % 16 == 0`.
 #[inline(always)]
-unsafe fn linear_add_static<const K: usize>(
+pub(super) unsafe fn linear_add_static<const K: usize>(
     input: *const u16,
     weight: *const u8,
     weight_scale: *const u16,

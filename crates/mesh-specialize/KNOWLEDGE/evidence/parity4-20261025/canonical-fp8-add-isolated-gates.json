@@ -1,0 +1,32 @@
+{
+  "schema": "canonical-fp8-add-isolated-gates-v1",
+  "scope": "Inactive standalone FP8 residual-add operators, not canonical model integration",
+  "staged_source_tree": "16961350660141c53d172b26b53e2f04404daf26",
+  "host": {"focused_tests_passed": 4, "cross_check_exit": 0, "xtask_clippy_exit": 0, "format_exit": 0, "ptx_build_exit": 0},
+  "native": {
+    "tests_command": "just with-lld cargo test -p mesh-specialize --lib",
+    "tests_exit": 0,
+    "passed": 1690,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "check_command": "just with-lld cargo check -p mesh-specialize",
+    "check_exit": 0,
+    "clippy_command": "just with-lld cargo clippy -p mesh-specialize --all-targets -- -D warnings",
+    "clippy_exit": 101,
+    "build_command": "just specialize-tools-build",
+    "build_exit": 0
+  },
+  "inherited_clippy_errors": ["Parameters", "probabilities", "validate", "decode"],
+  "clean_head_reproduces_same_errors": true,
+  "native_log_sha256": {
+    "tests": "9d39b2adb382ed4c6a8b9fa72e800d1422d8ea1d4926e28837322b77d9f2c0bd",
+    "check": "c8a54a479fd575c3d8fa490ba64d7ae042c0f33371ae8e269e45350d8074e250",
+    "clippy": "46a6188ada1bda99ee090ed34a6c1c0efbe94e804bb730688ece1a0142547dce",
+    "build": "bcf746cb6b602a40c7662fed9db876ccb27265fc4bec4ef39515f6f45df0312f"
+  },
+  "operator_cases": 297,
+  "variants_per_case": 4,
+  "standalone_sanitizers": ["memcheck", "synccheck", "racecheck"],
+  "ordinary_ptx_entries_unchanged": 4,
+  "defaults_changed": false
+}

@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Standalone canonical FP8 residual-add rows, 2026-10-26
+
+| Source symbol | New sites and reused arithmetic | Target and independent evidence |
+| --- | --- | --- |
+| `fp8_a16_add_token_rows.rs` dynamic, K6144 and K17408 entries | `%ctaid.y`; ordinary dynamic/static mainloops, ordered reduction, residual FP32 FMA and BF16 RNE | SM120a; independent decoded FP64 dot-plus-residual and 297 actual ordinary-M1 comparisons with four variants; [checkpoint](evidence/parity4-20261025/canonical-fp8-add-operator-checkpoint.md) |
+
+The entries are inactive outside the standalone diagnostic. Exact residual/output
+alias is supported; no model performance improvement is claimed.
+
 ## Standalone canonical FP8 token rows, 2026-10-26
 
 | Source symbol | New sites and reused arithmetic | Target and independent evidence |

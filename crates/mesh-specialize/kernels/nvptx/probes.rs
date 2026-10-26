@@ -28,6 +28,7 @@ mod embedding_norm_wide;
 mod exponential;
 mod exponential_probe;
 mod exponential_unrolled;
+mod fp8_a16_add_token_rows;
 mod fp8_a16_decode;
 mod fp8_a16_gdn_conv;
 mod fp8_a16_head;

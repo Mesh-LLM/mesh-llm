@@ -1,0 +1,36 @@
+{
+  "schema": "canonical-fp8-add-standalone-safety-v1",
+  "scope": "Inactive standalone dynamic/static residual-add entries only; no full model-stack safety verdict",
+  "case_count_per_tool": 297,
+  "variants_per_case": 4,
+  "all_passed": true,
+  "tools": [
+    {
+      "tool": "memcheck",
+      "case_count": 297,
+      "all_rows_passed": true,
+      "clean_summary": true,
+      "report_sha256": "af9778f4e474fd9a2c09a311582788feb2dec200e88838aa096cece0e7b3f49a",
+      "log_sha256": "6e54389087de296f551f991380f11ea967c90ea21e60caf9ef746f20fcd495c1",
+      "ptx_sha256": "df38f79ff33f3109c3ae296bef41256b3a7463113de3db04dc4393034353b639"
+    },
+    {
+      "tool": "synccheck",
+      "case_count": 297,
+      "all_rows_passed": true,
+      "clean_summary": true,
+      "report_sha256": "53f24328f44db8d92a398eb641d7864306bac1ac5d0c800a8e3e1618fbe92bb2",
+      "log_sha256": "a76de7b53cd469104a9d9eceba435c34c2816659b41e102129c7cc90e284468e",
+      "ptx_sha256": "df38f79ff33f3109c3ae296bef41256b3a7463113de3db04dc4393034353b639"
+    },
+    {
+      "tool": "racecheck",
+      "case_count": 297,
+      "all_rows_passed": true,
+      "clean_summary": true,
+      "report_sha256": "b02898930db7d879121d486018f829ab36fe505b0b4765a2909fbf6db49e75cb",
+      "log_sha256": "789003422ad65ba0c9ad317d8cdced98aa00f1f779c7a6e0c58af345eeb8be39",
+      "ptx_sha256": "df38f79ff33f3109c3ae296bef41256b3a7463113de3db04dc4393034353b639"
+    }
+  ]
+}

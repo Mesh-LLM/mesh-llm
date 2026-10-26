@@ -1,0 +1,28 @@
+{
+  "schema": "canonical-fp8-add-ordinary-ptx-identity-v1",
+  "scope": "Prior isolated FP8 projection versus isolated residual-add increment; normalize compiler-local label numbers, comments and whitespace only",
+  "entries": [
+    {
+      "entry": "fp8_a16_linear_add_decode",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_a16_linear_add_decode_v2",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_a16_linear_add_decode_k6144",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_a16_linear_add_decode_k17408",
+      "unchanged": true
+    }
+  ],
+  "new_entries": [
+    "fp8_a16_add_token_rows",
+    "fp8_a16_add_token_rows_k6144",
+    "fp8_a16_add_token_rows_k17408"
+  ],
+  "ordinary_dispatch_changed": false
+}
