@@ -1,0 +1,48 @@
+{
+  "schema": "fc-vector-strict-focused-safety-v1",
+  "scope": "Focused vector kernel safety at all five operator shapes; not full-stack safety or model quality",
+  "kernel": "native_mtp_q8_fc_vector_k64",
+  "filter": "regex=native_mtp_q8_fc_vector_k64",
+  "tool_sha256": "58b66882e8a336f4df2e9073d0be345d4da60885eaceb379d182fba1a9b7b71d",
+  "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+  "runner_sha256": "2f155a62be9e6973ca40dab61e171911bda97a5db4b1bbda736b5bf50231fc61",
+  "shapes": [
+    6,
+    127,
+    128,
+    129,
+    2048
+  ],
+  "receipts": [
+    {
+      "tool": "memcheck",
+      "report_sha256": "cfa7feb64d5027fe9067391ec2a5c35bd5e5831d0bd5424cb079331becebb896",
+      "log_sha256": "d20492bd912e70dd7a85cca661f9fdc084205a9624bb7910fa78bbd208ef87d7",
+      "summary": "0 errors",
+      "cases": 5,
+      "runs_per_case": 12,
+      "timing_loops_omitted": true
+    },
+    {
+      "tool": "synccheck",
+      "report_sha256": "cfa7feb64d5027fe9067391ec2a5c35bd5e5831d0bd5424cb079331becebb896",
+      "log_sha256": "d7349c7801df939df204c8227b54748856e719284644279f2e7b8411b1c1a0ba",
+      "summary": "0 errors",
+      "cases": 5,
+      "runs_per_case": 12,
+      "timing_loops_omitted": true
+    },
+    {
+      "tool": "racecheck",
+      "report_sha256": "cfa7feb64d5027fe9067391ec2a5c35bd5e5831d0bd5424cb079331becebb896",
+      "log_sha256": "5ff29d6c54a5b574147f99bf3eb578eeaa4212f56ea9110685a6c8fc1629818e",
+      "summary": "0 hazards, 0 errors, 0 warnings",
+      "cases": 5,
+      "runs_per_case": 12,
+      "timing_loops_omitted": true
+    }
+  ],
+  "all_passed": true,
+  "model_outcome": "fc-vector-model-application.json retains exact target IDs but FP8 whole-request regression",
+  "promoted": false
+}
