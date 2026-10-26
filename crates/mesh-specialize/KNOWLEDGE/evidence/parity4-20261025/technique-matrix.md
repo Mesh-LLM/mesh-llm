@@ -7,6 +7,16 @@ only to Qwen3.8-27B NVFP4 on Carrack GPU0, against pinned NInfer
 
 ## Current qualification updates
 
+The BF16 context8192/stride4096 default verify and decode slices now passed their
+complete independent comparisons: eight verify gates and nine decode gates, plus
+the stricter +0.1% control-relative NLL ceiling in both modes. Each fresh-process
+repeat matched all four score files byte for byte and all full-vocabulary logit
+hashes. Verify mean NLL was 1.4387418857557415 and decode 1.4387695256064812,
+versus exact control 1.445488252494407 and the pinned reference
+1.4446754970944995. `quality-bf16-context8192-{verify,decode}-summary.json` bind
+those results. These are default-stack quality slices, not canonical arithmetic,
+FP8 windows, ordinary/speculative identity or matched performance.
+
 The BF16 context512/stride256 default verify and decode slices now passed their
 complete independent quality comparisons: eight verify gates and nine decode
 gates, plus the stricter +0.1% control-relative NLL ceiling in both modes.
