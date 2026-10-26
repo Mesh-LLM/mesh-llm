@@ -1,0 +1,53 @@
+{
+  "schema": "canonical-gdn-isolated-gates-v1",
+  "scope": "Standalone inactive GDN operator and diagnostic, not model integration or full parity",
+  "staged_source_tree": "1b1ca7ecabc2004fa974557e1ed0fb8ef4d279dc",
+  "source_tree_note": "Snapshot before final documentation-only validation receipts",
+  "host": {
+    "focused_tests_passed": 6,
+    "linux_cross_check_exit": 0,
+    "integrated_linux_clippy_exit": 0,
+    "isolated_linux_clippy_exit": 101,
+    "clean_head_linux_clippy_exit": 101,
+    "isolated_xtask_clippy_exit": 0,
+    "workspace_format_check_exit": 0,
+    "just_specialize_ptx_exit": 0
+  },
+  "native": {
+    "focused_tests_command": "just with-lld cargo test -p mesh-specialize --lib canonical_gdn",
+    "focused_tests_passed": 6,
+    "focused_tests_exit": 0,
+    "check_command": "just with-lld cargo check -p mesh-specialize",
+    "check_exit": 0,
+    "clippy_command": "just with-lld cargo clippy -p mesh-specialize --all-targets -- -D warnings",
+    "clippy_exit": 101,
+    "full_tests_command": "just with-lld cargo test -p mesh-specialize --lib",
+    "full_tests_passed": 1676,
+    "full_tests_failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "full_tests_exit": 0,
+    "build_command": "just specialize-tools-build",
+    "build_exit": 0,
+    "console_command": "just no-console-print",
+    "console_exit": 1
+  },
+  "pre_existing_failures": {
+    "sampling_oracle_dead_code": ["Parameters", "probabilities", "validate", "decode"],
+    "sampling_failure_reproduced_on_clean_head": true,
+    "console_archive": "crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-reference-20261017/originals/main.rs",
+    "console_archive_lines": [78, 266, 284],
+    "warnings_suppressed": false,
+    "tests_weakened": false
+  },
+  "native_logs_sha256": {
+    "focused_tests": "0ccef87da867ccfb4c4a747ae5d95c0c73d230cfc8eefff8d0593c054c7ecc78",
+    "check": "159468c725141909e494faa2aacdc8cd5cf67044b92ef2aa6f21513ea4851cf0",
+    "clippy": "078bca8af6f8f444696821ba9e4dfbc5406c8b06470800a5b5158e638c09444d",
+    "full_tests": "35ec3f0c60e6d911ccea512533922903e61a4facd5f4b43a6c1bc33df2093c16",
+    "build": "6cba2399876c0f9823daf61ed28240259dd652bd7029d61b222f0353bbee9ef0",
+    "console": "169fee575fad89793ad33ce3c5bdeb45253d11c5d08fab65482d223c3bfdf884"
+  },
+  "retained_operator_report_sha256": "5e6b586e1b5eb4c60387b3f322c81b7e5d997af93c824375ef2c0d6ca2781ed3",
+  "retained_gpu_cases": {"independent_oracle": 90, "actual_ordinary_control": 5, "accepted_prefix": 5},
+  "remaining": ["Model integration", "Complete affected-stack safety", "Long quality", "Paired model performance"]
+}

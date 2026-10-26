@@ -56,6 +56,7 @@ mod fp8_verify_exact;
 mod gated_rms_norm;
 mod gated_rms_norm_ninfer;
 mod gated_rms_norm_rows;
+mod gdn_canonical_conv;
 mod gdn_chunked;
 mod gdn_chunked_ninfer;
 mod gdn_conv_loads_first;

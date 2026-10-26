@@ -6,6 +6,7 @@ pub mod attention_profile;
 pub(crate) mod attn_prep_fused;
 pub mod attn_prep_fused_check;
 pub mod candidate_checks;
+pub mod canonical_gdn_conv;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod committed_output_timing;
 #[cfg(any(test, target_os = "linux"))]

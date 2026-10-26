@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Standalone canonical GDN convolution, 2026-10-26
+
+| Source symbol | New sites and reused arithmetic | Target and independent evidence |
+| --- | --- | --- |
+| `gdn_canonical_conv.rs::gdn_canonical_conv` | `%ctaid.x` and `%tid.x`; existing ordinary explicit FP32 FMA, BF16 RNE, and NInfer SiLU helpers | SM120a; indexed host FMA/FP64 oracle, 90 GPU cases, five actual fused M1 controls, five accepted-prefix controls; [checkpoint](evidence/parity4-20261025/canonical-gdn-operator-checkpoint.md) |
+
+The standalone entry is inactive in model execution. Operator checks passed;
+complete affected-stack safety, quality, and performance remain separate.
+
 ## GDN verify v2, 2026-10-24
 
 Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`. Reference: existing `causal_conv4_bf16_ninfer_silu`

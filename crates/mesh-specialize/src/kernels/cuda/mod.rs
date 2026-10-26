@@ -5,6 +5,7 @@ pub(super) mod attn_prep_fused_trial;
 pub(super) mod bf16_ab_decode_trial;
 pub(super) mod candidate_fp8_add_trial;
 pub(super) mod candidate_prompt_v_trial;
+pub(super) mod canonical_gdn_conv_trial;
 pub(super) mod native_draft_graph;
 pub(super) mod native_mtp_q4_operator;
 pub(super) mod native_mtp_q8_fc_operator;
