@@ -1,0 +1,69 @@
+{
+  "schema": "verify-down-offline-resources-v1",
+  "date": "2026-10-26",
+  "scope": "CPU-only ptxas and nvdisasm for the queued N5120 K17408 FP8 verify down-family diagnostic",
+  "gpu_executed": false,
+  "promoted": false,
+  "architecture": "sm_120a",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "script_sha256": "66fef028c832850b7ab1314750250807c14f3af74b0c2b57b611eb6ba2371ed3",
+  "exit": 0,
+  "resources": [
+    {
+      "entry": "fp8_a16_simt_r1v16p_t2",
+      "registers": 38,
+      "barriers": 0,
+      "static_shared_bytes": 0,
+      "stack_bytes": 0,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0
+    },
+    {
+      "entry": "fp8_a16_simt_r1v16p_t3",
+      "registers": 40,
+      "barriers": 0,
+      "static_shared_bytes": 0,
+      "stack_bytes": 0,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0
+    },
+    {
+      "entry": "fp8_a16_simt_r1v16p_t4",
+      "registers": 46,
+      "barriers": 0,
+      "static_shared_bytes": 0,
+      "stack_bytes": 0,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0
+    },
+    {
+      "entry": "fp8_a16_small_t_w8s2",
+      "registers": 48,
+      "barriers": 1,
+      "static_shared_bytes": 32768,
+      "stack_bytes": 0,
+      "spill_store_bytes": 0,
+      "spill_load_bytes": 0
+    }
+  ],
+  "artifact_sha256": {
+    "fp8_a16_simt_r1v16p_t2.cubin": "f8a4c7b84314462fc00bf2aa3aeed5eeef4fca132a76be52c4b405e1f7da50d8",
+    "fp8_a16_simt_r1v16p_t3.cubin": "65107edb857626301678dd33b16b01973792fb2ce97aaaf77d67f5e006ff04d1",
+    "fp8_a16_simt_r1v16p_t4.cubin": "f810354de54d48ddc80d856d6db08d73349ac479ce02408a841496565b417f69",
+    "fp8_a16_small_t_w8s2.cubin": "0b87d44dafec8b61578dabb6d14ac4056e42ebdea2c339d2f101369195c38a0f",
+    "fp8_a16_simt_r1v16p_t2.sass": "6c993ac0432726e9c9184605c57d50b04e6c630833fa62b17566c9b3eefebe8f",
+    "fp8_a16_simt_r1v16p_t3.sass": "cda047ce64cff77ec2135835c6fa509983e3fea49c5d6dc9d4fca79848f7b5f5",
+    "fp8_a16_simt_r1v16p_t4.sass": "62035dcfc251e95df6a8363030d2a23cb73249da7c995c326b2b00dfdac272aa",
+    "fp8_a16_small_t_w8s2.sass": "724b82ddf433eb0ed778d84ce1111d88e724dc063ea48990b9ad873643407b22",
+    "fp8_a16_simt_r1v16p_t2.ptxas.log": "b0b8f847b6de4fedda06a85b4fb07939817b22d697dbfae7566f2a5d63903e61",
+    "fp8_a16_simt_r1v16p_t3.ptxas.log": "8a248150ba2071cfa3a894ddb73dbaebba61e7b603937f32e079bb94d1baff2e",
+    "fp8_a16_simt_r1v16p_t4.ptxas.log": "ccfbcbbc4a6b5ec6df67e9deb5f2fad7ed72528404d43ac72818831e2aca60f9",
+    "fp8_a16_small_t_w8s2.ptxas.log": "b4fe34064c8878c4d0a0a696bf88bdbb80ffbc961ab0c35a5e33d6e02a9d74ef"
+  },
+  "limitations": [
+    "Offline ptxas resources do not prove driver JIT resource usage or achieved occupancy",
+    "No runtime numerical, paired timing, safety or model-quality qualification",
+    "Residual add is outside the compared entry",
+    "No running NInfer performance comparison"
+  ]
+}

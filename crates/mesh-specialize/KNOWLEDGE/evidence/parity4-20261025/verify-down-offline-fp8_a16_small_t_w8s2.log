@@ -1,0 +1,6 @@
+ptxas info    : 248 bytes gmem
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w8s2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_small_t_w8s2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 13.355 ms

@@ -1,0 +1,6 @@
+ptxas info    : 248 bytes gmem
+ptxas info    : Compiling entry function 'fp8_a16_simt_r1v16p_t4' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r1v16p_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 0 barriers
+ptxas info    : Compile time = 7.859 ms
