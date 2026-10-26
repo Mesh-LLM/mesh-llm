@@ -1,0 +1,145 @@
+{
+  "schema": "paged-target-four-partition-model-proof-v1",
+  "all_passed": true,
+  "batch_exit": 0,
+  "scope": "BF16/FP8 eager/auto graph ordinary target requests, 106 inputs/32 outputs/two repetitions, capacity40960; not full context technique or peak process memory",
+  "capacity": 40960,
+  "input_tokens": 106,
+  "outputs": 32,
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "repetitions": [
+        {
+          "repetition": 0,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 2838298624,
+          "logical_bytes": 2838298624,
+          "paged_bytes": 228589568,
+          "paged_fraction": 0.08053753261446812
+        },
+        {
+          "repetition": 1,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 2838298624,
+          "logical_bytes": 2838298624,
+          "paged_bytes": 228589568,
+          "paged_fraction": 0.08053753261446812
+        }
+      ],
+      "dense_report_sha256": "371f2871297ebdb3de5bb952acf0c17304baa78371c5e5c463671d39b8c8ce2d",
+      "paged_report_sha256": "8231d7f2bab20cf79869eaa374ce127b8736ace434308458d41c27934b3faa90"
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "repetitions": [
+        {
+          "repetition": 0,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 2838298624,
+          "logical_bytes": 2838298624,
+          "paged_bytes": 228589568,
+          "paged_fraction": 0.08053753261446812
+        },
+        {
+          "repetition": 1,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 2838298624,
+          "logical_bytes": 2838298624,
+          "paged_bytes": 228589568,
+          "paged_fraction": 0.08053753261446812
+        }
+      ],
+      "dense_report_sha256": "65512a445af0d36485a3ddb822e0e9a07ddf8d9b97de2a248668c86bf3ea7a90",
+      "paged_report_sha256": "36fc10a17116d07c1e1c4bc0e670bd5f27e5dd0c49d04596c90939accf04a671"
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "repetitions": [
+        {
+          "repetition": 0,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 1527578624,
+          "logical_bytes": 1527578624,
+          "paged_bytes": 257949696,
+          "paged_fraction": 0.16886181303359218
+        },
+        {
+          "repetition": 1,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 1527578624,
+          "logical_bytes": 1527578624,
+          "paged_bytes": 257949696,
+          "paged_fraction": 0.16886181303359218
+        }
+      ],
+      "dense_report_sha256": "f15e9c5e875e709f96d54f4c32cf7cb486636c80ac002e3282d896b015f67fbe",
+      "paged_report_sha256": "85000b4877f2a76382b6a71f8aa13ce0b482977a0358b70c2949e376dcd8fd88"
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "repetitions": [
+        {
+          "repetition": 0,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 1527578624,
+          "logical_bytes": 1527578624,
+          "paged_bytes": 257949696,
+          "paged_fraction": 0.16886181303359218
+        },
+        {
+          "repetition": 1,
+          "ids_exact": true,
+          "final_cursor": 137,
+          "outputs": 32,
+          "dense_bytes": 1527578624,
+          "logical_bytes": 1527578624,
+          "paged_bytes": 257949696,
+          "paged_fraction": 0.16886181303359218
+        }
+      ],
+      "dense_report_sha256": "f7ae2c2c94ed107a3bc272a1dc59619b95279b8c1de27c8cc391c8e32aa99ed4",
+      "paged_report_sha256": "0d82a5c589e9f5cff9d133cf4116d4148c456cc1f62072e4b8868512f069a5d2"
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "0e0ca7dbfd62cc34b5e07919e85f25883bfe6d9aa1a8e8a129a706610db68028",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-target-bundle/xtask"
+    },
+    {
+      "sha256": "b6ff5218309955d69d37d4831ffebb95b900d376eeba87cdc8ddfa7f0969f6e8",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-target-bundle/probes.ptx"
+    },
+    {
+      "sha256": "d1b9baa5ce7a01c5f1345a34245e0f88f149eac2d3c841b39ca6b6717d6ca771",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-paged-target.sh"
+    }
+  ],
+  "defaults_changed": false,
+  "remaining": [
+    "Sparse fork and independent owner qualification",
+    "Explicit graph lifetime",
+    "Prefix restore and eviction",
+    "Affected-stack sanitizer checks",
+    "Matched performance and real peak memory"
+  ]
+}
