@@ -1,0 +1,86 @@
+{
+  "schema": "canonical-midround-eos-negative-v1",
+  "verdict": "INCOMPLETE",
+  "scope": "BF16 eager/graph current canonical EOS fixture, not overall arithmetic verdict",
+  "required_midround": {
+    "retained_outputs_minimum_exclusive": 1,
+    "retained_outputs_maximum_exclusive": 16,
+    "discarded_suffix_minimum_exclusive": 0
+  },
+  "observations": [
+    {
+      "scenario": "eager-first",
+      "arithmetic_report_passed": true,
+      "strict_scenario_passed": true,
+      "sha256": "0ec7cef69c95a2974091316dd31de3dce37f3c9870689d09ae2ea2b5f24962c9",
+      "run": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      },
+      "skip": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      }
+    },
+    {
+      "scenario": "eager-midround",
+      "arithmetic_report_passed": true,
+      "strict_scenario_passed": false,
+      "sha256": "4a64db095d679189558ade82bd696967af5e422e91f0e3ef1e64afe1d85765c3",
+      "run": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      },
+      "skip": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      }
+    },
+    {
+      "scenario": "graph-first",
+      "arithmetic_report_passed": true,
+      "strict_scenario_passed": true,
+      "sha256": "342c6df1d0b58aef20b599f9b973382bf3eb780d47e76905725dfd3adb57142d",
+      "run": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      },
+      "skip": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      }
+    },
+    {
+      "scenario": "graph-midround",
+      "arithmetic_report_passed": true,
+      "strict_scenario_passed": false,
+      "sha256": "9d700d91252061715a6057ad2ea7a3b010e041223d0556822815594210b99821",
+      "run": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      },
+      "skip": {
+        "retained_ids": [
+          248046
+        ],
+        "discarded": 0
+      }
+    }
+  ],
+  "gate_relaxed": false,
+  "replacement_fixture_qualified": false
+}
