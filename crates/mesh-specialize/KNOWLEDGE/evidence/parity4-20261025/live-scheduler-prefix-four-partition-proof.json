@@ -1,0 +1,266 @@
+{
+  "schema": "live-scheduler-prefix-four-partition-proof-v1",
+  "all_passed": true,
+  "batch_exit": 0,
+  "scope": "Actual serial CUDA two-owner scheduling, queued cancellation and ordinary prefix reuse across BF16/FP8 eager/graph; no concurrent GPU batching or complete runtime parity",
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "all_passed": true,
+      "scheduler": {
+        "actual_forward_calls": 20,
+        "all_passed": true,
+        "generated_ids": [
+          [
+            2523,
+            513,
+            449
+          ],
+          [
+            248046,
+            198,
+            248045
+          ]
+        ],
+        "independent_requests": 2,
+        "prefill_rotation": [
+          0,
+          1,
+          0,
+          1,
+          0,
+          1
+        ],
+        "queued_cancellation": true,
+        "retired_reservation_units": 2,
+        "scope": "actual serial CUDA request scheduling; not concurrent GPU batching or speculative scheduling"
+      },
+      "vmm": {
+        "all_passed": true,
+        "first_mapped_bytes": 2097152,
+        "logical_bytes": 67108881,
+        "mapped_bytes": 6291456,
+        "middle_unmapped": true,
+        "retired": true,
+        "scope": "real driver VMM sparse pages; model session integration separate",
+        "stable_address": true,
+        "tail_roundtrip": true
+      },
+      "prefix_cache": {
+        "computed_prompt_tokens": 106,
+        "evictions": 0,
+        "hits": 2,
+        "insertions": 1,
+        "lookup_matches": 2,
+        "misses": 1,
+        "payload_bytes": 161976320,
+        "restored_prompt_tokens": 212,
+        "scope": "ordinary raw requests; immutable target state and full-prefix hidden; no draft reuse"
+      },
+      "three_requests_ids_exact": true,
+      "scheduler_sha256": "cf2603efeea04d8a40cf3f73727634363cb8cc7050d535cb026e353bbabe87d9",
+      "prefix_control_sha256": "df97d867cc2bfb7ce7ea4ea335b9214eb94a63600f6a8e397bd8cfb193d79b9b",
+      "prefix_candidate_sha256": "d43ae5df3b17d07d2f4e14e7cc50e5f42b722f8b2a48d1641e19f6481be91d02"
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "all_passed": true,
+      "scheduler": {
+        "actual_forward_calls": 20,
+        "all_passed": true,
+        "generated_ids": [
+          [
+            2523,
+            513,
+            449
+          ],
+          [
+            248046,
+            198,
+            248045
+          ]
+        ],
+        "independent_requests": 2,
+        "prefill_rotation": [
+          0,
+          1,
+          0,
+          1,
+          0,
+          1
+        ],
+        "queued_cancellation": true,
+        "retired_reservation_units": 2,
+        "scope": "actual serial CUDA request scheduling; not concurrent GPU batching or speculative scheduling"
+      },
+      "vmm": {
+        "all_passed": true,
+        "first_mapped_bytes": 2097152,
+        "logical_bytes": 67108881,
+        "mapped_bytes": 6291456,
+        "middle_unmapped": true,
+        "retired": true,
+        "scope": "real driver VMM sparse pages; model session integration separate",
+        "stable_address": true,
+        "tail_roundtrip": true
+      },
+      "prefix_cache": {
+        "computed_prompt_tokens": 106,
+        "evictions": 0,
+        "hits": 2,
+        "insertions": 1,
+        "lookup_matches": 2,
+        "misses": 1,
+        "payload_bytes": 161976320,
+        "restored_prompt_tokens": 212,
+        "scope": "ordinary raw requests; immutable target state and full-prefix hidden; no draft reuse"
+      },
+      "three_requests_ids_exact": true,
+      "scheduler_sha256": "c707760ef8afe304d006d1b94eac93a9889509727599df0815590e68031c70cf",
+      "prefix_control_sha256": "f28acc30c03a6e1d5994c4e952b35982a4bd31803bb0bf28ce38e4c0da3fb43d",
+      "prefix_candidate_sha256": "92ce4c36d33856191f0aca275edaf8e8861f7450162c2c40b6391773de8387b8"
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "all_passed": true,
+      "scheduler": {
+        "actual_forward_calls": 20,
+        "all_passed": true,
+        "generated_ids": [
+          [
+            2523,
+            513,
+            449
+          ],
+          [
+            248046,
+            198,
+            248045
+          ]
+        ],
+        "independent_requests": 2,
+        "prefill_rotation": [
+          0,
+          1,
+          0,
+          1,
+          0,
+          1
+        ],
+        "queued_cancellation": true,
+        "retired_reservation_units": 2,
+        "scope": "actual serial CUDA request scheduling; not concurrent GPU batching or speculative scheduling"
+      },
+      "vmm": {
+        "all_passed": true,
+        "first_mapped_bytes": 2097152,
+        "logical_bytes": 67108881,
+        "mapped_bytes": 6291456,
+        "middle_unmapped": true,
+        "retired": true,
+        "scope": "real driver VMM sparse pages; model session integration separate",
+        "stable_address": true,
+        "tail_roundtrip": true
+      },
+      "prefix_cache": {
+        "computed_prompt_tokens": 106,
+        "evictions": 0,
+        "hits": 2,
+        "insertions": 1,
+        "lookup_matches": 2,
+        "misses": 1,
+        "payload_bytes": 158584320,
+        "restored_prompt_tokens": 212,
+        "scope": "ordinary raw requests; immutable target state and full-prefix hidden; no draft reuse"
+      },
+      "three_requests_ids_exact": true,
+      "scheduler_sha256": "14c3611692a1f97f01563cca41bdcf9e216a21ff79ed604573273db11a3077de",
+      "prefix_control_sha256": "171659c1717ef5b70fd8891d89a50a27bc8b4788a9598040103b54dc3341e95f",
+      "prefix_candidate_sha256": "0c9eefdc5fa7a60a1409f64fd2e23c7ff0167686656338642be08cb1b4515510"
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "scheduler": {
+        "actual_forward_calls": 20,
+        "all_passed": true,
+        "generated_ids": [
+          [
+            2523,
+            513,
+            449
+          ],
+          [
+            248046,
+            198,
+            248045
+          ]
+        ],
+        "independent_requests": 2,
+        "prefill_rotation": [
+          0,
+          1,
+          0,
+          1,
+          0,
+          1
+        ],
+        "queued_cancellation": true,
+        "retired_reservation_units": 2,
+        "scope": "actual serial CUDA request scheduling; not concurrent GPU batching or speculative scheduling"
+      },
+      "vmm": {
+        "all_passed": true,
+        "first_mapped_bytes": 2097152,
+        "logical_bytes": 67108881,
+        "mapped_bytes": 6291456,
+        "middle_unmapped": true,
+        "retired": true,
+        "scope": "real driver VMM sparse pages; model session integration separate",
+        "stable_address": true,
+        "tail_roundtrip": true
+      },
+      "prefix_cache": {
+        "computed_prompt_tokens": 106,
+        "evictions": 0,
+        "hits": 2,
+        "insertions": 1,
+        "lookup_matches": 2,
+        "misses": 1,
+        "payload_bytes": 158584320,
+        "restored_prompt_tokens": 212,
+        "scope": "ordinary raw requests; immutable target state and full-prefix hidden; no draft reuse"
+      },
+      "three_requests_ids_exact": true,
+      "scheduler_sha256": "33e28e5d13cd0ab2a34f045038672e5415172b85d298f85a0f1933bec8bbcb1b",
+      "prefix_control_sha256": "7ce7f92fc86f5aeb17c332d77c27342052a9cd1e3ee355b2c012416f1e3fb304",
+      "prefix_candidate_sha256": "a7ebdeaf1d809bb1ffc0a6fc8954766c80e0ebd4da4d4cffe3c97a5cf96c79d7"
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "5843b336db4fc0d2925ce2aa60056e5979c3756596b08763087ce29bc5540696",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/context-vmm-bundle/xtask"
+    },
+    {
+      "sha256": "b6ff5218309955d69d37d4831ffebb95b900d376eeba87cdc8ddfa7f0969f6e8",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/context-vmm-bundle/probes.ptx"
+    },
+    {
+      "sha256": "bfe1084682205879d7b76d4e5e0a9725b9def3e80ac1ea90483ec467af235848",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-live-runtime-proof-v3.sh"
+    }
+  ],
+  "default_promoted": false,
+  "remaining": [
+    "Broad pressure/admission/fairness scenarios",
+    "Affected-stack safety",
+    "Draft rebuild under request prefix reuse",
+    "Paired request performance",
+    "Complete NInfer scheduler/prefix equivalence"
+  ]
+}
