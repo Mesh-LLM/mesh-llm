@@ -1,0 +1,21 @@
+{
+  "schema": "verify-down-family-native-gates-v1",
+  "scope": "Projection-only existing SIMT/sliced comparison; native tests/compiler/build, no GPU result",
+  "independent_reference_tests_passed": 4,
+  "tests_failed": 0,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "log_sha256": {
+    "build.log": "ab008a8b0d4bf294595902a830f04fc279e1985296c6fc885e7f9715a7c856dc",
+    "check.log": "8e2dbb84ac25bb4af71d65b8cf9b4bd415e2be9cc142bbaaa207429909d97cd7",
+    "clippy.log": "67a0408100aa00da5ab183a96b5abff59d623502580e7314398db4b109a9a435",
+    "tests.log": "ed388f627bccf36d12ac4628ade555c220b7d5b0099696d5a3f50f08e3283d06",
+    "result.json": "fede9ff82ba0d8ff8d019e0b91b0650e58b16eb97d639f6e240be9f4541ffa68"
+  },
+  "tool_sha256": "23715821cac527960909e1dacc8d13d28c8e0c7e8183a1c7f9d85affab9e5316",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "hardware_batch": "queued T2/T3/T4 N5120/K17408 independent numerics and seven alternating event pairs",
+  "defaults_changed": false,
+  "promoted": false
+}
