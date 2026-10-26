@@ -12,10 +12,17 @@ fn build() -> BuildIdentity {
         build_receipt_sha256: hash(),
         executable_sha256: hash(),
         ptx_sha256: hash(),
-        model_sha256: hash(),
+        model_sha256: "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82".into(),
         tokenizer_sha256: hash(),
         gpu_uuid: "gpu".into(),
         driver: "driver".into(),
+    }
+}
+
+fn reference_build() -> BuildIdentity {
+    BuildIdentity {
+        source_revision: "2c94555b8a74c3feff25df8a50b767c22961e559".into(),
+        ..build()
     }
 }
 
@@ -174,7 +181,7 @@ pub(super) fn fixture() -> (Manifest, Vec<QualityRow>) {
         stats_source_sha256: super::validate::statistics_source_hash(),
         pairs: 7,
         cells,
-        builds: BTreeMap::from([(Side::Ours, build()), (Side::Ninfer, build())]),
+        builds: BTreeMap::from([(Side::Ours, build()), (Side::Ninfer, reference_build())]),
         required_quality: rows.iter().map(|r| r.key.clone()).collect(),
     };
     (manifest, rows)
@@ -217,7 +224,10 @@ fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
         request_id: format!("{id}-w"),
         result_request_id: format!("{id}-w"),
         warmup_request_id: None,
-        build: build(),
+        build: match side {
+            Side::Ours => build(),
+            Side::Ninfer => reference_build(),
+        },
         resolved: cell.resolved.clone(),
         prompt_token_ids: cell.prompt_token_ids.clone(),
         prompt_sha256: cell.prompt_sha256.clone(),

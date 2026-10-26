@@ -9,6 +9,8 @@ mod statistics;
 mod validate;
 
 #[cfg(test)]
+mod pin_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::command::DynResult;

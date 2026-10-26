@@ -33,6 +33,17 @@ pub fn manifest(manifest: &Manifest) -> DynResult<()> {
             && manifest.builds.contains_key(&Side::Ninfer),
         "missing engine build",
     )?;
+    if manifest.claim == Claim::FinalEngineParity {
+        require(
+            manifest.builds[&Side::Ninfer].source_revision
+                == "2c94555b8a74c3feff25df8a50b767c22961e559"
+                && manifest.builds.values().all(|build| {
+                    build.model_sha256
+                        == "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"
+                }),
+            "final parity requires the pinned NInfer revision and Qwen artifact",
+        )?;
+    }
     for build in manifest.builds.values() {
         require(
             !build.source_revision.is_empty()
