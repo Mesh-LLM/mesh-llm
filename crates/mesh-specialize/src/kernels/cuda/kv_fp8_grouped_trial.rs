@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::ffi::c_void;
 
 #[path = "kv_fp8_grouped_trial/reference.rs"]
-mod reference;
+pub(in crate::kernels::cuda) mod reference;
 #[path = "kv_fp8_grouped_trial/verify_v2.rs"]
 pub(crate) mod verify_v2;
 

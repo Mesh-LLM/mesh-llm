@@ -310,3 +310,124 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
         );
     }
 }
+
+/// Lift independent queries without changing the ordinary decode partition or body.
+#[inline(always)]
+unsafe fn canonical_dispatch(mut input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+    let token = super::attention_prompt_fp8_mma_ops::split_id() as usize;
+    if !(1..=MAX_ROWS).contains(&input.rows)
+        || token >= input.rows
+        || input.capacity > 262144
+        || input.past > input.capacity
+        || input.rows > input.capacity - input.past
+        || input.slots == 0
+        || input.slots > MAX_SLOTS
+    {
+        return;
+    }
+    // SAFETY: The caller supplies all rows; token selects disjoint Q and partial rows.
+    // Cache planes retain their original absolute bases. The ordinary body alone
+    // determines visible length, tile boundaries, arithmetic, and neutral records.
+    unsafe {
+        input.q = input.q.add(token * 24 * WIDTH);
+        input.partial = input.partial.add(token * 24 * input.slots * STRIDE);
+        input.past += token;
+        input.rows = 1;
+        dispatch::<true>(input, qheads, kvheads, width);
+    }
+}
+
+/// Inactive canonical T=1..5 lift of ordinary grouped decode.
+///
+/// # Safety
+/// Same storage/finite-input contract as fp8_kv_grouped_mma_decode, except Q and
+/// partial contain `rows` rows. Grid [4,slots,rows], block [256,1,1], dynamic
+/// shared 40,320 bytes. All cache rows through past+rows must already be published.
+/// Future rows are hidden by each token's own past+token+1 causal bound.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_canonical(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Caller upholds the allocation and launch contract above.
+    unsafe {
+        canonical_dispatch(
+            Inputs {
+                q,
+                k,
+                v,
+                k_scale,
+                v_scale,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+/// Device-position variant for future graph routing; no production selector.
+///
+/// # Safety
+/// Same contract as fp8_kv_grouped_mma_canonical. Position points to one aligned,
+/// initialized device u32, published earlier on the launch stream. The fixed
+/// workspace slot stride must cover every replay and past+rows<=capacity.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_canonical_position(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    position: *const u32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Position is a live stream-ordered device scalar.
+    let past = unsafe { position.read_volatile() };
+    // SAFETY: Caller upholds the allocation and launch contract above.
+    unsafe {
+        canonical_dispatch(
+            Inputs {
+                q,
+                k,
+                v,
+                k_scale,
+                v_scale,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}

@@ -1,5 +1,5 @@
 //! Independent logical decoding, inverse rotation, and FP64 attention.
-pub(super) fn bf16(bits: u16) -> f64 {
+pub(in crate::kernels::cuda) fn bf16(bits: u16) -> f64 {
     f64::from(f32::from_bits(u32::from(bits) << 16))
 }
 
@@ -44,7 +44,7 @@ fn hadamard(row: &mut [f64]) {
     }
 }
 
-pub(super) fn decode_cache(
+pub(in crate::kernels::cuda) fn decode_cache(
     k: &[u8],
     v: &[u8],
     ks: &[u16],
@@ -65,7 +65,13 @@ pub(super) fn decode_cache(
     (key, value)
 }
 
-pub(super) fn attention(q: &[u16], k: &[f64], v: &[f64], rows: usize, past: usize) -> Vec<f64> {
+pub(in crate::kernels::cuda) fn attention(
+    q: &[u16],
+    k: &[f64],
+    v: &[f64],
+    rows: usize,
+    past: usize,
+) -> Vec<f64> {
     let mut output = vec![0.0; rows * 24 * 256];
     for row in 0..rows {
         for head in 0..24 {
@@ -94,7 +100,10 @@ pub(super) fn attention(q: &[u16], k: &[f64], v: &[f64], rows: usize, past: usiz
     output
 }
 
-pub(super) fn errors(a: impl Iterator<Item = f64>, b: impl Iterator<Item = f64>) -> (f64, f64) {
+pub(in crate::kernels::cuda) fn errors(
+    a: impl Iterator<Item = f64>,
+    b: impl Iterator<Item = f64>,
+) -> (f64, f64) {
     let mut max = 0_f64;
     let mut sum = 0.0;
     let mut count = 0_u32;

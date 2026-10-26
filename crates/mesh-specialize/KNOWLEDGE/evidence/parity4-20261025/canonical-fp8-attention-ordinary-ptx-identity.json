@@ -1,0 +1,22 @@
+{
+  "schema": "canonical-fp8-attention-ordinary-ptx-identity-v1",
+  "scope": "Prior isolated BF16 attention snapshot versus isolated grouped FP8 per-query increment; compiler block/local-depot symbols/comments/whitespace normalized only",
+  "entries": [
+    {
+      "entry": "fp8_kv_grouped_mma_decode",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_decode_position",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_kernel",
+      "unchanged": true
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_kernel_position",
+      "unchanged": true
+    }
+  ]
+}

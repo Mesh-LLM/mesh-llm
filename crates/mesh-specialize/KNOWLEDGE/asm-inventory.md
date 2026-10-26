@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Standalone canonical grouped FP8 attention, 2026-10-26
+
+| Source symbol | Sites and arithmetic ownership | Independent evidence |
+| --- | --- | --- |
+| `kv_fp8_grouped_mma.rs` canonical value and position entries | Reused CTA z split-id read; ordinary grouped M1 decode partition/body, frozen slot stride and unchanged merge | Existing host FP64 encoded-cache oracle and 31 exact partial/BF16 GPU comparisons; [checkpoint](evidence/parity4-20261025/canonical-fp8-attention-operator-checkpoint.md) |
+
+No barrier-count or throughput advantage is established. Entries are inactive
+outside the standalone diagnostic and retain observed local-memory costs.
+
 ## Standalone canonical BF16 attention, 2026-10-26
 
 | Source symbol | New sites and reused arithmetic | Independent evidence |

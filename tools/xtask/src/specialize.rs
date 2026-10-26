@@ -224,6 +224,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "canonical-gdn-conv-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_gdn_conv::check)
         }
+        [command, rest @ ..] if command == "canonical-fp8-attention-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_attention::check)
+        }
         [command, rest @ ..] if command == "canonical-bf16-attention-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_bf16_attention::check)
         }
