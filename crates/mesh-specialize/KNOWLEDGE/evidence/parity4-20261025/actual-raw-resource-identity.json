@@ -1,0 +1,66 @@
+{
+  "schema": "parity4-actual-raw-resource-identity-v1",
+  "all_passed": true,
+  "scope": "Our actual tokenizer/head objects and raw-v2 timings at 106 inputs and 16 outputs; not NInfer identity or final performance matrix",
+  "executable_sha256": "66fff81c9e52d389481b616466f035214d7643a46b29cc50d3086e9ec3b9fa03",
+  "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7",
+  "capacity": 40960,
+  "timing_contract": "raw-ids-call-return-v2",
+  "reports": [
+    {
+      "file": "bf16-off.json",
+      "sha256": "0ac7deb7b25f97058ab9f4a48770e10196c5768da96ca8ca10764f80966e881f",
+      "kv": "bf16",
+      "mode": "off",
+      "tokenizer_sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+      "head_domain_sha256": "04e2cf36c8dbca2187a72a00956b204113e8a107478e8301c3982b6d960a29a2",
+      "head": "full",
+      "head_rows": 248320,
+      "retained_outputs": 16,
+      "final_cursor": 121,
+      "request_wall_ns": 357180503
+    },
+    {
+      "file": "bf16-mtp4.json",
+      "sha256": "424e0164d80c51b9907f87f185967c359be3209c4a372ab49b5910e9041e5bcb",
+      "kv": "bf16",
+      "mode": "mtp4",
+      "tokenizer_sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+      "head_domain_sha256": "c348bf8d2e70d502718ebb8eeefdc794936dc8462ae357b802ba0a987fad756c",
+      "head": "optimized",
+      "head_rows": 131072,
+      "retained_outputs": 16,
+      "final_cursor": 121,
+      "request_wall_ns": 265615423
+    },
+    {
+      "file": "fp8-off.json",
+      "sha256": "8d857275ce3ca0aa8578dab8d6b80d499abf959fac46bb38072de71379bff92f",
+      "kv": "fp8",
+      "mode": "off",
+      "tokenizer_sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+      "head_domain_sha256": "04e2cf36c8dbca2187a72a00956b204113e8a107478e8301c3982b6d960a29a2",
+      "head": "full",
+      "head_rows": 248320,
+      "retained_outputs": 16,
+      "final_cursor": 121,
+      "request_wall_ns": 296859780
+    },
+    {
+      "file": "fp8-mtp4.json",
+      "sha256": "7a266c932d656fea370e75877a838dead778fe58cbfe4f61b0d87970b66f5140",
+      "kv": "fp8",
+      "mode": "mtp4",
+      "tokenizer_sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+      "head_domain_sha256": "c348bf8d2e70d502718ebb8eeefdc794936dc8462ae357b802ba0a987fad756c",
+      "head": "optimized",
+      "head_rows": 131072,
+      "retained_outputs": 16,
+      "final_cursor": 121,
+      "request_wall_ns": 218045622
+    }
+  ],
+  "reused_complete_bf16_off": true,
+  "reference_identity_proven": false,
+  "mtp_reader_and_release_timestamps": "null in this older immutable bundle; later shared-clock integration remains separately unqualified"
+}
