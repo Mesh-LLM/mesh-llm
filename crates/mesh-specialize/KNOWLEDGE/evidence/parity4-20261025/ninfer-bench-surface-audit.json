@@ -1,0 +1,43 @@
+{
+  "schema": "ninfer-bench-surface-audit-v1",
+  "reference_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+  "pinned_tree": "/tmp/ninfer-parity-ulw.eusdSw/ninfer-pinned-interface",
+  "scope": "Read-only inspection of the pinned public benchmark and report surface; no build, no execution, no inference",
+  "findings": {
+    "end_to_end_bench_exists": true,
+    "executable_source": "bench/inference/ninfer_bench.cpp",
+    "measures_engine_route": true,
+    "input_kind": "text prompt or messages file only (--prompt/--messages)",
+    "exposes_prompt_token_count": true,
+    "exposes_prompt_token_ids": false,
+    "prompt_summary_fields": [
+      "starts_in_reasoning",
+      "prompt_tokens",
+      "has_media"
+    ],
+    "generation_result_has_generated_token_ids": true,
+    "report_emits_generated_token_ids": false,
+    "report_emits_output_token_count_only": true,
+    "emits_phase_metrics": [
+      "prefill",
+      "decode",
+      "replay",
+      "wall_seconds",
+      "prefill_tokens_per_second",
+      "decode_tokens_per_second",
+      "decode_by_batch"
+    ],
+    "supports_repetitions_warmup_concurrency": true,
+    "profile_measured_available": true
+  },
+  "consequence": "Matched timing is obtainable from the existing pinned bench, but server token-ID identity is not: neither prompt IDs nor generated IDs reach the report, and inputs are text only.",
+  "decision": "Requires user authorisation for a minimal reference adapter, or a documented limitation; the earlier external adapter question timed out and was not authorised.",
+  "not_claimed": [
+    "bench build success",
+    "engine execution",
+    "timing parity",
+    "token-ID identity",
+    "technique parity"
+  ],
+  "promoted": false
+}
