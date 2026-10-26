@@ -1,0 +1,70 @@
+{
+  "schema": "bf16-context4096-decode-score-observation-v1",
+  "scope": "Completed optimized default decode scorer and all-record validation; fresh repeat and independent comparison pending",
+  "context_tokens": 4096,
+  "stride_tokens": 2048,
+  "records": 49148,
+  "scorer_checks_passed": true,
+  "dispatch_contract_passed": true,
+  "mean_nll": 1.4565563689027394,
+  "relative_control_nll": -0.004954364809571121,
+  "relative_reference_nll": -0.004579959464840466,
+  "tail_loss_count": 4,
+  "tail_loss_fraction": 0.0000813868316106454,
+  "manifest_sha256": "c4ae44ab2bd8d174c4dd67c0237083826a1ecff294316497889a47e0be9326ed",
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "domain": "english_reference",
+      "records": 12287,
+      "sha256": "f756490f60b27cdb4baf648322f6ab172e22db471037eca0df8c84aeedfda4d2",
+      "full_logits_sha256": "12b2a436d31bd578b74126fd5db581a89b6cc0143bd93f8191b450bb3537509b",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "mean_nll": 1.7077078891007222,
+      "relative_control_nll": -0.005211315215232659,
+      "tail_loss_count": 2
+    },
+    {
+      "id": "pg19-00",
+      "domain": "english_long_form",
+      "records": 12287,
+      "sha256": "cfe427612e5c5ddf812c2017ad813309982cd3de4c14823671418c27dd244549",
+      "full_logits_sha256": "e8efbb3c47661e9ed2d284be60c48c730106d64b2e9e532de06c155bdde57c46",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "mean_nll": 1.8102481289199404,
+      "relative_control_nll": -0.0046471837248670544,
+      "tail_loss_count": 0
+    },
+    {
+      "id": "ninfer-00",
+      "domain": "ninfer_code",
+      "records": 12287,
+      "sha256": "563fdb60e8875cb3317532763945011c3e23ad88df099ab9f5cf3b3a095877cb",
+      "full_logits_sha256": "05dad5682921efe179ab5adaca06d339684956b494106cf44a368ca806b97a40",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "mean_nll": 0.4744776471326757,
+      "relative_control_nll": -0.006693858983714884,
+      "tail_loss_count": 0
+    },
+    {
+      "id": "zhwiki-00",
+      "domain": "chinese_reference",
+      "records": 12287,
+      "sha256": "148f287c1993f47da77f2eb209451d4830188def04dbd0537b277f6e33b60988",
+      "full_logits_sha256": "8fdb87a5b49faa4dbee7fcae9a0f3122adf8d5ac5eb64b5fdc0881e96009cab0",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "mean_nll": 1.8337918104576192,
+      "relative_control_nll": -0.0045671453394035,
+      "tail_loss_count": 2
+    }
+  ],
+  "canonical_enabled": false,
+  "model_quality_passed": null,
+  "repeatability": "pending",
+  "quality_verdict": "pending",
+  "promoted": false
+}
