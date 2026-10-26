@@ -1,0 +1,95 @@
+{
+  "schema": "parity4-fp8-context4096-verify-quality-v1",
+  "verdict": "PASS",
+  "scope": "Default FP8 verify context4096 stride2048 only; not decode, canonical arithmetic, full quality inventory, or performance",
+  "scored_targets": 49148,
+  "overall": {
+    "scored_tokens": 49148,
+    "control_mean_nll": 1.4644260935445703,
+    "candidate_mean_nll": 1.4587967462777158,
+    "nll_relative_increase": -0.003844063754169345,
+    "tail_loss_fraction": 0.0002848539106372589,
+    "top1_agreement": 0.9543012940506226,
+    "mean_kl": 0.012323268323349961,
+    "p999_kl": 0.5846694025182796,
+    "max_kl": 4.482227262467866,
+    "mean_union_estimate_kl": 0.012435475790615214,
+    "p999_union_estimate_kl": 0.598819150822755
+  },
+  "gates": [
+    {
+      "gate": "NLL increase overall",
+      "value": -0.003844063754169345,
+      "op": "<=",
+      "threshold": 0.005,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase chinese_reference",
+      "value": -0.005640555632744678,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_long_form",
+      "value": -0.0032301847478754015,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_reference",
+      "value": -0.0017318837795605626,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase ninfer_code",
+      "value": -0.006834572581776577,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "Targets losing > 2.0 nats",
+      "value": 0.0002848539106372589,
+      "op": "<",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL vs Ninfer",
+      "value": -0.003536986234057374,
+      "op": "<=",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "Full-logit determinism",
+      "value": true,
+      "op": "==",
+      "threshold": true,
+      "status": "PASS"
+    }
+  ],
+  "task_overall_nll_limit": 0.001,
+  "task_overall_nll_passed": true,
+  "score_record_repeatable": true,
+  "parent_score_cmp_exit_codes": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "all_four_full_logit_hashes_identical": true,
+  "comparison_sha256": "6cbb1346fbfbe61c750b321331769aae17209f69f80897e3e914af9700b0fcc4",
+  "comparator_sha256": "c84aab9a869609fa4f339d21c77d3e45c8cd97fe7d3ba1b893e20993be10c95c",
+  "pinned_reference_report_sha256": "be813bfa3a2569f5881f133b2daadfcd9158e8f90a8f30fbc72838d8b1ef618c",
+  "comparison_runner_sha256": "52662f22a1c73fb11ea36990799c95fe17a087dd7b27d57ea796dd42e49373d4",
+  "repeat_manifest_sha256": "b6a88c9716fa071ba7fe9dd02ffd9f83e0f35507333c9e929fd0b2505e391982",
+  "candidate_manifest_sha256": "934406574ea1e532d82069fb443909536883cf78cee5f21f35e03ccd1df6d1b1",
+  "control_manifest_sha256": "9f48c42c4cd1364c55109e9133639a748823e71c6a6dc25d0d73bcbf61f1e315",
+  "repeat_score_seconds": 263.470489105
+}

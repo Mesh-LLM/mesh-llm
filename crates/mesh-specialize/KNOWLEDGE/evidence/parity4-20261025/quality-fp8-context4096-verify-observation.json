@@ -1,0 +1,55 @@
+{
+  "schema": "parity4-fp8-context4096-verify-observation-v1",
+  "completed": true,
+  "exit_code": 0,
+  "scorer_dispatch_and_corpus_verified": true,
+  "quality_verdict": "PENDING",
+  "context_tokens": 4096,
+  "stride_tokens": 2048,
+  "scored_targets": 49148,
+  "control_nll": 1.4644260935445703,
+  "candidate_nll": 1.4587967462777158,
+  "relative_nll": -0.0038440637541693468,
+  "score_seconds": 263.670814937,
+  "manifest_sha256": "934406574ea1e532d82069fb443909536883cf78cee5f21f35e03ccd1df6d1b1",
+  "canonical_target": false,
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "domain": "english_reference",
+      "record_count": 12287,
+      "bytes": 6438388,
+      "record_sha256": "b90d3f63e2be384143f9498bbd46c9a854b00cf9e1301da182658f2d51196956",
+      "full_logits_sha256": "a475b9eee91976abdc6f1af1293d267a99df10a422b6158a9e4aa1cea1cbd54e",
+      "mean_nll": 1.7150650240864451
+    },
+    {
+      "id": "pg19-00",
+      "domain": "english_long_form",
+      "record_count": 12287,
+      "bytes": 6438388,
+      "record_sha256": "214e4be06ecb7795e260ad5ee04624a00314c3392523f6b78dc6d8d1dcd102ee",
+      "full_logits_sha256": "b6cee0e64430cb058a4e50c28b742e87ff0c3fafee1d7465d9859cf986816531",
+      "mean_nll": 1.8110505204561778
+    },
+    {
+      "id": "ninfer-00",
+      "domain": "ninfer_code",
+      "record_count": 12287,
+      "bytes": 6438388,
+      "record_sha256": "6974895914278d62a219ca075c9aabafadf125cc730935d841ea20003c4f9019",
+      "full_logits_sha256": "946be81368a4b10901d3d04c8419ca19ff8f5d518c207412e5d5fe85dba698c9",
+      "mean_nll": 0.4752719632944868
+    },
+    {
+      "id": "zhwiki-00",
+      "domain": "chinese_reference",
+      "record_count": 12287,
+      "bytes": 6438388,
+      "record_sha256": "6c7949142689d23c0bdca8ba884dd076ec91f18f5e8e4884040e381df0b65d84",
+      "full_logits_sha256": "8d56cf5c6060fff430c2ab8b2322dfd093d25f35123644e0f0ed3b73e3e506d9",
+      "mean_nll": 1.8337994772737536
+    }
+  ],
+  "scope": "Default verify candidate observation only. Repeatability, tail-loss, reference comparison, and final quality verdict remain pending."
+}
