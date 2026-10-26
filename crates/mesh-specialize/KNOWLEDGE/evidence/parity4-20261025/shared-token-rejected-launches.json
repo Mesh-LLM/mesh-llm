@@ -1,0 +1,161 @@
+{
+  "schema": "parity4-shared-token-rejected-launches-v1",
+  "all_passed": true,
+  "cases": 10,
+  "observed_launches": 20,
+  "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+  "raw_sha256": "21df793a1b83625760c28ce41856f8d875fff7ee98dfdff7f448bc59e68134f0",
+  "observations": [
+    {
+      "all_passed": true,
+      "capacity": 1,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 2,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_down_shared_t1"
+    },
+    {
+      "all_passed": true,
+      "capacity": 2,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 3,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_down_shared_t2"
+    },
+    {
+      "all_passed": true,
+      "capacity": 3,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 4,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_down_shared_t3"
+    },
+    {
+      "all_passed": true,
+      "capacity": 4,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 5,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_down_shared_t4"
+    },
+    {
+      "all_passed": true,
+      "capacity": 5,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 6,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_down_shared_t5"
+    },
+    {
+      "all_passed": true,
+      "capacity": 1,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 2,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_swiglu_shared_t1"
+    },
+    {
+      "all_passed": true,
+      "capacity": 2,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 3,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_swiglu_shared_t2"
+    },
+    {
+      "all_passed": true,
+      "capacity": 3,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 4,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_swiglu_shared_t3"
+    },
+    {
+      "all_passed": true,
+      "capacity": 4,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 5,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_swiglu_shared_t4"
+    },
+    {
+      "all_passed": true,
+      "capacity": 5,
+      "observations": [
+        {
+          "active_tokens": 0,
+          "all_buffers_unchanged": true
+        },
+        {
+          "active_tokens": 6,
+          "all_buffers_unchanged": true
+        }
+      ],
+      "symbol": "nvfp4_swiglu_shared_t5"
+    }
+  ],
+  "scope": "All T1..T5 shared-down and shared-SwiGLU symbols, zero and capacity+1 active rows, all guarded buffer bytes unchanged; not valid-launch sanitizer qualification"
+}
