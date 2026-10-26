@@ -4,7 +4,10 @@ Status: three deterministic policy tests added and parent-validated. All eleven
 scheduler tests passed with zero failures, followed by package check and
 warning-denying Clippy, all with exit zero. No production behavior changed and
 no failing production invariant was demonstrated. All eight inherited scheduler
-tests remain present. Native and broad live-pressure qualification remain open.
+tests remain present. The subsequent native integrated suite passed all 1,816
+engine tests with check and warning-denying Clippy; its source-binding receipt is
+`fc-c8-pipeline-integrated-native-gates.json`. Broad live-pressure qualification
+remains open.
 
 ## Scope and evidence
 
@@ -68,9 +71,10 @@ failed, with 1,143 unrelated tests filtered out. Package check and package
 warning-denying Clippy also passed. The parent applied package formatting and
 the language server reported no diagnostics. The retained combined command log
 is `scheduler-pressure-parent-gates.log` under the task temporary root.
-No GPU or service action was performed by these policy checks. Native execution,
-physical-release integration and broad real-request pressure remain distinct
-gates. Revision, GPU, driver, clocks, and performance are not measured here.
+No GPU or service action was performed by these policy checks. The subsequent
+native integrated regression passed, while physical-release integration and
+broad real-request pressure remain distinct gates. GPU, driver, clocks and
+performance are not measured here.
 
 Durable rule: membership suppression, admission fairness, logical reservation
 refund, and resident-slot release are separate scheduler obligations. Only

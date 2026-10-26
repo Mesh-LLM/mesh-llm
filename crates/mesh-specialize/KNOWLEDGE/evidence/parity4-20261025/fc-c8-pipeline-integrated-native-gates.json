@@ -1,0 +1,27 @@
+{
+  "schema": "fc-c8-pipeline-integrated-native-gates-v1",
+  "scope": "Integrated Rust library/runner and inactive C8 pipeline; no device result",
+  "engine_tests_passed": 1816,
+  "engine_tests_failed": 0,
+  "runner_tests_passed": 193,
+  "runner_tests_failed": 0,
+  "ignored_subprocess_fixture_per_suite": 1,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "source_binding_exit": 0,
+  "source_files_verified": 1151,
+  "log_sha256": {
+    "build.log": "9a791552e9c866e126de99b37ca8a8ff428bcf37936d4efd41cb99d8d01f470f",
+    "check.log": "1cde356937f82ef54cd5a0b4a6e5f2d827955f6766a7f2456bc5f1c473625738",
+    "clippy.log": "517ff8f5bf92e7dfa3d7c570f6c5d6ddd53560802ca24b4f40422339a42e51ee",
+    "source-after-check.log": "6b113e620092e80f623dc4caee97e98778e6efb6456558aa07abf2e39d868764",
+    "tests.log": "71d480a5297e8f81c6f53d64aa312a52e4a509d830e47e7a43a285e174fc8ec1",
+    "xtask-tests.log": "8863373207c932e6e9409e7edb203ebb7c5f28296848a183822d7c5c7baff1a5",
+    "result.json": "c1ae1f33f73f863a1686258a0c4aac28a54f9566f17a7449596b1a6599959262"
+  },
+  "tool_sha256": "d778eda6676431a5ae41722591d11c72ab0f940ca237cd86fc2cb2af21d56429",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "hardware_batch": "queued, one GPU lock for full operator, events and three strict sanitizers",
+  "defaults_changed": false
+}
