@@ -1,0 +1,14 @@
+{
+  "schema": "scheduler-pressure-parent-gates-v1",
+  "scope": "Host deterministic policy tests only; no live pressure or GPU parity claim",
+  "tests_passed": 11,
+  "tests_failed": 0,
+  "new_tests": 3,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "format_exit": 0,
+  "lsp_diagnostics": 0,
+  "log_sha256": "bd977fe37a31e505c53bd84763c1f0ba599c313f346b9e70abfe487c5dec9054",
+  "native": "pending",
+  "production_changed": false
+}

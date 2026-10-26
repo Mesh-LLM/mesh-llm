@@ -601,4 +601,102 @@ mod tests {
         assert_eq!(first.id, a);
         assert_eq!(scheduler.next_prefill(nz(1)).unwrap().id, b);
     }
+
+    #[test]
+    fn cancelling_exhausted_fairness_fence_admits_waiting_tail() {
+        // Given: two younger admissions exhaust the oldest ticket's allowance.
+        let mut scheduler = policy(2, 10);
+        let oldest = scheduler.enqueue(spec(10)).unwrap();
+        let a = scheduler.enqueue(spec(1)).unwrap();
+        let b = scheduler.enqueue(spec(1)).unwrap();
+        let tail = scheduler.enqueue(spec(1)).unwrap();
+        assert_eq!(scheduler.admit(|id, _| id != oldest), vec![a]);
+        assert_eq!(scheduler.admit(|_, _| true), vec![b]);
+        assert_eq!(scheduler.retire(a), Ok(1));
+        assert!(
+            scheduler
+                .admit(|_, _| panic!("exhausted fairness fence bypassed"))
+                .is_empty()
+        );
+        // When: cancelling the protected ticket removes its admission fence.
+        scheduler.cancel(oldest).unwrap();
+        // Then: the coalesced event reaches the tail without charging cancellation.
+        let mut checked = Vec::new();
+        assert_eq!(
+            scheduler.admit(|id, _| {
+                checked.push(id);
+                true
+            }),
+            vec![tail]
+        );
+        assert_eq!(checked, vec![tail]);
+        assert_eq!(scheduler.charged_capacity(), 2);
+        assert!(!scheduler.admission_scan_pending());
+    }
+
+    #[test]
+    fn cancelled_resident_refunds_only_its_cost_under_capacity_pressure() {
+        // Given: a free resident slot cannot fit the waiting reservation.
+        let mut scheduler = policy(3, 10);
+        let cancelled = scheduler.enqueue(spec(6)).unwrap();
+        let neighbor = scheduler.enqueue(spec(3)).unwrap();
+        assert_eq!(scheduler.admit(|_, _| true), vec![cancelled, neighbor]);
+        let waiting = scheduler.enqueue(spec(5)).unwrap();
+        scheduler.set_capture_pending(cancelled, true).unwrap();
+        scheduler.cancel(cancelled).unwrap();
+        scheduler.capacity_changed();
+        assert_eq!(scheduler.charged_capacity(), 9);
+        assert!(
+            scheduler
+                .admit(|_, _| panic!("logical capacity exceeded before retirement"))
+                .is_empty()
+        );
+        // When: physical release is acknowledged for just the cancelled resident.
+        assert_eq!(scheduler.retire(cancelled), Ok(6));
+        // Then: its exact refund admits the waiter and preserves its neighbor.
+        assert_eq!(scheduler.charged_capacity(), 3);
+        assert_eq!(scheduler.retire(cancelled), Err(Error::UnknownRequest));
+        assert_eq!(scheduler.charged_capacity(), 3);
+        assert_eq!(scheduler.admit(|_, _| true), vec![waiting]);
+        assert_eq!(scheduler.charged_capacity(), 8);
+        assert_eq!(scheduler.retire(neighbor), Ok(3));
+        assert_eq!(scheduler.charged_capacity(), 5);
+        assert_eq!(scheduler.retire(waiting), Ok(5));
+        assert_eq!(scheduler.charged_capacity(), 0);
+    }
+
+    #[test]
+    fn final_prefill_output_exhaustion_keeps_resident_slot_until_retirement() {
+        // Given: the first final-prefill output is the entire output allowance.
+        let mut scheduler = policy(1, 10);
+        let active = scheduler
+            .enqueue(RequestSpec {
+                output_budget: 1,
+                ..spec(6)
+            })
+            .unwrap();
+        assert_eq!(scheduler.admit(|_, _| true), vec![active]);
+        ready(&mut scheduler, active);
+        let waiting = scheduler.enqueue(spec(4)).unwrap();
+        // When: output exhausts the budget without an explicit stop signal.
+        scheduler.output_committed(active, &[11], false).unwrap();
+        // Then: membership ends, but neither reservation nor resident slot is free.
+        assert!(scheduler.decode_membership().is_empty());
+        assert!(scheduler.next_prefill(nz(1)).is_none());
+        assert_eq!(scheduler.charged_capacity(), 6);
+        assert_eq!(
+            scheduler.output_committed(active, &[12], false),
+            Err(Error::WrongState)
+        );
+        scheduler.capacity_changed();
+        assert!(
+            scheduler
+                .admit(|_, _| panic!("finished resident slot reused before retirement"))
+                .is_empty()
+        );
+        assert_eq!(scheduler.retire(active), Ok(6));
+        assert_eq!(scheduler.charged_capacity(), 0);
+        assert_eq!(scheduler.admit(|_, _| true), vec![waiting]);
+        assert_eq!(scheduler.charged_capacity(), 4);
+    }
 }
