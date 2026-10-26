@@ -1,0 +1,28 @@
+{
+  "schema": "native-current-selectors-regression-v1",
+  "scope": "Integrated current Rust engine and runner CPU tests after shared-SwiGLU selector, full-chunk FC selector, and oracle ownership changes; no GPU parity claim",
+  "complete": true,
+  "source_files": 927,
+  "source_checks_passed": true,
+  "source_manifest_sha256": "a9cf43164b3d72c769e6300e75f9dec38170d2041895e32476639072fea116a1",
+  "engine": {
+    "command": "just with-lld cargo test -p mesh-specialize --lib",
+    "passed": 1813,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "exit_code": 0,
+    "seconds": 10.16,
+    "log_sha256": "458a23955baf3f18ad4e68af7a70b959414cc433b6421154bbf5144c830bcb77"
+  },
+  "xtask": {
+    "command": "just with-lld cargo test -p xtask",
+    "passed": 193,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "exit_code": 0,
+    "seconds": 4.51,
+    "log_sha256": "d97052f4577778f9eb490765f92caddff152c0076036a52e389cbdc1c8ce5151"
+  },
+  "result_sha256": "9e256cab5c4cc7b1f4f1c1ee1554b21af3506e6c1f03b78781c9b818e4919940",
+  "ignored_fixture_note": "fatal_child_entry and producer_child are explicitly executed by their parent subprocess tests; no product gate skipped"
+}
