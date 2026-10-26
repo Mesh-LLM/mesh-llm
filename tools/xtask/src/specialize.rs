@@ -215,6 +215,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
             probe::feature_gdn_ninfer(rest)
         }
         [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
+        [command, rest @ ..] if command == "canonical-fp8-rows-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_rows::check)
+        }
         [command, rest @ ..] if command == "canonical-gdn-conv-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_gdn_conv::check)
         }

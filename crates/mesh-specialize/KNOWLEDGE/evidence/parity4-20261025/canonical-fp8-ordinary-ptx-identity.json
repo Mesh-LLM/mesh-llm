@@ -1,0 +1,10 @@
+{
+  "schema": "canonical-fp8-ordinary-ptx-identity-v1",
+  "scope": "Staged GDN snapshot versus staged FP8 token-row snapshot; ordinary entry bodies with local-label normalization",
+  "entries": [
+    {"entry": "fp8_a16_decode", "unchanged": true},
+    {"entry": "fp8_a16_decode_pair", "unchanged": true}
+  ],
+  "lifted_entry_present": true,
+  "ordinary_runtime_dispatch_changed": false
+}

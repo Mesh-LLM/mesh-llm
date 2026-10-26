@@ -318,7 +318,8 @@ pub(super) unsafe fn mainloop(
     // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
     let (sources, activations) = unsafe {
         (
-            warp.rows.map(|row| weight.add(row.min(last) * k + lane_value)),
+            warp.rows
+                .map(|row| weight.add(row.min(last) * k + lane_value)),
             input.add(lane_value),
         )
     };
@@ -382,6 +383,32 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_decode(
     };
     // SAFETY: The launch contract covers the mainloop's input, weight, and K bounds.
     let acc = unsafe { mainloop(input, weight, &warp, k) };
+    for (row, chains) in warp.rows.into_iter().zip(acc) {
+        let total = warp_reduce_sum(chain_total(chains));
+        if warp.lane == 0 && row < warp.n {
+            // SAFETY: Lane 0 of this warp exclusively owns in-range row `row`.
+            unsafe {
+                let scaled = mul_rn(total, load_scale(weight_scale.add(row)));
+                unrounded.add(row).write(scaled);
+                out.add(row).write(bf16_rn(scaled));
+            }
+        }
+    }
+}
+
+/// Ordinary projection epilogue, shared only to lift independent token addressing.
+///
+/// # Safety
+/// Scales and both disjoint output planes cover `warp.n` aligned elements and
+/// remain live through completion; each warp exclusively owns its output rows.
+#[inline(always)]
+pub(super) unsafe fn store_projection(
+    warp: &WarpRows,
+    acc: Accumulators,
+    weight_scale: *const u16,
+    out: *mut u16,
+    unrounded: *mut f32,
+) {
     for (row, chains) in warp.rows.into_iter().zip(acc) {
         let total = warp_reduce_sum(chain_total(chains));
         if warp.lane == 0 && row < warp.n {
@@ -613,7 +640,8 @@ pub(super) unsafe fn mainloop_v2(
     // SAFETY: Clamped rows are below N, and lane offsets are below one 256-value phase.
     let (mut sources, mut activations) = unsafe {
         (
-            warp.rows.map(|row| weight.add(row.min(last) * k + lane_value)),
+            warp.rows
+                .map(|row| weight.add(row.min(last) * k + lane_value)),
             input.add(lane_value),
         )
     };
@@ -752,8 +780,12 @@ pub(super) unsafe fn mainloop_static<const K: usize>(
     };
     let lane_value = warp.lane * VALUES_PER_LANE;
     // SAFETY: Row 0 is below N, and lane offsets are below one 256-value phase.
-    let (mut codes, mut activations) =
-        unsafe { (weight.add(warp.rows[0] * K + lane_value), input.add(lane_value)) };
+    let (mut codes, mut activations) = unsafe {
+        (
+            weight.add(warp.rows[0] * K + lane_value),
+            input.add(lane_value),
+        )
+    };
     let mut remaining = opaque_u32((K / STATIC_VALUES_PER_ITERATION) as u32);
     let mut acc: Accumulators = [[0.0; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
     const PHASE: usize = VALUES_PER_PHASE;

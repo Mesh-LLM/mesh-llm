@@ -1,0 +1,38 @@
+{
+  "schema": "canonical-fp8-isolated-gates-v1",
+  "scope": "Standalone inactive ordinary-arithmetic token-row projection; no model promotion",
+  "staged_source_tree": "470721c5493fcf11154a9f43957c661ec2f06c7d",
+  "host": {
+    "focused_tests_passed": 7,
+    "linux_cross_check_exit": 0,
+    "xtask_clippy_exit": 0,
+    "format_exit": 0,
+    "just_specialize_ptx_exit": 0
+  },
+  "native": {
+    "tests_command": "just with-lld cargo test -p mesh-specialize --lib",
+    "tests_exit": 0,
+    "passed": 1685,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "check_command": "just with-lld cargo check -p mesh-specialize",
+    "check_exit": 0,
+    "clippy_command": "just with-lld cargo clippy -p mesh-specialize --all-targets -- -D warnings",
+    "clippy_exit": 101,
+    "build_command": "just specialize-tools-build",
+    "build_exit": 0
+  },
+  "inherited_clippy_failures": ["Parameters", "probabilities", "validate", "decode"],
+  "clean_head_same_linux_failures": true,
+  "warning_suppression_added": false,
+  "native_log_sha256": {
+    "tests": "9344b621c39bdb8cbde30e85350820992afdc5c5d7ba6d4bc5c47e624ae9c2de",
+    "check": "dc40d2e5a8349ef409568e6cfc038bb2c958d05276f3967bf45ff752a49c9f2a",
+    "clippy": "624bedefaa5e6e92e84201100f21d6b7c7e31215cfba694f55eaeb05367391f9",
+    "build": "d6b875de52f1cf225e8801eb50a5989aa51f18d00953635d475cc2c721cb765a"
+  },
+  "actual_operator_cases": 535,
+  "actual_sanitizers": ["memcheck", "synccheck", "racecheck"],
+  "ordinary_ptx_entries_unchanged": ["fp8_a16_decode", "fp8_a16_decode_pair"],
+  "performance": "T5 remains slower than sliced verify; no promotion"
+}

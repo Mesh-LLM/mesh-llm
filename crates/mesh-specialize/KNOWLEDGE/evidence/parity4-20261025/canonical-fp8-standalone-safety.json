@@ -1,0 +1,40 @@
+{
+  "schema": "canonical-fp8-standalone-safety-v1",
+  "scope": "Inactive standalone token-row projection only; no complete model-stack safety claim",
+  "all_passed": true,
+  "case_count_per_tool": 535,
+  "variants_per_case": 2,
+  "ptx_sha256": "ded5d580f8c328d8f030c1b1f08557df051c09fda05aa287948b8f39a26bf92f",
+  "parent_checks": "Read every case, both poison/permutation variants, every reported row, full-channel raw/BF16 mismatch counts, oracle bounds, input immutability and inactive-row guards",
+  "tools": [
+    {
+      "kind": "memcheck",
+      "all_cases_checked": true,
+      "cases": 535,
+      "report_sha256": "d1cac81d2575ab14e55676434c460c02e6e36c9927a42afc503fca91f86e62f7",
+      "ptx_sha256": "ded5d580f8c328d8f030c1b1f08557df051c09fda05aa287948b8f39a26bf92f",
+      "log_sha256": "de0996e16ca4d7b70a34f77ab44bd54481a2b0a04407f9d283e7937fc72d405d",
+      "error_summary": 0
+    },
+    {
+      "kind": "synccheck",
+      "all_cases_checked": true,
+      "cases": 535,
+      "report_sha256": "04e89badf25b2f8445b5497dc274a6512877437b707dd0785d646c2fd7806ede",
+      "ptx_sha256": "ded5d580f8c328d8f030c1b1f08557df051c09fda05aa287948b8f39a26bf92f",
+      "log_sha256": "88072c1dc65aa8852c8031373e48f803865da8e747af4ca0a2d912a83206a691",
+      "error_summary": 0
+    },
+    {
+      "kind": "racecheck",
+      "all_cases_checked": true,
+      "cases": 535,
+      "report_sha256": "04e89badf25b2f8445b5497dc274a6512877437b707dd0785d646c2fd7806ede",
+      "ptx_sha256": "ded5d580f8c328d8f030c1b1f08557df051c09fda05aa287948b8f39a26bf92f",
+      "log_sha256": "7f7892a1c23c120b11c1fd13c15fbdf6eb15e8f8182984bda011b6983222558d",
+      "error_summary": 0,
+      "hazards": 0,
+      "warnings": 0
+    }
+  ]
+}

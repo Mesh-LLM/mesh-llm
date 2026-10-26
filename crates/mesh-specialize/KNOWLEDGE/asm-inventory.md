@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Standalone canonical FP8 token rows, 2026-10-26
+
+| Source symbol | New sites and reused arithmetic | Target and independent evidence |
+| --- | --- | --- |
+| `fp8_a16_token_rows.rs::fp8_a16_token_rows` | `%ctaid.y`; unchanged ordinary mainloop, ordered projection reduction, scale multiply, FP32 store and BF16 RNE | SM120a; decoded FP64 oracle, 535 full raw/BF16 ordinary-M1 comparisons and three clean standalone sanitizers; [checkpoint](evidence/parity4-20261025/canonical-fp8-operator-checkpoint.md) |
+
+This inactive entry has negative T5 cost against sliced verify. It is not a
+model performance improvement or a replacement enabled by default.
+
 ## Standalone canonical GDN convolution, 2026-10-26
 
 | Source symbol | New sites and reused arithmetic | Target and independent evidence |

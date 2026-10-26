@@ -33,6 +33,7 @@ mod fp8_a16_gdn_conv;
 mod fp8_a16_head;
 mod fp8_a16_head_mma;
 mod fp8_a16_linear_add;
+mod fp8_a16_token_rows;
 mod fp8_a8_prefill;
 mod fp8_a8_prefill_splitk;
 mod fp8_a8_prefill_tma;
