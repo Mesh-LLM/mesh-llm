@@ -1,0 +1,143 @@
+{
+  "schema": "parity4-fp8-context4096-decode-quality-v1",
+  "verdict": "PASS",
+  "scope": "Default FP8 decode context4096 stride2048 only; not canonical arithmetic, full quality inventory, degeneration continuations, or performance",
+  "scored_targets": 49148,
+  "overall": {
+    "scored_tokens": 49148,
+    "control_mean_nll": 1.4644260935445703,
+    "candidate_mean_nll": 1.4584053084703024,
+    "nll_relative_increase": -0.004111361509337042,
+    "tail_loss_fraction": 0.00026450720273459754,
+    "top1_agreement": 0.9550744689509237,
+    "mean_kl": 0.01218473410482562,
+    "p999_kl": 0.5607648766818618,
+    "max_kl": 3.57996463054249,
+    "mean_union_estimate_kl": 0.012296531025152,
+    "p999_union_estimate_kl": 0.566771964634386
+  },
+  "gates": [
+    {
+      "gate": "NLL increase overall",
+      "value": -0.004111361509337042,
+      "op": "<=",
+      "threshold": 0.005,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase chinese_reference",
+      "value": -0.005559598531124499,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_long_form",
+      "value": -0.0033248841595485573,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_reference",
+      "value": -0.002104330748100618,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase ninfer_code",
+      "value": -0.00872178658053683,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "Targets losing > 2.0 nats",
+      "value": 0.00026450720273459754,
+      "op": "<",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL vs Ninfer",
+      "value": -0.003804366387099542,
+      "op": "<=",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "Full-logit determinism",
+      "value": true,
+      "op": "==",
+      "threshold": true,
+      "status": "PASS"
+    },
+    {
+      "gate": "Decode-mode scoring",
+      "value": "decode",
+      "op": "==",
+      "threshold": "decode",
+      "status": "PASS"
+    }
+  ],
+  "task_overall_nll_limit": 0.001,
+  "task_overall_nll_passed": true,
+  "score_record_repeatable": true,
+  "parent_record_checks": [
+    {
+      "id": "wikitext-00",
+      "cmp_exit": 0,
+      "repeat_hash_exact": true,
+      "corpus_exact": true,
+      "record_count": 12287,
+      "bytes": 6438388
+    },
+    {
+      "id": "pg19-00",
+      "cmp_exit": 0,
+      "repeat_hash_exact": true,
+      "corpus_exact": true,
+      "record_count": 12287,
+      "bytes": 6438388
+    },
+    {
+      "id": "ninfer-00",
+      "cmp_exit": 0,
+      "repeat_hash_exact": true,
+      "corpus_exact": true,
+      "record_count": 12287,
+      "bytes": 6438388
+    },
+    {
+      "id": "zhwiki-00",
+      "cmp_exit": 0,
+      "repeat_hash_exact": true,
+      "corpus_exact": true,
+      "record_count": 12287,
+      "bytes": 6438388
+    }
+  ],
+  "actual_decode_graph": {
+    "captures": 1,
+    "launches": 49132,
+    "replays": 49131
+  },
+  "canonical_target_enabled": false,
+  "comparison_sha256": "820fc0da0d4b82979401747be65bdcdc11d4592d8af36c84981c09941325a2eb",
+  "comparator_sha256": "c84aab9a869609fa4f339d21c77d3e45c8cd97fe7d3ba1b893e20993be10c95c",
+  "pinned_reference_report_sha256": "be813bfa3a2569f5881f133b2daadfcd9158e8f90a8f30fbc72838d8b1ef618c",
+  "comparison_runner_sha256": "a64fd4dcc754ef4a1096088c2537235eb68247c6a31d668fef83f78ca04bcd77",
+  "candidate_manifest_sha256": "7b60ab7641e9f6a5b9726feab2e16cc5abca089fd66dcc363cc56c2c058b2355",
+  "repeat_manifest_sha256": "fce299cb0eadf1f815b5b6106c697606fa6bf2ff2a409b8b5cc7a0d1019eab44",
+  "control_manifest_sha256": "9f48c42c4cd1364c55109e9133639a748823e71c6a6dc25d0d73bcbf61f1e315",
+  "repeat_score_seconds": 780.999502991,
+  "recovery": {
+    "trial_exit_observed_utc": "2026-10-26T03:23:24Z",
+    "reboot_authorized": true,
+    "new_boot_verified": true,
+    "quiet_window_completed": true,
+    "inference_rerun": false
+  },
+  "remaining_reference_limit": "Logical weight and exact tokenizer-ID equivalence are not proven by this quality comparison."
+}

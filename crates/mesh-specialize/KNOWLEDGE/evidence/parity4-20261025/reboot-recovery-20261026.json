@@ -1,0 +1,45 @@
+{
+  "schema": "parity4-owned-reboot-recovery-v1",
+  "trial": "quality/fp8/4096/repeat-decode",
+  "trial_exit_observed_utc": "2026-10-26T03:23:24Z",
+  "reboot_command": "sudo shutdown -r now",
+  "reboot_ssh_exit_code": 0,
+  "previous_boot_id": "0b6086cb-0c96-4a09-bcfa-804e6563a8ea",
+  "verified_boot_id": "798ba831-cfdc-4ddc-925f-534d8b7399e5",
+  "returned_utc": "2026-10-26T03:25:40Z",
+  "post_return_quiet_seconds": 240,
+  "quiet_monitor_exit_code": 0,
+  "trial_inference_rerun": false,
+  "completed_repeat_manifest_preserved": true,
+  "interrupted_jobs": {
+    "classification": "Interrupted by authorized reboot; unfinished scopes are not passes or operator failures",
+    "ssh_exit_code": 255,
+    "old_pids_resumed": false,
+    "scopes": [
+      "live-runtime-v3",
+      "paged-target",
+      "paged-fork",
+      "paged-explicit-graph",
+      "FC-vector-timing",
+      "FC-actual-C8-control",
+      "stochastic-reuse",
+      "sampling-topk-oracle",
+      "shared-down-guards",
+      "shared-down-actual-control",
+      "shared-SwiGLU-operator",
+      "shared-token-rejected-guards",
+      "raw-resource-identity",
+      "live-parity-producer",
+      "canonical-score-smoke",
+      "canonical-EOS-failure-edges",
+      "quality-parent-final-inventory",
+      "early-decode-comparison-watch"
+    ]
+  },
+  "preserved_user_state": {
+    "existing_ninfer_service_running_after_reboot": true,
+    "existing_ninfer_service_stopped_by_agent": false,
+    "comfyui_mcp_container_running": false
+  },
+  "scope": "Reboot and evidence recovery only; not final process/cache cleanup or full qualification"
+}
