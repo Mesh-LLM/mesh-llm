@@ -1,0 +1,123 @@
+{
+  "schema": "combined-shared-fp8-seven-pair-observation-v1",
+  "scope": "Same-tool canonical target baseline versus both shared NVFP4 operators; not NInfer parity or promotion",
+  "input_tokens": 8192,
+  "output_tokens": 256,
+  "pairs": [
+    {
+      "pair": 0,
+      "control_sha256": "2813608ab171d5afc356b431bbe39283c1cf41ad51275b4bf2f104bc92db9bab",
+      "candidate_sha256": "a39881db0e9029a476b6a1674e54c4694081f4ac737a6c5cb56fb3ee656c9cb6",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4046248986,
+      "candidate_ns": 3010801568,
+      "ratio": 0.7440969595339677,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 1,
+      "control_sha256": "ee575e13441c0edaf42c1811d28ebe205c4f78ca5aa14abb8cf844083170978d",
+      "candidate_sha256": "f592e97ef8853606070b9af497ddd1146867d905e69581afc9c5bfc0fc72f655",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4046949081,
+      "candidate_ns": 3011825819,
+      "ratio": 0.7442213278986398,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 2,
+      "control_sha256": "fe415014b7d28db8f58c46bb75e8b7a2685e942acb174692472cb52acac37c06",
+      "candidate_sha256": "b4ec5813404ed492e59e5382a7d32f4eb11816ebd791994b2ac522a54b1436c1",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4046751050,
+      "candidate_ns": 3011112476,
+      "ratio": 0.7440814714806833,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 3,
+      "control_sha256": "87aef8fbcdc55b92b3d1b0a9bd72821849d7d0e376ff8a3033657d9d633674e1",
+      "candidate_sha256": "b3b318aa58baca7d6440294af4623ed5681614a4abfd3260a51997a4dafe9427",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4048475455,
+      "candidate_ns": 3011266344,
+      "ratio": 0.7438025443086205,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 4,
+      "control_sha256": "99898574b6968663d5b05df24f47e751733b42372de7251b7a169ed045ae495d",
+      "candidate_sha256": "29022fcdc5528f5ba4babcf8aee94d8bb00c73ad1e3f1ff5eac0f65ef56274b9",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4049967032,
+      "candidate_ns": 3272669508,
+      "ratio": 0.8080731230999314,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 5,
+      "control_sha256": "29ffeb4efd2b6fe5a548ad7425b9359b92f88f807c24f43f1fea3a9e58245a0e",
+      "candidate_sha256": "c93a7ec85a1cd18a847b47ab5be551ffb81f1e40a555d4829f22287c345f6e82",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4049502494,
+      "candidate_ns": 3014577472,
+      "ratio": 0.7444315632516808,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    },
+    {
+      "pair": 6,
+      "control_sha256": "def48a4a4a69f48bf1c7cff3b5ed4674c42e8fa723d95bb1cfd3319a42feb08a",
+      "candidate_sha256": "1fbe2504041a91645fd0f79ea0ac363c54ba1cc71ad0a795c2258813ddd67b54",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 4048551644,
+      "candidate_ns": 3011586279,
+      "ratio": 0.7438675713728897,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 93
+    }
+  ],
+  "all_target_ids_exact": true,
+  "all_acceptance_decisions_exact": true,
+  "request_ratio_median": 0.7440969595339677,
+  "bootstrap_95": [
+    0.7438675713728897,
+    0.7444315632516808
+  ],
+  "log_t_95": [
+    0.7315008337871354,
+    0.7749352561470435
+  ],
+  "diagnostic_verdict": "PASS",
+  "statistics_source_sha256": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+  "statistics_scope": "Independent archived formulas,seed1393,10000bootstrap,single-metric traversal;not final full reducer traversal",
+  "outlier_retained": "Pair4ratio0.8080731230999314 retained without exclusion",
+  "reader_and_owner_release_clocks": "null in older tool; not later final owner-release clock qualification",
+  "remaining": [
+    "Full combined boundary matrix",
+    "Combined quality",
+    "Affected-stack safety",
+    "Complete matched NInfer matrix"
+  ],
+  "defaults_changed": false,
+  "promoted": false
+}

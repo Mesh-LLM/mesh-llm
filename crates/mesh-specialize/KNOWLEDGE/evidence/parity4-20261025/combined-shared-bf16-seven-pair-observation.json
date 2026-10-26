@@ -1,0 +1,128 @@
+{
+  "schema": "combined-shared-bf16-seven-pair-observation-v1",
+  "scope": "Same-tool canonical target baseline versus both shared NVFP4 operators; not NInfer parity or promotion",
+  "input_tokens": 8192,
+  "output_tokens": 256,
+  "pairs": [
+    {
+      "pair": 0,
+      "control_sha256": "9fca1d75aa88a59033086e9c75ec39785f02813521d5ae5da46b99a64d0a2df6",
+      "candidate_sha256": "0133e2ada414c9b3a7c3b1c262211c4740224a816af332dc0f1e8a130c1eeaf7",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3796333019,
+      "candidate_ns": 2873512691,
+      "ratio": 0.7569179723218586,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 1,
+      "control_sha256": "1ba2ac7d7f7c069911dca5a07a92e2e4cfa6cd663935260eb2eb900a428e4f8b",
+      "candidate_sha256": "02c2b976a234936e960cb9d45f3d43f2ad302d6fc5768aa54a54b0702b780db5",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3794595262,
+      "candidate_ns": 2872988656,
+      "ratio": 0.7571265069481342,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 2,
+      "control_sha256": "1dafb4de702e28b2492961701a75a9d7734dd99936950c81f2a88ed662f04dbf",
+      "candidate_sha256": "70c4bf90941ac23d25364bd6f933fdfecd1e68962b80a9df9ad71eb712478ae0",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3790410085,
+      "candidate_ns": 2874057956,
+      "ratio": 0.7582445940014958,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 3,
+      "control_sha256": "49d75f39fbe9a9790c967632e7f2168b8432a2aec5d05fd50c56e66351fd8f17",
+      "candidate_sha256": "95351fdb471fe593bb95503568ef0c9828bb48647f4e38f627a656cfdd318d68",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3789278916,
+      "candidate_ns": 2872666616,
+      "ratio": 0.7581037658300475,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 4,
+      "control_sha256": "18a210728f6187d12a15f754b6b69f33ec672b8a8d7d8d7ac5c881bb2230fdc2",
+      "candidate_sha256": "6fc5c128d084d92ab7cb743d7c5c088a5acbcb4ec1085260a8b30b400d885226",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3790613895,
+      "candidate_ns": 2872126425,
+      "ratio": 0.7576942692022712,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 5,
+      "control_sha256": "2ca19d26029f4935c60ff0c245ba18f6864c28118c4f26ad34be8f693bf6714c",
+      "candidate_sha256": "be178498e6e8c0e6d437ee3c5687657aa11fe7190e95c0c6fdef4845cb4a1f21",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3789951984,
+      "candidate_ns": 2872000000,
+      "ratio": 0.7577932417415028,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    },
+    {
+      "pair": 6,
+      "control_sha256": "845eb75206afacc2564fc1f33375c31c3a69434241f8229fdab736197a0322bd",
+      "candidate_sha256": "cb6e72719be831a29f2748cc151b98c2b03364bfe535f0a2ea26bdf795e85175",
+      "ids_exact": true,
+      "acceptance_exact": true,
+      "control_ns": 3790162883,
+      "candidate_ns": 2872362359,
+      "ratio": 0.7578466803850024,
+      "candidate_down": 112,
+      "candidate_swiglu": 112,
+      "rounds": 84
+    }
+  ],
+  "all_target_ids_exact": true,
+  "all_acceptance_decisions_exact": true,
+  "actual_executable_sha256": "9af76b8c549a5aa8ec300fceaee45d052722718c18e797755c82d0bc9f15dbd7",
+  "actual_ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+  "all_fourteen_process_ids_distinct": true,
+  "request_and_accepted_interval_subtractions_exact": true,
+  "retained_outputs_per_report": 256,
+  "reader_and_owner_release_clocks": "null in this older tool; does not qualify the later final owner-release timing contract",
+  "request_ratio_median": 0.7577932417415028,
+  "bootstrap_95": [
+    0.7571265069481342,
+    0.7581037658300475
+  ],
+  "log_t_95": [
+    0.7572243263468386,
+    0.7581262532570219
+  ],
+  "diagnostic_verdict": "PASS",
+  "statistics_source_sha256": "7ac864afef4d938be95c65d7a6553c267f3557bac189cfe216fe2447a02e5cea",
+  "statistics_scope": "Independent archived formulas, seed1393,10000 bootstrap resamples, single-metric traversal; not final full reducer traversal",
+  "remaining": [
+    "FP8 seven-pair result",
+    "Full combined boundary matrix",
+    "Combined quality",
+    "Affected-stack safety",
+    "Complete matched NInfer matrix"
+  ],
+  "defaults_changed": false,
+  "promoted": false
+}
