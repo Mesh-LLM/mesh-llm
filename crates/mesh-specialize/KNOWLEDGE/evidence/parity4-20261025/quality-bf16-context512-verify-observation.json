@@ -1,0 +1,45 @@
+{
+  "schema": "bf16-context512-verify-candidate-observation-v1",
+  "scope": "Completed optimized default verify scorer and actual dispatch only; fresh repeat and independent quality comparison pending",
+  "scored_targets": 49148,
+  "context_tokens": 512,
+  "stride_tokens": 256,
+  "score_mode": "verify",
+  "all_scorer_checks_passed": true,
+  "dispatch_contract_passed": true,
+  "mean_nll": 1.613965828358325,
+  "control_mean_nll": 1.6214176456943856,
+  "relative_nll_to_control": -0.004595865448885905,
+  "manifest_sha256": "d1184eac3f9e1e0d6ad880041b1c4226f594de42111a0cfea731473676d5aff5",
+  "model_quality_passed": null,
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "records": 12287,
+      "full_logits_sha256": "66296c2f384b9b8b88d233b675425296c0a24df13ba410408d51e4b085d4c4fc"
+    },
+    {
+      "id": "pg19-00",
+      "records": 12287,
+      "full_logits_sha256": "35e02ff3550f14a95bfe552a962eb5e4dbfe8f6ecde2b1de463eda51a7bd3cd6"
+    },
+    {
+      "id": "ninfer-00",
+      "records": 12287,
+      "full_logits_sha256": "9aeedcb2c3db53ffe9740a361056c3faf62ad81628464f3ad140ff474e139aaa"
+    },
+    {
+      "id": "zhwiki-00",
+      "records": 12287,
+      "full_logits_sha256": "65168daa6bc9cf3de39b50aac6b87870079185d8fc2a16c078f533556b86dec4"
+    }
+  ],
+  "canonical_enabled": false,
+  "remaining": [
+    "Fresh-process repeat score bytes and full-logit hashes",
+    "Independent complete quality gate comparison",
+    "Decode candidate/repeat and comparison",
+    "Other KV/windows"
+  ],
+  "promoted": false
+}
