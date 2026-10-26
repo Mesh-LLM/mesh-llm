@@ -72,6 +72,13 @@ phase_selected boundary
 if phase_selected quality; then exit 1; fi
 unset ROW_IDS
 
+# Optional absent services are recorded, but transport/probe failures stay fatal.
+[[ $(service_snapshot_state 4 inactive not-found) == not-found ]]
+[[ $(service_snapshot_state 3 inactive loaded) == inactive ]]
+[[ $(service_snapshot_state 0 active loaded) == active ]]
+if service_snapshot_state 4 inactive loaded; then exit 1; fi
+if service_snapshot_state 1 inactive not-found; then exit 1; fi
+
 # Final summaries must match the actual tool and reject contradictory findings.
 printf '========= ERROR SUMMARY: 0 errors\n' > "$OUT/memory-clean.log"
 sanitizer_passed memcheck "$OUT/memory-clean.log"

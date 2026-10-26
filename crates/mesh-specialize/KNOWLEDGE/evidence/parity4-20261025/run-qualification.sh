@@ -101,14 +101,29 @@ aggregate() {
          claim:"qualification evidence only; no kernel self-certification"}' > "$OUT/qualification.json"
 }
 
+service_snapshot_state() {
+    local rc=$1 state=$2 load=$3
+    if [[ $rc == 4 ]]; then
+        [[ $load == not-found ]] || return 1
+        printf 'not-found\n'
+    else
+        [[ $rc == 0 || $rc == 3 ]] || return 1
+        printf '%s\n' "$state"
+    fi
+}
+
 snapshot_environment() {
-    local suffix=$1 unit state rc
+    local suffix=$1 unit state rc load
     docker ps --format '{{.ID}} {{.Names}}' | LC_ALL=C sort > "$OUT/containers-$suffix.txt" || return 1
     docker inspect --format '{{.State.Running}}' comfyui-mcp > "$OUT/comfy-$suffix.txt" || return 1
     [[ $(<"$OUT/comfy-$suffix.txt") == false ]] || return 1
     for unit in ninfer-qwen38.service battlecity-comfy.service; do
         rc=0; state=$(systemctl --user is-active "$unit") || rc=$?
-        [[ $rc == 0 || $rc == 3 ]] || return 1
+        load=''
+        if [[ $rc == 4 ]]; then
+            load=$(systemctl --user show "$unit" -p LoadState --value) || return 1
+        fi
+        state=$(service_snapshot_state "$rc" "$state" "$load") || return 1
         printf '%s %s\n' "$unit" "$state"
     done > "$OUT/services-$suffix.txt"
 }
