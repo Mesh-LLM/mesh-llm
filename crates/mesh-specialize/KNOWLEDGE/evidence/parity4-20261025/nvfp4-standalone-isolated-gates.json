@@ -1,0 +1,29 @@
+{
+  "schema": "nvfp4-standalone-isolated-gates-v1",
+  "scope": "Inactive standalone token-row and shared-weight NVFP4 operators; no model dispatch or promotion",
+  "staged_source_tree": "e6041dc877a4d30b923e758dea7005ee2a2f8f07",
+  "host": {"operator_tests_passed": 7, "scope_tests_passed": 1, "linux_check_exit": 0, "linux_clippy_exit": 0, "xtask_clippy_exit": 0, "workspace_format_exit": 0, "rust_ptx_build_exit": 0},
+  "native": {
+    "tests_command": "just with-lld cargo test -p mesh-specialize --lib",
+    "passed": 1698,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "tests_exit": 0,
+    "check_command": "just with-lld cargo check -p mesh-specialize",
+    "check_exit": 0,
+    "clippy_command": "just with-lld cargo clippy -p mesh-specialize --all-targets -- -D warnings",
+    "clippy_exit": 0,
+    "build_command": "just specialize-tools-build",
+    "build_exit": 0
+  },
+  "native_log_sha256": {
+    "tests": "874c31bd902b84a0832e6cf4be7143d8cc75859e81553783e87feeaa4ae6eeae",
+    "check": "00813260e671473889ce3cdc9fc95f7f4ef39f657cbc4a28ddd978105cc4a95b",
+    "clippy": "4cf585c0d1c3791b826ea89a75787f63b4a5f29e8118764a5271e01d2aaa07bd",
+    "build": "c10a73dd3082464a4c6ea58362c2cdf95af804d6aa54beb43575c1ea3a976656"
+  },
+  "retained_hardware": {"token_row_cases": 50, "shared_down_cases": 75, "shared_swiglu_cases": 75, "rejected_launches": 20, "bounded_sanitizer_cases_per_shared_family_per_tool": 45},
+  "ordinary_ptx_entries_unchanged": ["nvfp4_swiglu_a16_act_ninfer_silu_loads_first", "nvfp4_a16_linear_add_decode_k17408"],
+  "model_defaults_changed": false,
+  "full_stack_safety_quality_performance": "Separate, incomplete"
+}

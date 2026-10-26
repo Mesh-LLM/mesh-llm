@@ -180,8 +180,11 @@ mod nvfp4_decode_prmt;
 mod nvfp4_linear;
 mod nvfp4_prefill_tiled;
 mod nvfp4_prefill_wide;
+mod nvfp4_down_shared_tokens;
 mod nvfp4_swiglu_a16;
 mod nvfp4_swiglu_loads_first;
+mod nvfp4_swiglu_shared_tokens;
+mod nvfp4_token_rows;
 
 mod mlp_activation;
 mod residual_add;

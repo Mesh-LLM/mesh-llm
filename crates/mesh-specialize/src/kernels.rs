@@ -9,6 +9,9 @@ pub mod candidate_checks;
 pub mod canonical_fp8_add_rows;
 pub mod canonical_fp8_rows;
 pub mod canonical_gdn_conv;
+pub mod canonical_nvfp4_rows;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod canonical_operator_scope;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod committed_output_timing;
 #[cfg(any(test, target_os = "linux"))]

@@ -1,0 +1,14 @@
+{
+  "schema": "nvfp4-ordinary-ptx-identity-v1",
+  "scope": "Prior isolated FP8 residual-add snapshot versus isolated NVFP4 family; compiler-local label numbers/comments/whitespace normalized only",
+  "entries": [
+    {
+      "entry": "nvfp4_swiglu_a16_act_ninfer_silu_loads_first",
+      "unchanged": true
+    },
+    {
+      "entry": "nvfp4_a16_linear_add_decode_k17408",
+      "unchanged": true
+    }
+  ]
+}

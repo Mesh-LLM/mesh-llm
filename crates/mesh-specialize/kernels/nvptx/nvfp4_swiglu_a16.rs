@@ -224,7 +224,7 @@ fn add_rn(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn mul_rn(left: f32, right: f32) -> f32 {
+pub(super) fn mul_rn(left: f32, right: f32) -> f32 {
     let result: f32;
     // SAFETY: Register-only round-to-nearest multiplication.
     unsafe {
@@ -652,7 +652,7 @@ pub(super) unsafe fn phase_pair_v2(
 
 /// `paired_totals` with batched loads; phase order and chain arithmetic are unchanged.
 #[inline(always)]
-unsafe fn paired_totals_v2(
+pub(super) unsafe fn paired_totals_v2(
     input: *const u16,
     matrices: [Row; 2],
     channels: u32,

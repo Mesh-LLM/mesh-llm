@@ -224,6 +224,18 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "canonical-gdn-conv-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_gdn_conv::check)
         }
+        [command, rest @ ..] if command == "canonical-nvfp4-rows-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check)
+        }
+        [command, rest @ ..] if command == "nvfp4-down-shared-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_shared)
+        }
+        [command, rest @ ..] if command == "nvfp4-swiglu-shared-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_swiglu)
+        }
+        [command, rest @ ..] if command == "nvfp4-shared-token-guards-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_rejected)
+        }
         [command, rest @ ..] if command == "verify-down-add-check" || command == "verify-fp8-swiglu-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::verify_epilogues::check)
         }

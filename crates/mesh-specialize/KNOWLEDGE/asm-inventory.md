@@ -1,5 +1,18 @@
 # Assembly inventory
 
+## Standalone ordinary NVFP4 token operators, 2026-10-26
+
+| Source | Sites and arithmetic ownership | Independent evidence |
+| --- | --- | --- |
+| `nvfp4_token_rows.rs` | `%ctaid.y`; ordinary loads-first native FP4/FP8 decode, four-chain reductions, FP32 SiLU or residual add, BF16 RNE | Existing decoded FP64 NVFP4 owners, 50 full-channel ordinary GPU comparisons |
+| `nvfp4_down_shared_tokens.rs` T1..T5 | Immutable packed loads, native FP4/FP8 conversion, separate named ordinary FMA chains, paired shuffle reduction and residual add | 75 exact cases, actual token-row timing control, all capacities/prefixes under three bounded sanitizers |
+| `nvfp4_swiglu_shared_tokens.rs` T1..T5 | Immutable gate/up packed loads, native FP4/FP8 conversion, separate named gate/up FMA chains, full-warp reduction, FP32 SiLU and BF16 RNE | 75 exact cases, distinct gate/up coefficients, actual token-row control, three bounded sanitizers |
+
+No shared storage, barrier, atomics, or inter-token reduction is added by these
+entries. Exact ABI/alias/lifetime contracts are beside each exported entry.
+[Checkpoint](evidence/parity4-20261025/nvfp4-standalone-operator-checkpoint.md)
+records observed resources, negative results, and remaining integration gates.
+
 ## Standalone canonical FP8 residual-add rows, 2026-10-26
 
 | Source symbol | New sites and reused arithmetic | Target and independent evidence |
