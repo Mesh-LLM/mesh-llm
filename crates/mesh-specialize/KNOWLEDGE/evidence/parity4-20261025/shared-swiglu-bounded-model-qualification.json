@@ -1,0 +1,200 @@
+{
+  "schema": "shared-swiglu-bounded-model-qualification-v1",
+  "verdict": "PASS",
+  "batch_exit": 0,
+  "scope": "Explicit default-off canonical shared-SwiGLU only; bounded 45-case sanitizers, four 2049-input partitions and two alternating 8192/256 pairs per KV; not final NInfer parity or promotion",
+  "safety": {
+    "schema": "shared-swiglu-bounded-safety-v1",
+    "scope": "All capacities and active prefixes, three patterns, one channel CTA; not full affected-stack safety",
+    "all_passed": true,
+    "timings_disabled": true,
+    "tools": [
+      {
+        "tool": "memcheck",
+        "case_count": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "f41ba0d4d51843b0551f0c2e0967101adfae598d6eb86515b6acfbb05d879c1b",
+        "log_sha256": "f6b4dd7ed3e1d70241ff67f97bc71e31cf9fb96000eb595365b6d86a7f6a2b42",
+        "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d"
+      },
+      {
+        "tool": "synccheck",
+        "case_count": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "f41ba0d4d51843b0551f0c2e0967101adfae598d6eb86515b6acfbb05d879c1b",
+        "log_sha256": "c2b34515fc40b40686e7dced1956ab3ab732e1b3563db04f4d213e01c388e62c",
+        "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d"
+      },
+      {
+        "tool": "racecheck",
+        "case_count": 45,
+        "all_cases_checked": true,
+        "clean_summary": true,
+        "report_sha256": "f41ba0d4d51843b0551f0c2e0967101adfae598d6eb86515b6acfbb05d879c1b",
+        "log_sha256": "bba95d5ac831e77beb92af86c41e99dea8a91a92727f7d37ca3c11b43486e436",
+        "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d"
+      }
+    ]
+  },
+  "boundaries": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "all_passed": true,
+      "ids_exact": true,
+      "run_skip_state_hidden_exact": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 448
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "all_passed": true,
+      "ids_exact": true,
+      "run_skip_state_hidden_exact": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 112
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "all_passed": true,
+      "ids_exact": true,
+      "run_skip_state_hidden_exact": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 448
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "ids_exact": true,
+      "run_skip_state_hidden_exact": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 112
+    }
+  ],
+  "boundary_receipts": [
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/bf16-off-off/case-0000.json",
+      "sha256": "ad73254b2e62cd480a1d61b38d3b97f3e217748aab380aa3d5ebf3d5fb8aa2d5"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/bf16-off-on/case-0000.json",
+      "sha256": "2bcc0049d7fa27bc60d5ca6293365b2af0a56c12d1c151d6040ee61cb3bd3114"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/bf16-auto-off/case-0000.json",
+      "sha256": "824bdefe6ab476c4335e4eb786b255b7d0121e5f8906e377dcda1dc0290013c4"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/bf16-auto-on/case-0000.json",
+      "sha256": "6115e775bdb9ba76f987890c289f5095fcc1c9cd4691679477d66b6c13dea8d9"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/fp8-off-off/case-0000.json",
+      "sha256": "8c590a26573ae4f52b7a8c8244200374f5c8e3b4c5223f42f40eb019a2a0c758"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/fp8-off-on/case-0000.json",
+      "sha256": "9c385ca65511949b5fe4647ad90b29a4867188f44b8ab3768686b36e25e4024a"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/fp8-auto-off/case-0000.json",
+      "sha256": "344a94394fc6186a2269df1a33a53ac03d466909d112bc7aef663aefa2545d07"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-swiglu-model/fp8-auto-on/case-0000.json",
+      "sha256": "59314c1529c74ed94259bd956afd96a4cd61de06b9aab6131ea5845ff023a7a7"
+    }
+  ],
+  "pairs": [
+    {
+      "kv": "bf16",
+      "pair": 0,
+      "order": [
+        "off",
+        "on"
+      ],
+      "ids_acceptance_exact": true,
+      "rounds": 84,
+      "control_ns": 4003098539,
+      "candidate_ns": 3036568258,
+      "ratio": 0.7585544618540803,
+      "control_sha256": "a2e7980bfa43f19cef792d055ffb78df790df0d6f66b383737c8bba0125d8b88",
+      "candidate_sha256": "668acdddc48af7fc182d51a6447cf4b847c82d1a887cc5da275725882292082d"
+    },
+    {
+      "kv": "bf16",
+      "pair": 1,
+      "order": [
+        "on",
+        "off"
+      ],
+      "ids_acceptance_exact": true,
+      "rounds": 84,
+      "control_ns": 3791103302,
+      "candidate_ns": 3038219860,
+      "ratio": 0.8014078272140948,
+      "control_sha256": "bc71525663d3f96afad995e6ccc7f4658150d16dadf41ec1ddb7cb19842ea562",
+      "candidate_sha256": "34deffc8702beb6247c716cb42eedfc639893cf743c4d0a87bc25a370156cc89"
+    },
+    {
+      "kv": "fp8",
+      "pair": 0,
+      "order": [
+        "off",
+        "on"
+      ],
+      "ids_acceptance_exact": true,
+      "rounds": 93,
+      "control_ns": 4046836636,
+      "candidate_ns": 3196091781,
+      "ratio": 0.7897753402171187,
+      "control_sha256": "d8afb6748a31bcab6db43f756f365c21653bd6954f766d6e4c34340034f80157",
+      "candidate_sha256": "ae118c1e9b4b2e44d83beeed787626b1518e4df0b80babf32b0e5c3acd656664"
+    },
+    {
+      "kv": "fp8",
+      "pair": 1,
+      "order": [
+        "on",
+        "off"
+      ],
+      "ids_acceptance_exact": true,
+      "rounds": 93,
+      "control_ns": 4045880319,
+      "candidate_ns": 3195885174,
+      "ratio": 0.7899109518864639,
+      "control_sha256": "2eac5bfbe134c96717090c3285a357af0baa029f3cfbf7f7dcbf3365e2501155",
+      "candidate_sha256": "fde04f1484c94e10117e4c98a7262aa3a2b94af1bd2e6a6f38f8e050483abb83"
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "9af76b8c549a5aa8ec300fceaee45d052722718c18e797755c82d0bc9f15dbd7",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-swiglu-model-bundle/xtask"
+    },
+    {
+      "sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-swiglu-model-bundle/probes.ptx"
+    },
+    {
+      "sha256": "af7fd60ab1b9645b628f881e34f45de946085709554acc7666428342846d0792",
+      "path": "/data/parity4-evidence-20261025/post-reboot-shared-swiglu/operator.json"
+    },
+    {
+      "sha256": "79a497f0058c7872d8937af9b903df20873ff3c030ed45df7d47498312d99e87",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/retry3-shared-swiglu-model.sh"
+    }
+  ],
+  "default_enabled": false,
+  "remaining": [
+    "Complete affected-stack safety",
+    "All literal boundaries with candidate",
+    "Canonical long-window quality",
+    "Seven-pair matched NInfer statistical gates"
+  ]
+}
