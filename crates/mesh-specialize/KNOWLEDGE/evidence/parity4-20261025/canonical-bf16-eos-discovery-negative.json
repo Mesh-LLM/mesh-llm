@@ -1,0 +1,107 @@
+{
+  "schema": "canonical-bf16-eos-nearby-discovery-negative-v1",
+  "scope": "Six actual nearby prefixes using unchanged EOS IDs248044/248046; no fixture qualified",
+  "batch_exit": 1,
+  "midround_gate_passed": false,
+  "rows": [
+    {
+      "input_tokens": 2048,
+      "raw_sha256": "31c776ef015e0931f6167e711129e6c024339adbf4b8171ee1799b370a91077d",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    },
+    {
+      "input_tokens": 2050,
+      "raw_sha256": "1670a760557294a6881baa3656ebcd53dae133e2fafbbb13312feec12e65fea9",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    },
+    {
+      "input_tokens": 2046,
+      "raw_sha256": "3f47a7e3a601c5c45001480d744433377dbb816f4438c6b08fccd27d109ec5cb",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    },
+    {
+      "input_tokens": 2052,
+      "raw_sha256": "658fe7681e8d583f500a1c45b8cfbe5fbd43cf1b160aab35ef1177ed8cd56e2d",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    },
+    {
+      "input_tokens": 2054,
+      "raw_sha256": "31a9da2389534cca4ed8f03ad0493227adc24354a6843b551ff4a6c93780d45b",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    },
+    {
+      "input_tokens": 2044,
+      "raw_sha256": "23491048a2bffc1ce83293b55ad4a73123f0369eda03be12c490ddd33498f441",
+      "arithmetic_state_gate": true,
+      "run_ids": [
+        248046
+      ],
+      "skip_ids": [
+        248046
+      ],
+      "ordinary_ids": [
+        248046
+      ],
+      "stopped": true,
+      "discarded_after_stop": 0
+    }
+  ],
+  "remaining": "Genuine BF16 midround EOS across eager and graph; new short-answer prompt discovery pending",
+  "gates_relaxed": false,
+  "promoted": false
+}
