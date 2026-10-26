@@ -1,0 +1,31 @@
+{
+  "schema": "bf16-quality-archive-only-replay-v1",
+  "archive_sha256": "2bc58f77adf1240831dfa6131469c61984687397461fe717178c87c339e1b373",
+  "scope": "Independent quality replay from extracted archive only; no inference or active remote run data",
+  "exit": 0,
+  "results": [
+    {
+      "mode": "verify",
+      "gates": 8,
+      "verdict": "PASS",
+      "repeatable": true,
+      "strict_control_ceiling_passed": true,
+      "candidate_mean_nll": 1.613965828358324,
+      "relative_control_nll": -0.004595865448888195,
+      "result_sha256": "2d9cfa8defc795573f5d7bc37e7de373e345649e9682e379da3af686c3eb35de"
+    },
+    {
+      "mode": "decode",
+      "gates": 9,
+      "verdict": "PASS",
+      "repeatable": true,
+      "strict_control_ceiling_passed": true,
+      "candidate_mean_nll": 1.6140329006201806,
+      "relative_control_nll": -0.004554499017460336,
+      "result_sha256": "04b4260a81f0be896ff967c386b8abc55e4343a13c37701efb40b748e4bab714"
+    }
+  ],
+  "comparison_mean_nll_agrees_with_original_within": 1e-12,
+  "inference_repeated": false,
+  "final_parity_complete": false
+}

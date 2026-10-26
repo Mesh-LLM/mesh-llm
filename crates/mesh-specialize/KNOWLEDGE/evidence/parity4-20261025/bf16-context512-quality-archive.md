@@ -14,6 +14,14 @@ The parent extracted into a fresh owned directory and verified all 31 data-file
 sizes and hashes and all three source hashes. Original run files remain intact.
 The binary archive is not added to git.
 
+An archive-only replay subsequently ran the archived comparator using only the
+extracted control, candidate, repeat and reference members. Verify passed all
+eight gates and decode passed all nine gates; both passed the stricter +0.1%
+control-relative ceiling. Fresh score/logit repeatability remained exact. Replay
+mean NLL agrees with the original comparisons within 1e-12; the final binary64
+digits differ by platform/summation details, not by changed score bytes. The
+replay read no active Carrack run data and repeated no inference.
+
 Credential-pattern screening found no private-key blocks or token/password/
 authorization values in the selected JSON. Selection is restricted to reviewed
 numeric quality data and provenance; machine-local paths and device identity

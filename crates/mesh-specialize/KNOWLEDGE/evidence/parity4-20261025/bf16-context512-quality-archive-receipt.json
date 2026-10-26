@@ -30,6 +30,10 @@
   "privacy_scope": "Reviewed numeric scores and manifests; machine-local paths/device identity retained as evidence provenance; no journals, credentials, or unrelated user files",
   "storage": "/data/parity4-evidence-20261025/completed-quality-archives/bf16-context512-quality-complete.tar.xz",
   "storage_checksum_exit": 0,
+  "archive_only_quality_replay_exit": 0,
+  "archive_only_verify_gates_passed": 8,
+  "archive_only_decode_gates_passed": 9,
+  "archive_only_strict_control_nll_ceiling_passed": true,
   "binary_archive_tracked_in_git": false,
   "original_reports_preserved": true,
   "final_goal_complete": false
