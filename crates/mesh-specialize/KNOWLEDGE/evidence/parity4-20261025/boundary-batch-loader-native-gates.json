@@ -1,0 +1,23 @@
+{
+  "schema": "boundary-batch-loader-native-gates-v1",
+  "scope": "Retained source descriptor setup with per-case independent CUDA ownership; hardware proof pending",
+  "source_integrity_tests_passed": 18,
+  "runner_tests_passed": 2,
+  "source_tests_exit": 0,
+  "runner_tests_exit": 0,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "log_sha256": {
+    "build.log": "49a56c7407297d582ded4a1ac84fbeffad007817c63f748bbb61b974692cd2e9",
+    "check.log": "8bf04476e3be9b1d97e4d192f1d2c4045fb585c89af109ba61d8e2e066f1fa29",
+    "clippy.log": "6cf4c2e108a54557527e60a2bb7362f6146553c34eadef0e099c743aaada2c80",
+    "runner-tests.log": "a8bd2778a1c2bda9a5399ebe7c9254afa962a0c746ec417bc6243d08b797fc03",
+    "source-tests.log": "135b96db1aab6b9f0aebe54522651db5d399d20838bce599f9e8158d4b5bb499",
+    "result.json": "c8df78326ad4c4c1ad64b6761c23fc4f6d8a9d4ee5866c023aa8828bfd6a535e"
+  },
+  "tool_sha256": "fb0eec70416655d8b28ebd65e6f03e65e2fdea93597e85db9eb3125624f46010",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "hardware_batch": "queued two cases against retained prior boundary receipts",
+  "defaults_changed": false
+}
