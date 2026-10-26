@@ -1,0 +1,278 @@
+{
+  "schema": "post-reboot-independent-kernel-observations-v1",
+  "scope": "Synthetic operator exactness and seven-group CUDA event timings only; no model speedup or promotion",
+  "down": {
+    "cases": 75,
+    "all_passed": true,
+    "timings": [
+      {
+        "tokens": 1,
+        "candidate_us": 14.952999539673328,
+        "canonical_token_row_us": 15.137000009417534,
+        "ratio": 0.9878443238667022
+      },
+      {
+        "tokens": 2,
+        "candidate_us": 19.229000434279442,
+        "canonical_token_row_us": 26.4699999243021,
+        "ratio": 0.7264450505957615
+      },
+      {
+        "tokens": 3,
+        "candidate_us": 20.64800076186657,
+        "canonical_token_row_us": 42.14499890804291,
+        "ratio": 0.48992766156949946
+      },
+      {
+        "tokens": 4,
+        "candidate_us": 33.427998423576355,
+        "canonical_token_row_us": 49.254000186920166,
+        "ratio": 0.678685960464455
+      },
+      {
+        "tokens": 5,
+        "candidate_us": 40.167998522520065,
+        "canonical_token_row_us": 62.69700080156326,
+        "ratio": 0.6406685807771292
+      }
+    ],
+    "resources": [
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 1024,
+          "registers": 48,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_down_shared_t1"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 640,
+          "registers": 95,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_down_shared_t2"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 512,
+          "registers": 127,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_down_shared_t3"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 384,
+          "registers": 167,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_down_shared_t4"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 384,
+          "registers": 165,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_down_shared_t5"
+      }
+    ]
+  },
+  "swiglu": {
+    "cases": 75,
+    "all_passed": true,
+    "timings": [
+      {
+        "tokens": 1,
+        "candidate_us": 26.575999334454536,
+        "canonical_token_row_us": 25.6779994815588,
+        "ratio": 1.0349715659718997
+      },
+      {
+        "tokens": 2,
+        "candidate_us": 37.71200031042099,
+        "canonical_token_row_us": 48.207998275756836,
+        "ratio": 0.7822768349497278
+      },
+      {
+        "tokens": 3,
+        "candidate_us": 48.78100007772446,
+        "canonical_token_row_us": 70.13099640607834,
+        "ratio": 0.6955697562782175
+      },
+      {
+        "tokens": 4,
+        "candidate_us": 84.1820016503334,
+        "canonical_token_row_us": 94.02599930763245,
+        "ratio": 0.8953055779275301
+      },
+      {
+        "tokens": 5,
+        "candidate_us": 106.11400008201599,
+        "canonical_token_row_us": 116.90200120210648,
+        "ratio": 0.9077175667725345
+      }
+    ],
+    "resources": [
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 1024,
+          "registers": 47,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_swiglu_shared_t1"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 640,
+          "registers": 96,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_swiglu_shared_t2"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 512,
+          "registers": 128,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_swiglu_shared_t3"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 384,
+          "registers": 168,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_swiglu_shared_t4"
+      },
+      {
+        "resources": {
+          "local_bytes": 0,
+          "max_threads_per_block": 384,
+          "registers": 168,
+          "static_shared_bytes": 0
+        },
+        "symbol": "nvfp4_swiglu_shared_t5"
+      }
+    ]
+  },
+  "fc_vector": {
+    "control": "native_mtp_q8_sliced_k_fc_c8",
+    "cases": [
+      {
+        "tokens": 6,
+        "passed": true,
+        "pairs": 7,
+        "candidate_us": 255.8160126209259,
+        "current_c8_us": 27.35999971628189,
+        "candidate_over_current_c8": 9.350000558248917
+      },
+      {
+        "tokens": 127,
+        "passed": true,
+        "pairs": 7,
+        "candidate_us": 310.60001254081726,
+        "current_c8_us": 341.8160080909729,
+        "candidate_over_current_c8": 0.9086760280055473
+      },
+      {
+        "tokens": 128,
+        "passed": true,
+        "pairs": 7,
+        "candidate_us": 311.0800087451935,
+        "current_c8_us": 341.64801239967346,
+        "candidate_over_current_c8": 0.910527787239926
+      },
+      {
+        "tokens": 129,
+        "passed": true,
+        "pairs": 7,
+        "candidate_us": 311.3360106945038,
+        "current_c8_us": 342.38401055336,
+        "candidate_over_current_c8": 0.909318195646238
+      },
+      {
+        "tokens": 2048,
+        "passed": true,
+        "pairs": 7,
+        "candidate_us": 2116.3198947906494,
+        "current_c8_us": 5418.767929077148,
+        "candidate_over_current_c8": 0.39055370565594094
+      }
+    ],
+    "decision": "Do not enable at six rows; larger-shape model qualification is required"
+  },
+  "raw_reports": [
+    {
+      "path": "/data/parity4-evidence-20261025/post-reboot-shared-down/operator.json",
+      "sha256": "34b43431ab126ccf17bc31e14e5a200f68fc239c48f5a823195c516b661c7d5f"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/post-reboot-shared-swiglu/operator.json",
+      "sha256": "af7fd60ab1b9645b628f881e34f45de946085709554acc7666428342846d0792"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/post-reboot-fc-control/operator.json",
+      "sha256": "d47ee9250ceca4cdbc0561b4cfb4633105e5b6b925e0cdb537153e48f54c4579"
+    }
+  ],
+  "launch_bindings": {
+    "down": [
+      {
+        "sha256": "877a190a19fbfa287c62dae5ce85911f48b1152408ffca20b180f1fe0cc1b70b",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-down-control-bundle/xtask"
+      },
+      {
+        "sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-down-control-bundle/probes.ptx"
+      },
+      {
+        "sha256": "77abce06b9df25a8b4029f5216aa64d803a4d0abd63b375ea7a9ac7f86b20eed",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/resume-shared-down.sh"
+      }
+    ],
+    "swiglu": [
+      {
+        "sha256": "dfd1599c8baf6ae301f0125f2a8d46a3d4d7929ea5d87f1bed42d8beb1c0d08f",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-swiglu-operator-bundle/xtask"
+      },
+      {
+        "sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-swiglu-operator-bundle/probes.ptx"
+      },
+      {
+        "sha256": "b82e5a310468cedb8c60ab117a3258a56d295a1590da37a256d680b6d575deb9",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/shared-swiglu-operator-bundle/device-build.json"
+      },
+      {
+        "sha256": "76cedcc16fb0aa77051e35d93e35dd5c5d25a4bd0bd1e52b756a31257a6771d7",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/resume-shared-swiglu.sh"
+      }
+    ],
+    "fc": [
+      {
+        "sha256": "28b369b7df0bab769d2c1f83e572f113d9af0ac79ce77bcd67b933c7b4c348c6",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/fc-actual-control-bundle/xtask"
+      },
+      {
+        "sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/fc-actual-control-bundle/probes.ptx"
+      },
+      {
+        "sha256": "2eb7347c9c37dce72da3e7acc7d1ed3dd1246860e89c8cfc48bf70d4af13e4ff",
+        "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/resume-fc-control.sh"
+      }
+    ]
+  }
+}
