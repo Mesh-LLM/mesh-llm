@@ -173,7 +173,19 @@ impl Distribution {
             // Canonicalize signed zero so total_cmp treats numerical ties equally.
             ranked.push((id, score + 0.0));
         }
-        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let compare =
+            |a: &(usize, f64), b: &(usize, f64)| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0));
+        let keep = if parameters.temperature == 0.0 {
+            1
+        } else {
+            parameters.top_k
+        }
+        .min(ranked.len());
+        if ranked.len() > keep {
+            ranked.select_nth_unstable_by(keep, compare);
+            ranked.truncate(keep);
+        }
+        ranked.sort_by(compare);
         let mut weights = vec![0.0; logits.len()];
         if parameters.temperature == 0.0 {
             weights[ranked[0].0] = 1.0;
@@ -370,6 +382,40 @@ mod tests {
         let distribution = Distribution::from_bf16(&[0; 21], &config, &[]).unwrap();
         close(&distribution.probabilities()[..20], &[0.05; 20]);
         assert_eq!(distribution.probabilities()[20], 0.0);
+    }
+
+    #[test]
+    fn full_vocabulary_partial_selection_matches_independent_probability_oracle() {
+        let logits = (0..248_320)
+            .map(|i| {
+                let value = f32::from(u16::try_from((i * 37) % 113).unwrap()) / 8.0 - 7.0;
+                u16::try_from(value.to_bits() >> 16).unwrap()
+            })
+            .collect::<Vec<_>>();
+        let history = [0, 17, 17, 248_319];
+        for (temperature, top_k, top_p, min_p) in [
+            (0.0, 20, 1.0, 0.0),
+            (0.8, 20, 0.9, 0.05),
+            (2.0, 3, 0.5, 1.0),
+        ] {
+            let parameters =
+                SamplingParameters::new(temperature, top_k, top_p, min_p, 0.1, 0.2).unwrap();
+            let actual = Distribution::from_bf16(&logits, &parameters, &history).unwrap();
+            let expected = crate::engine::sampling::reference::probabilities(
+                &logits,
+                &history,
+                crate::engine::sampling::reference::Parameters {
+                    temperature,
+                    top_k,
+                    top_p,
+                    min_p,
+                    presence_penalty: 0.1,
+                    frequency_penalty: 0.2,
+                },
+            )
+            .unwrap();
+            assert_eq!(actual.probabilities(), expected);
+        }
     }
 
     #[test]
