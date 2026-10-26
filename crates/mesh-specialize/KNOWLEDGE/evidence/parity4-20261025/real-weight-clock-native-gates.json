@@ -1,0 +1,32 @@
+{
+  "schema": "real-weight-clock-native-gates-v1",
+  "scope": "CPU native regression and compiler validation; device and lifecycle receipt application remain pending",
+  "engine_tests_passed": 1816,
+  "runner_tests_passed": 193,
+  "failed": 0,
+  "ignored_subprocess_fixtures_per_suite": 1,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "source_binding_exit": 0,
+  "source_files_verified": 931,
+  "pending_owner_tests": [
+    "pending_request_completes_before_owner_release_during_unwind",
+    "pending_request_finishes_before_owner_release_on_success_or_error",
+    "pending_request_retains_owners_through_early_and_late_failure"
+  ],
+  "log_sha256": {
+    "build.log": "ee0edb349449cdb27e30e7dec1ef3b9031f41e2811ed49b8ed75e372223d483f",
+    "check.log": "9a4bbc8bfd7b82f511fba66959d95262cce67c0e7f8f54c770e192efb139ce8a",
+    "clippy.log": "b8859dad92eefa1c17a04772cc17a3b3d6dcd63f8e23fcebf308ceeabc12a49c",
+    "source-after-check.log": "661593178e6e4f9560afa89ae09fc6c4a06c9d30698b471fca043ecadf7076f5",
+    "tests.log": "8c1e6ab592390d823a66177da175455be0ee843aba4e85b1e2505affdcac40cd",
+    "xtask-tests.log": "e6cbaf86e886f595f4ba32716506b11d837696ac661d262b9b380429e27eb5de",
+    "result.json": "09909c3ab6fab9842161de475f751f99e6486ba1bd81601a851a3513d85b0e10"
+  },
+  "tool_sha256": "42cff7ec1e530b2563ac94a8564cc57df5ad0f7bd32aacd9f2fbcef5120d79dd",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "hardware": "queued single-lock actual FC weights plus16 request configurations, not yet qualified",
+  "defaults_changed": false,
+  "promoted": false
+}
