@@ -1,0 +1,56 @@
+{
+  "schema": "bf16-context512-control-record-validation-v1",
+  "scope": "All49148baseline score records; no candidate quality/repeat claim",
+  "manifest_sha256": "153d82eb5911572c0d3861e7034aaceb3ceac4d873696f2c4615c1cc05fd132c",
+  "dispatch_contract_passed": true,
+  "corpus_id": "ninfer-ppl-1m-v1-slice12k",
+  "records_checked": 49148,
+  "record_bytes": 524,
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "235e329c9ba41a0a200f00d2dd87f2aca7bbdf52e67dfe26051a626725298ca0",
+      "target_ids_exact": true,
+      "all_probabilities_finite_ordered": true,
+      "total_nll": 23215.456296074943,
+      "mean_nll": 1.8894324323329488
+    },
+    {
+      "id": "pg19-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "bc757b9b87c640712ae21cef3a08f1cb4a790e377a16c0276a04c6a0c097b3f0",
+      "target_ids_exact": true,
+      "all_probabilities_finite_ordered": true,
+      "total_nll": 23815.516632622493,
+      "mean_nll": 1.9382694418997717
+    },
+    {
+      "id": "ninfer-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "05e344c471c427ed827e4ef6bd3930ffe45ad4f245c0a9b37d6ffb3a743673c1",
+      "target_ids_exact": true,
+      "all_probabilities_finite_ordered": true,
+      "total_nll": 8702.347089423623,
+      "mean_nll": 0.7082564571843105
+    },
+    {
+      "id": "zhwiki-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "1e664da8115cbec4a0d7cf3756a04e02b1eb2bb7a46607e0e4b43080f7517c3f",
+      "target_ids_exact": true,
+      "all_probabilities_finite_ordered": true,
+      "total_nll": 23956.11443246659,
+      "mean_nll": 1.9497122513605103
+    }
+  ],
+  "aggregate_total_nll": 79689.43445058765,
+  "manifest_total_nll": 79689.43445058767,
+  "aggregate_difference": -1.4551915228366852e-11,
+  "candidate_quality": "pending",
+  "promoted": false
+}
