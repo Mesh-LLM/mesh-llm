@@ -1,0 +1,62 @@
+{
+  "schema": "bf16-context8192-decode-quality-summary-v1",
+  "scope": "Optimized default BF16 decode context8192 stride4096 only; not canonical or combined arithmetic",
+  "verdict": "PASS",
+  "scored_targets": 49148,
+  "domains": 4,
+  "comparison_gates_passed": 9,
+  "strict_control_relative_nll_ceiling": 0.001,
+  "strict_ceiling_passed": true,
+  "control_mean_nll": 1.445488252494407,
+  "candidate_mean_nll": 1.4387695256064812,
+  "relative_control_nll": -0.004648067444568768,
+  "relative_pinned_reference_nll": -0.004088095561872729,
+  "tail_loss_fraction": 0.00010173353951330675,
+  "score_record_repeatable": true,
+  "full_logits_repeatable": true,
+  "dispatch_contract_passed": true,
+  "decode_mode_scoring": true,
+  "control_manifest_sha256": "001c1500690ef5c6011ed8f46bb4a5533ba0d5f84c5703ab83436e32d12bee63",
+  "candidate_manifest_sha256": "937844f225ff2ebd45fbcd7f7b1675b724c5a7cee9fcb1781c1d5753725d3dc7",
+  "repeat_manifest_sha256": "b7fd9bd976459ddf210b653e8b1b3f9719cf67ee6bc0339a3f2301faac71182a",
+  "comparison_sha256": "f221b90e0eeef39e3397ee50a102fefb0db67a4e570a22cfa94e95bb454b875e",
+  "reference_sha256": "feba358856eb9c82f379e99f787528d46a3dee3d6d3afd8d9a71edea73d1ddfa",
+  "streams": [
+    {
+      "arm": "candidate",
+      "id": "wikitext-00",
+      "records": 12287,
+      "sha256": "c0c637568cf3d1df6336f5bbb9ffa5360f79353e42fa8d3a5f73518af5670233",
+      "mean_nll": 1.693267558964135
+    },
+    {
+      "arm": "candidate",
+      "id": "pg19-00",
+      "records": 12287,
+      "sha256": "ebf772fcdd8ce90ea2bcbff202de1f8df23d6f2e099b5beb96096d7e0ee902c3",
+      "mean_nll": 1.7832990886414273
+    },
+    {
+      "arm": "candidate",
+      "id": "ninfer-00",
+      "records": 12287,
+      "sha256": "87df8ddf59a1921c68250e1cab282285e7bb9a7412c94ae33828b1b607b5140b",
+      "mean_nll": 0.45378396108544894
+    },
+    {
+      "arm": "candidate",
+      "id": "zhwiki-00",
+      "records": 12287,
+      "sha256": "547698819441e88d5f4c4e4f1edf9f09204addef6c0998243eeb27a6fe5b323d",
+      "mean_nll": 1.824727493734926
+    }
+  ],
+  "canonical_enabled": false,
+  "promoted": false,
+  "remaining": [
+    "FP8 context8192 quality",
+    "Canonical and combined candidate quality",
+    "Complete406row qualification",
+    "Final35cell matched performance and technique proof"
+  ]
+}

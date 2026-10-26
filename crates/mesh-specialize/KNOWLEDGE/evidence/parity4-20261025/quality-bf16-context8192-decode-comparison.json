@@ -1,0 +1,395 @@
+{
+ "schema_version": 2,
+ "thresholds": {
+  "nll_overall": 0.005,
+  "nll_domain": 0.01,
+  "tail_loss_nats": 2.0,
+  "tail_fraction": 0.001,
+  "ninfer_margin": 0.001
+ },
+ "ninfer": {
+  "control": {
+   "status": "VALID",
+   "protocol_match": true,
+   "ninfer_kv_dtype": "bf16",
+   "overall": {
+    "mean_nll": 1.4454882524944068,
+    "ninfer_mean_nll": 1.4446754970944995,
+    "nll_difference": 0.0008127553999073278
+   },
+   "streams": [
+    {
+     "id": "wikitext-00",
+     "domain": "english_reference",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.7026083129580338,
+     "ninfer_mean_nll": 1.70220889860659,
+     "nll_difference": 0.00039941435144386084,
+     "max_abs_window_nll_difference": 0.0013568916954247445,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": 0.0012776745843794401
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.0013568916954247445
+      }
+     ]
+    },
+    {
+     "id": "pg19-00",
+     "domain": "english_long_form",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.7909879364717467,
+     "ninfer_mean_nll": 1.7876598021376116,
+     "nll_difference": 0.0033281343341351466,
+     "max_abs_window_nll_difference": 0.0060367689521245715,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": 0.0019736516830199946
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": 0.0060367689521245715
+      }
+     ]
+    },
+    {
+     "id": "ninfer-00",
+     "domain": "ninfer_code",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 0.4547880266762151,
+     "ninfer_mean_nll": 0.45604283339726825,
+     "nll_difference": -0.0012548067210531588,
+     "max_abs_window_nll_difference": 0.002370030922774047,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.0006971265439991159
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.002370030922774047
+      }
+     ]
+    },
+    {
+     "id": "zhwiki-00",
+     "domain": "chinese_reference",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.833568733871631,
+     "ninfer_mean_nll": 1.8327904542365279,
+     "nll_difference": 0.0007782796351032406,
+     "max_abs_window_nll_difference": 0.0013087004794405388,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": 0.0005130368346635272
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": 0.0013087004794405388
+      }
+     ]
+    }
+   ],
+   "note": "Logical weight equivalence and exact tokenizer-ID equivalence remain unverified; reported, not an arithmetic gate."
+  },
+  "candidate": {
+   "status": "VALID",
+   "protocol_match": true,
+   "ninfer_kv_dtype": "bf16",
+   "overall": {
+    "mean_nll": 1.4387695256064836,
+    "ninfer_mean_nll": 1.4446754970944995,
+    "nll_difference": -0.00590597148801586
+   },
+   "streams": [
+    {
+     "id": "wikitext-00",
+     "domain": "english_reference",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.693267558964135,
+     "ninfer_mean_nll": 1.70220889860659,
+     "nll_difference": -0.008941339642454915,
+     "max_abs_window_nll_difference": 0.009500472008429517,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.008661739328569507
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.009500472008429517
+      }
+     ]
+    },
+    {
+     "id": "pg19-00",
+     "domain": "english_long_form",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.7832990886414277,
+     "ninfer_mean_nll": 1.7876598021376116,
+     "nll_difference": -0.004360713496183832,
+     "max_abs_window_nll_difference": 0.006042069688964924,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.006042069688964924
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.0009984115979735364
+      }
+     ]
+    },
+    {
+     "id": "ninfer-00",
+     "domain": "ninfer_code",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 0.4537839610854478,
+     "ninfer_mean_nll": 0.45604283339726825,
+     "nll_difference": -0.002258872311820481,
+     "max_abs_window_nll_difference": 0.0027079002113492012,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.002034330952222163
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.0027079002113492012
+      }
+     ]
+    },
+    {
+     "id": "zhwiki-00",
+     "domain": "chinese_reference",
+     "scored_tokens": 12287,
+     "ninfer_scored_tokens": 12287,
+     "mean_nll": 1.8247274937349243,
+     "ninfer_mean_nll": 1.8327904542365279,
+     "nll_difference": -0.0080629605016036,
+     "max_abs_window_nll_difference": 0.00901347296153876,
+     "windows_match": true,
+     "windows": [
+      {
+       "index": 0,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.00901347296153876
+      },
+      {
+       "index": 1,
+       "bounds_match": true,
+       "scored_match": true,
+       "nll_difference": -0.006162167640439309
+      }
+     ]
+    }
+   ],
+   "note": "Logical weight equivalence and exact tokenizer-ID equivalence remain unverified; reported, not an arithmetic gate."
+  }
+ },
+ "control": "/tmp/ninfer-parity-ulw.eusdSw/bf16-c8192-quality-progress",
+ "candidate": "/tmp/ninfer-parity-ulw.eusdSw/bf16-c8192-quality-progress-decode",
+ "repeat": "/tmp/ninfer-parity-ulw.eusdSw/bf16-c8192-quality-progress-decode/repeat",
+ "score_record_repeatable": true,
+ "control_profiles": {
+  "attention": "bf16-fp64-v1",
+  "fp8": "exact-a8-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-native-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "baseline",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "candidate_profiles": {
+  "attention": "bf16-split-decode-fp32-exact-prefill-v1",
+  "fp8": "native-fp8-prefill-v1",
+  "fp8_split_k": null,
+  "mlp_workspace": false,
+  "nvfp4": "nvfp4-tiled128-prefill-integer-decode-v1",
+  "nvfp4_decode_schedule": "prmt",
+  "nvfp4_mlp_profile": "baseline"
+ },
+ "forward_rows": 512,
+ "score_mode": "decode",
+ "overall": {
+  "scored_tokens": 49148,
+  "control_mean_nll": 1.445488252494407,
+  "candidate_mean_nll": 1.4387695256064812,
+  "nll_relative_increase": -0.004648067444568768,
+  "tail_loss_fraction": 0.00010173353951330675,
+  "top1_agreement": 0.95649873850411,
+  "mean_kl": 0.011186279466171631,
+  "p999_kl": 0.5169405092352777,
+  "max_kl": 3.840209715994658,
+  "mean_union_estimate_kl": 0.011285548232769815,
+  "p999_union_estimate_kl": 0.5354241709320425
+ },
+ "domains": {
+  "chinese_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.8335687338716293,
+   "candidate_mean_nll": 1.824727493734926,
+   "nll_relative_increase": -0.004821875489791306,
+   "tail_loss_fraction": 0.0001627736632212908,
+   "top1_agreement": 0.9400179051029544,
+   "mean_kl": 0.015732705596510754,
+   "p999_kl": 0.7885354592810399,
+   "max_kl": 2.0785029560074846,
+   "mean_union_estimate_kl": 0.01590123067495172,
+   "p999_union_estimate_kl": 0.7885364343859494
+  },
+  "english_long_form": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.7909879364717467,
+   "candidate_mean_nll": 1.7832990886414273,
+   "nll_relative_increase": -0.004293076281388295,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.9457963701473102,
+   "mean_kl": 0.010888411684769886,
+   "p999_kl": 0.2868327403003737,
+   "max_kl": 1.2339091379148384,
+   "mean_union_estimate_kl": 0.010966908662100833,
+   "p999_union_estimate_kl": 0.2874441714142315
+  },
+  "english_reference": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 1.7026083129580343,
+   "candidate_mean_nll": 1.693267558964135,
+   "nll_relative_increase": -0.005486143772945064,
+   "tail_loss_fraction": 0.0002441604948319362,
+   "top1_agreement": 0.9544233742980386,
+   "mean_kl": 0.0120300268284337,
+   "p999_kl": 0.4382818114875837,
+   "max_kl": 1.6861505702804034,
+   "mean_union_estimate_kl": 0.012131071204596758,
+   "p999_union_estimate_kl": 0.43828181930029847
+  },
+  "ninfer_code": {
+   "scored_tokens": 12287,
+   "control_mean_nll": 0.4547880266762153,
+   "candidate_mean_nll": 0.45378396108544894,
+   "nll_relative_increase": -0.002207766106123149,
+   "tail_loss_fraction": 0.0,
+   "top1_agreement": 0.985757304468137,
+   "mean_kl": 0.006093973754972331,
+   "p999_kl": 0.21636697337587557,
+   "max_kl": 3.840209715994658,
+   "mean_union_estimate_kl": 0.006142982389430297,
+   "p999_union_estimate_kl": 0.21637212135964778
+  }
+ },
+ "gates": [
+  {
+   "gate": "NLL increase overall",
+   "value": -0.004648067444568768,
+   "op": "<=",
+   "threshold": 0.005,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase chinese_reference",
+   "value": -0.004821875489791306,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_long_form",
+   "value": -0.004293076281388295,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase english_reference",
+   "value": -0.005486143772945064,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL increase ninfer_code",
+   "value": -0.002207766106123149,
+   "op": "<=",
+   "threshold": 0.01,
+   "status": "PASS"
+  },
+  {
+   "gate": "Targets losing > 2.0 nats",
+   "value": 0.00010173353951330675,
+   "op": "<",
+   "threshold": 0.001,
+   "status": "PASS"
+  },
+  {
+   "gate": "NLL vs Ninfer",
+   "value": -0.004088095561872729,
+   "op": "<=",
+   "threshold": 0.001,
+   "status": "PASS"
+  },
+  {
+   "gate": "Full-logit determinism",
+   "value": true,
+   "op": "==",
+   "threshold": true,
+   "status": "PASS"
+  },
+  {
+   "gate": "Decode-mode scoring",
+   "value": "decode",
+   "op": "==",
+   "threshold": "decode",
+   "status": "PASS"
+  }
+ ],
+ "verdict": "PASS"
+}
