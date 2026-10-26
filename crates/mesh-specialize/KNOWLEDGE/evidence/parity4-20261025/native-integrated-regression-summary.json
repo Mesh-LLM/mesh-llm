@@ -1,0 +1,28 @@
+{
+  "schema": "native-integrated-cpu-regression-v1",
+  "completed": true,
+  "source_binding_exit": 0,
+  "source_manifest_sha256": "79580507cf8adae83a0b993e7f38a801435485994cd90a409f6cff322b0f4f51",
+  "source_files": 925,
+  "gpu_execution": false,
+  "engine": {
+    "command": "just with-lld cargo test -p mesh-specialize --lib",
+    "exit_code": 0,
+    "passed": 1810,
+    "failed": 0,
+    "ignored_subprocess_fixtures": 1,
+    "seconds": 10.08,
+    "log_sha256": "9932eeb3812ca42b81267fc71551d82c88bc9458856b1f2600aeb1c1a6b28cb8"
+  },
+  "xtask": {
+    "command": "just with-lld cargo test -p xtask",
+    "exit_code": 0,
+    "passed": 192,
+    "failed": 0,
+    "ignored_subprocess_fixtures": 1,
+    "seconds": 4.51,
+    "log_sha256": "308fb38df955f42a79ac9df58e2edaaaadb8c7490e1b416bee40ac85254ec0ad"
+  },
+  "result_sha256": "9e256cab5c4cc7b1f4f1c1ee1554b21af3506e6c1f03b78781c9b818e4919940",
+  "scope": "Current integrated native CPU tests only; model execution, GPU safety, and final performance parity remain separate."
+}
