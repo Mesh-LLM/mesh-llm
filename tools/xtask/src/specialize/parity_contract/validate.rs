@@ -154,6 +154,10 @@ fn validate_cell(cell: &Cell, outputs: usize) -> DynResult<()> {
         is_hash(&r.head_domain_sha256) && r.head == if depth == 0 { "full" } else { "optimized" },
         "missing/wrong matched head domain",
     )?;
+    require(
+        cell.key.profile != Profile::Fastest || matches!(depth, 1 | 4),
+        "fastest requires matched optimized proposal heads",
+    )?;
     Ok(())
 }
 
