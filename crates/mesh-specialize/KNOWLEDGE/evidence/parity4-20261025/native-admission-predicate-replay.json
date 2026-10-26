@@ -1,0 +1,37 @@
+{
+  "schema": "native-admission-predicate-replay-v1",
+  "scope": "CPU-only Carrack jq1.8.2 parser replay; not actual lifecycle hardware or full boundary qualification",
+  "jq_version": "1.8.2",
+  "exit_code": 0,
+  "lifecycle_mutations_rejected": 10,
+  "boundary_mutations_rejected": 5,
+  "real_null_draft_boundary_receipt_passed": true,
+  "inputs": [
+    {
+      "file": "combined-boundary-admission.jq",
+      "sha256": "08bc0d20b6f078ef98d5fb471dbf817925389fe46809d973fdeaea8f654db252"
+    },
+    {
+      "file": "speculative-lifetime-admission.jq",
+      "sha256": "97dfede7ce01c2e0b46d78f1b9894a03fb2c648fa9f43f5490555950f08dc054"
+    },
+    {
+      "file": "test-combined-boundary-admission.sh",
+      "sha256": "886e8c6f461fb57ed8885d5819ae06aa7176ae8f3fc03af54079466a7d8e8c67"
+    },
+    {
+      "file": "test-speculative-lifetime-admission.sh",
+      "sha256": "9a13e32653b41078c801651102372795e2a0da020f9eafba133b171c92518883"
+    }
+  ],
+  "input_hashes_match_local": true,
+  "gpu_context_created": false,
+  "gpu_lock_taken": false,
+  "inference_repeated": false,
+  "services_changed": false,
+  "remaining": [
+    "Actual lifecycle timestamps across queued model requests",
+    "Other combined boundary partitions",
+    "Complete quality/safety/performance parity"
+  ]
+}
