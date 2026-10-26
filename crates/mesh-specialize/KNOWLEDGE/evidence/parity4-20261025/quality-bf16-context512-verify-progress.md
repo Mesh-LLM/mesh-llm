@@ -14,7 +14,14 @@ dispatches and 78,336 fused FP8 SwiGLU dispatches. Canonical arithmetic remained
 disabled. These observations establish real default-stack verify application,
 not application of the newer canonical or diagnostic candidates.
 
-Fresh-process repeat scoring is active. Full-logit and score-record repeatability,
-the independent complete comparator, decode-mode quality and other windows are
-still pending. The scorer's `model_quality_passed` field is null. No complete
-quality pass, promotion or performance claim is made from mean NLL alone.
+The fresh-process repeat subsequently completed with identical bytes in all four
+score files and identical full-vocabulary logit hashes. The unchanged independent
+comparator passed all eight gates, and the additional control-relative +0.1%
+ceiling passed. NLL is 0.4076% below the pinned same-KV reference; all protocol
+window/count checks were VALID. The comparison JSON and summary bind the actual
+manifests, score hashes, comparator and corpus.
+
+This closes only the BF16 context512 verify slice. Decode-mode quality and other
+windows remain pending. The scorer's `model_quality_passed` field stays null
+because comparison is an independent step. No canonical arithmetic, performance
+or promotion claim follows from this bounded quality pass.
