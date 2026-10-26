@@ -1,0 +1,71 @@
+{
+  "schema": "bf16-context4096-control-observation-v1",
+  "scope": "Completed exact BF16 decode scoring baseline only; candidate and repeat quality pending",
+  "context_tokens": 4096,
+  "stride_tokens": 2048,
+  "forward_rows": 512,
+  "records": 49148,
+  "domains": 4,
+  "scorer_checks_passed": true,
+  "dispatch_contract_passed": true,
+  "mean_nll": 1.4638086107718948,
+  "pinned_same_kv_reference_mean_nll": 1.4632580313730301,
+  "relative_reference_nll": 0.00037626952120550783,
+  "manifest_sha256": "f6e325f7c6c6a564ad8be1819839cf84d6d5418ab5c9738633990b8b5dda8005",
+  "reference_sha256": "a090c01c76665e17b6e9acdf0282da10d400674e553d25470c74e09d68aece4b",
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "0498ca93bacf0cd3ca1d7a6f85cbb6ead5f5ace427fe923f09d0039f06fcb1a6",
+      "full_logits_sha256": "79a75ee5d93ad008bf9ecf3f9fd166b2f72ffa78457a0690a5b4dd340dc7ef4e",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "total_nll": 21092.52663837886,
+      "mean_nll": 1.7166539137607926
+    },
+    {
+      "id": "pg19-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "2063e62668a85ed528e6343274a5eaee1c34ec0e6b6d2dd334ba0f88818c7843",
+      "full_logits_sha256": "060c9791bbf0fe9211193a3a46ace376750f2c77180d84c2e415f0f8b3c2e6ae",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "total_nll": 22346.366430424692,
+      "mean_nll": 1.8186999617827535
+    },
+    {
+      "id": "ninfer-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "08b62bb9880f21d4ba815ad0701c59430781adf350222664f7ebb6ae09121c5a",
+      "full_logits_sha256": "69703a0dfe7bdbcd37baccf53233bedb3d8076e93ce8642830eb0035135fb8e3",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "total_nll": 5869.194410048056,
+      "mean_nll": 0.4776751371407224
+    },
+    {
+      "id": "zhwiki-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "4a711da5303275cac18e425ce1a6b150b70e54f4da05e5e5d8a0383f9f3c9d4d",
+      "full_logits_sha256": "45d25ec7e713703b30b5252f73899f39feba1f0f5d9d5be5f2a183a5e3111a9f",
+      "target_ids_exact": true,
+      "all_records_finite_ordered_mass_bounded": true,
+      "total_nll": 22635.178123365462,
+      "mean_nll": 1.8422054304033093
+    }
+  ],
+  "model_quality_passed": null,
+  "canonical_enabled": false,
+  "remaining": [
+    "Candidate verify and fresh repeat",
+    "Independent complete quality comparator with strict0.001ceiling",
+    "Candidate decode and fresh repeat",
+    "BF16context8192 andFP8context8192"
+  ],
+  "promoted": false
+}
