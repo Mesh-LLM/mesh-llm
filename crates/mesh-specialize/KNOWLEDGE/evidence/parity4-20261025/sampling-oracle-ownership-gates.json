@@ -1,0 +1,21 @@
+{
+  "schema": "sampling-oracle-ownership-gates-v1",
+  "scope": "Independent oracle compilation ownership; no sampling arithmetic or GPU behavior change",
+  "current_host_sampling_tests": 34,
+  "isolated_host_sampling_tests": 32,
+  "host_linux_check_exit": 0,
+  "host_linux_clippy_exit": 0,
+  "isolated_linux_check_exit": 0,
+  "isolated_linux_clippy_exit": 0,
+  "isolated_workspace_format_exit": 0,
+  "native": {"library_tests_passed": 1690, "failed": 0, "ignored_subprocess_fixture": 1, "tests_exit": 0, "check_exit": 0, "clippy_exit": 0, "supported_tools_build_exit": 0},
+  "native_log_sha256": {
+    "tests": "71b388bb1328aa325ffd193722ae589e674af37880cea196553f99beca3308b1",
+    "check": "d9543af9c554807a29350266824de8bc648e636a483f816e7152bff830ae0b1a",
+    "clippy": "fa016f6a8977fcfa46e8c00ae184254dae62992a005fcc337887dcf341a1e83d",
+    "build": "c64f4cc2c02cf3d8b94a5c023cc690707a01024b5d9b5b82fdc4acf1873a1ea6"
+  },
+  "independent_reference_arithmetic_changed": false,
+  "tests_removed_or_weakened": false,
+  "warning_suppression_added": false
+}

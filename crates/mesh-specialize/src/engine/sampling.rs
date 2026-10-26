@@ -1,7 +1,7 @@
 //! Deterministic greedy selection at the model's BF16 logit boundary.
 use anyhow::{Result, ensure};
 pub mod distribution;
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(test)]
 #[path = "../../reference/sampling_distribution.rs"]
 pub(crate) mod reference;
 pub fn greedy(logits: &[u16]) -> Result<u32> {
