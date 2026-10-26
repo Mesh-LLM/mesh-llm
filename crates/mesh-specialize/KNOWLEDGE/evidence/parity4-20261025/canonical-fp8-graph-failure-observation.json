@@ -1,0 +1,160 @@
+{
+  "schema": "canonical-fp8-graph-failure-observation-v1",
+  "all_passed": true,
+  "scope": "Five FP8 graph failure cleanup rows; BF16 genuine midround EOS still pending",
+  "rows": [
+    {
+      "site": "capacity",
+      "passed": true,
+      "run": {
+        "draft_poisoned": null,
+        "error": "boundary request exceeds capacity",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": true,
+        "retained_owner": false,
+        "site": "capacity",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": false
+      },
+      "skip": {
+        "draft_poisoned": null,
+        "error": "boundary request exceeds capacity",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": true,
+        "retained_owner": false,
+        "site": "capacity",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": false
+      },
+      "sha256": "30a26c20424ae383a16ea80834e4082dc87c8bbb1d84d5ac142a2ddb35760696"
+    },
+    {
+      "site": "forward",
+      "passed": true,
+      "run": {
+        "draft_poisoned": true,
+        "error": "injected prefill boundary failure: ForwardAt(0)",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": {
+          "forward": 0
+        },
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "skip": {
+        "draft_poisoned": true,
+        "error": "injected prefill boundary failure: ForwardAt(0)",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": {
+          "forward": 0
+        },
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "sha256": "38fb40efeee061ba2b4f5358ff39c61f7affc9f8502a8764e9dd2a4bd76c7548"
+    },
+    {
+      "site": "export",
+      "passed": true,
+      "run": {
+        "draft_poisoned": true,
+        "error": "injected prefill boundary failure: ExportAt(1)",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": {
+          "export": 1
+        },
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "skip": {
+        "draft_poisoned": true,
+        "error": "injected prefill boundary failure: ExportAt(1)",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": {
+          "export": 1
+        },
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "sha256": "d4acc4fd26e0a66a09c1fc43a37ee445536a0ba8ab952e592ad1dc81d352cae6"
+    },
+    {
+      "site": "drain",
+      "passed": true,
+      "run": {
+        "draft_poisoned": true,
+        "error": "synchronize stream forward: injected prefill boundary failure: FinalDrain",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": "final_drain",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "skip": {
+        "draft_poisoned": true,
+        "error": "synchronize stream forward: injected prefill boundary failure: FinalDrain",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": false,
+        "retained_owner": false,
+        "site": "final_drain",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": true
+      },
+      "sha256": "83a42b74f60e2e95939f39e571355ece84bee59aa48252ff0089d07b60f85fed"
+    },
+    {
+      "site": "wrongextent",
+      "passed": true,
+      "run": {
+        "draft_poisoned": false,
+        "error": "MTP session reuse requires the warmup prompt extent",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": true,
+        "retained_owner": false,
+        "site": "wrong_extent_reuse",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": false
+      },
+      "skip": {
+        "draft_poisoned": false,
+        "error": "MTP session reuse requires the warmup prompt extent",
+        "live_readers": 0,
+        "next_request_succeeded": true,
+        "rejected_before_mutation": true,
+        "retained_owner": false,
+        "site": "wrong_extent_reuse",
+        "stale_hidden_readable": false,
+        "streams_drained": true,
+        "target_poisoned": false
+      },
+      "sha256": "d204f51b4e40a55fbe55218727ce9fb93486de53d00723077fddb6aaca8ea3a4"
+    }
+  ]
+}
