@@ -75,6 +75,7 @@ pub mod nvfp4_swiglu_schedule;
 mod partition_audit;
 pub mod ptx_diagnostics;
 mod ptx_launch_bounds;
+pub mod request_timing;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod session_zero;
 #[cfg(any(test, target_os = "linux"))]
