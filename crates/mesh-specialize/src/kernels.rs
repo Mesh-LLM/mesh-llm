@@ -23,8 +23,12 @@ pub(crate) mod decode_attention_plan;
 pub mod decode_codegen;
 pub mod decode_load_schedule;
 mod device_probes;
+pub mod gdn_t5_projection_check;
+pub mod gdn_verify_fp32_window_check;
 pub mod verify_down_v2;
 pub mod verify_epilogues;
+pub mod verify_gdn_conv_arithmetic;
+pub mod verify_gdn_projection;
 pub use device_probes::{
     device_probe, instruction_probe, nvfp4_probe, workload_check, workload_probe,
 };

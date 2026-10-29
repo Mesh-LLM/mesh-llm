@@ -40,6 +40,8 @@ mod gdn_output;
 pub(super) mod gdn_prefill_fused_trial;
 mod gdn_prepare;
 mod gdn_recurrent;
+pub(super) mod gdn_t5_projection_trial;
+pub(super) mod gdn_verify_fp32_window_trial;
 pub(super) mod gdn_verify_v2_trial;
 mod gemm;
 pub(super) mod instructions;

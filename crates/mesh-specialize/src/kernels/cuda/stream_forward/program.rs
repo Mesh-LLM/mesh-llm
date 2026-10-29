@@ -104,6 +104,26 @@ pub(super) fn forward_program_with(
     gdn_prefill: GdnPrefillSchedule,
     gdn_gating: GdnGatingSchedule,
 ) -> Result<Vec<BufferSpec>> {
+    forward_program_selected(
+        shapes,
+        rows,
+        reuse_fp8_input,
+        gdn_prefill,
+        gdn_gating,
+        crate::kernels::verify_gdn_conv_arithmetic::current()?,
+    )
+}
+
+/// Explicit arithmetic selection permits deterministic planner comparisons without
+/// changing the process-fixed environment selector.
+pub(super) fn forward_program_selected(
+    shapes: &Shapes,
+    rows: usize,
+    reuse_fp8_input: bool,
+    gdn_prefill: GdnPrefillSchedule,
+    gdn_gating: GdnGatingSchedule,
+    arithmetic: crate::kernels::verify_gdn_conv_arithmetic::Arithmetic,
+) -> Result<Vec<BufferSpec>> {
     ensure!(
         (1..=MAX_ROWS).contains(&rows),
         "stream forward rows must be in 1..={MAX_ROWS}"
@@ -145,6 +165,11 @@ pub(super) fn forward_program_with(
         quantize_schedule,
         &chunk_scratch,
         gating,
+        // `rows` is arena capacity, not the next forward's active rows. A selected
+        // 2048-row arena also serves 2/3-row verify calls, so only rounded plans
+        // may omit this lifetime; restricting it to capacity 2/3 would alias raw.
+        arithmetic == crate::kernels::verify_gdn_conv_arithmetic::Arithmetic::Fp32Window
+            && rows >= 2,
     )?;
     attention_section(&mut p, shapes, rows, quantize_schedule)?;
     mlp_section(&mut p, shapes, rows, "mlp8", false, quantize_schedule)?;
@@ -251,6 +276,7 @@ fn gdn_section(
     quantize_schedule: Fp8QuantizeSchedule,
     chunk_scratch: &[(&str, usize)],
     gating: Option<(&str, usize)>,
+    fp32_window: bool,
 ) -> Result<()> {
     let (h, qkv, inner, vh) = (s.hidden, s.gdn_qkv(), s.gdn_inner(), s.gdn_value_heads);
     let qk = m * s.gdn_key_heads * s.gdn_head_width * 4;
@@ -266,8 +292,13 @@ fn gdn_section(
     )?;
     bf16_projection(p, "gdn.a", "gdn.norm.out", m, vh)?;
     bf16_projection(p, "gdn.b", "gdn.norm.out", m, vh)?;
+    let conv_reads: &[&str] = if fp32_window {
+        &["gdn.qkv.values", "gdn.qkv.raw"]
+    } else {
+        &["gdn.qkv.values"]
+    };
     p.op(
-        &["gdn.qkv.values"],
+        conv_reads,
         &[
             ("gdn.conv.next", qkv * 6),
             ("gdn.conv.values", m * qkv * 2),

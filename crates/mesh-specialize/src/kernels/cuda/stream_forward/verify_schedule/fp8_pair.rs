@@ -66,6 +66,11 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let verify = &self.kernels.verify;
+        if verify.gdn_projection.selected(verify.schedule, rows, w0)
+            || verify.gdn_projection.selected(verify.schedule, rows, w1)
+        {
+            return Ok(false);
+        }
         let Some(function) = verify.pair.as_ref() else {
             return Ok(false);
         };

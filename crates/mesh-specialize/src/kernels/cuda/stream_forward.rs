@@ -441,6 +441,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "status":"unqualified default-off experiment",
         });
         report["kv_fp8_direct"] = json!(self.kv_direct.as_ref().map(Direct::report));
+        report["verify_gdn_conv_arithmetic"] =
+            match crate::kernels::verify_gdn_conv_arithmetic::report() {
+                Ok(value) => value,
+                Err(error) => json!({"error": error.to_string()}),
+            };
         report["kv_fp8_direct_launches"] =
             json!(self.kv_direct.as_ref().map_or(0, Direct::launches));
         report["prefill_dispatch"] = prefill_dispatch_table::report();

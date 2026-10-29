@@ -20,12 +20,7 @@ impl GdnRecord<'_, '_> {
         if e.canonical {
             self.conv_canonical(e, w, g, record.0, history, rows)
         } else {
-            self.conv_v2(
-                e,
-                record.0,
-                [g.qkv.values, w.conv, history, g.conv[1]],
-                rows,
-            )
+            self.conv_selected(e, w, g, record, history, rows)
         }
     }
 

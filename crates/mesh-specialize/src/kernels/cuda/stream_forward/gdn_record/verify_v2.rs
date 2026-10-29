@@ -19,15 +19,24 @@ use crate::kernels::{
 };
 use anyhow::{Result, ensure};
 
+#[path = "fp32_window.rs"]
+mod fp32_window;
+
 /// The v2 kernels, resolved only when the switch is on.
 pub(super) struct V2<'m, 'ctx> {
     conv: Function<'m, 'ctx>,
     record: Function<'m, 'ctx>,
+    fp32_window: Option<Function<'m, 'ctx>>,
 }
 
 impl<'m, 'ctx> V2<'m, 'ctx> {
     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
         if !enabled()? {
+            ensure!(
+                crate::kernels::verify_gdn_conv_arithmetic::current()?
+                    == crate::kernels::verify_gdn_conv_arithmetic::Arithmetic::Rounded,
+                "FP32-window convolution requires MESH_SPECIALIZE_GDN_VERIFY_V2=on"
+            );
             return Ok(None);
         }
         ensure!(
@@ -37,6 +46,7 @@ impl<'m, 'ctx> V2<'m, 'ctx> {
         Ok(Some(Self {
             conv: module.function(CONV_KERNEL)?,
             record: module.function(RECORD_KERNEL)?,
+            fp32_window: fp32_window::resolve(module)?,
         }))
     }
 }

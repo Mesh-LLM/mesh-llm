@@ -15,6 +15,7 @@
 
 mod epilogues;
 mod fp8_pair;
+mod gdn_projection;
 mod round_control;
 
 use super::super::{
@@ -307,6 +308,7 @@ struct Handles<'m, 'ctx>([Function<'m, 'ctx>; KERNELS.len()]);
 
 /// Selector state and dispatch counters held by `Functions`.
 pub(super) struct Verify<'m, 'ctx> {
+    gdn_projection: gdn_projection::GdnProjection<'m, 'ctx>,
     epilogues: epilogues::Epilogues<'m, 'ctx>,
     schedule: Schedule,
     handles: Option<Handles<'m, 'ctx>>,
@@ -346,6 +348,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             None
         };
         Ok(Self {
+            gdn_projection: gdn_projection::GdnProjection::new(module, schedule)?,
             epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
             schedule,
             handles,
@@ -387,6 +390,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({
             "requested": self.schedule.name(),
+            "gdn_projection": self.gdn_projection.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
             "epilogues": self.epilogues.report(),
             "env": ENV,
             "kernels": KERNELS.map(Kernel::name),
@@ -435,6 +439,9 @@ impl Enqueue<'_, '_, '_, '_> {
     ) -> Result<bool> {
         if !matches!(w.arithmetic, Arithmetic::Fp8) {
             return Ok(false);
+        }
+        if self.verify_gdn_projection(w, input, s, rows)? {
+            return Ok(true);
         }
         let verify = &self.kernels.verify;
         let p = Pointers {

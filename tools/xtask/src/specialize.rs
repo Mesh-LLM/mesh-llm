@@ -216,6 +216,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "gdn-verify-v2-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::gdn_verify_v2_check::run)
         }
+        [command, rest @ ..] if command == "gdn-verify-fp32-window-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::gdn_verify_fp32_window_check::run)
+        }
         [command, rest @ ..] if command == "fp8-verify-path-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_verify_path_check::run)
         }
@@ -236,6 +239,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
             probe::feature_gdn_ninfer(rest)
         }
         [command, rest @ ..] if command == "verify-small-t-check" => probe::verify_small_t(rest),
+        [command, rest @ ..] if command == "gdn-t5-projection-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::gdn_t5_projection_check::check)
+        }
         [command, rest @ ..] if command == "canonical-fp8-rows-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_rows::check)
         }
