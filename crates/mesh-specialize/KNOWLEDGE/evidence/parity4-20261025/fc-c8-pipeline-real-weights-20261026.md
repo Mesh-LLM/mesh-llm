@@ -121,4 +121,3 @@ warning-denying Clippy, the supported tools build and all 931 source-binding
 checks. No actual device comparison is claimed. The checker is queued in one
 GPU batch with the new speculative lifecycle-clock observations; the native
 receipt binds its immutable tool and PTX hashes.
-

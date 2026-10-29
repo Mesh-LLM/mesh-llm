@@ -271,4 +271,3 @@ paired control measurement. This bounded safety evidence cannot replace the
 full operator or affected-stack checks. The selector is not read by inference.
 Linux check/Clippy and the native 56-test canonical suite pass. Both native
 warning-denying Clippy runs and the immutable safety tool release build pass.
-
