@@ -41,19 +41,20 @@ pub(super) fn run(ctx: &Context, module: &Module<'_>) -> Result<Value> {
             let canonical = module.function(candidate::KERNEL)?;
             let sliced = module.function("fp8_a16_small_t_w16s1")?;
             let shared = module.function(candidate::SHARED_KERNEL)?;
-            let functions = [&ordinary, &canonical, &sliced, &shared];
+            let shared_r80 = module.function(candidate::SHARED_KERNEL_R80)?;
+            let functions = [&ordinary, &canonical, &sliced, &shared, &shared_r80];
             for (kind, function) in functions.iter().enumerate() {
                 enqueue(function, kind, &pointers, dims)?;
             }
             ctx.synchronize()?;
             let start = Event::new(ctx)?;
             let end = Event::new(ctx)?;
-            let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+            let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
             for pair in 0..7 {
                 let order = if pair % 2 == 0 {
-                    [0, 1, 2, 3]
+                    [0, 1, 2, 3, 4]
                 } else {
-                    [3, 2, 1, 0]
+                    [4, 3, 2, 1, 0]
                 };
                 for kind in order {
                     start.record()?;
@@ -72,7 +73,8 @@ pub(super) fn run(ctx: &Context, module: &Module<'_>) -> Result<Value> {
             };
             cases.push(json!({"n":n,"k":k,"tokens":tokens,"event_us":samples,
                 "ordinary_us":median(&samples[0]),"canonical_us":median(&samples[1]),
-                "sliced_w16_us":median(&samples[2]),"shared_us":median(&samples[3]),
+                "sliced_w16_us":median(&samples[2]),"shared_us":median(&samples[3]),"shared_r80_us":median(&samples[4]),
+                "shared_r80_over_canonical":median(&samples[4])/median(&samples[1]),
                 "shared_over_canonical":median(&samples[3])/median(&samples[1]),
                 "shared_over_ordinary":median(&samples[3])/median(&samples[0]),
                 "canonical_over_ordinary":median(&samples[1])/median(&samples[0]),
@@ -80,7 +82,7 @@ pub(super) fn run(ctx: &Context, module: &Module<'_>) -> Result<Value> {
         }
     }
     Ok(json!({"cases":cases,"repetitions_per_event":32,"pairs":7,
-        "order":["ordinary-M1-launches","canonical-token-rows","sliced-w16","shared-tokens"],
+        "order":["ordinary-M1-launches","canonical-token-rows","sliced-w16","shared-tokens","shared-tokens-r80"],
         "scope":"synthetic standalone projection GPU events; sliced arithmetic differs; not model throughput"}))
 }
 

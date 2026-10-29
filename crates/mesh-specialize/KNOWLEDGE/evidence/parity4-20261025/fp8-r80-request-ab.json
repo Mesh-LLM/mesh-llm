@@ -1,0 +1,169 @@
+{
+  "schema": "fp8-r80-request-ab-v1",
+  "candidate": "per-width shared FP8 (r80 at N=6144, uncapped at 5120/10240/17408)",
+  "control": "uncapped shared FP8 at 10240/17408 only (dfb8b05e8d selector)",
+  "workload": "pg19-8k 8192 in, 256 out, MTP4, canonical target, graphs auto, capacity 40960, 7 alternating pairs",
+  "operator_check": {
+    "all_passed": true,
+    "cases": 1605,
+    "report_sha256": "b9db93a8055d2a92634db189fec44cbb0fc8f809ed132a08468b0ddf59d8bd6a"
+  },
+  "bf16": {
+    "identical": true,
+    "median_request_ratio": 0.9920760483535226,
+    "median_decode_ratio": 0.9895167602946489
+  },
+  "fp8": {
+    "identical": true,
+    "median_request_ratio": 0.9917412086470427,
+    "median_decode_ratio": 0.9893659658902079
+  },
+  "pairs": {
+    "bf16": [
+      {
+        "pair": 0,
+        "old_s": 2.759329558,
+        "new_s": 2.733337434,
+        "ratio": 0.9905802755873643,
+        "decode_ratio": 0.9905300769405994,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 1,
+        "old_s": 2.757842726,
+        "new_s": 2.733903207,
+        "ratio": 0.9913194763521842,
+        "decode_ratio": 0.9876645297052972,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 2,
+        "old_s": 2.757669276,
+        "new_s": 2.735817638,
+        "ratio": 0.9920760483535226,
+        "decode_ratio": 0.9892687983187989,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 3,
+        "old_s": 2.7574900209999997,
+        "new_s": 2.734161919,
+        "ratio": 0.9915400955860795,
+        "decode_ratio": 0.9882852623247294,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 4,
+        "old_s": 2.758212411,
+        "new_s": 2.738588655,
+        "ratio": 0.9928853354724463,
+        "decode_ratio": 0.9896950373262456,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 5,
+        "old_s": 2.7576959519999997,
+        "new_s": 2.737380229,
+        "ratio": 0.9926330808930312,
+        "decode_ratio": 0.9895167602946489,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 6,
+        "old_s": 2.758208163,
+        "new_s": 2.737120049,
+        "ratio": 0.9923544153472945,
+        "decode_ratio": 0.9897410404914229,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      }
+    ],
+    "fp8": [
+      {
+        "pair": 0,
+        "old_s": 2.880522197,
+        "new_s": 2.857455685,
+        "ratio": 0.9919922463975376,
+        "decode_ratio": 0.9894289772028529,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 1,
+        "old_s": 2.880456747,
+        "new_s": 2.85377085,
+        "ratio": 0.9907355328186082,
+        "decode_ratio": 0.9874682071349149,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 2,
+        "old_s": 2.881877866,
+        "new_s": 2.8580770380000002,
+        "ratio": 0.9917412086470427,
+        "decode_ratio": 0.9893812442020656,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 3,
+        "old_s": 2.8826846919999998,
+        "new_s": 2.8763632919999997,
+        "ratio": 0.9978071136196258,
+        "decode_ratio": 0.9899535676786184,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 4,
+        "old_s": 2.8818234179999997,
+        "new_s": 2.857136354,
+        "ratio": 0.9914335264798658,
+        "decode_ratio": 0.9891830048092971,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 5,
+        "old_s": 2.880657256,
+        "new_s": 2.858078301,
+        "ratio": 0.9921618738386973,
+        "decode_ratio": 0.9893659658902079,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 6,
+        "old_s": 2.880119606,
+        "new_s": 2.855985025,
+        "ratio": 0.9916202851611711,
+        "decode_ratio": 0.9889458129714848,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      }
+    ]
+  },
+  "inputs_sha256_file_sha256": "1d4b476e75848b5e08c2af6a9ef548b756eca775327aa07c06a2671ba9fc96ca",
+  "decision": "promote at operator level; runtime selector lands with canonical target integration"
+}

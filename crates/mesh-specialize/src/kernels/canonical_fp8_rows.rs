@@ -6,6 +6,7 @@ pub mod reference;
 
 pub const KERNEL: &str = "fp8_a16_token_rows";
 pub const SHARED_KERNEL: &str = "fp8_a16_shared_tokens";
+pub const SHARED_KERNEL_R80: &str = "fp8_a16_shared_tokens_r80";
 pub const CONTROL: &str = "fp8_a16_decode";
 pub const THREADS: u32 = 256;
 

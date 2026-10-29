@@ -16,6 +16,8 @@ specialize-ptx:
     cp target/specialize/nvptx/nvptx64-nvidia-cuda/release/mesh_specialize_nvptx.ptx target/specialize/probes.ptx
     # The 384-thread warp-specialized TMA entries must fit the register file.
     perl -0pi -e 's/(\.entry nvfp4_a4_(?:swiglu|linear_add)_prefill_tma_ws\([^)]*\))/$1\n.maxnreg 168/g' target/specialize/probes.ptx
+    # The narrow-width shared FP8 verify entry trades registers for occupancy.
+    perl -0pi -e 's/(\.entry fp8_a16_shared_tokens_r80\([^)]*\))/$1\n.maxnreg 80/g' target/specialize/probes.ptx
 
 # Offline inspection of Rust-emitted PTX; no CUDA C/C++ compilation.
 specialize-sass ptx="target/specialize/probes.ptx":

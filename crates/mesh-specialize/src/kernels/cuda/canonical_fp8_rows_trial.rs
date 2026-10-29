@@ -16,6 +16,7 @@ const UNUSED_ROWS: usize = 6;
 enum Variant {
     TokenRows,
     Shared,
+    SharedR80,
 }
 
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
@@ -28,6 +29,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ordinary = module.function(candidate::CONTROL)?;
     let lifted = module.function(candidate::KERNEL)?;
     let shared = module.function(candidate::SHARED_KERNEL)?;
+    let shared_r80 = module.function(candidate::SHARED_KERNEL_R80)?;
     let mut cases = Vec::new();
     for k in [256, 512, 5120, 6144, 17408] {
         for n in [1, 2, 15, 16, 17, 31, 33] {
@@ -37,9 +39,11 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
                     Pattern::Cancellation,
                     Pattern::Bf16Boundary,
                 ] {
-                    for (variant, candidate) in
-                        [(Variant::TokenRows, &lifted), (Variant::Shared, &shared)]
-                    {
+                    for (variant, candidate) in [
+                        (Variant::TokenRows, &lifted),
+                        (Variant::Shared, &shared),
+                        (Variant::SharedR80, &shared_r80),
+                    ] {
                         cases.push(case(
                             &ctx,
                             [&ordinary, candidate],
@@ -56,8 +60,11 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     for n in [6144, 10240] {
         for tokens in 1..=5 {
             let pattern = Pattern::RandomFinite;
-            for (variant, candidate) in [(Variant::TokenRows, &lifted), (Variant::Shared, &shared)]
-            {
+            for (variant, candidate) in [
+                (Variant::TokenRows, &lifted),
+                (Variant::Shared, &shared),
+                (Variant::SharedR80, &shared_r80),
+            ] {
                 cases.push(case(
                     &ctx,
                     [&ordinary, candidate],
@@ -75,6 +82,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         "ordinary_kernel":candidate::CONTROL, "candidate_kernel":candidate::KERNEL,
         "ordinary_resources":ordinary.resources()?, "candidate_resources":lifted.resources()?,
         "shared_kernel":candidate::SHARED_KERNEL, "shared_resources":shared.resources()?,
+        "shared_r80_kernel":candidate::SHARED_KERNEL_R80, "shared_r80_resources":shared_r80.resources()?,
         "block":[candidate::THREADS,1,1], "dynamic_shared_bytes":0,
         "guard_bytes_each_side":GUARD, "allocated_output_rows":UNUSED_ROWS,
         "case_count":cases.len(), "all_passed":cases.iter().all(|c| c["all_passed"] == true),
@@ -181,7 +189,7 @@ fn launch(
                     grid[0] + 1,
                     match candidate_variant {
                         Some(Variant::TokenRows) => grid[1] + 1,
-                        Some(Variant::Shared) | None => 1,
+                        Some(Variant::Shared | Variant::SharedR80) | None => 1,
                     },
                     1,
                 ],
@@ -261,7 +269,7 @@ fn case(
             "guards_and_unused_rows_intact":intact,"inputs_unchanged":immutable,
             "unwritten_words":unwritten,
             "ordinary_launches":fixture.tokens,"candidate_launches":1,
-            "candidate_ctas":(fixture.n.div_ceil(16)+1)*match variant {Variant::TokenRows => fixture.tokens+1, Variant::Shared => 1},
+            "candidate_ctas":(fixture.n.div_ceil(16)+1)*match variant {Variant::TokenRows => fixture.tokens+1, Variant::Shared | Variant::SharedR80 => 1},
             "ordinary_ctas":(fixture.n.div_ceil(16)+1)*fixture.tokens,
             "rows":rows,"all_passed":passed}));
         previous = Some(actual);

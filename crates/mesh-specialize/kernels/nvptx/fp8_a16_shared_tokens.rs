@@ -32,8 +32,9 @@ struct Tokens {
 /// Outputs are dense `[tokens,N]` BF16 and FP32. Input is 16-byte aligned,
 /// weights 8-byte aligned, other pointers element-aligned, all disjoint and
 /// live until completion.
-#[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fp8_a16_shared_tokens(
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn project(
     input: *const u16,
     weight: *const u8,
     weight_scale: *const u16,
@@ -89,6 +90,40 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_shared_tokens(
             );
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_shared_tokens(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    out: *mut u16,
+    unrounded: *mut f32,
+    n: u32,
+    k: u32,
+    tokens: u32,
+) {
+    // SAFETY: Caller meets `project`'s documented launch contract.
+    unsafe { project(input, weight, weight_scale, out, unrounded, n, k, tokens) }
+}
+
+/// `fp8_a16_shared_tokens` compiled under an 80-register cap for narrow widths.
+///
+/// # Safety
+/// Identical contract to `fp8_a16_shared_tokens`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_a16_shared_tokens_r80(
+    input: *const u16,
+    weight: *const u8,
+    weight_scale: *const u16,
+    out: *mut u16,
+    unrounded: *mut f32,
+    n: u32,
+    k: u32,
+    tokens: u32,
+) {
+    // SAFETY: Caller meets `project`'s documented launch contract.
+    unsafe { project(input, weight, weight_scale, out, unrounded, n, k, tokens) }
 }
 
 /// The ordinary phase walk, unrolled by two, with codes shared across tokens.
