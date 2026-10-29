@@ -23,7 +23,7 @@ namespace {
 
 const char* const kFlags[] = {"--artifact", "--tokens", "--device", "--max-context",
     "--prefill-chunk", "--kv", "--speculation", "--proposal-head", "--output-tokens",
-    "--temperature", "--seed", "--allow-prefix-reuse", "--stop", "--warmup", "--repetitions", "--output"};
+    "--temperature", "--seed", "--allow-prefix-reuse", "--stop", "--warmup-output-tokens", "--warmup", "--repetitions", "--output"};
 
 std::map<std::string, std::string> parse_flags(int argc, char** argv) {
     std::map<std::string, std::string> flags;
@@ -90,12 +90,18 @@ json run_once(Engine& engine, const std::vector<TokenId>& ids, std::uint32_t out
     request.execution.sampling.seed = seed;
     request.stop.include_model_defaults = stop_at_eos;
     const auto begin = std::chrono::steady_clock::now();
+    const auto enter_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(begin.time_since_epoch()).count();
     auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate);
     const GenerationResult result = handle.wait();
-    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    const auto end = std::chrono::steady_clock::now();
+    const auto return_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end.time_since_epoch()).count();
+    const double wall = std::chrono::duration<double>(end - begin).count();
     if (result.generated_token_ids.empty()) die("engine returned no generated tokens");
     const auto& s = result.stats;
-    return {{"request_wall_seconds", wall}, {"prompt_tokens_reported", result.prompt.prompt_tokens},
+    return {{"request_enter_ns", enter_ns}, {"result_return_ns", return_ns},
+        {"request_wall_ns", return_ns - enter_ns}, {"requested_output_tokens", outputs},
+        {"finish_reason_name", result.finish_reason == FinishReason::OutputLimit ? "length" : "other"},
+        {"request_wall_seconds", wall}, {"prompt_tokens_reported", result.prompt.prompt_tokens},
         {"generated_token_ids", result.generated_token_ids},
         {"generated_count", result.generated_token_ids.size()},
         {"finish_reason", static_cast<int>(result.finish_reason)},
@@ -113,6 +119,8 @@ int main(int argc, char** argv) {
         const auto f = parse_flags(argc, argv);
         const auto ids = read_tokens(f.at("--tokens"));
         const auto outputs = static_cast<std::uint32_t>(to_u64(f.at("--output-tokens"), "--output-tokens"));
+        const auto warmup_outputs = static_cast<std::uint32_t>(to_u64(f.at("--warmup-output-tokens"), "--warmup-output-tokens"));
+        if (warmup_outputs == 0) die("--warmup-output-tokens must be positive");
         const auto max_context = static_cast<std::uint32_t>(to_u64(f.at("--max-context"), "--max-context"));
         if (outputs == 0 || ids.size() + outputs > max_context) die("tokens plus outputs exceed max-context");
         const auto depth = static_cast<std::uint32_t>(to_u64(f.at("--speculation"), "--speculation"));
@@ -145,7 +153,7 @@ int main(int argc, char** argv) {
         const auto seed = to_u64(f.at("--seed"), "--seed");
         json warmups = json::array(), reps = json::array();
         for (std::uint64_t i = 0, n = to_u64(f.at("--warmup"), "--warmup"); i < n; ++i)
-            warmups.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
+            warmups.push_back(run_once(engine, ids, warmup_outputs, temperature, seed, reuse, stop_at_eos));
         for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i)
             reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
         if (reps.empty()) die("--repetitions must be positive");
@@ -155,7 +163,7 @@ int main(int argc, char** argv) {
             {"options", {{"artifact", f.at("--artifact")}, {"device", f.at("--device")},
                 {"max_context", max_context}, {"prefill_chunk", f.at("--prefill-chunk")},
                 {"kv", kv}, {"speculation", depth}, {"proposal_head", head},
-                {"output_tokens", outputs}, {"temperature", temperature}, {"seed", seed},
+                {"output_tokens", outputs}, {"warmup_output_tokens", warmup_outputs}, {"temperature", temperature}, {"seed", seed},
                 {"allow_prefix_reuse", reuse}, {"stop", stop}, {"cuda_graph", true}, {"max_concurrency", 1}}},
             {"prompt_token_ids", ids}, {"prompt_token_count", ids.size()},
             {"tokenizer_probe", {{"text", "The quick brown fox jumps over the lazy dog."}, {"ids", probe}}},
