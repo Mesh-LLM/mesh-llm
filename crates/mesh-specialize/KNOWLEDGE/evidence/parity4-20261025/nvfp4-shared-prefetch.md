@@ -31,3 +31,8 @@ activation loads would reduce L1/L2 requests, not DRAM bytes, so it is not
 treated as a bandwidth lever.
 
 Request A/B (7 alternating pairs, IDs and acceptance identical in every pair): BF16 request 0.9569, decode 0.9367; FP8 request 0.9526, decode 0.9352. Evidence: `nvfp4-shared-prefetch-request-ab.json`.
+
+Two-pair lookahead was tried and rejected (`nvfp4-prefetch-depth2-negative.json`).
+A generic depth loop changed codegen of unchanged entries and regressed them;
+a SwiGLU-T5-only path was 0.944 at operator level but 1.0101 at request level
+(BF16, all 7 pairs slower), so one-pair prefetch remains the shipped form.

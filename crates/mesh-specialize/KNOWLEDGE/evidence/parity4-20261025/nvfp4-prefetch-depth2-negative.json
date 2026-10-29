@@ -1,0 +1,38 @@
+{
+  "schema": "nvfp4-prefetch-depth2-negative-v1",
+  "candidates": [
+    {
+      "name": "generic const DEPTH (0/1/2) loop, depth 2 at SwiGLU T4/T5 and down T4/T5",
+      "operator_ratios_vs_depth1": {
+        "swiglu": {
+          "t4": 1.102,
+          "t5": 0.944
+        },
+        "down": {
+          "t2": 1.105,
+          "t4": 1.065,
+          "t5": 1.019
+        }
+      },
+      "finding": "rewriting the loop changed PTX of entries whose depth was unchanged (down/SwiGLU T2), regressing them",
+      "decision": "rejected at operator level"
+    },
+    {
+      "name": "separate project_deep for SwiGLU T5 only (PTX diff vs committed: only that entry, 247 regs, 0 spill)",
+      "operator_check": "75/75 bit-identical",
+      "operator_ratio_t5": 0.944,
+      "request_ab_bf16": {
+        "identical": true,
+        "median_request_ratio": 1.0101,
+        "median_decode_ratio": 1.0142,
+        "worse_pairs": 7
+      },
+      "request_ab_fp8": "stopped after BF16 failed",
+      "decision": "rejected: operator gain does not survive the model run"
+    }
+  ],
+  "evidence": [
+    "/data/parity4-evidence-20261025/nvfp4-depth2-operator/score.json",
+    "/data/parity4-evidence-20261025/nvfp4-swiglu-t5-depth2/request-ab/bf16-score.json"
+  ]
+}
