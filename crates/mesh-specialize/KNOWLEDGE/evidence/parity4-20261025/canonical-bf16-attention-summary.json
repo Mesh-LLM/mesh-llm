@@ -1,0 +1,4713 @@
+{
+  "schema": "canonical-bf16-attention-checkpoint-v1",
+  "all_passed": true,
+  "case_count": 43,
+  "raw_report_sha256": "ddfb4bc244b9f46ce85e5f7bd9895f98deba46cdf1b575dea9ecf86a7924d735",
+  "ptx_sha256": "467215bcb3c4dc1dd05601911b5107b339d46637313910862a3ba7515e797372",
+  "resources": [
+    {
+      "entry": "attention_split_canonical_bf16_v2",
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 1024,
+        "registers": 47,
+        "static_shared_bytes": 49152
+      }
+    },
+    {
+      "entry": "attention_split_canonical_bf16_v2_position",
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 1024,
+        "registers": 47,
+        "static_shared_bytes": 49152
+      }
+    },
+    {
+      "entry": "attention_split_fine_bf16_v2",
+      "resources": {
+        "local_bytes": 416,
+        "max_threads_per_block": 384,
+        "registers": 136,
+        "static_shared_bytes": 49152
+      }
+    },
+    {
+      "entry": "attention_split_reduce_bf16",
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 1024,
+        "registers": 29,
+        "static_shared_bytes": 0
+      }
+    }
+  ],
+  "limits": "synthetic operator only; no model, graph replay, sanitizer or hardware-counter qualification",
+  "cases": [
+    {
+      "rows": 1,
+      "past": 0,
+      "capacity": 21,
+      "slots": 1,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 0,
+                "max_head_relative_l2": 0,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 0,
+                "max_head_relative_l2": 0,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 0,
+                "max_head_relative_l2": 0,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 0,
+                "max_head_relative_l2": 0,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 14,
+      "capacity": 36,
+      "slots": 7,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 12384,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 74304
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.7881393432617188e-7,
+                "max_head_relative_l2": 1.3518034162047658e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 12384,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 74304
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.7881393432617188e-7,
+                "max_head_relative_l2": 1.3518034162047658e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 12384,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 74304
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.2551607042370643e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 12384,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 74304
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.2551607042370643e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 15,
+      "capacity": 38,
+      "slots": 17,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 18576,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 297216
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.3684171319117022e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 18576,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 297216
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.3684171319117022e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 18576,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 297216
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.5957799364694323e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 18576,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 297216
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.5957799364694323e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 16,
+      "capacity": 40,
+      "slots": 84,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2055744
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.4194827992356558e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2055744
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.4194827992356558e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2055744
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.40021659960878e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2055744
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.40021659960878e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 30,
+      "capacity": 55,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 49536,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2582064
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.9823022098963142e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 49536,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2582064
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.9823022098963142e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 49536,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2582064
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.6765383096779512e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 49536,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2582064
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.6765383096779512e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 31,
+      "capacity": 52,
+      "slots": 1,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 1.5746412815370556e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 1.5746412815370556e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 1.5746412815370556e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 1.5746412815370556e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 32,
+      "capacity": 54,
+      "slots": 7,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 61920
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.7039246711657927e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 61920
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.7039246711657927e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 61920
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.6631448598461625e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 24768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 61920
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.1920928955078125e-7,
+                "max_head_relative_l2": 1.6631448598461625e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 62,
+      "capacity": 85,
+      "slots": 17,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 43344,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 272448
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.9402095228058758e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 43344,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 272448
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.9402095228058758e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 43344,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 272448
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.7546306668310009e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 43344,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 272448
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.7546306668310009e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 63,
+      "capacity": 87,
+      "slots": 84,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 68112,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2012400
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.6850847412260404e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 68112,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2012400
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.940696716308594e-8,
+                "max_head_relative_l2": 1.6850847412260404e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 68112,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2012400
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.8833221388459298e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 68112,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 2012400
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.8833221388459298e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 64,
+      "capacity": 89,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2538720
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.9073485247980998e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2538720
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.9073485247980998e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2538720
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.9073485247980998e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2538720
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 1.9073485247980998e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 126,
+      "capacity": 147,
+      "slots": 1,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 2.538835764595602e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 2.538835764595602e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 2.538835764595602e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 2.538835764595602e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 127,
+      "capacity": 149,
+      "slots": 7,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 55728,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 30960
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 1.8514098777528127e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 55728,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 30960
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 1.8514098777528127e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 55728,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 30960
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 2.2096565363734775e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 55728,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 30960
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 5.960464477539063e-8,
+                "max_head_relative_l2": 2.2096565363734775e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 128,
+      "capacity": 151,
+      "slots": 17,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 222912
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 1.968261498691976e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 222912
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 1.968261498691976e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 222912
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 2.1338351781163358e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 92880,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 222912
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 4.470348358154297e-8,
+                "max_head_relative_l2": 2.1338351781163358e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 254,
+      "capacity": 278,
+      "slots": 84,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 210528,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 1869984
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 1.976273302388217e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 210528,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 1869984
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 1.976273302388217e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 210528,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 1869984
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 1.976273302388217e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 210528,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 1869984
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 1.976273302388217e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 255,
+      "capacity": 280,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 272448,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2359152
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 2.084564000541306e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 272448,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2359152
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 2.084564000541306e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 272448,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2359152
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 3.725290298461914e-8,
+                "max_head_relative_l2": 2.0593688711283867e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 272448,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 2359152
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 3.725290298461914e-8,
+                "max_head_relative_l2": 2.0593688711283867e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 256,
+      "capacity": 277,
+      "slots": 1,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 3.9379198492013896e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 3.9379198492013896e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 3.9379198492013896e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-8,
+                "max_head_relative_l2": 3.9379198492013896e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 2686,
+      "capacity": 2708,
+      "slots": 7,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 4.1851229803950777e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 4.1851229803950777e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 4.1851229803950777e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 4.1851229803950777e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 2687,
+      "capacity": 2710,
+      "slots": 17,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 315792,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 3.438842997062099e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 315792,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 3.438842997062099e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 315792,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 3.417892978432223e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 315792,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 3.417892978432223e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 2688,
+      "capacity": 2712,
+      "slots": 84,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2080512,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.511068165494756e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2080512,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.511068165494756e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2080512,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.614442251856278e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2080512,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.614442251856278e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2718,
+      "capacity": 2743,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.308989988175388e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.308989988175388e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.410315511514417e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.410315511514417e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 2719,
+      "capacity": 2740,
+      "slots": 1,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.078051567077637e-8,
+                "max_head_relative_l2": 0.000001047003039650267,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.078051567077637e-8,
+                "max_head_relative_l2": 0.000001047003039650267,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.078051567077637e-8,
+                "max_head_relative_l2": 0.000001047003039650267,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 6192,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.078051567077637e-8,
+                "max_head_relative_l2": 0.000001047003039650267,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 2720,
+      "capacity": 2742,
+      "slots": 7,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.862645149230957e-8,
+                "max_head_relative_l2": 4.0721655021742456e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.862645149230957e-8,
+                "max_head_relative_l2": 4.0721655021742456e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.6763806343078613e-8,
+                "max_head_relative_l2": 4.1136460970370204e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 86688,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.6763806343078613e-8,
+                "max_head_relative_l2": 4.1136460970370204e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 2047,
+      "capacity": 2067,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 396288,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 130032
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 2.6454626938378617e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 396288,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 130032
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 2.6454626938378617e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 364,
+            "canonical_launches": 2,
+            "canonical_us": 26.027999877929688,
+            "existing_bf16_v2_verify_us": null,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 2,
+            "ordinary_perquery_us": 26.079999923706055,
+            "position_us": 25.8439998626709,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 396288,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 130032
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 2.6454626938378617e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 396288,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 130032
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 2.6454626938378617e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 2047,
+      "capacity": 2068,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 798768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 253872
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 798768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 253872
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 728,
+            "canonical_launches": 2,
+            "canonical_us": 32.97999954223633,
+            "existing_bf16_v2_verify_us": 30.40399932861328,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 4,
+            "ordinary_perquery_us": 52.167999267578125,
+            "position_us": 32.8120002746582,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 798768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 253872
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 798768,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 253872
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 2047,
+      "capacity": 2069,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1201248,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 377712
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1201248,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 377712
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1092,
+            "canonical_launches": 2,
+            "canonical_us": 39.571998596191406,
+            "existing_bf16_v2_verify_us": 34.96799850463867,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 6,
+            "ordinary_perquery_us": 77.81200408935547,
+            "position_us": 39.32400131225586,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1201248,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 377712
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1201248,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 377712
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 2047,
+      "capacity": 2070,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1603728,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 501552
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1603728,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 501552
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1456,
+            "canonical_launches": 2,
+            "canonical_us": 45.61600112915039,
+            "existing_bf16_v2_verify_us": 39.9119987487793,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 8,
+            "ordinary_perquery_us": 103.88800048828125,
+            "position_us": 43.69600296020508,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1603728,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 501552
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1603728,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 501552
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.0489096641540527e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2047,
+      "capacity": 2071,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2006208,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 625392
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2006208,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 625392
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 3.833169331091237e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1820,
+            "canonical_launches": 2,
+            "canonical_us": 49.78799819946289,
+            "existing_bf16_v2_verify_us": 42.512001037597656,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 10,
+            "ordinary_perquery_us": 129.44400024414062,
+            "position_us": 49.1879997253418,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2006208,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 625392
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2006208,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 625392
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.2351741790771484e-8,
+                "max_head_relative_l2": 3.6976390111934277e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 8192,
+      "capacity": 8212,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.30385160446167e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.30385160446167e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 364,
+            "canonical_launches": 2,
+            "canonical_us": 38.2239990234375,
+            "existing_bf16_v2_verify_us": null,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 2,
+            "ordinary_perquery_us": 38.347999572753906,
+            "position_us": 38.2239990234375,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.30385160446167e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.30385160446167e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 8192,
+      "capacity": 8213,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 5,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 728,
+            "canonical_launches": 2,
+            "canonical_us": 55.38800048828125,
+            "existing_bf16_v2_verify_us": 46.59199905395508,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 4,
+            "ordinary_perquery_us": 77.35999298095703,
+            "position_us": 55.43600082397461,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 8192,
+      "capacity": 8214,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1092,
+            "canonical_launches": 2,
+            "canonical_us": 71.61600494384766,
+            "existing_bf16_v2_verify_us": 54.435997009277344,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 6,
+            "ordinary_perquery_us": 115.61199951171875,
+            "position_us": 71.6760025024414,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 8192,
+      "capacity": 8215,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1456,
+            "canonical_launches": 2,
+            "canonical_us": 86.36000061035156,
+            "existing_bf16_v2_verify_us": 65.03599548339844,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 8,
+            "ordinary_perquery_us": 154.77999877929688,
+            "position_us": 87.03199768066406,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 8192,
+      "capacity": 8216,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 10,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 10,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1820,
+            "canonical_launches": 2,
+            "canonical_us": 101.2199935913086,
+            "existing_bf16_v2_verify_us": 72.14800262451172,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 10,
+            "ordinary_perquery_us": 192.75599670410156,
+            "position_us": 100.27999877929688,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 11,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 11,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 1.4901161193847656e-8,
+                "max_head_relative_l2": 4.680756479826045e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "past": 32767,
+      "capacity": 32787,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 364,
+            "canonical_launches": 2,
+            "canonical_us": 113.14400482177734,
+            "existing_bf16_v2_verify_us": null,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 2,
+            "ordinary_perquery_us": 114.3479995727539,
+            "position_us": 113.88400268554688,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 526320,
+                "final_bf16_words_equal": 6144,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 0,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "past": 32767,
+      "capacity": 32788,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 728,
+            "canonical_launches": 2,
+            "canonical_us": 231.90798950195312,
+            "existing_bf16_v2_verify_us": 119.9959945678711,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 4,
+            "ordinary_perquery_us": 225.30398559570312,
+            "position_us": 234.12400817871094,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1052640,
+                "final_bf16_words_equal": 12288,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 6.51925802230835e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "past": 32767,
+      "capacity": 32789,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1092,
+            "canonical_launches": 2,
+            "canonical_us": 316.7120056152344,
+            "existing_bf16_v2_verify_us": 133.1800079345703,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 6,
+            "ordinary_perquery_us": 340.5959777832031,
+            "position_us": 317.02398681640625,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 1578960,
+                "final_bf16_words_equal": 18432,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 1,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.042484362378238e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "past": 32767,
+      "capacity": 32790,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.255174728635568e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.255174728635568e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1456,
+            "canonical_launches": 2,
+            "canonical_us": 389.9440002441406,
+            "existing_bf16_v2_verify_us": 173.95199584960938,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 8,
+            "ordinary_perquery_us": 456.8240051269531,
+            "position_us": 397.4880065917969,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.178175776468084e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2105280,
+                "final_bf16_words_equal": 24576,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 2,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.178175776468084e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 32767,
+      "capacity": 32791,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 10,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.39318579747597e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 10,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 7.450580596923828e-9,
+                "max_head_relative_l2": 5.39318579747597e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": {
+            "canonical_ctas": 1820,
+            "canonical_launches": 2,
+            "canonical_us": 468.8280029296875,
+            "existing_bf16_v2_verify_us": 194.94400024414062,
+            "hardware_counters": "not collected; parent profiler gate",
+            "ordinary_launches": 10,
+            "ordinary_perquery_us": 575.97998046875,
+            "position_us": 469.1600036621094,
+            "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+          }
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.381903171539307e-9,
+                "max_head_relative_l2": 5.203785819319442e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 4,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 8.381903171539307e-9,
+                "max_head_relative_l2": 5.203785819319442e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2686,
+      "capacity": 2710,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2619216,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 12384
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.3403334081737993e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2619216,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 12384
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.3403334081737993e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2619216,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 12384
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 3.3527612686157227e-8,
+                "max_head_relative_l2": 4.5618771981931834e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2619216,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 12384
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 3.3527612686157227e-8,
+                "max_head_relative_l2": 4.5618771981931834e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2687,
+      "capacity": 2711,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2625408,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 6192
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.3244456760317197e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2625408,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 6192
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 9,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.3244456760317197e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2625408,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 6192
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4192839852285745e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2625408,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 6192
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4192839852285745e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2688,
+      "capacity": 2712,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4906636212680197e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4906636212680197e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.6794021158320163e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.6794021158320163e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2718,
+      "capacity": 2742,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.308989988175388e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 3,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.308989988175388e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.410315511514417e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 7,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.410315511514417e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2719,
+      "capacity": 2743,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 11,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4229460958233596e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 11,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.9802322387695312e-8,
+                "max_head_relative_l2": 4.4229460958233596e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.7263932074373595e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.7263932074373595e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    },
+    {
+      "rows": 5,
+      "past": 2720,
+      "capacity": 2744,
+      "slots": 85,
+      "all_passed": true,
+      "variants": [
+        {
+          "future_poison": false,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.626738433494481e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 8,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.626738433494481e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        },
+        {
+          "future_poison": true,
+          "comparisons": [
+            {
+              "position": false,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.640813139843585e-7,
+                "rounding_failures": 0
+              }
+            },
+            {
+              "position": true,
+              "bits": {
+                "active_fp32_words_equal": 2631600,
+                "final_bf16_words_equal": 30720,
+                "neutral_fp32_words_equal": 0
+              },
+              "all_passed": true,
+              "oracle": {
+                "all_passed": true,
+                "bf16_differences": 6,
+                "component_abs_budget": 0.000004999999873689376,
+                "component_failures": 0,
+                "component_value_relative_budget": 0.000029999999242136255,
+                "head_l2_failures": 0,
+                "head_relative_l2_budget": 0.001,
+                "max_abs_error": 2.60770320892334e-8,
+                "max_head_relative_l2": 4.640813139843585e-7,
+                "rounding_failures": 0
+              }
+            }
+          ],
+          "timings": null
+        }
+      ]
+    }
+  ]
+}

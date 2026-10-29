@@ -103,6 +103,7 @@ pub(super) fn nvfp4_schedule(rows: usize) -> (bool, usize, usize, u32) {
 
 /// Stream enqueue context for one forward.
 pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
+    pub(super) canonical: bool,
     pub(super) prefill: bool,
     active: &'a ActiveStream<'s, 'ctx>,
     pub(super) kernels: &'a Functions<'m, 'ctx>,
@@ -129,6 +130,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         kernels: &'a Functions<'m, 'ctx>,
     ) -> Self {
         Self {
+            canonical: false,
             prefill: false,
             active,
             kernels,
@@ -450,6 +452,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<()> {
+        if self.canonical_projection(w, input, s, rows)? {
+            return Ok(());
+        }
         if self.verify_fp8(w, input, s, rows)? {
             return Ok(());
         }

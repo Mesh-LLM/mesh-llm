@@ -1,0 +1,40 @@
+{
+  "schema": "canonical-runtime-isolated-gates-v1",
+  "source_index_tree": "3d78b70ff28e2cf215557f93e8b461173c0b7813",
+  "scope": "Default-off canonical target integration; CPU validation only, new isolated hardware application queued",
+  "host": {
+    "linux_check_exit": 0,
+    "linux_clippy_exit": 0,
+    "format_exit": 0,
+    "working_tree_focused_tests": 46,
+    "working_tree_xtask_clippy_exit": 0
+  },
+  "native": {
+    "tests_exit": 0,
+    "passed": 1717,
+    "failed": 0,
+    "ignored_subprocess_fixture": 1,
+    "check_exit": 0,
+    "clippy_exit": 0,
+    "supported_tools_build_exit": 0
+  },
+  "native_log_sha256": {
+    "tests.log": "ff97b384222602633005c91e0c28e75c6022c6f072a527b3a4d2caa546e8327b",
+    "check.log": "78e44665299cb79b16bd60af50c0f0fba7ff5adc85ee5f03da9f502b90c352c6",
+    "clippy.log": "006fca18056df6631639c1297002677c66c65444422eb24408512c66b1461d12",
+    "build.log": "c729292401eb82fd8c84b16b5ac1b77bd14c912320e8d2a045fb321eb8382b46",
+    "result.json": "cb63045deb1b0b50973d761eb90c147e85ffc0e2c9841c12ef7ef4bacf12ef86"
+  },
+  "isolated_tool_sha256": "d12cee01ed2abfc9ccfada0a238f0a4e784d5492679cf4f710bb207b10eb722b",
+  "isolated_ptx_sha256": "596a6464d54eb7f5443dd923c7d517722d3886c1bad32a0efac0018b9b5655f5",
+  "hardware_application": "pending",
+  "manifest_warning_lines": 168,
+  "manifest_warning_multiset_matches_prior_isolated_build": true,
+  "no_console_print_exit": 1,
+  "no_console_print_preexisting_findings": {
+    "path": "crates/mesh-specialize/KNOWLEDGE/evidence/selected-recurrence-reference-20261017/originals/main.rs",
+    "println_lines": [78, 266, 284]
+  },
+  "defaults_changed": false,
+  "promoted": false
+}

@@ -83,8 +83,8 @@ All seven literal lengths, four placements, and depths one/four passed under
 both head policies. This does not close separate rejection/EOS/failure, safety,
 quality, or performance requirements.
 
-These receipts do not establish every canonical operation's bitwise
-state induction or the full boundary matrix. Other boundaries, rejection,
+These receipts establish the literal fixed-output boundary matrix, not every
+canonical operation's bitwise state induction. Separate rejection/EOS/failure,
 complete safety, quality, and paired request performance
 remain required before promotion. There is no default change or parity claim.
 

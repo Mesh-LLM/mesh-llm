@@ -1,0 +1,47 @@
+{
+  "schema": "canonical-target-request-cost-v1",
+  "scope": "two original-budget AB BA pairs; different acceptance prevents kernel-only causal claim",
+  "promote": false,
+  "cases": [
+    {
+      "pair": 0,
+      "arm": "off",
+      "report_sha256": "2c5a8861d5f66d2e38e98d643183a661e57b9f78eb867824699a294e6e863051",
+      "request_wall_seconds": 2.216794229,
+      "prefill_seconds": 0.607345975,
+      "decode_seconds": 1.508099678,
+      "rounds": 89,
+      "outputs": 256
+    },
+    {
+      "pair": 0,
+      "arm": "on",
+      "report_sha256": "aaf393c40e9b4dae443ad06f4ab104e5d81c0596e30be0c832c2214f65c569d3",
+      "request_wall_seconds": 4.044387655,
+      "prefill_seconds": 0.606953904,
+      "decode_seconds": 3.333974087,
+      "rounds": 93,
+      "outputs": 256
+    },
+    {
+      "pair": 1,
+      "arm": "off",
+      "report_sha256": "bc2c95af498544308deb8914d4ef538be167e74974b8d9138ce02789031151b7",
+      "request_wall_seconds": 2.222920216,
+      "prefill_seconds": 0.607987034,
+      "decode_seconds": 1.508448053,
+      "rounds": 89,
+      "outputs": 256
+    },
+    {
+      "pair": 1,
+      "arm": "on",
+      "report_sha256": "08905bf28d66ddc67b6555d948728d6e2b31573a591df71d804b466a11a0e394",
+      "request_wall_seconds": 4.044594766,
+      "prefill_seconds": 0.606655964,
+      "decode_seconds": 3.334113935,
+      "rounds": 93,
+      "outputs": 256
+    }
+  ]
+}

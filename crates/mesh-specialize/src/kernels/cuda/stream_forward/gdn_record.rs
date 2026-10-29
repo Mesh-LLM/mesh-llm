@@ -23,6 +23,7 @@
 //! `MESH_SPECIALIZE_GDN_FOLD=batched` (default `per-layer`) enqueues the fold as one
 //! table-driven launch over every GDN layer; see `fold.rs`.
 
+mod canonical;
 mod fold;
 pub(super) mod recovery_capture;
 mod verify_v2;

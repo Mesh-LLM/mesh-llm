@@ -7,6 +7,7 @@
 //! changes the online-softmax merge order; `fine` passed the 2026-10-09 verify
 //! quality gate. M=1 decode defaults to v2 with BF16 KV and v1 with FP8 KV;
 //! its selector is independent of verify.
+mod canonical;
 mod decode;
 
 use super::{
@@ -52,6 +53,8 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     /// Verify enqueues that launched the MMA partial: eager launches and graph captures,
     /// not graph replays.
     mma_enqueues: Cell<u64>,
+    canonical: Option<[Function<'m, 'ctx>; 2]>,
+    canonical_enqueues: Cell<usize>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
@@ -220,6 +223,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             qcache,
             mma,
             mma_enqueues: Cell::new(0),
+            canonical: canonical::resolve(module)?,
+            canonical_enqueues: Cell::new(0),
         })
     }
 
@@ -233,6 +238,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         pointers: [u64; 5],
         step: &Step,
     ) -> Result<()> {
+        if e.canonical {
+            return self.enqueue_canonical(e, pointers, step);
+        }
         let plan = self.plan(step)?;
         if step.rows == 1 {
             self.decode.validate_inputs(&pointers[..3])?;
@@ -355,6 +363,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
 
     pub(super) fn report(&self) -> Value {
         json!({"workspace_bytes":self.workspace.len(),"max_rows":self.max_rows,
+            "canonical_enqueues":self.canonical_enqueues.get(),
             "capacity":self.capacity,"split_slots":self.split_slots,
             "decode": self.decode.report(),
             "baseline_kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],

@@ -19,6 +19,7 @@ mod ab_schedule;
 mod attention_projections;
 mod attn_prep_fused;
 pub(super) mod bench;
+mod canonical_target;
 pub(in crate::kernels) mod check;
 pub(in crate::kernels) mod chunked_bench;
 mod conv_prefill;
@@ -288,6 +289,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         fp8_prefill_triple::prepare_selected(&mut specs, max_rows)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
+        canonical_target::prepare(&mut specs)?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
         if let Some(paired) = &paired_ab {
@@ -425,6 +427,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "mode": head_schedule::chunk_head()
                 .map_or("invalid", head_schedule::ChunkHead::name),
             "env": head_schedule::CHUNK_HEAD_ENV,
+        });
+        report["canonical_target"] = json!({
+            "env":crate::kernels::canonical_target::ENV,
+            "enabled":self.kernels.canonical.is_some(),
+            "projection_mlp_conv_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.selections.get()),
+            "shared_down_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.down_shared_selections.get()),
+            "shared_down_env":crate::kernels::canonical_target::SHARED_DOWN_ENV,
+            "shared_swiglu_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.swiglu_shared_selections.get()),
+            "shared_swiglu_env":crate::kernels::canonical_target::SHARED_SWIGLU_ENV,
+            "scope":"explicit verify forwards only; ordinary M1 and prompt arithmetic unchanged",
+            "status":"unqualified default-off experiment",
         });
         report["kv_fp8_direct"] = json!(self.kv_direct.as_ref().map(Direct::report));
         report["kv_fp8_direct_launches"] =
@@ -658,6 +671,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             step,
             None,
             matches!(head, Head::Prefill | Head::Discarded),
+            matches!(head, Head::EveryRow | Head::EveryRowLogits),
         )?;
         self.enqueue_head(active, step.rows, head)?;
         self.enqueue_verify_export(active, head, step.rows)
@@ -670,7 +684,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         step: &Step,
         position: Option<&graph_position::Position<'m, 'ctx>>,
     ) -> Result<()> {
-        self.enqueue_body(active, state, step, position, false)?;
+        self.enqueue_body(active, state, step, position, false, false)?;
         self.enqueue_head(active, step.rows, Head::Last)
     }
 
@@ -682,6 +696,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         step: &Step,
         position: Option<&graph_position::Position<'m, 'ctx>>,
         prefill: bool,
+        verify: bool,
     ) -> Result<()> {
         // SAFETY: Every slot address was resolved from an arena plan for max_rows >=
         // step.rows inside `self.arena`; weight addresses come from verified bindings
@@ -689,6 +704,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.prefill = prefill;
+        e.canonical = crate::kernels::canonical_target::applies(
+            self.kernels.canonical.is_some(),
+            verify,
+            step.rows,
+        );
         e.position = position;
         e.tma = self.swiglu_tma.as_ref();
         e.fp8_tma = self.fp8_tma.as_ref();

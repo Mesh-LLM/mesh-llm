@@ -9,6 +9,8 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
         ("fp8_kv_grouped_mma_kernel_position", 1),
         ("fp8_kv_grouped_mma_decode", 2),
         ("fp8_kv_grouped_mma_decode_position", 2),
+        ("fp8_kv_grouped_mma_canonical", 2),
+        ("fp8_kv_grouped_mma_canonical_position", 2),
     ] {
         let entry = format!(".entry {name}(");
         let Some(start) = result.find(&entry) else {

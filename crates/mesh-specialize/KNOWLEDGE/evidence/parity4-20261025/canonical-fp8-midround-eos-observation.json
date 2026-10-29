@@ -1,0 +1,37 @@
+{
+  "schema": "canonical-fp8-midround-eos-observation-v1",
+  "all_passed": true,
+  "scope": "Canonical FP8 eager/graph 2049-input EOS only; BF16 replacement fixture remains unqualified",
+  "partitions": [
+    {
+      "graph": "off",
+      "all_passed": true,
+      "run_ids": [
+        22767,
+        248046
+      ],
+      "skip_ids": [
+        22767,
+        248046
+      ],
+      "run_discarded": 4,
+      "skip_discarded": 4,
+      "sha256": "27de40a08ce25ca597559ba58d65909e1367e64004d3c450b2e2943bb916b2e4"
+    },
+    {
+      "graph": "auto",
+      "all_passed": true,
+      "run_ids": [
+        22767,
+        248046
+      ],
+      "skip_ids": [
+        22767,
+        248046
+      ],
+      "run_discarded": 4,
+      "skip_discarded": 4,
+      "sha256": "60eff223d3fda351a0d0dfaadc809b07f3c299a13045c0d845c79eb299678949"
+    }
+  ]
+}

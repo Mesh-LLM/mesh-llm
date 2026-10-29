@@ -1,0 +1,177 @@
+{
+  "scope": "inactive standalone per-query canonical grouped attention; not model throughput or identity",
+  "all_passed": true,
+  "cases": 31,
+  "resources": [
+    {
+      "entry": "fp8_kv_grouped_mma_canonical",
+      "resources": {
+        "local_bytes": 40,
+        "max_threads_per_block": 256,
+        "registers": 128,
+        "static_shared_bytes": 0
+      }
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_canonical_position",
+      "resources": {
+        "local_bytes": 40,
+        "max_threads_per_block": 256,
+        "registers": 128,
+        "static_shared_bytes": 0
+      }
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_decode",
+      "resources": {
+        "local_bytes": 88,
+        "max_threads_per_block": 256,
+        "registers": 128,
+        "static_shared_bytes": 0
+      }
+    },
+    {
+      "entry": "fp8_kv_grouped_mma_kernel",
+      "resources": {
+        "local_bytes": 248,
+        "max_threads_per_block": 256,
+        "registers": 255,
+        "static_shared_bytes": 0
+      }
+    }
+  ],
+  "max_oracle_absolute_error": 0.0012736773879673258,
+  "timing": [
+    {
+      "past": 8192,
+      "rows": 1,
+      "canonical_ctas": 364,
+      "canonical_launches": 2,
+      "canonical_us": 32.21999740600586,
+      "existing_grouped_verify_us": null,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 2,
+      "ordinary_perquery_us": 33.35599899291992,
+      "position_us": 32.93199920654297,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 8192,
+      "rows": 2,
+      "canonical_ctas": 728,
+      "canonical_launches": 2,
+      "canonical_us": 45.57200241088867,
+      "existing_grouped_verify_us": 41.65999984741211,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 4,
+      "ordinary_perquery_us": 66.39199829101562,
+      "position_us": 46.57600021362305,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 8192,
+      "rows": 3,
+      "canonical_ctas": 1092,
+      "canonical_launches": 2,
+      "canonical_us": 58.60000228881836,
+      "existing_grouped_verify_us": 46.007999420166016,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 6,
+      "ordinary_perquery_us": 99.02799987792969,
+      "position_us": 58.944000244140625,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 8192,
+      "rows": 4,
+      "canonical_ctas": 1456,
+      "canonical_launches": 2,
+      "canonical_us": 69.9520034790039,
+      "existing_grouped_verify_us": 51.12000274658203,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 8,
+      "ordinary_perquery_us": 132.052001953125,
+      "position_us": 70.14799499511719,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 8192,
+      "rows": 5,
+      "canonical_ctas": 1820,
+      "canonical_launches": 2,
+      "canonical_us": 75.23200225830078,
+      "existing_grouped_verify_us": 56.32400131225586,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 10,
+      "ordinary_perquery_us": 164.85198974609375,
+      "position_us": 76.03599548339844,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 32767,
+      "rows": 1,
+      "canonical_ctas": 364,
+      "canonical_launches": 2,
+      "canonical_us": 53.663997650146484,
+      "existing_grouped_verify_us": null,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 2,
+      "ordinary_perquery_us": 54.31199645996094,
+      "position_us": 53.779998779296875,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 32767,
+      "rows": 2,
+      "canonical_ctas": 728,
+      "canonical_launches": 2,
+      "canonical_us": 84.96800231933594,
+      "existing_grouped_verify_us": 99.12799835205078,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 4,
+      "ordinary_perquery_us": 107.76799774169922,
+      "position_us": 85.36799621582031,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 32767,
+      "rows": 3,
+      "canonical_ctas": 1092,
+      "canonical_launches": 2,
+      "canonical_us": 116.76000213623047,
+      "existing_grouped_verify_us": 108.47999572753906,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 6,
+      "ordinary_perquery_us": 161.54000854492188,
+      "position_us": 116.98400115966797,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 32767,
+      "rows": 4,
+      "canonical_ctas": 1456,
+      "canonical_launches": 2,
+      "canonical_us": 147.68399047851562,
+      "existing_grouped_verify_us": 118.53600311279297,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 8,
+      "ordinary_perquery_us": 215.29600524902344,
+      "position_us": 148.5,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    },
+    {
+      "past": 32767,
+      "rows": 5,
+      "canonical_ctas": 1820,
+      "canonical_launches": 2,
+      "canonical_us": 179,
+      "existing_grouped_verify_us": 128.05999755859375,
+      "hardware_counters": "not collected; parent profiler gate",
+      "ordinary_launches": 10,
+      "ordinary_perquery_us": 270.0480041503906,
+      "position_us": 179.78399658203125,
+      "scope": "synthetic partial plus unchanged reduce, CUDA events, 8 iterations"
+    }
+  ],
+  "sanitizers": "memcheck and synccheck completed with zero errors; racecheck timeout exit124 after1200seconds with header-only log, incomplete"
+}

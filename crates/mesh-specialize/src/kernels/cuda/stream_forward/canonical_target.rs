@@ -1,0 +1,260 @@
+//! Default-off ordinary-arithmetic multirow target handles and projection enqueues.
+use super::{
+    ops::{Args, Enqueue, to_u32},
+    plan::BufferSpec,
+    program::ProjectionSlots,
+    weights::{Arithmetic, ProjectionWeights},
+};
+use crate::kernels::{
+    canonical_target,
+    cuda::driver::{Function, Module},
+};
+use anyhow::{Context as _, Result, ensure};
+use std::cell::Cell;
+mod mlp;
+
+pub(super) struct Kernels<'m, 'ctx> {
+    pub(super) projection: Function<'m, 'ctx>,
+    pub(super) add: [Function<'m, 'ctx>; 2],
+    pub(super) swiglu: Function<'m, 'ctx>,
+    swiglu_shared: Option<[Function<'m, 'ctx>; 5]>,
+    pub(super) swiglu_shared_selections: Cell<usize>,
+    pub(super) down: Function<'m, 'ctx>,
+    down_shared: Option<[Function<'m, 'ctx>; 5]>,
+    pub(super) down_shared_selections: Cell<usize>,
+    pub(super) conv: Function<'m, 'ctx>,
+    pub(super) selections: Cell<usize>,
+}
+
+impl<'m, 'ctx> Kernels<'m, 'ctx> {
+    pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
+        let shared_down = canonical_target::shared_down_enabled()?;
+        let shared_swiglu = canonical_target::shared_swiglu_enabled()?;
+        if !canonical_target::enabled()? {
+            return Ok(None);
+        }
+        let symbols = crate::kernels::decode_load_schedule::Symbols::current()?;
+        ensure!(
+            symbols.gdn_conv == "fp8_a16_gdn_conv_decode_ninfer_silu"
+                && symbols.nvfp4_swiglu == "nvfp4_swiglu_a16_act_ninfer_silu_loads_first"
+                && symbols.add_k17408 == "fp8_a16_linear_add_decode_k17408",
+            "canonical target requires qualified ordinary decode symbols"
+        );
+        ensure!(
+            crate::kernels::fp8_decode_schedule::current()?
+                == crate::kernels::fp8_decode_schedule::Schedule::A16,
+            "canonical target requires ordinary A16 projection arithmetic"
+        );
+        ensure!(
+            super::fp8_a16::add_decode()? == super::fp8_a16::AddDecode::Static
+                && super::gdn_fusion_schedule::current()?.is_ninfer()
+                && crate::kernels::gdn_decode_schedule::current()?
+                    == crate::kernels::gdn_decode_schedule::Schedule::Ninfer
+                && crate::kernels::nvfp4_swiglu_schedule::current()?
+                    == crate::kernels::nvfp4_swiglu_schedule::Schedule::A16,
+            "canonical target requires the qualified static-add, fused GDN and NVFP4 A16 ordinary policy"
+        );
+        ensure!(
+            crate::kernels::attention_profile::current()?
+                == crate::kernels::attention_profile::Profile::SplitDecode,
+            "canonical target requires ordinary split-decode attention"
+        );
+        ensure!(
+            super::gdn_fusion_schedule::verify_rows(2)?
+                && crate::kernels::nvfp4_down_decode_schedule::current()?
+                    .kernel()
+                    .is_some()
+                && super::head_schedule::current()?.is_batched(),
+            "canonical target requires fused verify gating, ordinary A16 down, and the batched head"
+        );
+        Ok(Some(Self {
+            projection: module.function("fp8_a16_token_rows")?,
+            add: [
+                module.function("fp8_a16_add_token_rows_k6144")?,
+                module.function("fp8_a16_add_token_rows_k17408")?,
+            ],
+            swiglu: module.function("nvfp4_swiglu_a16_token_rows_k5120")?,
+            swiglu_shared: Self::resolve_shared(
+                module,
+                shared_swiglu,
+                crate::kernels::canonical_nvfp4_rows::SHARED_SWIGLU,
+            )?,
+            swiglu_shared_selections: Cell::new(0),
+            down: module.function("nvfp4_a16_linear_add_token_rows_k17408")?,
+            down_shared: Self::resolve_shared(
+                module,
+                shared_down,
+                crate::kernels::canonical_nvfp4_rows::SHARED_DOWN,
+            )?,
+            down_shared_selections: Cell::new(0),
+            conv: module.function("gdn_canonical_conv")?,
+            selections: Cell::new(0),
+        }))
+    }
+
+    fn resolve_shared(
+        module: &'m Module<'ctx>,
+        enabled: bool,
+        symbols: [&str; 5],
+    ) -> Result<Option<[Function<'m, 'ctx>; 5]>> {
+        if !enabled {
+            return Ok(None);
+        }
+        let mut handles = Vec::with_capacity(5);
+        for symbol in symbols {
+            handles.push(module.function(symbol)?);
+        }
+        Ok(Some(handles.try_into().map_err(|_| {
+            anyhow::anyhow!("wrong shared canonical handle count")
+        })?))
+    }
+}
+
+pub(super) fn prepare(specs: &mut [BufferSpec]) -> Result<()> {
+    prepare_selected(canonical_target::enabled()?, specs)
+}
+
+fn prepare_selected(enabled: bool, specs: &mut [BufferSpec]) -> Result<()> {
+    if !enabled {
+        return Ok(());
+    }
+    let end = specs
+        .iter()
+        .find(|s| s.name == "gdn.conv.values")
+        .context("canonical GDN convolution slot missing")?
+        .last;
+    let raw = specs
+        .iter_mut()
+        .find(|s| s.name == "gdn.qkv.raw")
+        .context("canonical GDN raw projection slot missing")?;
+    raw.last = raw.last.max(end);
+    Ok(())
+}
+
+impl Enqueue<'_, '_, '_, '_> {
+    pub(super) fn canonical_conv(
+        &self,
+        pointers: [u64; 6],
+        rows: usize,
+        channels: usize,
+    ) -> Result<()> {
+        let k = self
+            .kernels
+            .canonical
+            .as_ref()
+            .context("canonical GDN handle missing")?;
+        self.launch(
+            &k.conv,
+            [to_u32(channels.div_ceil(64))?, 1, 1],
+            [64, 1, 1],
+            Args::new()
+                .ptrs(&pointers)
+                .ptrs(&[0, 0])
+                .u32(to_u32(rows)?)
+                .u32(to_u32(channels)?),
+        )?;
+        k.selections.set(k.selections.get() + 1);
+        Ok(())
+    }
+
+    pub(super) fn canonical_projection(
+        &self,
+        w: &ProjectionWeights,
+        input: u64,
+        s: &ProjectionSlots,
+        rows: usize,
+    ) -> Result<bool> {
+        if !self.canonical {
+            return Ok(false);
+        }
+        ensure!(
+            matches!(w.arithmetic, Arithmetic::Fp8),
+            "canonical plain projection must be FP8"
+        );
+        let k = self
+            .kernels
+            .canonical
+            .as_ref()
+            .context("canonical kernels missing")?;
+        self.launch(
+            &k.projection,
+            [to_u32(w.channels.div_ceil(16))?, to_u32(rows)?, 1],
+            [256, 1, 1],
+            Args::new()
+                .ptrs(&[input, w.weight, w.scale, s.values, s.raw])
+                .u32(to_u32(w.channels)?)
+                .u32(to_u32(w.width)?)
+                .u32(to_u32(rows)?),
+        )?;
+        k.selections.set(k.selections.get() + 1);
+        Ok(true)
+    }
+
+    pub(super) fn canonical_add(
+        &self,
+        w: &ProjectionWeights,
+        input: u64,
+        output: [u64; 2],
+        rows: usize,
+    ) -> Result<bool> {
+        if !self.canonical {
+            return Ok(false);
+        }
+        let k = self
+            .kernels
+            .canonical
+            .as_ref()
+            .context("canonical kernels missing")?;
+        let index = match w.width {
+            6144 => 0,
+            17408 => 1,
+            _ => anyhow::bail!("unsupported canonical FP8 residual width"),
+        };
+        ensure!(
+            w.channels.is_multiple_of(16),
+            "canonical residual channels must fill CTAs"
+        );
+        self.launch(
+            &k.add[index],
+            [to_u32(w.channels / 16)?, to_u32(rows)?, 1],
+            [256, 1, 1],
+            Args::new()
+                .ptrs(&[input, w.weight, w.scale, output[0], output[1]])
+                .u32(to_u32(w.channels)?)
+                .u32(to_u32(w.width)?)
+                .u32(to_u32(rows)?),
+        )?;
+        k.selections.set(k.selections.get() + 1);
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_raw_projection_survives_intervening_z_and_gating_slots() {
+        let spec = |name: &str, first, last| BufferSpec {
+            name: name.into(),
+            bytes: 256,
+            first,
+            last,
+        };
+        let original = vec![
+            spec("gdn.qkv.raw", 1, 1),
+            spec("gdn.z.values", 2, 4),
+            spec("gdn.conv.values", 5, 8),
+        ];
+        let mut off = original.clone();
+        prepare_selected(false, &mut off).unwrap();
+        assert_eq!(off, original);
+        let mut on = original;
+        prepare_selected(true, &mut on).unwrap();
+        assert_eq!(on[0].last, 8);
+        let plan = super::super::plan::ArenaPlan::place(&on).unwrap();
+        let raw = plan.offset("gdn.qkv.raw").unwrap();
+        assert_ne!(raw, plan.offset("gdn.z.values").unwrap());
+        assert_ne!(raw, plan.offset("gdn.conv.values").unwrap());
+    }
+}

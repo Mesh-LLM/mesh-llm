@@ -1,0 +1,88 @@
+{
+  "schema": "canonical-bounded-safety-v1",
+  "complete": true,
+  "scope": "bounded standalone sanitizer only",
+  "rows": [
+    {
+      "operator": "canonical-fp8-attention-check",
+      "tool": "memcheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "276ae1d6de74f9b1c0029b9ee3d14f929dbf1af887c4ca32f6c00b5af4aa4375",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-fp8-attention-check",
+      "tool": "synccheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "f31bdc0050dce788c5ed97ebc0906ebfdecb1aed6660dae9cf94b3ca4190564e",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-fp8-attention-check",
+      "tool": "racecheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "e3bef888a768896695fc1a537abc6681a208e0aaa87485dfc7135b7114e86d6b",
+      "completion": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)"
+    },
+    {
+      "operator": "canonical-bf16-attention-check",
+      "tool": "memcheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "0e279adc4e3805ea34f8e809ca875c654ab49ffdde64597278ab7d46e102ebfd",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-bf16-attention-check",
+      "tool": "synccheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "ef36ced0b9c73e02f47ebf632beaf6e7c84292ead4ce5e2309a7e79b19488f8d",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-bf16-attention-check",
+      "tool": "racecheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "c7e86d028f39270e3ff2db4749ad8bd3b6c14c4f6f2b6b704eecc32923f4c216",
+      "completion": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)"
+    },
+    {
+      "operator": "canonical-nvfp4-rows-check",
+      "tool": "memcheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "1aebbad16f2b46da994c3a805aec0c48d1f6bc05fa656d7f07bb1a50396b87b8",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-nvfp4-rows-check",
+      "tool": "synccheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "7ae735ff76506182e26eedc46c5478a450bc9c843f258bdce031ac32ca3bd341",
+      "completion": "========= ERROR SUMMARY: 0 errors"
+    },
+    {
+      "operator": "canonical-nvfp4-rows-check",
+      "tool": "racecheck",
+      "exit_code": 0,
+      "passed": true,
+      "scope": "bounded standalone sanitizer only",
+      "log_sha256": "36b5467dbd3e7fa3d60c022ff3247ca863e7d33a70b337d31d7b27d8417f13d7",
+      "completion": "========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)"
+    }
+  ]
+}

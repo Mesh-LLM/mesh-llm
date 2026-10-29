@@ -69,6 +69,8 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     /// Verify v2 partial pair and its natural merge; present only under `KV_FP8_VERIFY_V2=on`.
     verify_v2: Option<([Function<'m, 'ctx>; 2], Function<'m, 'ctx>)>,
     verify_v2_enqueues: Cell<u64>,
+    canonical: Option<[Function<'m, 'ctx>; 2]>,
+    canonical_enqueues: Cell<usize>,
 }
 
 fn resolve<'m, 'ctx, const N: usize>(
@@ -136,6 +138,21 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             })
             .transpose()?;
         let rows = max_rows.min(DIRECT_MAX_ROWS);
+        let canonical = crate::kernels::canonical_target::enabled()?
+            .then(|| {
+                ensure!(
+                    grouped.is_some(),
+                    "canonical target requires grouped FP8 decode"
+                );
+                let functions = resolve(module, &crate::kernels::canonical_fp8_attention::ENTRIES)?;
+                for function in &functions {
+                    function.set_max_dynamic_shared(
+                        crate::kernels::canonical_fp8_attention::SHARED_BYTES,
+                    )?;
+                }
+                Ok::<_, anyhow::Error>(functions)
+            })
+            .transpose()?;
         let mut bytes = persistent_workspace_bytes(rows, capacity)?;
         if fine {
             let floats = rows * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
@@ -170,6 +187,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             grouped_enqueues: Cell::new(0),
             verify_v2,
             verify_v2_enqueues: Cell::new(0),
+            canonical,
+            canonical_enqueues: Cell::new(0),
         })
     }
 
@@ -273,6 +292,9 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         pointers: [u64; 3],
         step: &Step,
     ) -> Result<()> {
+        if e.canonical {
+            return self.attend_canonical(e, binding, pointers, step);
+        }
         let plan = self.plan(step)?;
         self.validate_input(pointers[0], step)?;
         let fp8_grouped = self.grouped.as_ref();
@@ -361,6 +383,70 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         Ok(())
     }
 
+    fn attend_canonical(
+        &self,
+        e: &Enqueue<'_, '_, '_, '_>,
+        binding: &Binding<'_, '_>,
+        pointers: [u64; 3],
+        step: &Step,
+    ) -> Result<()> {
+        let ordinary = Plan::new(1, step.past, step.capacity, self.capacity)?;
+        let plan = crate::kernels::canonical_fp8_attention::Plan::new(
+            step.rows,
+            step.past,
+            step.capacity,
+            ordinary.split_slots,
+        )?;
+        ensure!(
+            plan.partial_floats() * 4 <= self.workspace.len(),
+            "canonical attention workspace too small"
+        );
+        let functions = self
+            .canonical
+            .as_ref()
+            .ok_or_else(|| anyhow!("canonical attention unresolved"))?;
+        let args = Args::new().ptrs(&[
+            pointers[0],
+            binding.key.codes,
+            binding.value.codes,
+            binding.key.scales,
+            binding.value.scales,
+            self.workspace.pointer(),
+        ]);
+        let args = split_dimensions(
+            args,
+            [
+                to_u32(step.rows)?,
+                24,
+                4,
+                256,
+                to_u32(step.past)?,
+                to_u32(step.capacity)?,
+                to_u32(plan.slots)?,
+            ],
+            e.position.map(|p| p.past),
+        );
+        e.launch_shared(
+            &functions[usize::from(e.position.is_some())],
+            [plan.grid()?, [256, 1, 1]],
+            crate::kernels::canonical_fp8_attention::SHARED_BYTES,
+            args.f32(SCALE),
+        )?;
+        e.launch(
+            &self.reduce,
+            [to_u32(step.rows * 24)?, 1, 1],
+            [256, 1, 1],
+            Args::new()
+                .ptrs(&[self.workspace.pointer(), pointers[1], pointers[2]])
+                .u32(to_u32(step.rows)?)
+                .u32(to_u32(plan.slots)?),
+        )?;
+        self.launches.set(self.launches.get().saturating_add(2));
+        self.canonical_enqueues
+            .set(self.canonical_enqueues.get() + 1);
+        Ok(())
+    }
+
     pub(in super::super) fn launches(&self) -> usize {
         self.launches.get()
     }
@@ -368,6 +454,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
     pub(in super::super) fn report(&self) -> Value {
         json!({
             "env": kv_dtype::DIRECT_ENV,
+            "canonical_enqueues":self.canonical_enqueues.get(),
             "append_kernels": DIRECT_APPEND_KERNELS,
             "split_kernels": self.split_names,
             "hw_decode": {"env": kv_dtype::HW_DECODE_ENV, "on": self.hw},

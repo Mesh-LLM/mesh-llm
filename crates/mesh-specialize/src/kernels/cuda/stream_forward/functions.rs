@@ -19,6 +19,7 @@ use std::cell::Cell;
 
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
+    pub(super) canonical: Option<super::canonical_target::Kernels<'m, 'ctx>>,
     pub(super) attn_prep: Option<super::attn_prep_fused::Kernels<'m, 'ctx>>,
     pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
     pub(super) prefill_norm: Option<super::prefill_residual_norm::Kernels<'m, 'ctx>>,
@@ -149,6 +150,12 @@ pub(super) const KERNEL_NAMES: [&str; 26] = [
 ];
 
 impl<'m, 'ctx> Functions<'m, 'ctx> {
+    fn unrolled_attention(module: &'m Module<'ctx>) -> Result<Option<Function<'m, 'ctx>>> {
+        (crate::kernels::attention_profile::current()?
+            == crate::kernels::attention_profile::Profile::UnrolledFp64)
+            .then(|| module.function("causal_attention_unrolled_fp64"))
+            .transpose()
+    }
     /// StreamForward admits only the exact arithmetic profile. All pointer and
     /// finite-code contracts are inherited from the prevalidated stream bindings.
     pub(super) fn fp8_decode(
@@ -513,10 +520,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .uses_warp(1)
             .then(|| get(crate::kernels::attention_warp_plan::KERNEL))
             .transpose()?;
-        let causal_attention_unrolled = (crate::kernels::attention_profile::current()?
-            == crate::kernels::attention_profile::Profile::UnrolledFp64)
-            .then(|| get("causal_attention_unrolled_fp64"))
-            .transpose()?;
+        let causal_attention_unrolled = Self::unrolled_attention(module)?;
         let kv_fp8 = kv_dtype::current()? == kv_dtype::KvDtype::Fp8;
         let kv_fp8_encode = kv_fp8.then(|| get(kv_dtype::ENCODE_KERNEL)).transpose()?;
         let kv_fp8_decode = kv_fp8
@@ -598,6 +602,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .then(|| gdn_chunked_ninfer::Kernels::resolve(module))
             .transpose()?;
         Ok(Self {
+            canonical: super::canonical_target::Kernels::resolve(module)?,
             decode_symbols: decode.symbols,
             causal_attention_unrolled,
             causal_attention_warp,

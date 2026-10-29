@@ -184,6 +184,11 @@ impl Enqueue<'_, '_, '_, '_> {
         [residual, out]: [u64; 2],
         rows: usize,
     ) -> Result<bool> {
+        if matches!(w.arithmetic, Arithmetic::Fp8)
+            && self.canonical_add(w, input, [residual, out], rows)?
+        {
+            return Ok(true);
+        }
         if !matches!(w.arithmetic, Arithmetic::Fp8)
             || !input.is_multiple_of(16)
             || !w.weight.is_multiple_of(8)

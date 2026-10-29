@@ -1,0 +1,40 @@
+{
+  "scope": "inactive standalone operator; no model throughput or end-to-end identity claim",
+  "all_passed": true,
+  "case_count": 535,
+  "variants": 1070,
+  "token_rows": 3210,
+  "raw_bit_mismatches": 0,
+  "bf16_bit_mismatches": 0,
+  "oracle_failures": 0,
+  "worst_error_over_bound": 0.023802556075846637,
+  "ordinary_resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 1024,
+    "registers": 40,
+    "static_shared_bytes": 0
+  },
+  "candidate_resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 1024,
+    "registers": 40,
+    "static_shared_bytes": 0
+  },
+  "sanitizers": {
+    "memcheck": {
+      "exit_code": 0,
+      "errors": 0
+    },
+    "synccheck": {
+      "exit_code": 0,
+      "errors": 0
+    },
+    "racecheck": {
+      "exit_code": 0,
+      "hazards": 0,
+      "errors": 0,
+      "warnings": 0
+    }
+  },
+  "ordinary_ptx": "unchanged after local-label normalization; extracted ordinary epilogue restored"
+}

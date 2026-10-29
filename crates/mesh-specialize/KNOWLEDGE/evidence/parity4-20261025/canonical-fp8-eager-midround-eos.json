@@ -1,0 +1,83 @@
+{
+  "schema": "canonical-fp8-eager-midround-eos-v1",
+  "all_passed": true,
+  "scope": "One FP8 eager 2049-input canonical midround EOS row only; BF16 fixture discovery and FP8 graph remain pending",
+  "prompt_tokens": 2049,
+  "depth": 4,
+  "graph": "off",
+  "canonical_target": true,
+  "stop_tokens": [
+    248044,
+    248046
+  ],
+  "run": {
+    "retained_ids": [
+      22767,
+      248046
+    ],
+    "discarded": 4,
+    "rounds": [
+      {
+        "accepted": 4,
+        "base": 2049,
+        "observed": [
+          {
+            "draft": 2049,
+            "phase": "Verify",
+            "round": 0,
+            "target": 2054
+          },
+          {
+            "draft": 2049,
+            "phase": "Fold",
+            "round": 0,
+            "target": 2054
+          },
+          {
+            "draft": 2054,
+            "phase": "Teacher",
+            "round": 0,
+            "target": 2054
+          }
+        ],
+        "proposals": 4
+      }
+    ]
+  },
+  "skip": {
+    "retained_ids": [
+      22767,
+      248046
+    ],
+    "discarded": 4,
+    "rounds": [
+      {
+        "accepted": 4,
+        "base": 2049,
+        "observed": [
+          {
+            "draft": 2049,
+            "phase": "Verify",
+            "round": 0,
+            "target": 2054
+          },
+          {
+            "draft": 2049,
+            "phase": "Fold",
+            "round": 0,
+            "target": 2054
+          },
+          {
+            "draft": 2054,
+            "phase": "Teacher",
+            "round": 0,
+            "target": 2054
+          }
+        ],
+        "proposals": 4
+      }
+    ]
+  },
+  "raw_path": "/data/parity4-evidence-20261025/retry3-canonical-edges/eos__fp8__off__midround/case-0000.json",
+  "raw_sha256": "27de40a08ce25ca597559ba58d65909e1367e64004d3c450b2e2943bb916b2e4"
+}

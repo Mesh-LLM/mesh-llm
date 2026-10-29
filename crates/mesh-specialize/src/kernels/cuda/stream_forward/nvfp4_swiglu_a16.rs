@@ -32,6 +32,9 @@ impl Enqueue<'_, '_, '_, '_> {
         s: &MlpSlots,
         rows: usize,
     ) -> Result<bool> {
+        if self.canonical {
+            return self.canonical_swiglu(w, input, s, rows);
+        }
         let (
             Arithmetic::Nvfp4 {
                 inverse_weight_divisor: gate_divisor,

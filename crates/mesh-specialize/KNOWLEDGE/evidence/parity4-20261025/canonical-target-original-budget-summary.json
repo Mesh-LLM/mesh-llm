@@ -1,0 +1,32 @@
+{
+  "status": "bounded identity PASS; default-off experiment",
+  "request": {
+    "prompt_tokens": 8192,
+    "capacity": 40960,
+    "chunk_rows": 2048,
+    "output_tokens": 256,
+    "depth": 4,
+    "kv": "fp8"
+  },
+  "tested": {
+    "paths": [
+      "fresh",
+      "retained_fused"
+    ],
+    "graphs": [
+      "off",
+      "auto"
+    ],
+    "policies": [
+      "run",
+      "skip"
+    ]
+  },
+  "ordinary_outputs_unchanged": true,
+  "ordinary_sha256_le_u32": "007922f6b2b6d45465f445fe35367c618a295a48c584ad0dc7e39f81ecb57098",
+  "speculative_sha256_le_u32": "007922f6b2b6d45465f445fe35367c618a295a48c584ad0dc7e39f81ecb57098",
+  "rounds": 93,
+  "target_frontier": 8447,
+  "default_promoted": false,
+  "full_matrix_complete": false
+}

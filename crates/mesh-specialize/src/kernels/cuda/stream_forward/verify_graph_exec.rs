@@ -163,7 +163,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
             unsafe {
                 active.copy_device(self.slots.tokens, graph.ingress.pointer(), step.rows * 4)?
             };
-            self.enqueue_body(&active, state, &step, Some(&graph.position), false)?;
+            self.enqueue_body(&active, state, &step, Some(&graph.position), false, true)?;
             self.enqueue_head(&active, step.rows, Head::EveryRow)?;
             self.enqueue_verify_export(&active, Head::EveryRow, step.rows)?;
         }

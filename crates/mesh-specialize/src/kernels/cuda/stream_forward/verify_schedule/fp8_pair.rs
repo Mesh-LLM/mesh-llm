@@ -62,6 +62,9 @@ impl Enqueue<'_, '_, '_, '_> {
         input: u64,
         rows: usize,
     ) -> Result<bool> {
+        if self.canonical {
+            return Ok(false);
+        }
         let verify = &self.kernels.verify;
         let Some(function) = verify.pair.as_ref() else {
             return Ok(false);

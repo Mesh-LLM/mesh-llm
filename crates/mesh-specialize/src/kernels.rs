@@ -14,6 +14,7 @@ pub mod canonical_gdn_conv;
 pub mod canonical_nvfp4_rows;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod canonical_operator_scope;
+pub mod canonical_target;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod committed_output_timing;
 #[cfg(any(test, target_os = "linux"))]

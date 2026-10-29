@@ -167,8 +167,21 @@ pub(super) fn gdn(
             rows,
             qkv,
         )?;
-    if let Some((record, ordinal, _)) = v2 {
-        record.conv_v2(e, ordinal, [g.qkv.values, w.conv, history, g.conv[1]], rows)?;
+    if let Some((record, ordinal, mode)) = v2 {
+        record.conv_for_forward(e, w, g, (ordinal, mode), history, rows)?;
+    } else if e.canonical {
+        e.canonical_conv(
+            [
+                g.qkv.raw,
+                w.conv,
+                history,
+                g.conv[0],
+                g.qkv.values,
+                g.conv[1],
+            ],
+            rows,
+            qkv,
+        )?;
     } else if prefill_conv {
         e.copy(history, g.conv[0], qkv * 6)?;
     } else if !fused_conv {
@@ -284,20 +297,7 @@ pub(super) fn gdn(
             )?;
         }
     }
-    let groups = to_u32(rows * vh)?;
-    let gated = Args::new()
-        .ptrs(&[g.recurrent[0], g.z.values, w.gated_norm])
-        .ptrs(&g.gated)
-        .u32(groups)
-        .u32(to_u32(width)?)
-        .f32(EPSILON);
-    if !e.gated_norm_prefill(
-        [g.recurrent[0], g.z.values, w.gated_norm, g.gated[0]],
-        [rows, rows * vh, width],
-        EPSILON,
-    )? {
-        e.launch(&k.gdn_gated_rms_norm, [groups, 1, 1], [256, 1, 1], gated)?;
-    }
+    gdn_gated_output(e, w, s, shapes, rows)?;
     if e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)? {
         return e.post_norm(s, [w.post_norm, g.post_raw], rows, h);
     }
@@ -309,6 +309,36 @@ pub(super) fn gdn(
         rows,
         h,
     )
+}
+
+fn gdn_gated_output(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &GdnWeights,
+    s: &Slots,
+    shapes: &Shapes,
+    rows: usize,
+) -> Result<()> {
+    let g = &s.gdn;
+    let groups = to_u32(rows * shapes.gdn_value_heads)?;
+    let gated = Args::new()
+        .ptrs(&[g.recurrent[0], g.z.values, w.gated_norm])
+        .ptrs(&g.gated)
+        .u32(groups)
+        .u32(to_u32(shapes.gdn_head_width)?)
+        .f32(EPSILON);
+    if !e.gated_norm_prefill(
+        [g.recurrent[0], g.z.values, w.gated_norm, g.gated[0]],
+        [rows, rows * shapes.gdn_value_heads, shapes.gdn_head_width],
+        EPSILON,
+    )? {
+        e.launch(
+            &e.kernels.gdn_gated_rms_norm,
+            [groups, 1, 1],
+            [256, 1, 1],
+            gated,
+        )?;
+    }
+    Ok(())
 }
 
 /// Mirror of `resident_attention::Layer::forward_observed` without MLP or observers.
@@ -573,7 +603,9 @@ pub(super) fn mlp(
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }
     if fused {
-        if e.verify_down_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {
+        if !e.canonical
+            && e.verify_down_add(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)?
+        {
             return Ok(());
         }
         if e.nvfp4_linear_add_decode(&w.down, m.activation[0], [s.post_sum, s.hidden], rows)? {

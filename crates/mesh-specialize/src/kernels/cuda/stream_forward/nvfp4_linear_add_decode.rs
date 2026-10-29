@@ -27,6 +27,9 @@ impl Enqueue<'_, '_, '_, '_> {
         [residual, out]: [u64; 2],
         rows: usize,
     ) -> Result<bool> {
+        if self.canonical {
+            return self.canonical_down(w, input, [residual, out], rows);
+        }
         let Arithmetic::Nvfp4 {
             inverse_weight_divisor,
             ..

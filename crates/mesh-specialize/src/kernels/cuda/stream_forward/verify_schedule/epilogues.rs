@@ -152,6 +152,9 @@ impl Enqueue<'_, '_, '_, '_> {
         s: &MlpSlots,
         rows: usize,
     ) -> Result<bool> {
+        if self.canonical {
+            return Ok(false);
+        }
         let epilogues = &self.kernels.verify.epilogues;
         let Some(function) = epilogues.swiglu.as_ref() else {
             return Ok(false);
