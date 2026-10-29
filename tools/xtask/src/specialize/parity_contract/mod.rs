@@ -9,6 +9,7 @@ mod quality;
 mod raw;
 mod raw_report;
 mod statistics;
+mod technique_runtime;
 mod validate;
 
 #[cfg(test)]
@@ -25,6 +26,10 @@ use std::{
     io::Write,
     path::Path,
 };
+
+pub(super) fn run_technique_runtime(args: &[String]) -> DynResult<()> {
+    technique_runtime::run(args)
+}
 
 pub(super) fn run_bench(args: &[String]) -> DynResult<()> {
     bench::run(args)

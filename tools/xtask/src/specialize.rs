@@ -41,6 +41,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
         [command, rest @ ..] if command == "qwen-prefill-boundary-check" => prefill_boundary_check::run(rest),
         [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
+        [command, rest @ ..] if command == "technique-runtime-report" => {
+            parity_contract::run_technique_runtime(rest)
+        }
         [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
         [command, rest @ ..] if command == "parity-import-ours" => parity_contract::run_raw(rest),
         [command, rest @ ..] if command == "parity-bench-ours" => parity_contract::run_bench(rest),
