@@ -74,6 +74,7 @@ fn valid_child_receipts_reach_collector_and_preserve_nonqualifying_gate() {
                 measured,
                 ordinary_target_receipt_id: None,
                 ordinary_target_token_ids: None,
+                ordinary_target_identity: None,
             };
             let mut job = Job {
                 executable: std::env::current_exe().unwrap(),

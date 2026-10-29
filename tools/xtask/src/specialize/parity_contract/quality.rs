@@ -101,7 +101,7 @@ pub fn validate(
                 .failures
                 .push(format!("failed/zero-dispatch quality row {:?}", row.key));
         }
-        let passed = evidence(row, &mut tasks)?;
+        let passed = evidence(row, manifest.speculative_identity, &mut tasks)?;
         if !passed {
             report
                 .failures
@@ -121,7 +121,11 @@ pub fn validate(
     Ok(())
 }
 
-fn evidence(row: &QualityRow, tasks: &mut (usize, usize)) -> DynResult<bool> {
+fn evidence(
+    row: &QualityRow,
+    identity: SpeculativeIdentity,
+    tasks: &mut (usize, usize),
+) -> DynResult<bool> {
     let pass = match &row.evidence {
         QualityEvidence::Nll {
             control,
@@ -175,7 +179,9 @@ fn evidence(row: &QualityRow, tasks: &mut (usize, usize)) -> DynResult<bool> {
             token_ids.len() == 256
                 && !runaway_special_tokens
                 && !novel_repeated_eightgram
-                && (!mtp || token_ids == control_token_ids)
+                && (identity == SpeculativeIdentity::Quality
+                    || !mtp
+                    || token_ids == control_token_ids)
         }
         QualityEvidence::Task {
             control_correct,

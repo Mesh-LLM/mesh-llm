@@ -177,6 +177,7 @@ pub(super) fn fixture() -> (Manifest, Vec<QualityRow>) {
     let manifest = Manifest {
         schema: SCHEMA.into(),
         claim: Claim::FinalEngineParity,
+        speculative_identity: SpeculativeIdentity::Exact,
         statistical_contract: statistics::CONTRACT.into(),
         stats_source_sha256: super::validate::statistics_source_hash(),
         pairs: 7,
@@ -201,7 +202,7 @@ fn row(key: QualityKey, evidence: QualityEvidence) -> QualityRow {
     }
 }
 
-fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
+pub(super) fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
     let id = format!(
         "{:?}-{}-{side:?}-{pair}",
         cell.key.profile, cell.key.input_tokens
@@ -281,6 +282,10 @@ fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
             cell.key.input_tokens
         )),
         ordinary_target_token_ids: Some(vec![1; cell.output_tokens]),
+        ordinary_target_identity: Some(IdentityComparison {
+            matches: true,
+            first_divergence_index: None,
+        }),
     }
 }
 

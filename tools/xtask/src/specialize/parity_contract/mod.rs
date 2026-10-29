@@ -13,6 +13,8 @@ mod technique_runtime;
 mod validate;
 
 #[cfg(test)]
+mod identity_tests;
+#[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
 mod tests;

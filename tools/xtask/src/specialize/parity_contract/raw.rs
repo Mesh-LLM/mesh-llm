@@ -83,6 +83,7 @@ pub(super) fn receipts(
             warmup: warm.clone(),
             ordinary_target_receipt_id: None,
             ordinary_target_token_ids: None,
+            ordinary_target_identity: None,
         },
         cell,
         manifest,

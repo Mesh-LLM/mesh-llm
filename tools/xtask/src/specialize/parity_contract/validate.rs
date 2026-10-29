@@ -170,6 +170,8 @@ pub fn validate(
     let mut report = GateReport {
         schema: SCHEMA.into(),
         claim: manifest.claim,
+        speculative_identity: Some(manifest.speculative_identity),
+        speculative_identity_comparisons: Vec::new(),
         verdict: Verdict::Incomplete,
         statistics_verified: statistics::VERIFIED,
         incomplete: Vec::new(),
@@ -177,7 +179,7 @@ pub fn validate(
         metrics: Vec::new(),
     };
     let indexed = index_samples(manifest, samples, &mut report)?;
-    validate_target_joins(samples, &mut report)?;
+    validate_target_joins(samples, manifest.speculative_identity, &mut report)?;
     quality::validate(quality_rows, manifest, &mut report)?;
     let mut rng = statistics::PythonRandom::new(1393);
     // New primary metrics must not perturb the registered attribution stream.
@@ -216,7 +218,11 @@ pub fn validate(
 
 type SampleIndex<'a> = BTreeMap<(ScenarioKey, usize, Side), &'a Sample>;
 
-fn validate_target_joins(samples: &[Sample], report: &mut GateReport) -> DynResult<()> {
+fn validate_target_joins(
+    samples: &[Sample],
+    identity: SpeculativeIdentity,
+    report: &mut GateReport,
+) -> DynResult<()> {
     for sample in samples
         .iter()
         .filter(|s| s.measured.side == Side::Ours && s.measured.resolved.mtp_depth > 0)
@@ -248,9 +254,26 @@ fn validate_target_joins(samples: &[Sample], report: &mut GateReport) -> DynResu
                 && target.resolved.kv == measured.resolved.kv
                 && target.prompt_token_ids == measured.prompt_token_ids
                 && target.pair == measured.pair
-                && target.generated_token_ids == measured.generated_token_ids,
+                && sample.ordinary_target_token_ids.as_ref() == Some(&target.generated_token_ids),
             "ordinary target receipt join mismatch",
         )?;
+        let comparison =
+            IdentityComparison::compare(&measured.generated_token_ids, &target.generated_token_ids);
+        require(
+            sample.ordinary_target_identity.as_ref() == Some(&comparison),
+            "ordinary target identity evidence mismatch",
+        )?;
+        require(
+            identity == SpeculativeIdentity::Quality || comparison.matches,
+            "local MTP differs from ordinary target IDs",
+        )?;
+        report
+            .speculative_identity_comparisons
+            .push(SpeculativeIdentityReport {
+                receipt_id: measured.receipt_id.clone(),
+                ordinary_target_receipt_id: id.clone(),
+                comparison,
+            });
     }
     Ok(())
 }

@@ -107,6 +107,7 @@ pub struct Cell {
 pub struct Manifest {
     pub schema: String,
     pub claim: Claim,
+    pub speculative_identity: SpeculativeIdentity,
     pub statistical_contract: String,
     pub stats_source_sha256: String,
     pub pairs: usize,
@@ -159,6 +160,44 @@ pub struct Sample {
     pub ordinary_target_receipt_id: Option<String>,
     /// Ordinary target at identical local arithmetic/KV for speculative outputs.
     pub ordinary_target_token_ids: Option<Vec<u32>>,
+    pub ordinary_target_identity: Option<IdentityComparison>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeculativeIdentity {
+    Exact,
+    Quality,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityComparison {
+    pub matches: bool,
+    /// Zero-based index, including a length-only divergence at the shorter length.
+    pub first_divergence_index: Option<usize>,
+}
+
+impl IdentityComparison {
+    pub fn compare(tokens: &[u32], target: &[u32]) -> Self {
+        let first_divergence_index = tokens
+            .iter()
+            .zip(target)
+            .position(|(a, b)| a != b)
+            .or_else(|| (tokens.len() != target.len()).then_some(tokens.len().min(target.len())));
+        Self {
+            matches: first_divergence_index.is_none(),
+            first_divergence_index,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SpeculativeIdentityReport {
+    pub receipt_id: String,
+    pub ordinary_target_receipt_id: String,
+    #[serde(flatten)]
+    pub comparison: IdentityComparison,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -264,6 +303,8 @@ pub struct MetricReport {
 pub struct GateReport {
     pub schema: String,
     pub claim: Claim,
+    pub speculative_identity: Option<SpeculativeIdentity>,
+    pub speculative_identity_comparisons: Vec<SpeculativeIdentityReport>,
     pub verdict: Verdict,
     pub statistics_verified: bool,
     pub incomplete: Vec<String>,

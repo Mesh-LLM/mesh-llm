@@ -116,7 +116,8 @@ pub fn validate_sample(sample: &Sample, cell: &Cell, manifest: &Manifest) -> Dyn
         && let Some(tokens) = &sample.ordinary_target_token_ids
     {
         require(
-            tokens == &measured.generated_token_ids,
+            manifest.speculative_identity == SpeculativeIdentity::Quality
+                || tokens == &measured.generated_token_ids,
             "local MTP differs from ordinary target IDs",
         )?;
     }
@@ -171,6 +172,7 @@ pub fn collect(manifest: &Manifest, directory: &Path) -> DynResult<Vec<Sample>> 
             warmup: warmup.clone(),
             ordinary_target_receipt_id: None,
             ordinary_target_token_ids: None,
+            ordinary_target_identity: None,
         };
         // Ordinary-target evidence is joined by validate() from the local off profile below.
         validate_receipt(measured, cell, manifest)?;
@@ -215,6 +217,10 @@ fn join_ordinary_targets(samples: &mut [Sample]) {
         {
             sample.ordinary_target_receipt_id = Some(receipt_id.clone());
             sample.ordinary_target_token_ids = Some(tokens.clone());
+            sample.ordinary_target_identity = Some(IdentityComparison::compare(
+                &sample.measured.generated_token_ids,
+                tokens,
+            ));
         }
     }
 }

@@ -77,12 +77,14 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let root = fs::canonicalize(output)?;
     let mut attempts = Vec::new();
     let mut claim = Claim::DiagnosticEvidenceOnly;
+    let mut identity = None;
     let result = execute(
         &root,
         manifest,
         commands,
         quality,
         &mut claim,
+        &mut identity,
         &mut attempts,
     );
     let error = result.as_ref().err().map(ToString::to_string);
@@ -91,6 +93,8 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         Err(error) => GateReport {
             schema: SCHEMA.into(),
             claim,
+            speculative_identity: identity,
+            speculative_identity_comparisons: Vec::new(),
             verdict: Verdict::Incomplete,
             statistics_verified: super::statistics::VERIFIED,
             incomplete: vec![error.to_string()],
@@ -126,10 +130,12 @@ fn execute(
     commands_path: &str,
     quality_path: &str,
     claim: &mut Claim,
+    identity: &mut Option<SpeculativeIdentity>,
     attempts: &mut Vec<Attempt>,
 ) -> DynResult<GateReport> {
     let manifest: Manifest = archive_input(root, "manifest.json", manifest_path)?;
     *claim = manifest.claim;
+    *identity = Some(manifest.speculative_identity);
     validate::manifest(&manifest)?;
     let plan: Plan = archive_input(root, "commands.json", commands_path)?;
     let quality: Vec<QualityRow> = archive_input(root, "quality.json", quality_path)?;

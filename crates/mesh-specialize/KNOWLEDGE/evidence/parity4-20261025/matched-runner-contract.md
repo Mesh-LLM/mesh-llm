@@ -1,5 +1,32 @@
 # Matched raw-receipt execution
 
+Every manifest must declare `speculative_identity` as `"exact"` or `"quality"`.
+There is no serde default: manifests omitting the field are rejected. The
+canonical stack uses `"exact"`, retaining local MTP/ordinary-target ID equality
+in collection, target joins, and Generation quality evidence. The default
+NInfer-style CHANGED arithmetic stack uses `"quality"`. NInfer 2c94555b itself
+diverges between MTP4 and ordinary output on the frozen pg19-8k prompt, at
+token 4 for BF16 and token 40 for FP8. That observation motivates the declared
+quality mode; it does not qualify our stack by itself.
+
+Quality mode drops only speculative ID equality. It still requires the ordinary
+target receipt to join the same local build, prompt IDs, KV type, and pair,
+and binds the copied target IDs to that receipt. Collection records
+`ordinary_target_identity` with `matches` and `first_divergence_index`. The
+index is zero-based, null for equality, or the shorter length for a length-only
+difference. The gate checks this evidence against the actual receipt and
+includes it in `speculative_identity_comparisons`. Its top-level
+`speculative_identity` identifies the declared mode, including runner failures
+after manifest parsing; null means no manifest mode was successfully parsed.
+
+Generation still requires 256 outputs, no runaway special tokens, and no novel
+repeated eight-gram. NLL thresholds, repeatability hashes, task accuracy, and
+all other gates are unchanged. CHANGED candidates still need the established
+overall NLL limit of +0.1%, determinism/repeatability, and no degeneration.
+Use `.omo/notes/parity-manifest-quality.json` for the quality-mode copy; the
+original frozen manifest is preserved. This contract change is CPU-tested,
+not new model-quality or performance evidence.
+
 `bash run-parity.sh ROOT` requires a new evidence root with frozen
 `manifest.json`, `commands.json`, and `quality.json`. It requires absolute
 `OURS_XTASK`, `PTX`, `NINFER_XTASK`, and `NINFER_SOURCE_ROOT`, plus
