@@ -7,10 +7,17 @@ use crate::kernels::prefill_residual_norm as flag;
 use anyhow::Result;
 
 pub(super) fn report(enabled: bool) -> serde_json::Value {
+    // resolve has already parsed this process-fixed selector before reports exist.
+    let arithmetic = flag::arithmetic();
+    let mode = arithmetic.as_ref().ok().copied();
     serde_json::json!({
         "env": flag::ENV,
         "enabled": enabled,
-        "kernels": [flag::RESIDUAL_KERNEL, flag::EMBEDDING_KERNEL],
+        "kernels": mode.map(flag::Arithmetic::kernels),
+        "arithmetic_env": flag::ARITHMETIC_ENV,
+        "arithmetic": mode.map(flag::Arithmetic::name),
+        "arithmetic_error": arithmetic.err().map(|e| e.to_string()),
+        "classification": if mode == Some(flag::Arithmetic::Rsqrt) { "CHANGED" } else { "EXACT" },
         "threads": flag::THREADS,
         "width": flag::WIDTH,
         "scope": "explicit prefill chunks only, width 5120 with the v2 norm schedule; decode/verify/graph capture unchanged",
@@ -24,12 +31,13 @@ pub(super) struct Kernels<'m, 'ctx> {
 
 impl<'m, 'ctx> Kernels<'m, 'ctx> {
     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
+        let [residual, embedding] = flag::arithmetic()?.kernels();
         if !flag::enabled()? {
             return Ok(None);
         }
         Ok(Some(Self {
-            residual: module.function(flag::RESIDUAL_KERNEL)?,
-            embedding: module.function(flag::EMBEDDING_KERNEL)?,
+            residual: module.function(residual)?,
+            embedding: module.function(embedding)?,
         }))
     }
 }

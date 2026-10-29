@@ -6,14 +6,37 @@ use super::{
 use super::{Head, StreamForward, StreamOutput};
 use anyhow::Result;
 
+#[path = "prefill_fp8_quantize.rs"]
+mod fp8_selection;
+
 pub(super) fn report(enabled: bool) -> serde_json::Value {
+    // Resolution rejects either parser error before a stream can be reported.
+    let small = matches!(crate::kernels::prefill_small::enabled(), Ok(true));
+    let quantize = match fp8_selection::current() {
+        Ok(mode) => serde_json::json!({
+            "env": fp8_selection::ENV,
+            "mode": format!("{mode:?}"),
+            "arithmetic": if mode == fp8_selection::Mode::Reciprocal { "CHANGED" } else { "EXACT" },
+            "selected_entries": ([5120, 6144, 17408].map(|width| serde_json::json!({
+                "width": width, "entry": fp8_selection::entry(mode, small, true, width),
+            }))),
+            "other_widths_entry": "fp8_quantize_bf16",
+            "decode_verify_entry": "fp8_quantize_bf16",
+        }),
+        Err(error) => serde_json::json!({"error": error.to_string()}),
+    };
     serde_json::json!({
         "env": crate::kernels::prefill_small::ENV,
-        "enabled": enabled,
+        "enabled": enabled && small,
+        "fp8_quantize": quantize,
         "selection": crate::kernels::prefill_small::ALL.map(|op| {
             serde_json::json!({
                 "op": format!("{op:?}"),
-                "row_kernel": crate::kernels::prefill_small::selected(op, true),
+                "row_kernel": match op {
+                    crate::kernels::prefill_small::SubOp::Fp8Quantize =>
+                        quantize["selected_entries"][0]["entry"].clone(),
+                    _ => serde_json::json!(crate::kernels::prefill_small::selected(op, small)),
+                },
             })
         }),
         "scope": "explicit prefill chunks only; decode/verify and vocabulary head unchanged",
@@ -54,19 +77,28 @@ impl StreamForward<'_, '_, '_> {
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) quantize: Function<'m, 'ctx>,
     pub(super) gdn: Function<'m, 'ctx>,
+    small_enabled: bool,
 }
 
 impl<'m, 'ctx> Kernels<'m, 'ctx> {
     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
-        use crate::kernels::prefill_small::{SubOp, selected};
-        if !crate::kernels::prefill_small::enabled()? {
+        use crate::kernels::prefill_small::SubOp;
+        use crate::kernels::prefill_small::selected;
+        let small = crate::kernels::prefill_small::enabled()?;
+        let mode = fp8_selection::current()?;
+        if !small && mode == fp8_selection::Mode::Exact {
             return Ok(None);
         }
         let named =
             |op| selected(op, true).ok_or_else(|| anyhow::anyhow!("{op:?} has no row kernel"));
         Ok(Some(Self {
-            quantize: module.function(named(SubOp::Fp8Quantize)?)?,
-            gdn: module.function(named(SubOp::GdnQkNorm)?)?,
+            quantize: module.function(fp8_selection::entry(mode, small, true, 5120))?,
+            gdn: module.function(if small {
+                named(SubOp::GdnQkNorm)?
+            } else {
+                "gdn_qk_norm"
+            })?,
+            small_enabled: small,
         }))
     }
 }
@@ -76,10 +108,14 @@ impl Enqueue<'_, '_, '_, '_> {
         self.prefill
             .then_some(self.kernels.small.as_ref())
             .flatten()
+            .filter(|k| k.small_enabled)
     }
     pub(super) fn fp8_quantizer(&self, width: usize) -> &Function<'_, '_> {
         match self
-            .small()
+            .kernels
+            .small
+            .as_ref()
+            .filter(|_| self.prefill)
             .filter(|_| matches!(width, 5120 | 6144 | 17408))
         {
             Some(k) => &k.quantize,

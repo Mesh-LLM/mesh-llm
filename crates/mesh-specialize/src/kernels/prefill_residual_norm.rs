@@ -7,10 +7,55 @@ use std::ffi::OsStr;
 use std::sync::OnceLock;
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM";
+pub(crate) const ARITHMETIC_ENV: &str = "MESH_SPECIALIZE_PREFILL_NORM_ARITHMETIC";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arithmetic {
+    Exact,
+    Rsqrt,
+}
+
+impl Arithmetic {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Rsqrt => "rsqrt",
+        }
+    }
+
+    pub(crate) const fn kernels(self) -> [&'static str; 2] {
+        match self {
+            Self::Exact => ["residual_norm_bf16_prefill", "embedding_norm_bf16_prefill"],
+            Self::Rsqrt => [
+                "residual_norm_bf16_prefill_rsqrt",
+                "embedding_norm_bf16_prefill_rsqrt",
+            ],
+        }
+    }
+}
+
+fn parse_arithmetic(value: Option<&OsStr>, enabled: bool) -> Result<Arithmetic> {
+    match value {
+        None => Ok(Arithmetic::Exact),
+        Some(v) if v == "exact" => Ok(Arithmetic::Exact),
+        Some(v) if v == "rsqrt" && enabled => Ok(Arithmetic::Rsqrt),
+        Some(v) if v == "rsqrt" => bail!("{ARITHMETIC_ENV}=rsqrt requires {ENV}=on"),
+        Some(v) => bail!("{ARITHMETIC_ENV} must be exact or rsqrt (found {v:?})"),
+    }
+}
+
 #[cfg(target_os = "linux")]
-pub(crate) const RESIDUAL_KERNEL: &str = "residual_norm_bf16_prefill";
-#[cfg(target_os = "linux")]
-pub(crate) const EMBEDDING_KERNEL: &str = "embedding_norm_bf16_prefill";
+pub(crate) fn arithmetic() -> Result<Arithmetic> {
+    static MODE: OnceLock<Result<Arithmetic, String>> = OnceLock::new();
+    match MODE.get_or_init(|| {
+        enabled()
+            .and_then(|on| parse_arithmetic(std::env::var_os(ARITHMETIC_ENV).as_deref(), on))
+            .map_err(|e| e.to_string())
+    }) {
+        Ok(mode) => Ok(*mode),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
 /// Threads per row CTA; each owns ten bf16x2 words (two virtual v2 lanes of five slots).
 pub(crate) const THREADS: u32 = 256;
 /// Hidden width the entries are compiled for (Qwen 27B).
@@ -57,6 +102,35 @@ fn pair_of(thread: usize, half: usize, slot: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arithmetic_defaults_exact_and_requires_parent_for_rsqrt() {
+        assert_eq!(parse_arithmetic(None, false).unwrap(), Arithmetic::Exact);
+        assert_eq!(
+            parse_arithmetic(Some(OsStr::new("exact")), false).unwrap(),
+            Arithmetic::Exact
+        );
+        assert_eq!(
+            parse_arithmetic(Some(OsStr::new("rsqrt")), true).unwrap(),
+            Arithmetic::Rsqrt
+        );
+        assert!(parse_arithmetic(Some(OsStr::new("rsqrt")), false).is_err());
+        for value in ["", "RSQRT", "on", "true", "1"] {
+            assert!(parse_arithmetic(Some(OsStr::new(value)), true).is_err());
+        }
+        assert_eq!(Arithmetic::Exact.name(), "exact");
+        assert_ne!(Arithmetic::Exact.kernels(), Arithmetic::Rsqrt.kernels());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn arithmetic_rejects_non_unicode_even_with_parent_disabled() {
+        use std::os::unix::ffi::OsStrExt;
+        let invalid = OsStr::from_bytes(&[0xff]);
+        for enabled in [false, true] {
+            assert!(parse_arithmetic(Some(invalid), enabled).is_err());
+        }
+    }
 
     #[test]
     fn selector_defaults_on_and_rejects_unknown_values() {

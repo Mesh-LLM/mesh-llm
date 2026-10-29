@@ -1,0 +1,2170 @@
+{
+  "all_passed": true,
+  "arithmetic": "CHANGED",
+  "cases": [
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 1,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 2,
+      "versus_exact_max_abs_diff": 0.001953125,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 4,
+      "versus_exact_max_abs_diff": 4.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 7,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 12,
+      "versus_exact_max_abs_diff": 4.0,
+      "width": 5120
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 12,
+      "versus_exact_max_abs_diff": 4.0,
+      "width": 6144
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 0,
+      "pattern": 0,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 1,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 2,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 3,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 4,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    },
+    {
+      "all_passed": true,
+      "candidate_oracle_code_mismatches": 0,
+      "candidate_oracle_scale_mismatches": 0,
+      "entry": "fp8_quantize_bf16_rows_reciprocal",
+      "finite": true,
+      "input_unchanged": true,
+      "max_code_magnitude": 126,
+      "pattern": 5,
+      "repeats": [
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 90,
+          "scales_exact": true
+        },
+        {
+          "codes_exact": true,
+          "guards": true,
+          "poison": 165,
+          "scales_exact": true
+        }
+      ],
+      "resources": {
+        "local_bytes": 0,
+        "max_threads_per_block": 512,
+        "registers": 122,
+        "static_shared_bytes": 1024
+      },
+      "rows": 33,
+      "versus_exact_code_mismatches": 0,
+      "versus_exact_max_abs_diff": 0.0,
+      "width": 17408
+    }
+  ],
+  "entry": "fp8_quantize_bf16_rows_reciprocal",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/followup-20261025/bundle/probes.ptx",
+  "ptx_sha256": "db5aef4bd1f410d4355dba4d0b03a0d020397c24eb12e56c66611f825fea6ea1",
+  "scope": "bounded operator codes/scales; not model quality or performance qualification"
+}

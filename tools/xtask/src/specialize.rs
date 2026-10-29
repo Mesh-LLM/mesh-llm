@@ -195,11 +195,17 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "prefill-residual-norm-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
         }
+        [command, rest @ ..] if command == "prefill-norm-rsqrt-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::prefill_norm_rsqrt_check::run)
+        }
         [command, rest @ ..] if command == "mtp-draft-fp8-kv-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::mtp_draft_fp8_kv_check::run)
         }
         [command, rest @ ..] if command == "prefill-small-kernels-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_small_check::run)
+        }
+        [command, rest @ ..] if command == "prefill-fp8-quantize-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_fp8_quantize)
         }
         [command, rest @ ..] if command == "fp8-gemm-tail-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run)

@@ -102,6 +102,25 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_prefill(
     width: u32,
     epsilon: f32,
 ) {
+    // SAFETY: The entry's launch contract is the common body's contract.
+    unsafe {
+        residual_body::<false>(
+            residual, branch, weight, sum, normalized, _unrounded, width, epsilon,
+        )
+    };
+}
+
+#[inline(always)]
+pub(super) unsafe fn residual_body<const RSQRT: bool>(
+    residual: *const u16,
+    branch: *const u16,
+    weight: *const u16,
+    sum: *mut u16,
+    normalized: *mut u16,
+    _unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
     let shared = residual_partials_base();
     let (thread, row) = thread_and_row();
     let row_start = row as usize * PAIRS;
@@ -144,7 +163,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_prefill(
         });
     });
 
-    let factor = inverse_rms_rn(block_sum_halves(partials, shared, thread), width, epsilon);
+    let factor = inverse::<RSQRT>(block_sum_halves(partials, shared, thread), width, epsilon);
     unroll!(slot in [0, 1, 2, 3, 4] {
         unroll!(half in [0, 1] {
             let word = normalize_pair(sum_words[half][slot], weight_words[half][slot], factor);
@@ -165,6 +184,25 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_prefill(
 /// residual word is written).
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_prefill(
+    table: *const u16,
+    tokens: *const u32,
+    weight: *const u16,
+    residual: *mut u16,
+    normalized: *mut u16,
+    _unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
+    // SAFETY: The entry's launch contract is the common body's contract.
+    unsafe {
+        embedding_body::<false>(
+            table, tokens, weight, residual, normalized, _unrounded, width, epsilon,
+        )
+    };
+}
+
+#[inline(always)]
+pub(super) unsafe fn embedding_body<const RSQRT: bool>(
     table: *const u16,
     tokens: *const u32,
     weight: *const u16,
@@ -211,7 +249,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_prefill(
         });
     });
 
-    let factor = inverse_rms_rn(block_sum_halves(partials, shared, thread), width, epsilon);
+    let factor = inverse::<RSQRT>(block_sum_halves(partials, shared, thread), width, epsilon);
     unroll!(slot in [0, 1, 2, 3, 4] {
         unroll!(half in [0, 1] {
             let word = normalize_pair(table_words[half][slot], weight_words[half][slot], factor);
@@ -219,4 +257,13 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_prefill(
             unsafe { normalized.add(output_start + pair_of(thread, half, slot)).write(word) };
         });
     });
+}
+
+#[inline(always)]
+fn inverse<const RSQRT: bool>(sum: f32, width: u32, epsilon: f32) -> f32 {
+    if RSQRT {
+        super::prefill_norm_rsqrt::inverse_rms(sum, width, epsilon)
+    } else {
+        inverse_rms_rn(sum, width, epsilon)
+    }
 }
