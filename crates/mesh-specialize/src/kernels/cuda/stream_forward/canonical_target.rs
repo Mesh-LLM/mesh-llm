@@ -15,6 +15,8 @@ mod mlp;
 
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) projection: Function<'m, 'ctx>,
+    projection_shared: Option<[Function<'m, 'ctx>; 2]>,
+    pub(super) projection_shared_selections: Cell<usize>,
     pub(super) add: [Function<'m, 'ctx>; 2],
     pub(super) swiglu: Function<'m, 'ctx>,
     swiglu_shared: Option<[Function<'m, 'ctx>; 5]>,
@@ -30,6 +32,7 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
         let shared_down = canonical_target::shared_down_enabled()?;
         let shared_swiglu = canonical_target::shared_swiglu_enabled()?;
+        let shared_fp8 = canonical_target::shared_fp8_enabled()?;
         if !canonical_target::enabled()? {
             return Ok(None);
         }
@@ -69,6 +72,15 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         );
         Ok(Some(Self {
             projection: module.function("fp8_a16_token_rows")?,
+            projection_shared: shared_fp8
+                .then(|| -> Result<_> {
+                    Ok([
+                        module.function(crate::kernels::canonical_fp8_rows::SHARED_KERNEL)?,
+                        module.function(crate::kernels::canonical_fp8_rows::SHARED_KERNEL_R80)?,
+                    ])
+                })
+                .transpose()?,
+            projection_shared_selections: Cell::new(0),
             add: [
                 module.function("fp8_a16_add_token_rows_k6144")?,
                 module.function("fp8_a16_add_token_rows_k17408")?,
@@ -107,6 +119,25 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         Ok(Some(handles.try_into().map_err(|_| {
             anyhow::anyhow!("wrong shared canonical handle count")
         })?))
+    }
+}
+
+/// Shared FP8 build measured fastest at each width, 4-5 verify rows only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SharedFp8 {
+    Uncapped = 0,
+    Capped80 = 1,
+}
+
+/// Unmeasured widths, and every 1-3 row verify, keep the per-token kernel.
+fn shared_fp8_build(channels: usize, rows: usize) -> Option<SharedFp8> {
+    if !(4..=5).contains(&rows) {
+        return None;
+    }
+    match channels {
+        6144 => Some(SharedFp8::Capped80),
+        5120 | 10240 | 17408 => Some(SharedFp8::Uncapped),
+        _ => None,
     }
 }
 
@@ -176,9 +207,18 @@ impl Enqueue<'_, '_, '_, '_> {
             .canonical
             .as_ref()
             .context("canonical kernels missing")?;
+        let shared = k
+            .projection_shared
+            .as_ref()
+            .zip(shared_fp8_build(w.channels, rows))
+            .map(|(builds, build)| &builds[build as usize]);
+        let (function, grid_y) = match shared {
+            Some(function) => (function, 1),
+            None => (&k.projection, to_u32(rows)?),
+        };
         self.launch(
-            &k.projection,
-            [to_u32(w.channels.div_ceil(16))?, to_u32(rows)?, 1],
+            function,
+            [to_u32(w.channels.div_ceil(16))?, grid_y, 1],
             [256, 1, 1],
             Args::new()
                 .ptrs(&[input, w.weight, w.scale, s.values, s.raw])
@@ -187,6 +227,10 @@ impl Enqueue<'_, '_, '_, '_> {
                 .u32(to_u32(rows)?),
         )?;
         k.selections.set(k.selections.get() + 1);
+        if shared.is_some() {
+            k.projection_shared_selections
+                .set(k.projection_shared_selections.get() + 1);
+        }
         Ok(true)
     }
 
@@ -232,6 +276,20 @@ impl Enqueue<'_, '_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_fp8_selector_takes_only_measured_builds() {
+        for rows in 1..=5 {
+            for channels in [1024, 5120, 6144, 10240, 12288, 17408] {
+                let expected = match ((4..=5).contains(&rows), channels) {
+                    (true, 6144) => Some(SharedFp8::Capped80),
+                    (true, 5120 | 10240 | 17408) => Some(SharedFp8::Uncapped),
+                    _ => None,
+                };
+                assert_eq!(shared_fp8_build(channels, rows), expected);
+            }
+        }
+    }
 
     #[test]
     fn canonical_raw_projection_survives_intervening_z_and_gating_slots() {

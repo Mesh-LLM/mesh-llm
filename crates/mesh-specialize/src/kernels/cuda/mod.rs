@@ -9,6 +9,7 @@ pub(super) mod canonical_bf16_attention_trial;
 pub(super) mod canonical_fp8_add_rows_trial;
 pub(super) mod canonical_fp8_attention_trial;
 pub(super) mod canonical_fp8_rows_trial;
+pub(super) mod canonical_fp8_shared_trial;
 pub(super) mod canonical_gdn_conv_trial;
 pub(super) mod canonical_nvfp4_rows_trial;
 pub(super) mod native_draft_graph;

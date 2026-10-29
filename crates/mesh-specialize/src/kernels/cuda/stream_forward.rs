@@ -435,6 +435,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "shared_down_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.down_shared_selections.get()),
             "shared_down_env":crate::kernels::canonical_target::SHARED_DOWN_ENV,
             "shared_swiglu_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.swiglu_shared_selections.get()),
+            "shared_fp8_enqueues":self.kernels.canonical.as_ref().map_or(0,|k|k.projection_shared_selections.get()),
             "shared_swiglu_env":crate::kernels::canonical_target::SHARED_SWIGLU_ENV,
             "scope":"explicit verify forwards only; ordinary M1 and prompt arithmetic unchanged",
             "status":"unqualified default-off experiment",

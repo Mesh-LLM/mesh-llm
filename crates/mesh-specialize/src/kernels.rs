@@ -10,6 +10,7 @@ pub mod canonical_bf16_attention;
 pub mod canonical_fp8_add_rows;
 pub mod canonical_fp8_attention;
 pub mod canonical_fp8_rows;
+pub mod canonical_fp8_shared;
 pub mod canonical_gdn_conv;
 pub mod canonical_nvfp4_rows;
 #[cfg(any(test, target_os = "linux"))]
