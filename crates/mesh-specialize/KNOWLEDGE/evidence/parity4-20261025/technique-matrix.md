@@ -139,3 +139,30 @@ RNG traversal are unchanged. A passing wall/memory pair alone cannot satisfy
 the performance criterion. All 53 deterministic technique-verifier contract
 tests passed after the reboot recovery; synthetic checker fixtures remain
 distinct from actual runtime parity evidence.
+
+## Verify projection source mapping, 2026-10-29
+
+Pinned NInfer `2c94555b` selects verify projections by exact token count
+(source paths relative to `src/ops/linear`):
+
+| Projection | NInfer selection | Our default stack | Our canonical exact stack |
+| --- | --- | --- | --- |
+| NVFP4 down-add N5120 K17408 | `add/nvfp4/shapes/n5120_k17408.cu::select_a16`: T1 GEMV (4 chains); T2..T5 SIMT `Nvfp4A16SimtSchedule<4,1,2,16,T,1,TokenPacked>` (one FMA chain per row/token, 4 warps); T6..8 sliced-K MMA | `nvfp4_a16_small_t_w4s2` (port of `nvfp4_a16_sliced_k_mma`) | `nvfp4_down_shared_t*` (ordinary 4-chain order shared across tokens; weight prefetch, `b3f76df569`) |
+| NVFP4 SwiGLU N34816 K5120 | `swiglu/nvfp4/shapes/n34816_k5120/a16.cu::launch_nvfp4_swiglu_small_t`: T<=2 SIMT; T3..8 sliced-K MMA `Nvfp4SlicedInstance<8,8,2>` | `nvfp4_swiglu_small_t_w8s2` (sliced-K MMA port) | `nvfp4_swiglu_shared_t*` |
+
+Consequence: NInfer's verify arithmetic differs from its own T1 decode
+arithmetic (chain count, and tensor-core accumulation for SwiGLU), so NInfer
+does not keep ordinary/speculative bit identity. Our canonical stack adds that
+identity as a stricter contract; it is not an NInfer mechanism. The default
+stack's verify kernels are the matching technique and are qualified on quality
+(BF16 512/4096/8192 verify and decode PASS); FP8 quality rows are queued.
+A request-level default-vs-canonical A/B and a NInfer-order one-chain down
+candidate (`nvfp4_down_simt1_t2..t5`) are queued on GPU0. No row here claims
+equal or superior execution until those measurements land.
+
+Request A/B result (`default-vs-canonical-request-ab.json`, 7 alternating pairs,
+pg19-8k, 8192 in, 256 out, MTP4): the default verify kernels cost 17.96 ms per
+verify round in BF16 and 16.97 ms in FP8, versus 21.97 and 21.61 ms for the
+canonical exact stack. NInfer measured 16.54 and 16.30 ms on the same prompt.
+Request ratios (default/canonical) were 0.967 BF16 and 0.817 FP8, but output IDs
+differ in every pair, so those ratios include acceptance differences.

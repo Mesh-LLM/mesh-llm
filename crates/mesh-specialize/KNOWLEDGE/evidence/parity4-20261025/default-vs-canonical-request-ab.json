@@ -1,0 +1,192 @@
+{
+  "schema": "default-vs-canonical-request-ab-v1",
+  "arms": {
+    "canonical": "MESH_SPECIALIZE_CANONICAL_TARGET=on + shared down/SwiGLU/FP8 (exact verify==decode bits)",
+    "default": "MESH_SPECIALIZE_CANONICAL_TARGET=off (NInfer-port verify kernels: sliced-K MMA SwiGLU, nvfp4_a16_small_t_w4s2 down)"
+  },
+  "workload": "pg19-8k 8192 in, 256 out, MTP4, graphs auto, capacity 40960, 7 alternating pairs; same xtask fp8-r80-bundle, PTX nvfp4-depth1-bundle",
+  "bf16": {
+    "median_ratio_default_over_canonical": 0.9672670531582414,
+    "median_ms_round": {
+      "canonical": 21.973673345238097,
+      "default": 17.955344642857142
+    }
+  },
+  "fp8": {
+    "median_ratio_default_over_canonical": 0.8167683431847678,
+    "median_ms_round": {
+      "canonical": 21.607086688172043,
+      "default": 16.968829764044944
+    }
+  },
+  "ninfer_reference_ms_round_same_prompt": {
+    "bf16": 16.54,
+    "fp8": 16.3
+  },
+  "caveat": "output IDs differ in every pair (CHANGED arithmetic), so request ratios are acceptance-confounded; ms per verify round is the kernel-level signal",
+  "pairs": {
+    "bf16": [
+      {
+        "pair": 0,
+        "canonical_s": 2.621869972,
+        "default_s": 2.535981001,
+        "ratio": 0.9672413308374396,
+        "canonical_ms_round": 21.974346273809527,
+        "default_ms_round": 17.955344642857142,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 1,
+        "canonical_s": 2.621440464,
+        "default_s": 2.534456864,
+        "ratio": 0.9668183957657869,
+        "canonical_ms_round": 21.973673345238097,
+        "default_ms_round": 17.958635530612245,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 2,
+        "canonical_s": 2.621291555,
+        "default_s": 2.535831529,
+        "ratio": 0.967397741072721,
+        "canonical_ms_round": 21.974941833333332,
+        "default_ms_round": 17.9584123877551,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 3,
+        "canonical_s": 2.622860889,
+        "default_s": 2.5334920309999998,
+        "ratio": 0.9659269546567247,
+        "canonical_ms_round": 21.978998821428572,
+        "default_ms_round": 17.950163540816327,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 4,
+        "canonical_s": 2.619700402,
+        "default_s": 2.533949888,
+        "ratio": 0.9672670531582414,
+        "canonical_ms_round": 21.973455642857143,
+        "default_ms_round": 17.95093744897959,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 5,
+        "canonical_s": 2.6200640330000002,
+        "default_s": 2.534796826,
+        "ratio": 0.9674560598801976,
+        "canonical_ms_round": 21.972161154761903,
+        "default_ms_round": 17.95203394897959,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      },
+      {
+        "pair": 6,
+        "canonical_s": 2.620381029,
+        "default_s": 2.5357728379999998,
+        "ratio": 0.9677114930753835,
+        "canonical_ms_round": 21.96880401190476,
+        "default_ms_round": 17.956334091836737,
+        "canonical_rounds": 84,
+        "default_rounds": 98,
+        "ids_equal": false
+      }
+    ],
+    "fp8": [
+      {
+        "pair": 0,
+        "canonical_s": 2.723848962,
+        "default_s": 2.234720719,
+        "ratio": 0.8204275457913587,
+        "canonical_ms_round": 21.59896841935484,
+        "default_ms_round": 17.000618033707866,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 1,
+        "canonical_s": 2.725689006,
+        "default_s": 2.22731579,
+        "ratio": 0.817156977592476,
+        "canonical_ms_round": 21.610009075268817,
+        "default_ms_round": 16.974410853932586,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 2,
+        "canonical_s": 2.728252163,
+        "default_s": 2.226233294,
+        "ratio": 0.8159924966583816,
+        "canonical_ms_round": 21.611419505376343,
+        "default_ms_round": 16.968829764044944,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 3,
+        "canonical_s": 2.724749744,
+        "default_s": 2.225489334,
+        "ratio": 0.8167683431847678,
+        "canonical_ms_round": 21.60214229032258,
+        "default_ms_round": 16.96631151685393,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 4,
+        "canonical_s": 2.7242726,
+        "default_s": 2.225915193,
+        "ratio": 0.8170677167182169,
+        "canonical_ms_round": 21.59711295698925,
+        "default_ms_round": 16.96629924719101,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 5,
+        "canonical_s": 2.727989843,
+        "default_s": 2.225855848,
+        "ratio": 0.8159326009631335,
+        "canonical_ms_round": 21.607086688172043,
+        "default_ms_round": 16.961182955056177,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      },
+      {
+        "pair": 6,
+        "canonical_s": 2.731458457,
+        "default_s": 2.22749154,
+        "ratio": 0.8154953022593233,
+        "canonical_ms_round": 21.657658483870968,
+        "default_ms_round": 16.971086921348313,
+        "canonical_rounds": 93,
+        "default_rounds": 89,
+        "ids_equal": false
+      }
+    ]
+  },
+  "sha256": {
+    "inputs.sha256": "28a3b2683276b8f54b67a7c5bc0e8d666a83936152d798f6866132d7516c317c",
+    "bf16-score.json": "4d61618fb695629342e1603bdae4b1c9e9ac28d7c7aed3e46b087a414a96f304",
+    "fp8-score.json": "705460b01c66ce9fbf34369f060018d3ed93bf1350e1ef7e95bf0eac2e93afcf"
+  }
+}
