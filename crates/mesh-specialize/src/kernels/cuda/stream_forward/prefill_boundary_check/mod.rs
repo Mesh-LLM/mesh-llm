@@ -5,7 +5,7 @@ mod context_state;
 mod executor;
 pub(super) mod live;
 mod prefix;
-mod scheduler;
+pub(super) mod scheduler;
 
 use super::speculation::{decode::Engines, load_native, recorded_stream};
 use crate::kernels::{

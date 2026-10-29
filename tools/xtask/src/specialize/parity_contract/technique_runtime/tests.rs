@@ -80,6 +80,24 @@ fn superior_when_measured_cost_is_lower() {
 }
 
 #[test]
+fn missing_observation_is_incomplete_not_matched_or_inferior() {
+    let mut fixture = Fixture::new(9.0);
+    fixture.oracle["checks"]["operator"]["cases"] = json!([]);
+    fixture.oracle["checks"]["operator"]["incomplete_reason"] = json!("no device observation");
+    let report = fixture.assemble().unwrap();
+    assert_eq!(report["result"], "incomplete");
+    assert_eq!(report["checks"][0]["completed"], false);
+    assert_eq!(report["checks"][0]["ours_observations"], 0);
+}
+
+#[test]
+fn incomplete_reason_cannot_hide_measured_cases() {
+    let mut fixture = Fixture::new(9.0);
+    fixture.oracle["checks"]["operator"]["incomplete_reason"] = json!("unobserved");
+    assert!(fixture.assemble().is_err());
+}
+
+#[test]
 fn inferior_when_measured_cost_is_higher() {
     let fixture = Fixture::new(10.1);
     let report = fixture.assemble().unwrap();

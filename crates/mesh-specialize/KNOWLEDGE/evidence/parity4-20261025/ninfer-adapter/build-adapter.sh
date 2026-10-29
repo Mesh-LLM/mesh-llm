@@ -3,7 +3,7 @@ set -euo pipefail
 PIN=/home/ndizazzo/dev/oss/ninfer-dev-2c94555b
 HEAD=2c94555b8a74c3feff25df8a50b767c22961e559
 B=$PIN/build/rtx5090-dev
-OWN=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/ninfer-adapter-20261026
+OWN=${NINFER_ADAPTER_OUTPUT_DIR:-/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/ninfer-adapter-20261026}
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 [[ $(git -C "$PIN" rev-parse HEAD) == "$HEAD" ]]
 [[ -z $(git -C "$PIN" status --porcelain) ]]

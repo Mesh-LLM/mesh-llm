@@ -47,7 +47,7 @@ fn step<'ctx>(
     Ok((committed.work.session, committed.output.token))
 }
 
-pub(super) fn run(
+pub(in crate::kernels::cuda::stream_forward) fn run(
     stream: &StreamForward<'_, '_, '_>,
     config: &DecoderConfig,
     tokens: &[u32],

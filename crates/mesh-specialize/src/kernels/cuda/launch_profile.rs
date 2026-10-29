@@ -28,6 +28,32 @@ pub(super) fn capture<T>(
     capture_with_key(context_key(context), operation)
 }
 
+/// Observe only the first actual kernel launch, leaving subsequent launches untimed.
+pub(super) fn capture_first<T>(
+    context: &Context,
+    operation: impl FnOnce() -> Result<T>,
+) -> Result<(T, Value)> {
+    let mut guard = CaptureGuard::start(context_key(context))?;
+    ACTIVE_CAPTURE.with_borrow_mut(|active| {
+        if let Some(collector) = active {
+            collector.first_only = true;
+        }
+    });
+    let result = operation()?;
+    let collector = take_capture(context_key(context), guard.capture_id)?;
+    guard.disarm();
+    ensure!(
+        collector.started_count == collector.records.len() as u64,
+        "first launch timer did not complete"
+    );
+    let first = collector.records.first().map(|record| json!({
+        "kernel":record.kernel, "event_record_host_seconds":record.started_seconds,
+        "cuda_event_elapsed_ms":record.elapsed_ms,
+        "scope":"host offset from capture entry at first kernel event record; CUDA event pair brackets that kernel, not an absolute GPU clock"
+    }));
+    Ok((result, json!(first)))
+}
+
 fn capture_with_key<T>(
     context_key: usize,
     operation: impl FnOnce() -> Result<T>,
@@ -114,6 +140,13 @@ pub(super) fn begin_on<'a>(
     let Some((capture_context, capture_id)) = active_capture()? else {
         return Ok(None);
     };
+    if ACTIVE_CAPTURE.with_borrow(|active| {
+        active
+            .as_ref()
+            .is_some_and(|c| c.first_only && c.started_count > 0)
+    }) {
+        return Ok(None);
+    }
     ensure!(
         capture_context == context_key(context),
         "CUDA launch profile is active for a different context"
@@ -128,6 +161,11 @@ pub(super) fn begin_on<'a>(
         .record_on(stream)
         .map_err(|error| anyhow!(error).context("record launch start event"))?;
     reserve_launch(capture_context, capture_id)?;
+    let started_seconds = ACTIVE_CAPTURE.with_borrow(|active| {
+        active
+            .as_ref()
+            .map_or(0.0, |c| c.started.elapsed().as_secs_f64())
+    });
 
     Ok(Some(LaunchTimer {
         context,
@@ -137,6 +175,7 @@ pub(super) fn begin_on<'a>(
         grid,
         block,
         dynamic_shared_bytes,
+        started_seconds,
         start,
         end,
     }))
@@ -151,6 +190,7 @@ pub(super) struct LaunchTimer<'ctx> {
     grid: [u32; 3],
     block: [u32; 3],
     dynamic_shared_bytes: u32,
+    started_seconds: f64,
     start: Event<'ctx>,
     end: Event<'ctx>,
 }
@@ -180,6 +220,7 @@ impl LaunchTimer<'_> {
                 grid: self.grid,
                 block: self.block,
                 dynamic_shared_bytes: self.dynamic_shared_bytes,
+                started_seconds: self.started_seconds,
                 elapsed_ms: f64::from(elapsed_ms),
             },
         )
@@ -242,6 +283,8 @@ struct Collector {
     capture_id: u64,
     started_count: u64,
     records: Vec<LaunchRecord>,
+    first_only: bool,
+    started: std::time::Instant,
 }
 
 /// Launch cap: `MESH_SPECIALIZE_PROFILE_MAX_LAUNCHES` when set, else [`MAX_LAUNCHES`].
@@ -264,6 +307,8 @@ impl Collector {
             capture_id,
             started_count: 0,
             records: Vec::new(),
+            first_only: false,
+            started: std::time::Instant::now(),
         }
     }
 
@@ -283,6 +328,7 @@ struct LaunchRecord {
     block: [u32; 3],
     dynamic_shared_bytes: u32,
     elapsed_ms: f64,
+    started_seconds: f64,
 }
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
@@ -539,6 +585,7 @@ mod tests {
             block,
             dynamic_shared_bytes,
             elapsed_ms,
+            started_seconds: 0.0,
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::kernels::{
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
-mod prefix;
+pub(super) mod prefix;
 mod sampling;
 pub(in crate::kernels::cuda) fn prefix_requested() -> Result<bool> {
     Ok(prefix::current()?.is_some())

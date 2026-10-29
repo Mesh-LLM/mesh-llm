@@ -89,6 +89,7 @@ pub mod nvfp4_swiglu_schedule;
 mod partition_audit;
 pub mod ptx_diagnostics;
 mod ptx_launch_bounds;
+pub mod request_sequence;
 pub mod request_timing;
 pub mod sampling_request;
 #[cfg(any(test, target_os = "linux"))]
@@ -291,22 +292,7 @@ pub fn qwen_chunked_benchmark(
     }
 }
 
-pub fn model_benchmark(
-    ptx: &str,
-    device: i32,
-    artifact: &mut crate::artifact::model_source::ModelArtifact,
-    objects: &[crate::artifact::schema::Object],
-    config: &DecoderConfig,
-    request: &ModelBenchRequest<'_>,
-) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::resident_model_bench::run(ptx, device, artifact, objects, config, request);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device, artifact, objects, config, request);
-        anyhow::bail!("Model benchmark requires Linux")
-    }
-}
+pub use model_bench_request::model_benchmark;
 
 /// Legacy versus stream forward equivalence request: prefill `tokens`, then
 /// `decode_steps` greedy decode steps from identical zeroed sessions.
@@ -982,60 +968,11 @@ pub mod session_zero_check;
 pub mod stream_verify_check;
 pub mod verify_attention_mma_check;
 
-/// Qualify the three-stage M=1 schedule; defaults to short cases and no timing.
-pub fn attention_staged_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::attention_staged_trial::run(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("Staged FP64 attention qualification requires Linux")
-    }
-}
-
-/// Qualify isolated exponential delivery against original attention bits and FP64 oracle.
-pub fn attention_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::attention_unrolled_trial::run(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("Unrolled attention qualification requires Linux")
-    }
-}
-
-/// Standalone raw-FP64 old/new exponential bit probe, including NaN payloads.
-pub fn exponential_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::exponential_trial::standalone(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("Exponential bit qualification requires Linux")
-    }
-}
-
-/// Qualify exact-order warp attention against unchanged control bits and FP64 oracle.
-pub fn attention_warp_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::attention_warp_trial::run(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("Warp FP64 attention qualification requires Linux")
-    }
-}
-
-/// Qualify the standalone BF16 split-attention candidate; no resident dispatch change.
-pub fn attention_v2_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return cuda::attention_v2_trial::run(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("Split attention qualification requires Linux")
-    }
-}
+mod attention_trials;
+pub use attention_trials::{
+    attention_staged_trial, attention_unrolled_trial, attention_v2_trial, attention_warp_trial,
+    exponential_unrolled_trial,
+};
 
 /// Qualify encoded embedding and FP32 GDN parameters with synthetic inputs only.
 pub fn native_parameter_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {

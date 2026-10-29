@@ -132,6 +132,8 @@ struct CheckPlan {
     error_bound: f64,
     direction: Direction,
     cases: Vec<Case>,
+    #[serde(default)]
+    incomplete_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -159,8 +161,8 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let report = assemble(row, Path::new(ours), Path::new(ninfer), Path::new(oracle))?;
     write_new(output, &report)?;
     require(
-        report["result"] != "inferior",
-        "technique is inferior; see saved report",
+        report["result"] != "inferior" && report["result"] != "incomplete",
+        "technique is inferior or incomplete; see saved report",
     )
 }
 
@@ -242,7 +244,9 @@ fn assemble(row: &str, ours: &Path, ninfer: &Path, oracle_path: &Path) -> DynRes
         .iter()
         .map(|name| compare(name, &oracle.checks[*name], &ours_value, &ninfer_value))
         .collect::<DynResult<Vec<_>>>()?;
-    let result = if checks.iter().any(|c| c["passed"] != true) {
+    let result = if checks.iter().any(|c| c["completed"] == false) {
+        "incomplete"
+    } else if checks.iter().any(|c| c["passed"] != true) {
         "inferior"
     } else if checks
         .iter()
@@ -356,6 +360,14 @@ fn values(raw: &Value, path: &str) -> DynResult<Vec<f64>> {
 }
 
 fn compare(name: &str, plan: &CheckPlan, ours: &Value, ninfer: &Value) -> DynResult<Value> {
+    if let Some(reason) = &plan.incomplete_reason {
+        require(
+            !reason.trim().is_empty() && plan.cases.is_empty(),
+            "incomplete checks need a reason and no invented cases",
+        )?;
+        return Ok(json!({"name":name,"completed":false,"passed":false,
+            "ours_observations":0,"ninfer_observations":0,"reason":reason}));
+    }
     require(
         !plan.domain.trim().is_empty()
             && !plan.procedure.trim().is_empty()

@@ -17,7 +17,7 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_PREFIX_CACHE";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Limits {
+pub(in crate::kernels::cuda::stream_forward) struct Limits {
     pub max_entries: usize,
     pub max_bytes: usize,
 }
@@ -35,7 +35,7 @@ fn reusable(prefix: usize, request: usize, chunk: usize) -> bool {
     prefix == request || prefix.is_multiple_of(chunk)
 }
 
-pub(super) struct CachedPrefill<'ctx> {
+pub(in crate::kernels::cuda::stream_forward) struct CachedPrefill<'ctx> {
     identity: PrefixIdentity,
     cache: PrefixCache<PrefixCheckpoint<'ctx>>,
     restored_tokens: usize,
@@ -44,7 +44,10 @@ pub(super) struct CachedPrefill<'ctx> {
 }
 
 impl<'ctx> CachedPrefill<'ctx> {
-    pub(super) fn new(identity: PrefixIdentity, limits: Limits) -> Result<Self> {
+    pub(in crate::kernels::cuda::stream_forward) fn new(
+        identity: PrefixIdentity,
+        limits: Limits,
+    ) -> Result<Self> {
         Ok(Self {
             identity,
             cache: PrefixCache::new(limits.max_entries, limits.max_bytes)?,
@@ -54,7 +57,7 @@ impl<'ctx> CachedPrefill<'ctx> {
         })
     }
 
-    pub(super) fn forward(
+    pub(in crate::kernels::cuda::stream_forward) fn forward(
         &mut self,
         stream: &StreamForward<'_, '_, 'ctx>,
         config: &DecoderConfig,
@@ -128,7 +131,7 @@ impl<'ctx> CachedPrefill<'ctx> {
         Ok((session, output.token))
     }
 
-    pub(super) fn report(&self) -> serde_json::Value {
+    pub(in crate::kernels::cuda::stream_forward) fn report(&self) -> serde_json::Value {
         let counters = self.cache.counters();
         serde_json::json!({"hits":self.restored_requests,"lookup_matches":counters.hits,"misses":counters.misses,"insertions":counters.insertions,
             "evictions":counters.evictions,"payload_bytes":self.cache.bytes(),"restored_prompt_tokens":self.restored_tokens,

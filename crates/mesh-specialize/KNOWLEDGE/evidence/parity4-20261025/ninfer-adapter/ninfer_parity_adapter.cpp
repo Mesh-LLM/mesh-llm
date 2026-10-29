@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 using namespace ninfer;
 using nlohmann::json;
@@ -29,7 +30,7 @@ std::map<std::string, std::string> parse_flags(int argc, char** argv) {
     std::map<std::string, std::string> flags;
     for (int i = 1; i < argc; i += 2) {
         const std::string key = argv[i];
-        bool ok = false;
+        bool ok = key == "--sequence";
         for (const char* name : kFlags) ok = ok || key == name;
         if (!ok) die("unknown flag " + key);
         if (i + 1 >= argc) die("missing value for " + key);
@@ -91,14 +92,29 @@ json run_once(Engine& engine, const std::vector<TokenId>& ids, std::uint32_t out
     request.stop.include_model_defaults = stop_at_eos;
     const auto begin = std::chrono::steady_clock::now();
     const auto enter_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(begin.time_since_epoch()).count();
-    auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate);
+    json observations = json::array(), first_token = nullptr;
+    GenerationObservationOptions observation;
+    observation.scheduling = [&](const GenerationSchedulingObservation& o) {
+        observations.push_back({{"transition", static_cast<int>(o.transition)},
+            {"steady_ns", o.steady_ns}, {"elapsed_ns", o.elapsed_ns},
+            {"request_prefill_tokens", o.request_prefill_tokens},
+            {"request_decode_tokens", o.request_decode_tokens}});
+    };
+    observation.first_token = [&](const GenerationFirstTokenObservation& o) {
+        first_token = {{"elapsed_since_submit_seconds", o.elapsed_since_submit_seconds},
+            {"queue_wait_seconds", o.queue_wait_seconds}};
+    };
+    auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate, std::move(observation));
     const GenerationResult result = handle.wait();
     const auto end = std::chrono::steady_clock::now();
     const auto return_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end.time_since_epoch()).count();
     const double wall = std::chrono::duration<double>(end - begin).count();
     if (result.generated_token_ids.empty()) die("engine returned no generated tokens");
     const auto& s = result.stats;
-    return {{"request_enter_ns", enter_ns}, {"result_return_ns", return_ns},
+    return {{"prompt_token_ids", ids}, {"first_kernel", nullptr},
+        {"scheduling_observations", observations}, {"first_token_observation", first_token},
+        {"identity_check", "incomplete: public Engine exposes reuse counts, not identity comparison outcome"},
+        {"request_enter_ns", enter_ns}, {"result_return_ns", return_ns},
         {"request_wall_ns", return_ns - enter_ns}, {"requested_output_tokens", outputs},
         {"finish_reason_name", result.finish_reason == FinishReason::OutputLimit ? "length" : "other"},
         {"request_wall_seconds", wall}, {"prompt_tokens_reported", result.prompt.prompt_tokens},
@@ -117,12 +133,26 @@ json run_once(Engine& engine, const std::vector<TokenId>& ids, std::uint32_t out
 int main(int argc, char** argv) {
     try {
         const auto f = parse_flags(argc, argv);
-        const auto ids = read_tokens(f.at("--tokens"));
+        auto ids = f.count("--sequence") ? std::vector<TokenId>{} : read_tokens(f.at("--tokens"));
+        std::vector<std::vector<TokenId>> sequence;
+        if (f.count("--sequence")) {
+            std::ifstream input(f.at("--sequence"));
+            if (!input) die("cannot open sequence file");
+            json document;
+            input >> document;
+            sequence = document.at("prompts").get<std::vector<std::vector<TokenId>>>();
+            if (sequence.size() < 2 || sequence.size() > 32) die("sequence requires 2..32 prompts");
+            ids = sequence.front();
+        }
         const auto outputs = static_cast<std::uint32_t>(to_u64(f.at("--output-tokens"), "--output-tokens"));
         const auto warmup_outputs = static_cast<std::uint32_t>(to_u64(f.at("--warmup-output-tokens"), "--warmup-output-tokens"));
         if (warmup_outputs == 0) die("--warmup-output-tokens must be positive");
         const auto max_context = static_cast<std::uint32_t>(to_u64(f.at("--max-context"), "--max-context"));
         if (outputs == 0 || ids.size() + outputs > max_context) die("tokens plus outputs exceed max-context");
+        for (const auto& prompt : sequence) {
+            if (prompt.empty() || prompt.size() + outputs > max_context) die("sequence exceeds max-context");
+            for (const auto token : prompt) if (token < 0 || token >= 248320) die("sequence token outside vocabulary");
+        }
         const auto depth = static_cast<std::uint32_t>(to_u64(f.at("--speculation"), "--speculation"));
         const std::string kv = f.at("--kv"), head = f.at("--proposal-head"), reuse_text = f.at("--allow-prefix-reuse");
         if (kv != "bf16" && kv != "fp8") die("--kv must be bf16 or fp8");
@@ -154,11 +184,37 @@ int main(int argc, char** argv) {
         json warmups = json::array(), reps = json::array();
         for (std::uint64_t i = 0, n = to_u64(f.at("--warmup"), "--warmup"); i < n; ++i)
             warmups.push_back(run_once(engine, ids, warmup_outputs, temperature, seed, reuse, stop_at_eos));
-        for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i)
-            reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
+        for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i) {
+            if (sequence.empty()) {
+                reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
+            } else {
+                for (const auto& prompt : sequence)
+                    reps.push_back(run_once(engine, prompt, outputs, temperature, seed, reuse, stop_at_eos));
+            }
+        }
         if (reps.empty()) die("--repetitions must be positive");
 
+        json cancellation = nullptr;
+        if (!sequence.empty()) {
+            const auto cancel_start = std::chrono::steady_clock::now();
+            auto prompt = engine.prepare_tokens(sequence.front(), reuse);
+            RequestOptions request;
+            request.execution.requested_output_tokens = outputs;
+            request.execution.allow_prefix_reuse = reuse;
+            auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate);
+            const auto result = handle.wait(nullptr, CancellationView([] { return true; }));
+            cancellation = {{"finish_reason", static_cast<int>(result.finish_reason)},
+                {"cancelled", result.finish_reason == FinishReason::Cancelled},
+                {"cancelled_requests", result.finish_reason == FinishReason::Cancelled ? 1 : 0},
+                {"wall_seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - cancel_start).count()},
+                {"generated_count", result.generated_token_ids.size()}};
+        }
         json report = {{"schema", "ninfer-parity-adapter-v1"},
+            {"completed", true}, {"exit_code", 0}, {"process_id", getpid()},
+            {"dispatch_count", warmups.size() + reps.size()}, {"observed_cases", reps.size()},
+            {"sequence_mode", !sequence.empty()},
+            {"cancellation", cancellation},
+            {"incomplete", {"first-kernel CUDA event", "capacity rejection", "fairness", "drain completion", "identity-check outcome", "eviction", "in-flight retirement"}},
             {"reference_head", "2c94555b8a74c3feff25df8a50b767c22961e559"},
             {"options", {{"artifact", f.at("--artifact")}, {"device", f.at("--device")},
                 {"max_context", max_context}, {"prefill_chunk", f.at("--prefill-chunk")},

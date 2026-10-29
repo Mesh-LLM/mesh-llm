@@ -28,6 +28,8 @@ mod decode_graph;
 mod decode_graph_exec;
 mod decode_norm;
 mod executor;
+mod rope_tables;
+use rope_tables::Rope;
 mod fp8_a16;
 mod fp8_gemm_tail;
 mod fp8_prefill_pair;
@@ -75,6 +77,7 @@ mod program;
 pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
 mod prompt_attention_tiled_schedule;
+pub(in crate::kernels) mod request_sequence;
 pub(in crate::kernels) mod speculation;
 mod split_attention;
 mod staged_attention;
@@ -98,15 +101,12 @@ use super::{
     resident_weights::ResidentWeights,
 };
 use crate::kernels::attention_staged_plan::CoefficientSchedule;
-use crate::{
-    engine::rope::TextRope,
-    kernels::{
-        DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, kv_dtype,
-        nvfp4_profile,
-    },
+use crate::kernels::{
+    DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, kv_dtype,
+    nvfp4_profile,
 };
 use ab_schedule::PairedAb;
-use anyhow::{Context as _, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use decode_graph_exec::DecodeGraph;
 use functions::Functions;
 use kv_fp8::{KvFp8, direct::Direct};
@@ -121,8 +121,6 @@ use std::cell::{Cell, RefCell};
 use verify::VerifyExport;
 use verify_graph_exec::VerifyGraph;
 use weights::{Block, ModelWeights};
-
-const ROPE_CHUNK_ROWS: usize = 2048;
 
 pub(super) struct StreamForward<'m, 'w, 'ctx> {
     // First fields: dropped before the stream, arena, RoPE, workspaces, GDN record
@@ -191,13 +189,6 @@ pub(super) struct StreamOutput {
     pub(super) token: u32,
     pub(super) past: usize,
     pub(super) logits: Option<Vec<u16>>,
-}
-
-/// BF16 cos/sin tables for every position up to the configured capacity.
-struct Rope<'ctx> {
-    buffer: Buffer<'ctx>,
-    positions: usize,
-    half: usize,
 }
 
 impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
@@ -866,59 +857,6 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             .iter()
             .map(|word| u16::from_le_bytes(*word))
             .collect())
-    }
-}
-
-impl<'ctx> Rope<'ctx> {
-    /// Build `[cos | sin]` for positions `0..capacity` with the legacy host tables.
-    fn new(context: &'ctx Context, config: &DecoderConfig) -> Result<Self> {
-        let shape = &config.attention_shape;
-        let rope = TextRope::new(shape.rotary_dim, shape.rope_theta)?;
-        let positions = config.capacity;
-        ensure!(positions > 0, "stream forward capacity must be positive");
-        let half = shape.rotary_dim / 2;
-        let table_bytes = positions
-            .checked_mul(half * 2)
-            .context("RoPE table extent overflows usize")?;
-        let mut cos = Vec::with_capacity(table_bytes);
-        let mut sin = Vec::with_capacity(table_bytes);
-        let mut past = 0;
-        while past < positions {
-            let rows = (positions - past).min(ROPE_CHUNK_ROWS);
-            let tables = rope.tables(past, rows)?;
-            cos.extend(tables.cos.iter().flat_map(|value| value.to_le_bytes()));
-            sin.extend(tables.sin.iter().flat_map(|value| value.to_le_bytes()));
-            past += rows;
-        }
-        ensure!(
-            cos.len() == table_bytes && sin.len() == table_bytes,
-            "RoPE table extent mismatch"
-        );
-        let buffer = Buffer::new_tagged(context, table_bytes * 2, super::driver::Category::Arena)?;
-        buffer.upload_at(0, &cos)?;
-        buffer.upload_at(table_bytes, &sin)?;
-        Ok(Self {
-            buffer,
-            positions,
-            half,
-        })
-    }
-
-    fn cos(&self, past: usize) -> Result<u64> {
-        self.address(0, past)
-    }
-
-    fn sin(&self, past: usize) -> Result<u64> {
-        self.address(self.positions * self.half * 2, past)
-    }
-
-    fn address(&self, table: usize, past: usize) -> Result<u64> {
-        ensure!(past < self.positions, "RoPE position is out of range");
-        let offset = u64::try_from(table + past * self.half * 2)?;
-        self.buffer
-            .pointer()
-            .checked_add(offset)
-            .context("RoPE address overflow")
     }
 }
 

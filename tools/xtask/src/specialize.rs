@@ -29,6 +29,7 @@ mod parity_contract;
 mod parity_diagnostics;
 mod prefill_boundary_check;
 mod probe;
+mod request_sequence;
 mod session_zero_model;
 mod stream_check;
 mod stream_speculation;
@@ -95,6 +96,7 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "qwen-mtp-check" => mtp::run(rest),
         [command, rest @ ..] if command == "mlp-workspace-check" => mlp_workspace::run(rest),
         [command, rest @ ..] if command == "qwen-model-bench" => model_bench::run(rest),
+        [command, rest @ ..] if command == "qwen-request-sequence" => request_sequence::run(rest),
         [command, rest @ ..] if command == "qwen-model-trace" => model::trace(rest),
         [command, rest @ ..] if command == "qwen-model-reference" => model::reference(rest),
         [command, rest @ ..] if command == "qwen-model-check" => model::check(rest),
