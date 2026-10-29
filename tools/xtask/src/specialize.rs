@@ -42,6 +42,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
         [command, rest @ ..] if command == "parity-import-ours" => parity_contract::run_raw(rest),
         [command, rest @ ..] if command == "parity-bench-ours" => parity_contract::run_bench(rest),
+        [command, rest @ ..] if command == "parity-import-ninfer" => {
+            parity_contract::run_import_ninfer(rest)
+        }
         [command, rest @ ..] if command == "parity-run" => parity_contract::run_execute(rest),
         [command, rest @ ..] if command == "parity-ptx" => parity_diagnostics::run(rest),
         [command, rest @ ..] if command == "mtp-draft-graph-check" => mtp_draft_graph::run(rest),
