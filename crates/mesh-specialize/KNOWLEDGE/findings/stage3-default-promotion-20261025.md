@@ -54,9 +54,11 @@ with explicit flags, and the fresh-process tests verify selection without those 
 
 A fast matched run (REPS=3, `mtp4-fp8`, pure defaults) on Carrack reproduces the qualified stack: MTP round
 0.905/0.927 vs NInfer at 8K/32K, 8K full request 0.957 (PASS), 32K full 1.082, prefill 1.062/1.076. The
-residual ~1-3% versus the explicit qualified column is the three Phase-0 fastest-stack flags that stayed
-default-off (`MESH_SPECIALIZE_SESSION_ZERO=device`, `MESH_SPECIALIZE_MTP_SESSION_REUSE=on`,
-`MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk`); promoting them is a separate proposal. Evidence:
+residual ~1-3% versus the explicit qualified column is not isolated. Three Phase-0 fastest-stack flags
+stayed default-off (`MESH_SPECIALIZE_SESSION_ZERO=device`, `MESH_SPECIALIZE_MTP_SESSION_REUSE=on`,
+`MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk`), but this run does not attribute the delta to them.
+NInfer also used its full proposal head rather than the optimized head used by ours;
+use the earlier `fastest` cells for the proposal-head-matched comparison. Evidence:
 [evidence/stage3-defaults-bench-20261025/](../evidence/stage3-defaults-bench-20261025/README.md).
 
 `just no-console-print` still fails only on the three archived `println!` calls in

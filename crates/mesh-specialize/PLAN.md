@@ -1,5 +1,12 @@
 # Specialized Qwen runtime implementation plan
 
+## Current follow-up, 2026-10-25
+
+The ten stage-3 lanes are qualified and promoted. Continue with the
+[focused follow-up backlog](KNOWLEDGE/optimization-followup-20261025.md) for serial
+default-off experiments and batched early validation. The October 13 checkpoint
+below is historical; it does not describe today's dispatch or qualification status.
+
 ## Current optimization checkpoint, 2026-10-13
 
 Section-9 parity is **NOT reached**. The current program is the original 27-item

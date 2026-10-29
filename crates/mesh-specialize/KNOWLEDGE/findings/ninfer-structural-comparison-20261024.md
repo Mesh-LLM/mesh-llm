@@ -1,5 +1,16 @@
 # Structural comparison with NInfer dev 2c94555b (2026-10-24)
 
+## Source recheck, 2026-10-25
+
+The measurements below retain their historical scope, but several causal claims
+and estimates are superseded by the [focused follow-up](../optimization-followup-20261025.md).
+Both attention tile loops have two CTA barriers and next-tile copy overlap, not
+three versus one. NInfer's N5120/K10240 draft FC selects R64T128 above 48 tokens;
+ours already has a negative opt-in candidate for that tile. The final all-flags
+profile puts aggregate FP8 GEMMs ahead and NVFP4 near parity, so the old 85 ms
+producer/register estimate is not a current measured gap. The TMA register split
+also must not be generalized to NInfer's A16 sliced-K verify kernels.
+
 Question: where exactly do we differ from NInfer, by how much, and why? Basis: the stage-3 Phase 0 nsys
 profiles on Carrack GPU0 (RTX 5090), fp8 KV, 256 output tokens: `profile/{ours,ninfer}-round-{pg19-8k,wiki-32k}`
 (full MTP4 requests, graphs on, back to back), the matched run (`evidence/stage3-20261024/matched/samples.jsonl`,

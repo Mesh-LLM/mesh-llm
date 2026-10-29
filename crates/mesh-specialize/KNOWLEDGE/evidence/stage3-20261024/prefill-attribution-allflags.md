@@ -30,7 +30,7 @@ The lanes removed 164 ms at 32K and 31 ms at 8K; 89 ms and 10.5 ms are left.
 
 | Family | Ours | NInfer | Left | Named kernel and next step |
 |---|---|---|---|---|
-| Prompt attention main | 809.9 | 770.2 | **+39.7** | `attention_prompt_fp8_mma_v3_k_rotated`: three CTA barriers per key tile against NInfer's one; adopt `mxfp8_tiled_mma.cuh`'s convert-in-place, single-barrier loop (`ninfer-structural-comparison-20261024.md` item 3) |
+| Prompt attention main | 809.9 | 770.2 | **+39.7** | `attention_prompt_fp8_mma_v3_k_rotated`: cause unresolved. October 25 source recheck finds two CTA barriers and next-tile copy overlap in both loops; the earlier three-versus-one explanation was incorrect. |
 | FP8 activation quantize | 36.4 | 18.5 | +17.9 | `fp8_quantize_bf16_rows`: 14 us per launch vs NInfer's 6-8 us at the same grid; match `fp8_a8_quantize_kernel`'s vector width |
 | GDN (all) | 252.5 | 235.3 | +17.2 | gating partial/finish 24.8 and gated norm 17.0, against NInfer's fused `prepare_kernel` + `mma_kernel`; fold the gating into the fused prepare |
 | Residual/embedding norms | 43.7 | 27.0 | +16.7 | `residual_norm_bf16_prefill`: EXACT div/sqrt epilogue; NInfer uses `rsqrtf` (a CHANGED lane) |

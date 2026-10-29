@@ -58,6 +58,78 @@ model performance improvement or a replacement enabled by default.
 The standalone entry is inactive in model execution. Operator checks passed;
 complete affected-stack safety, quality, and performance remain separate.
 
+## Shared-token ordinary NVFP4 SwiGLU, 2026-10-26
+
+Inactive `nvfp4_swiglu_shared_t1..t5` in `nvfp4_swiglu_shared_tokens.rs` share
+gate/up packed-weight decode across named independent token chains. Sites are
+immutable global code/scale loads, aligned activation vector loads, register-only
+FP4/FP8 conversion, rounded FP32 multiply/add/FMA, full-warp down shuffles,
+ordinary FP32 SiLU, BF16 RNE, and CTA coordinates. No shared storage, barriers,
+atomics, or inter-token reduction is added. The complete contracts and independent
+operator controls are in `nvfp4-swiglu-shared.md`. Compilation and hardware
+qualification are pending; no model dispatch or performance claim exists.
+
+## Shared-token ordinary NVFP4 down, 2026-10-25
+
+Inactive `nvfp4_down_shared_t1..t5` in `nvfp4_down_shared_tokens.rs` share decoded
+native E2M1/E4M3 weights across named independent ordinary accumulator chains.
+Sites are immutable packed weight/scale/activation loads, register-only FP4/FP8
+conversion, explicit FP32 multiply/FMA, CTA-coordinate reads, and reused ordinary
+warp reduction/add/BF16 conversion helpers. No shared storage, barriers, split-K,
+or inter-token reduction is added. `nvfp4-down-shared.md` records the complete
+unsafe contract and exact arithmetic argument. `nvfp4-down-shared-check` compares
+actual unchanged ordinary down, independent FP64 bounds, guards, poison,
+permutation, inactive slots, and exact residual alias. Device proof is pending;
+there is no inference selector or performance claim.
+
+## Two-slot current-C8 draft FC candidate, 2026-10-26
+
+`native_mtp_q8_sliced_k_fc/pipeline.rs` adds one inline PTX allocation site:
+`.shared .align 16 .b8 fc_pipeline_tile[33792]` and its shared-address move.
+Two 16896-byte slots reuse the existing C8 staging, copy commit/wait, CTA barrier,
+consume, and reduction owners. The new inactive entry is
+`native_mtp_q8_sliced_k_fc_c8_pipeline`; current C4/C8 entry bodies are unchanged.
+Independent reference remains `reference/native_mtp_q8_sliced_k_fc.rs`, with
+direct exact current-C8 comparison required for every live output. Compiler,
+device equivalence, sanitizers, resources and timing are pending; source order
+alone does not establish actual overlap. No inference selector or default changed.
+
+## Vector-staged exact draft FC, 2026-10-25
+
+Inactive standalone `native_mtp_q8_fc_vector_k64` in
+`native_mtp_q8_fc_vector.rs`, same R64T128 K64 two-G32 arithmetic. Its fourteen
+sites include coordinate/widen reads, private `fc_vector_k64[20992]` shared
+storage, uniform `bar.sync`, aligned `ld.global.v4.b32`/`st.shared.v4.b32`
+and inactive-vector zero stores, scalar FP16 scale conversion/shared store,
+shared word/scale loads, signed-i8 pair conversion, BF16 m16n8k16 MMA,
+explicit scale FMA, and final BF16 RNE. Codes and inputs require 16-byte base
+alignment. Full ABI/guards are in `fc-vector-candidate.md`; strict controls are
+the old R64T128 GPU entry and independent exact dyadic FC fixtures exposed by
+`native-mtp-q8-fc-vector-check`. No inference selector enables it. Generated
+resources, safety, and performance remain unqualified.
+
+## Reciprocal prefill FP8 quantizer, 2026-10-25
+
+Default-off `PREFILL_FP8_QUANTIZE=reciprocal`, CHANGED. Device source:
+`fp8_quantize_rows_reciprocal.rs`. New shared symbol is
+`prefill_reciprocal_fp8_maxima[36]`: eight maxima plus one reciprocal.
+Sites reuse `bar.sync`, shared FP32 load/store, `div.rn` and `mul.rn`; packed
+`cvt.rn.satfinite.e4m3x2.f32` replaces per-value conversion. Reference is
+the independent logical oracle in `prefill_fp8_quantize_oracle.rs`, checked
+with zero code/scale mismatches by `prefill-fp8-quantize-check`. Tiny scales
+use exact power-of-two rebasing. PTX resources and GPU qualification pending.
+
+## Draft FC K64 staging, 2026-10-25
+
+Default-off `MTP_Q8_FC_PREFILL=r64t128-k64` retains two ascending G32
+groups per staging round. New PTX site:
+`native_mtp_q8_fc_r64t128/instructions.rs::base_k64` declares aligned CTA-local
+`fc_r64t128_k64[20992]` and returns its address with `mov.u64`. Existing MMA,
+signed conversion, load/store, barrier and FMA sites are reused. Reference:
+`reference/native_mtp_q8_fc_r64t128.rs` and the independent exact dyadic
+fixture plus baseline bit comparison in `native-mtp-q8-fc-k64-check`.
+Compilation, resources and GPU qualification pending.
+
 ## GDN verify v2, 2026-10-24
 
 Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`. Reference: existing `causal_conv4_bf16_ninfer_silu`
@@ -1278,6 +1350,36 @@ mismatches required. GPU qualification is NOT RUN.
 | --- | --- | --- |
 | `norm_prefill.rs::residual_norm_bf16_prefill`, `embedding_norm_bf16_prefill` | `.shared .align 4 .b8 prefill_residual_norm_partials[64]` / `prefill_embedding_norm_partials[64]` declarations plus `mov.u32` base. Everything else reuses sites from `norm_v2.rs` / `embedding_norm.rs` (full-mask `shfl.sync.bfly.b32`, `add.rn`/`mul.rn`/`div.rn`/`sqrt.rn`, `st.shared.f32`/`ld.shared.f32`, `bar.sync 0`) | SM120a; `residual_norm_bf16_v2`, `embedding_norm_bf16_v2` bitwise. NInfer `rmsnorm_cta_bf16x2_kernel<Kind,256,10,true,5120>` (structure only) |
 ## NVFP4 verify down v2, 2026-10-24
+
+### Isolated prefill inverse rsqrt, 2026-10-25
+
+`MESH_SPECIALIZE_PREFILL_NORM_ARITHMETIC=exact|rsqrt` defaults to exact. The
+rsqrt candidate requires the existing prefill norm parent, keeps its virtual-512
+reduction and residual BF16 rounding, and changes only the inverse epilogue.
+CHANGED and unqualified; host/device, operator, quality and safety gates apply.
+
+| Source symbol | New site | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `prefill_norm_rsqrt.rs::inverse_rms` | `rsqrt.approx.f32` after the existing `div.rn.f32` mean and `add.rn.f32` epsilon; no FTZ | SM120a; existing CPU f64 embedding/residual norm oracles, exact copy bytes and established observable BF16 bound | Default off; real GPU and long-quality qualification pending |
+
+### Isolated verify FP32 convolution window, 2026-10-25
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `gdn_verify_fp32_window.rs::gdn_verify_conv_fp32_window` | Coordinate reads, four ordered `fma.rn.f32` operations, shared `silu_ninfer` arithmetic, BF16 RNE global publication; FP32 projected history retained within T2/T3 window | SM120a; independent logical joined-history CPU f32-FMA/f64 convolution and SiLU oracle, exact BF16 history/record bytes | CHANGED, `MESH_SPECIALIZE_VERIFY_GDN_CONV_ARITHMETIC=fp32-window`; default rounded; GPU qualification pending |
+
+### Current pinned T5 GDN FP8 projection, 2026-10-25
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `a16_verify/fp8_t16.rs::fp8_a16_gdn_t16_w4s7` | External dynamic shared base, `cp.async.wait_group 6`, seven-stage cg weight/ca padded-zero activation pipeline; existing MMA, ldmatrix, split reduction and BF16/raw stores | SM120a; existing decoded FP64 small-token projection oracle and unchanged Higham bound with W4 | Default-off CHANGED T5 override; 24 operator cases PASS, 64 registers, zero local/static shared, 86016 dynamic shared; model/quality/safety pending |
+| `fp8_a16_token_rows.rs::fp8_a16_token_rows` | `%ctaid.y` token coordinate; unchanged ordinary FP8 A16 mainloop, chain/reduction and raw/BF16 store helpers | SM120a; independent decoded FP64 oracle in `reference/canonical_fp8_rows.rs` plus bitwise actual ordinary M1 GPU comparison | Inactive standalone candidate; build, 535 operator cases, resources and safety pending; no runtime dispatch |
+| `fp8_a16_add_token_rows.rs` dynamic and K6144/K17408 entries | `%ctaid.y` token coordinate; reused ordinary dynamic/static mainloops, FP32 residual FMA and BF16 RNE | SM120a; `reference/canonical_fp8_add_rows.rs` independent dot/residual bound and actual ordinary GPU equality | Inactive standalone candidate, actual operator and safety pending |
+| `kv_fp8_grouped_mma.rs` canonical by-value and position entries | Existing `%ctaid.z` split-id helper as token coordinate; per-token rebased Q/partial, unchanged ordinary decode tile | SM120a; existing independent grouped-attention oracle and full FP32 partial/BF16 equality | Inactive standalone candidate; ordinary PTX unchanged after local-label normalization, actual operator pending |
+| `nvfp4_token_rows.rs` SwiGLU and K17408 down entries | `%ctaid.y` token coordinate; ordinary loads-first four-chain dequant/paired reduction, Ninfer SiLU or FP32 residual-add, one BF16 rounding | SM120a; existing logical NVFP4 references plus actual ordinary GPU bit comparison | Inactive standalone candidate; operator, resources, timing and safety pending |
+| `gdn_canonical_conv.rs::gdn_canonical_conv` | `%ctaid.x`/`%tid.x`; reused explicit four weight-first `fma.rn.f32` and BF16 RNE; Ninfer SiLU | SM120a; independent indexed FP32 FMA and FP64 convolution, actual fused M1 GPU control | Inactive standalone epilogue; raw-current/BF16-history contract, operator and safety pending |
+| `fp8_a16_shared_tokens.rs` `fp8_a16_shared_tokens` and `fp8_a16_shared_tokens_r80` | Ordered read-only code/activation packs, E4M3x2 decode, independent ordinary FMA chains sharing loaded weights, unchanged ordinary reduction/store helpers; r80 is the same body under `.maxnreg 80` | SM120a; actual ordinary M1 GPU bits per token (canonical-fp8-rows-check) | Selected for 4-5 verify rows at measured widths; 1605/1605 bit-identical; 96 regs/0 spill and 80 regs/48 B spill |
+| `attention_split_v2.rs` canonical BF16 by-value and position entries | `%ctaid.z` token coordinate; unchanged ordinary M1 v2 attention partial and per-query split partition | SM120a; existing complete-dot FP64 attention oracle plus full partial/output raw/BF16 equality | Inactive standalone candidate; PTX identity, operator, resources and safety pending |
 
 | Source symbol | Operation | Required target | Independent reference | Status |
 | --- | --- | --- | --- | --- |

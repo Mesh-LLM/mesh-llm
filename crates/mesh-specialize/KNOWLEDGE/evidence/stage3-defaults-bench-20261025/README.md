@@ -32,12 +32,15 @@ vs 2788.58/4026.59 ms.
 
 ## Reading
 
-The new defaults land where the explicit qualified stack was, with one systematic difference: the qualified
+The new defaults are close to the explicit qualified stack on round time. The qualified
 run also set three Phase-0 fastest-stack flags that were not part of the approved promotion and remain
 default-off — `MESH_SPECIALIZE_SESSION_ZERO=device`, `MESH_SPECIALIZE_MTP_SESSION_REUSE=on`,
-`MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk`. That accounts for the ~1% prefill and ~3% full-request delta versus
-the qualified column (8K full 2243.95 vs 2168.59 ms at ours; NInfer side identical within 1 ms). Round time,
-decode and memory reproduce the qualified numbers within noise.
+`MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk`. These differences were not isolated, so they do not
+establish the cause of the ~1% prefill and ~3% full-request delta versus the qualified
+column. NInfer used its default full proposal head; ours used the indexed Q4 head.
+Use the earlier `fastest` comparison, which selects NInfer's optimized proposal head,
+for the proposal-head-matched result. The report also retains historical request-time
+boundaries and rendered-text rather than server-token-ID prompt proof.
 
 Where we stand at defaults with FP8 KV: MTP round beats NInfer by 9.5% (8K) and 7.3% (32K); 8K full request
 is 4.4% faster than NInfer; 32K full request is 8.2% slower, dominated by target prefill (+7.6%) plus the

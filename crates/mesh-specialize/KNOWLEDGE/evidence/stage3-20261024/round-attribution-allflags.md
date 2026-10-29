@@ -33,6 +33,7 @@ The lanes cut the round by **1.50 ms at 8K and 2.59 ms at 32K**.
 
 Reading: after R6a-R6d, attention, GDN and the verify down projection match NInfer per round. What remains at 32K
 (+0.56 ms/round, 3.2%) is spread across the verify projection GEMMs, about +0.4 ms over roughly 140 launches.
-No single kernel holds it. The structural cause is the same one as in prefill
-(`ninfer-structural-comparison-20261024.md` item 1): NInfer's sliced-K and A4 MMA kernels run producer/consumer
-warp roles at 232-register consumers, and ours run uniform warps. At 8K the round is 1.5% above NInfer.
+No single kernel holds it. The cause needs a shape-specific source/resource comparison.
+The October 25 source recheck does not find the TMA producer/register split in NInfer's
+FP8 A16 sliced-K kernel, so the earlier universal 232-register-consumer explanation
+was unsupported. At 8K the round is 1.5% above NInfer.

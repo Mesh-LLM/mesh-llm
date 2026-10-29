@@ -1,5 +1,9 @@
 # Specialized runtime knowledge
 
+Current follow-up: [focused serial implementation and early validation backlog](optimization-followup-20261025.md).
+The stage-3 promotion below supersedes old default-off/GPU-NOT-RUN descriptions of
+the ten lanes; dated entries retain their original measurement scope.
+
 Start with [the implementation plan](../PLAN.md) and the
 [feasibility assessment](../../../docs/design/assessments/issue-1393/README.md).
 
@@ -12,6 +16,10 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [First focused follow-up checkpoint](evidence/followup-20261025/README.md) | Three serial default-off candidates; local gates, operators, ten short model runs and memcheck/synccheck pass; racecheck incomplete/unrun; no promotion |
+| [Draft FC K64 staging](findings/mtp-fc-k64-staging-20261025.md) | Isolated FC selector; 102 registers, zero local bytes; two-pair model result negative, do not promote |
+| [MTP chunk-head skip](findings/mtp-prefill-chunk-head-20261025.md) | User-approved default `skip`, explicit `run` opt-out; two 8K pairs retain IDs/cursor, small prefill gain; broader device equivalence pending |
+| [Reciprocal prefill quantizer](findings/prefill-fp8-reciprocal-20261025.md) | CHANGED candidate; 54 focused operator cases pass; no long-quality qualification or default flip |
 | [Stage-3 default promotion](findings/stage3-default-promotion-20261025.md) | Approved defaults for all ten lanes and the FP8 verify stack; explicit off and parent opt-outs retained; stage-3 qualification evidence linked |
 | [FP8 prompt attention v3](findings/prompt-mma-v3-20261024.md) | Default-off packed V, full-tile FMA softmax and proportional splits; CHANGED; GPU NOT RUN |
 | [FP8 verify attention v2](findings/kv-fp8-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_KV_FP8_VERIFY_V2` (needs GROUPED + VERIFY_MMA): single-plane P, warp-row query transform, SM-count split rule, natural merge; CHANGED; GPU NOT RUN |
