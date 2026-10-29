@@ -1,0 +1,27 @@
+{
+  "schema": "fc-c8-pipeline-host-checkpoint-v1",
+  "scope": "Inactive exact-current-C8 copy-overlap candidate; no GPU or promotion claim",
+  "related_host_tests_passed": 26,
+  "linux_check_exit": 0,
+  "linux_clippy_exit": 0,
+  "xtask_clippy_exit": 0,
+  "formatter_exit": 0,
+  "rust_ptx_build_exit": 0,
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "emitted_static_shared_bytes": 33792,
+  "ordinary_c8_ptx_unchanged": true,
+  "ordinary_ptx_normalization": "Compiler block/local-depot numbers,comments,whitespace only",
+  "consolidated_host_log_sha256": "bdf9510c07bb41dc4525c7a08ad96084184bb5f6d165a8360d00ab306e9ba5c1",
+  "timing_host_log_sha256": "9a9ddad02602c5f2f7479d902d91ea42887ba3de014f0e7bbd3091c20445d627",
+  "native_regression": "PASS: 1816 engine tests,193 runner tests,check,Clippy,supported build,1151 source hashes",
+  "operator_and_sanitizer_batch": "queued as one shared Carrack GPU run",
+  "remaining": [
+    "Actual C8 exact output comparison",
+    "Strict sanitizers",
+    "Seven paired event ratios and confidence",
+    "Real FC weights/captured inputs",
+    "Model dispatch/acceptance/quality",
+    "Final matched parity"
+  ],
+  "defaults_changed": false
+}

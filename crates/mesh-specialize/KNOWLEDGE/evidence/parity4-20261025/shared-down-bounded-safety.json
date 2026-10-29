@@ -1,0 +1,35 @@
+{
+  "schema": "shared-down-bounded-safety-v1",
+  "scope": "All five shared-down capacities and active prefixes, three patterns, one channel CTA; no full model-stack safety claim",
+  "all_passed": true,
+  "timings_disabled": true,
+  "tools": [
+    {
+      "tool": "memcheck",
+      "cases": 45,
+      "all_cases_checked": true,
+      "clean_summary": true,
+      "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+      "log_sha256": "1778672f5ca0615863af857d4a7aaf34152b630b4c883a92f00d26f33b74284e",
+      "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+    },
+    {
+      "tool": "synccheck",
+      "cases": 45,
+      "all_cases_checked": true,
+      "clean_summary": true,
+      "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+      "log_sha256": "bf13e6518e8d690dfcf029d44c1ad83c4b0b5f62638a363f53ab8ffbddcdfdec",
+      "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+    },
+    {
+      "tool": "racecheck",
+      "cases": 45,
+      "all_cases_checked": true,
+      "clean_summary": true,
+      "report_sha256": "6a6136738431e5a9c29c971c1fee3fba7a3f739956f8da7bb814dcb5bae72483",
+      "log_sha256": "408cfaccf4859fe79a339c503ccc8e4205081c0a2f91f104d66796d228c72183",
+      "ptx_sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7"
+    }
+  ]
+}

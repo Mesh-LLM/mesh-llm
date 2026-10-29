@@ -8,6 +8,60 @@ pub fn prefill_fp8_quantize(ptx: &str, device: i32) -> anyhow::Result<serde_json
     }
 }
 
+pub fn draft_fc_k64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::native_mtp_q8_fc_operator::run_k64(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("draft FC K64 qualification requires Linux and CUDA")
+    }
+}
+
+pub fn draft_fc_vector(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::native_mtp_q8_fc_operator::run_vector(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("draft FC vector qualification requires Linux and CUDA")
+    }
+}
+
+pub fn draft_fc_pipeline(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::native_mtp_q8_fc_operator::run_pipeline(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("draft FC C8 pipeline qualification requires Linux and CUDA")
+    }
+}
+
+pub fn draft_fc_pipeline_resident(
+    artifact: &std::path::Path,
+    ptx: &str,
+    device: i32,
+) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::native_mtp_q8_fc_operator::run_pipeline_resident(artifact, ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (artifact, ptx, device);
+        anyhow::bail!("draft FC C8 pipeline real-weight qualification requires Linux and CUDA")
+    }
+}
+
+pub fn verify_down_projection(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::verify_down_projection_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("verify down projection comparison requires Linux and CUDA")
+    }
+}
+
 pub fn fp8_add(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::candidate_fp8_add_trial::run(ptx, device);

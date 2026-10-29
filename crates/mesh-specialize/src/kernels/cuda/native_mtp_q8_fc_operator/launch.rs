@@ -247,6 +247,12 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
     schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
 ) -> Result<Buffer<'ctx>> {
     let selected = schedule.fc_launch(request.tokens)?;
+    tracing::debug!(
+        entry = selected.entry,
+        grid = ?selected.grid,
+        tokens = request.tokens,
+        "native MTP Q8 FC prefill selection"
+    );
     ensure!(
         request.module.belongs_to(request.context) && request.resident.belongs_to(request.context),
         "resident FC owners belong to a different CUDA context"
@@ -281,7 +287,7 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
     // SAFETY: The verified complete FC planes, exact device input/output extents,
     // and scalar token count match the C4/C8 ABI and remain live through drain.
-    // The selected baseline C4/C8 or opt-in R64T128 entry receives complete
+    // The selected baseline C4/C8 or opt-in R64T128 G32/K64 entry receives complete
     // token extents; the baseline masks a partial C8 window, while R64T128 is
     // selected only for 6..=2048 rows. Qualification remains pending.
     let launch = unsafe { function.launch(selected.grid, [256, 1, 1], 0, &mut arguments) };

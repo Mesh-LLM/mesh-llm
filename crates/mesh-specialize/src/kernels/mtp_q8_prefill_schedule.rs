@@ -4,12 +4,16 @@ use std::ffi::OsStr;
 pub(crate) const FC_ENV: &str = "MESH_SPECIALIZE_MTP_Q8_FC_PREFILL";
 pub(crate) const KV_ENV: &str = "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL";
 pub(crate) const FC_WIDE: &str = "native_mtp_q8_fc_r64t128";
+pub(crate) const FC_K64: &str = "native_mtp_q8_fc_r64t128_k64";
+pub(crate) const FC_VECTOR: &str = "native_mtp_q8_fc_vector_k64";
 pub(crate) const KV_PAIR: &str = "native_mtp_q8_kv_c128_pair";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Fc {
     Window,
     R64T128,
+    R64T128K64,
+    Vector2048,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,7 +61,13 @@ impl Choices {
         let fc = match value(fc, FC_ENV)? {
             None | Some("window") => Fc::Window,
             Some("r64t128") => Fc::R64T128,
-            Some(other) => bail!("{FC_ENV} must be window or r64t128 (found {other:?})"),
+            Some("r64t128-k64") => Fc::R64T128K64,
+            Some("vector-2048") => Fc::Vector2048,
+            Some(other) => {
+                bail!(
+                    "{FC_ENV} must be window, r64t128, r64t128-k64 or vector-2048 (found {other:?})"
+                )
+            }
         };
         let kv = match value(kv, KV_ENV)? {
             None | Some("window") => Kv::Window,
@@ -75,6 +85,8 @@ impl Choices {
         let (entry, grid_x, tile) = match (self.fc, tokens) {
             (_, 1) => ("native_mtp_q8_sliced_k_fc_c4", 320, 5),
             (Fc::R64T128, 6..=2048) => (FC_WIDE, 80, 128),
+            (Fc::R64T128K64, 6..=2048) => (FC_K64, 80, 128),
+            (Fc::Vector2048, 2048) => (FC_VECTOR, 80, 128),
             _ => ("native_mtp_q8_sliced_k_fc_c8", 320, 5),
         };
         Ok(Launch {

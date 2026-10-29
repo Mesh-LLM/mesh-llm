@@ -1,0 +1,12 @@
+{
+  "schema": "shared-down-first-bf16-request-pair-v1",
+  "scope": "One exploratory AB pair, canonical arithmetic, 8192 inputs and 256 outputs; not seven-pair final parity or promotion",
+  "exact_ids_and_acceptance": true,
+  "rounds": 84,
+  "control_request_wall_ns": 3797159171,
+  "candidate_request_wall_ns": 3625069392,
+  "candidate_over_control": 0.9546793349316776,
+  "control_report_sha256": "f04077c7541f8015b2a1f10923e383821b22ba6c8860dd0bee14665510abdc40",
+  "candidate_report_sha256": "b36731ec8a62dcde075208114e8146ed521a8c57c5b4c6a69c98130b58db0dd0",
+  "reader_owner_clock_limitation": "These immutable reports have null reader/release clocks; they establish only the reported raw call-return interval"
+}

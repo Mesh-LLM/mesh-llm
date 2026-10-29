@@ -1,0 +1,16 @@
+{
+  "schema": "shared-down-bf16-eager-boundary-v1",
+  "scope": "Canonical target retained-fused 2049-row boundary, depth4, 16 outputs only; graph/FP8/request performance remain pending",
+  "all_passed": true,
+  "control_report_sha256": "0e6eb79c2ce5a68c17c56806829050f5eb5865ffe756997a62c3e4a4f8521fc1",
+  "candidate_report_sha256": "ef8309e1947a6c093dc3ef6c8efc5aa461e5ba426efa583a6369987337590774",
+  "input_tokens": 2049,
+  "capacity": 40960,
+  "chunk_rows": 2048,
+  "output_tokens": 16,
+  "control_shared_enqueues": 0,
+  "candidate_shared_enqueues": 448,
+  "run_and_skip_ids_exact": true,
+  "ordinary_and_speculative_ids_exact": true,
+  "canonical_target": true
+}

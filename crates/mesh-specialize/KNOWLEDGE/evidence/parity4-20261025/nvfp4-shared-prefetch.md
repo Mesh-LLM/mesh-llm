@@ -36,3 +36,9 @@ Two-pair lookahead was tried and rejected (`nvfp4-prefetch-depth2-negative.json`
 A generic depth loop changed codegen of unchanged entries and regressed them;
 a SwiGLU-T5-only path was 0.944 at operator level but 1.0101 at request level
 (BF16, all 7 pairs slower), so one-pair prefetch remains the shipped form.
+
+Post-prefetch model-shape ncu (`verify-bw-ncu-nvfp4-prefetch-20261029`, same
+workload as before): SwiGLU T5 duration 161 -> 121 us, DRAM 36-46% -> 48%;
+down T5 68 -> 62 us, DRAM 41-42% -> 45-47%. Bandwidth use improved but is
+well short of 80%; the remaining gap is carried by the NInfer verify-kernel
+study.

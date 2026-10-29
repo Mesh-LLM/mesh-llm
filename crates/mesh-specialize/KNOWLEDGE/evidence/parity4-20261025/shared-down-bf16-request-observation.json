@@ -1,0 +1,45 @@
+{
+  "schema": "shared-down-bf16-request-observation-v1",
+  "scope": "Two exploratory alternating pairs only, canonical target, 8192 inputs and 256 outputs; not final seven-pair NInfer comparison",
+  "kv": "bf16",
+  "depth": 4,
+  "capacity": 40960,
+  "canonical_target": true,
+  "pairs": [
+    {
+      "pair": 0,
+      "order": [
+        "off",
+        "on"
+      ],
+      "control_request_wall_ns": 3797159171,
+      "candidate_request_wall_ns": 3625069392,
+      "candidate_over_control": 0.9546793349316776,
+      "control_sha256": "f04077c7541f8015b2a1f10923e383821b22ba6c8860dd0bee14665510abdc40",
+      "candidate_sha256": "b36731ec8a62dcde075208114e8146ed521a8c57c5b4c6a69c98130b58db0dd0"
+    },
+    {
+      "pair": 1,
+      "order": [
+        "on",
+        "off"
+      ],
+      "control_request_wall_ns": 3795401584,
+      "candidate_request_wall_ns": 3624160990,
+      "candidate_over_control": 0.9548820881769438,
+      "control_sha256": "8352933c9f5001be6aa8899840d26c1af2c3a35e39ad06dcc1bd64f20a506d9e",
+      "candidate_sha256": "7e4deb10a03aefa2dac1ca300bc4ef10a0ecfee122d82c73e355816f4c1e9a64"
+    }
+  ],
+  "all_256_ids_exact_each_pair": true,
+  "accepted_per_round_exact_each_pair": true,
+  "rounds_each_arm": 84,
+  "model_promotion": false,
+  "remaining": [
+    "FP8 off/on model proof",
+    "Complete affected-stack safety and quality",
+    "Seven-pair final statistical contract",
+    "Matched pinned NInfer matrix"
+  ],
+  "clock_limitation": "Older immutable bundle has null reader/release timestamps; observations cover its reported raw call-return interval only"
+}

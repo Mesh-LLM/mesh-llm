@@ -251,7 +251,7 @@ fn project_fc<'a>(
     schedule: Choices,
 ) -> Result<Buffer<'a>> {
     if rows >= 5 {
-        return fc_launch::run_device_input_scheduled(
+        let output = fc_launch::run_device_input_scheduled(
             FcDeviceInput {
                 context,
                 module,
@@ -261,7 +261,13 @@ fn project_fc<'a>(
                 tokens: rows,
             },
             schedule,
-        );
+        )?;
+        if schedule.fc_launch(rows)?.entry == crate::kernels::mtp_q8_prefill_schedule::FC_VECTOR {
+            model
+                .vector_fc_enqueues
+                .set(model.vector_fc_enqueues.get() + 1);
+        }
+        return Ok(output);
     }
     let output = Rows::new(
         context,

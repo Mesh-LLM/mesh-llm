@@ -1,4 +1,4 @@
-use super::{Choices, FC_WIDE, Fc, KV_PAIR, Kv};
+use super::{Choices, FC_K64, FC_VECTOR, FC_WIDE, Fc, KV_PAIR, Kv};
 use std::ffi::OsStr;
 
 #[test]
@@ -74,10 +74,84 @@ fn named_schedules_match_their_selector_values() {
 }
 
 #[test]
+fn k64_fc_selection_preserves_window_kv_and_small_rows() {
+    // Given an independent FC opt-in with the default KV selector.
+    let baseline = Choices::parse(None, None).unwrap();
+    let candidate = Choices::parse(Some(OsStr::new("r64t128-k64")), None).unwrap();
+    assert_eq!(candidate.fc, Fc::R64T128K64);
+    for tokens in 1..=2048 {
+        // When resolving every admitted token extent.
+        let launch = candidate.fc_launch(tokens).unwrap();
+        // Then small rows retain their entry, wide rows cover exactly ceil(T/128)
+        // tiles, and no K/V pair is selected.
+        if tokens <= 5 {
+            assert_eq!(launch, baseline.fc_launch(tokens).unwrap());
+        } else {
+            assert_eq!(launch.entry, FC_K64);
+            assert_eq!(
+                launch.grid,
+                [80, u32::try_from(tokens.div_ceil(128)).unwrap(), 1]
+            );
+        }
+        assert_eq!(candidate.kv_launch(tokens).unwrap(), None);
+    }
+}
+
+#[test]
+fn k64_fc_selection_retains_explicit_kv_choice() {
+    // Given a K/V opt-in independently combined with the new FC schedule.
+    let kv = Choices::parse(None, Some(OsStr::new("c128-pair"))).unwrap();
+    let candidate = Choices::parse(
+        Some(OsStr::new("r64t128-k64")),
+        Some(OsStr::new("c128-pair")),
+    )
+    .unwrap();
+    // When resolving small, full and partial token tiles.
+    for tokens in [1, 5, 6, 127, 128, 129, 2047, 2048] {
+        // Then FC selection cannot override the explicit K/V contract.
+        assert_eq!(
+            candidate.kv_launch(tokens).unwrap(),
+            kv.kv_launch(tokens).unwrap()
+        );
+    }
+    for tokens in [0, 2049, usize::MAX] {
+        assert!(candidate.fc_launch(tokens).is_err());
+    }
+}
+
+#[test]
 fn malformed_values_fail_even_without_wide_rows() {
     for word in ["", "on", "off", "WINDOW", " r64t128", "c128-pair "] {
         assert!(Choices::parse(Some(OsStr::new(word)), None).is_err());
         assert!(Choices::parse(None, Some(OsStr::new(word))).is_err());
+    }
+}
+
+#[test]
+fn vector_fc_only_changes_the_measured_full_chunk_and_preserves_kv() {
+    // Given an explicit vector opt-in and independent paired KV selection.
+    let baseline = Choices::parse(None, Some(OsStr::new("c128-pair"))).unwrap();
+    let candidate = Choices::parse(
+        Some(OsStr::new("vector-2048")),
+        Some(OsStr::new("c128-pair")),
+    )
+    .unwrap();
+    // When resolving every admitted row count, then unmeasured tails retain C4/C8.
+    for tokens in 1..=2048 {
+        let launch = candidate.fc_launch(tokens).unwrap();
+        if tokens == 2048 {
+            assert_eq!(launch.entry, FC_VECTOR);
+            assert_eq!(launch.grid, [80, 16, 1]);
+        } else {
+            assert_eq!(launch, baseline.fc_launch(tokens).unwrap());
+        }
+        assert_eq!(
+            candidate.kv_launch(tokens).unwrap(),
+            baseline.kv_launch(tokens).unwrap()
+        );
+    }
+    for tokens in [0, 2049, usize::MAX] {
+        assert!(candidate.fc_launch(tokens).is_err());
     }
 }
 

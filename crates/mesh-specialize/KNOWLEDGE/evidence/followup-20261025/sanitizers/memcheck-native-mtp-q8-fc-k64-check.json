@@ -1,0 +1,61 @@
+{
+  "all_passed": true,
+  "baseline": "native_mtp_q8_fc_r64t128",
+  "candidate": "native_mtp_q8_fc_r64t128_k64",
+  "cases": [
+    {
+      "all_passed": true,
+      "guard_words_per_run": 256,
+      "live_words_per_run": 30720,
+      "runs": 8,
+      "tokens": 6
+    },
+    {
+      "all_passed": true,
+      "guard_words_per_run": 256,
+      "live_words_per_run": 650240,
+      "runs": 8,
+      "tokens": 127
+    },
+    {
+      "all_passed": true,
+      "guard_words_per_run": 256,
+      "live_words_per_run": 655360,
+      "runs": 8,
+      "tokens": 128
+    },
+    {
+      "all_passed": true,
+      "guard_words_per_run": 256,
+      "live_words_per_run": 660480,
+      "runs": 8,
+      "tokens": 129
+    },
+    {
+      "all_passed": true,
+      "guard_words_per_run": 256,
+      "live_words_per_run": 10485760,
+      "runs": 8,
+      "tokens": 2048
+    }
+  ],
+  "device": {
+    "driver_version": 13040,
+    "major": 12,
+    "minor": 0,
+    "name": "NVIDIA GeForce RTX 5090",
+    "ordinal": 0,
+    "total_bytes": 33731248128,
+    "uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d"
+  },
+  "kernel_resources": {
+    "local_bytes": 0,
+    "max_threads_per_block": 512,
+    "registers": 102,
+    "static_shared_bytes": 21504
+  },
+  "kind": "native-mtp-q8-fc-k64-focused-v1",
+  "ptx_path": "/home/ndizazzo/dev/mesh/worktrees/followup-20261025/bundle/probes.ptx",
+  "ptx_sha256": "db5aef4bd1f410d4355dba4d0b03a0d020397c24eb12e56c66611f825fea6ea1",
+  "scope": "dense signed dyadic FC operator fixtures, guarded exact outputs and baseline bit identity; not model quality or throughput"
+}

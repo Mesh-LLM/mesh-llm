@@ -5,6 +5,8 @@
 // separate unregistered C4/C8 entries, explicit PTX conversion and reduction.
 #[path = "native_mtp_q8_sliced_k_fc/instructions.rs"]
 mod instructions;
+#[path = "native_mtp_q8_sliced_k_fc/pipeline.rs"]
+mod pipeline;
 #[path = "native_mtp_q8_sliced_k_fc/staging.rs"]
 mod staging;
 
@@ -210,6 +212,35 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q8_sliced_k_fc_c8(
     // SAFETY: Forward the caller's fixed-shape C8 launch contract.
     unsafe {
         contract::<true>(Operands {
+            codes,
+            scales,
+            input,
+            output,
+            tokens,
+        })
+    };
+}
+
+/// Inactive two-slot C8 FC candidate, preserving the existing C8 arithmetic.
+///
+/// # Safety
+/// Launch grid [320,ceil(tokens/5),1], block [256,1,1], zero dynamic shared bytes,
+/// tokens=1..=2048, on sm80+. Provide disjoint, live, 16-byte-aligned signed-byte
+/// codes[5120*10240], FP16 scales[5120*320], BF16 input[tokens*10240] and writable
+/// BF16 output[tokens*5120]. Inputs, scales and arithmetic results must be finite.
+/// No input padding is needed. Inactive shared columns retain C8's uninitialized
+/// behavior; this entry declares 33792 static shared bytes in two aligned slots.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn native_mtp_q8_sliced_k_fc_c8_pipeline(
+    codes: *const u8,
+    scales: *const u16,
+    input: *const u16,
+    output: *mut u16,
+    tokens: u32,
+) {
+    // SAFETY: Forward the caller's fixed-shape, aligned, disjoint C8 launch contract.
+    unsafe {
+        pipeline::contract(Operands {
             codes,
             scales,
             input,

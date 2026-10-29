@@ -95,6 +95,7 @@ pub(super) struct Model<'w, 'ctx> {
     /// Slot the scoped seed, suffix start or recursive forward writes; `None` outside a route.
     chain: Cell<Option<device_tokens::ChainSlot>>,
     token_mode: TokenMode,
+    vector_fc_enqueues: Cell<usize>,
 }
 
 /// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
@@ -224,6 +225,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             device_map,
             chain: Cell::new(None),
             token_mode,
+            vector_fc_enqueues: Cell::new(0),
         })
     }
 

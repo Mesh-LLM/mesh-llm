@@ -125,8 +125,26 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "native-mtp-q8-fc-check" => {
             probe::native_mtp_q8_fc(rest)
         }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-k64-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_k64)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-vector-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_vector)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-pipeline-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_pipeline)
+        }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-pipeline-real-check" => {
+            entry::draft_fc_pipeline_resident(rest)
+        }
+        [command, rest @ ..] if command == "verify-fp8-down-family-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::verify_down_projection)
+        }
         [command, rest @ ..] if command == "nvfp4-down-shared-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared)
+        }
+        [command, rest @ ..] if command == "nvfp4-down-simt1-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_down_simt1)
         }
         [command, rest @ ..] if command == "nvfp4-swiglu-shared-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_swiglu)

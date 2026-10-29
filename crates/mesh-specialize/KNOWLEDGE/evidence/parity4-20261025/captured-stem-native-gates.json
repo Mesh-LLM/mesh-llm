@@ -1,0 +1,50 @@
+{
+  "schema": "captured-stem-native-gates-v1",
+  "scope": "Diagnostic-only captured T1/T5 FC operands; native validation, not GPU qualification",
+  "engine_tests_passed": 1817,
+  "runner_tests_passed": 194,
+  "engine_exit": 0,
+  "runner_exit": 0,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "source_binding_exit": 0,
+  "source_files": 934,
+  "source_inventory_sha256": "1577766a1356200f6be3009f43c4730025f22cd593d8e6524bb8189e01fe7a23",
+  "initial_run": {
+    "engine_exit": 0,
+    "runner_exit": 0,
+    "check_exit": 0,
+    "clippy_exit": 101,
+    "build_exit": 0,
+    "source_binding_exit": 0,
+    "findings": [
+      "manual_is_multiple_of in captured input alignment",
+      "items_after_test_module in stem diagnostic"
+    ],
+    "corrected_without_suppression": true,
+    "log_sha256": {
+      "build.log": "bdcb298f79c3cf518a40c2e171cc229543cb2249b2f08e4b9e100aa35e7f36dd",
+      "check.log": "29440bb2298c1df501e88f37430d1ba0971f659ba8b092ebce75a63e1a741724",
+      "clippy.log": "56493585914b1d27620cae2e246fb988c96e3a34612b7a8822ee25649403204d",
+      "engine.log": "ace826e37117a77f822d6c97d18c2393dd6c9245d609fb389e2c47568f1bc5dd",
+      "runner.log": "a2af66e6019a93ad5d60eb59af2861d1e89295868527834b6f45ed2ac2d8fe52",
+      "source-after-check.log": "9eb3e6dfc72a7b6cb91228f47f8ad5808c0eebab40f863d8244a2b3f0b0c2ece",
+      "result.json": "9752a5327f405c2b60111310849664c1f7c7eb7f5e094f5412bfad4f5723d1f1"
+    }
+  },
+  "corrected_log_sha256": {
+    "build.log": "15d9ed71ba568c8f2bf23f04921a4303ed42e9ce5f23de374ec31f6184a94963",
+    "check.log": "3dc0a9004039aac2e7f95dc20785c101a691e75746ad287f040617191e3e790e",
+    "clippy.log": "ff5a648b479f048a7d8c6e04cb6676abe33760e7a8a29c23a75b24dc47cbfa1d",
+    "engine.log": "21ddda569b072b1ee204ff74a4158118b10dcf3a0f2f845ecb9549eeabf27582",
+    "runner.log": "c81fe7c78f841605b14bf0979c3b84dd1c311a64b2386a115d00b31e2cc8e0b7",
+    "source-after-check.log": "9eb3e6dfc72a7b6cb91228f47f8ad5808c0eebab40f863d8244a2b3f0b0c2ece",
+    "result.json": "e7765ea1c804818e7f067310910677cc74203affa855453b0e195709be1cae6b"
+  },
+  "tool_sha256": "7c8c1947a84dfd4375f6541d383bfd07ded5941b068baf14e5f09ae27bad9722",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "hardware_status": "queued off/on native-forward diagnostic with frozen/actual target hidden at T1/T5",
+  "defaults_changed": false,
+  "promoted": false
+}

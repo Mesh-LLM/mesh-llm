@@ -1,0 +1,13 @@
+{
+  "schema": "shared-swiglu-first-bf16-pair-v1",
+  "scope": "One exploratory AB pair only, canonical target 8192/256; not final statistics, quality or promotion",
+  "identity_exact": true,
+  "acceptance_exact": true,
+  "outputs": 256,
+  "rounds": 84,
+  "control_ns": 4003098539,
+  "candidate_ns": 3036568258,
+  "candidate_over_control": 0.7585544618540803,
+  "control_report_sha256": "a2e7980bfa43f19cef792d055ffb78df790df0d6f66b383737c8bba0125d8b88",
+  "candidate_report_sha256": "668acdddc48af7fc182d51a6447cf4b847c82d1a887cc5da275725882292082d"
+}

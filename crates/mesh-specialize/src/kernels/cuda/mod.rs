@@ -303,6 +303,7 @@ mod fp8_projection_audit;
 
 pub(super) mod feature_gdn_ninfer_trial;
 pub(super) mod feature_gdn_replay_trial;
+pub(super) mod verify_down_projection_trial;
 pub(super) mod verify_down_v2_trial;
 pub(super) mod verify_epilogues_trial;
 pub(super) mod verify_small_t_trial;

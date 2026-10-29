@@ -1,0 +1,26 @@
+{
+  "schema": "fc-vector-first-bf16-8k-application-v1",
+  "scope": "One exploratory AB pair canonical target 8192 inputs/256outputs; changed draft arithmetic, not final NInfer or kernel-only comparison",
+  "target_ids_exact": true,
+  "outputs": 256,
+  "control_vector_enqueues": 0,
+  "candidate_vector_enqueues": 6,
+  "control_request_ns": 3791192607,
+  "candidate_request_ns": 3778821167,
+  "request_ratio": 0.9967367946494837,
+  "control_draft_prefill_seconds": 0.029272207,
+  "candidate_draft_prefill_seconds": 0.018282639,
+  "acceptance_decisions_exact": false,
+  "control_rounds": 84,
+  "candidate_rounds": 84,
+  "control_sha256": "117068e1278acb2b690d4cb279b6bd2eae2055168e74ff73a82f6bbebeb91fa4",
+  "candidate_sha256": "7a25ef94e087667fd7fbc061864b4c3905dc9d2f67bdd0f6b0747ffb733ceb35",
+  "promoted": false,
+  "remaining": [
+    "Reverse-order pair",
+    "FP8 application",
+    "Strict sanitizers",
+    "Independent quality",
+    "Seven-pair statistics and matched NInfer matrix"
+  ]
+}

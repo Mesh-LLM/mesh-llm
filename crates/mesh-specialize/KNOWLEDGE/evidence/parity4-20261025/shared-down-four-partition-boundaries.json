@@ -1,0 +1,73 @@
+{
+  "schema": "shared-down-four-partition-boundaries-v1",
+  "scope": "2049-input retained-fused depth4 canonical target off/on, 16 outputs per Run/Skip; not full boundary matrix or quality promotion",
+  "all_passed": true,
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "all_passed": true,
+      "exact_ids": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 448
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "all_passed": true,
+      "exact_ids": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 112
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "all_passed": true,
+      "exact_ids": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 448
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "exact_ids": true,
+      "control_enqueues": 0,
+      "candidate_enqueues": 112
+    }
+  ],
+  "receipts": [
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-off-off/case-0000.json",
+      "sha256": "0e6eb79c2ce5a68c17c56806829050f5eb5865ffe756997a62c3e4a4f8521fc1"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-off-on/case-0000.json",
+      "sha256": "ef8309e1947a6c093dc3ef6c8efc5aa461e5ba426efa583a6369987337590774"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-auto-off/case-0000.json",
+      "sha256": "1ef6856e6221917b96a3ce8e5fb9bc03162fd378f183da329f74fa725e383f37"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/bf16-auto-on/case-0000.json",
+      "sha256": "0af1158e83784cf152cef8b13c1c49c26b638da69866c8521c5a4221d6962f6b"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-off-off/case-0000.json",
+      "sha256": "e075158f9610f8721c8bbf94b5b470e7ba386a2b07caf264aad4e60c33ea6fea"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-off-on/case-0000.json",
+      "sha256": "2460f35d2bd5d0e5cfbe7ac1d38d84b048e8ad9ec57303157282cb124537192b"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-auto-off/case-0000.json",
+      "sha256": "7bbf016773b3d9b11d6b1ee8bf7ad015402d195db3f0186bbfd308f834f499e6"
+    },
+    {
+      "path": "/data/parity4-evidence-20261025/retry3-shared-down-model/fp8-auto-on/case-0000.json",
+      "sha256": "8adea462e322b77297ea09f762eef045407ad47fa445918e6d5085b49c04487b"
+    }
+  ]
+}

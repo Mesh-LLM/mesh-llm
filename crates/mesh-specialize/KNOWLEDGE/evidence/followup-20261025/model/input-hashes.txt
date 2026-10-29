@@ -1,0 +1,3 @@
+f7876a3535413c9804a3e6448f1289b083cf702e967f27465d6479d1e14e16f8  /home/ndizazzo/dev/mesh/worktrees/followup-20261025/bundle/xtask
+db5aef4bd1f410d4355dba4d0b03a0d020397c24eb12e56c66611f825fea6ea1  /home/ndizazzo/dev/mesh/worktrees/followup-20261025/bundle/probes.ptx
+2e30dd515b2b5286ccdb12579f772bdc4dd6c99dbfcfacc1bf62852194bd52f3  /home/ndizazzo/dev/mesh/worktrees/followup-20261025/arms.txt

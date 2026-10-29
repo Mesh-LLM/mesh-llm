@@ -1,0 +1,108 @@
+{
+  "schema": "shared-kernel-offline-resources-v1",
+  "completed": true,
+  "exit_code": 0,
+  "device_execution": false,
+  "compiler": "ptxas 13.4.92",
+  "target": "sm_120a",
+  "global_register_limit": null,
+  "raw_ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+  "cubin_sha256": "11484d57636be9954bb02360e282ae383dc09fa16857b13dc01bbc310fe8109e",
+  "resources_sha256": "91569b29ff54d5ae163817fe230a5332d6c7338c195f1caffa84c12cb937de16",
+  "ptxas_log_sha256": "6cac9ab8fc03c7b2b26207de07dd01acc2ace9bbf91cebf525a47b6d66f22507",
+  "rows": [
+    {
+      "entry": "nvfp4_swiglu_shared_t1",
+      "registers": 47,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_swiglu_shared_t2",
+      "registers": 96,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_swiglu_shared_t3",
+      "registers": 128,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_swiglu_shared_t4",
+      "registers": 168,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_swiglu_shared_t5",
+      "registers": 168,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_down_shared_t1",
+      "registers": 48,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_down_shared_t2",
+      "registers": 95,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_down_shared_t3",
+      "registers": 127,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_down_shared_t4",
+      "registers": 167,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "nvfp4_down_shared_t5",
+      "registers": 165,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 1024,
+      "local_bytes": 0
+    },
+    {
+      "entry": "native_mtp_q8_fc_vector_k64",
+      "registers": 107,
+      "stack_bytes": 0,
+      "reported_shared_bytes": 22528,
+      "local_bytes": 0
+    },
+    {
+      "entry": "native_mtp_q8_sliced_k_fc_c8",
+      "registers": 48,
+      "stack_bytes": 32,
+      "reported_shared_bytes": 18432,
+      "local_bytes": 0
+    },
+    {
+      "entry": "native_mtp_q8_fc_r64t128",
+      "registers": 40,
+      "stack_bytes": 128,
+      "reported_shared_bytes": 12288,
+      "local_bytes": 0
+    }
+  ],
+  "scope": "offline loader-prepared PTX compilation only; not actual CUDA driver JIT resources, occupancy, kernel timing or performance qualification",
+  "observations": "new shared NVFP4 entries and vector FC have zero stack and spill loads/stores in ptxas; high register usage is observed, its performance effect remains unmeasured"
+}

@@ -1,0 +1,58 @@
+{
+  "schema": "chunk-head-equivalence-native-gates-v1",
+  "scope": "Check-only chunk-head hidden equivalence gate; native validation, GPU proof queued",
+  "focused_tests_passed": 7,
+  "engine_tests_passed": 1821,
+  "engine_tests_failed": 0,
+  "focused_exit": 0,
+  "engine_exit": 0,
+  "check_exit": 0,
+  "clippy_exit": 0,
+  "supported_build_exit": 0,
+  "source_binding_exit": 0,
+  "source_files": 934,
+  "source_inventory_sha256": "2c4718c6cad07ffa1d3f9ba77d61bb10fdbc0815fa5ce613d2b74bf31a395077",
+  "log_sha256": {
+    "build.log": "41d17c5fee3e2a80d09a19dd43deec70fd851a881cf8a64b9351a815d26a7542",
+    "check.log": "4a24301eac7430575dc6d845ae82ff89c0a44b2d4a3cdd6f0e4bfbaca09087f0",
+    "clippy.log": "9bd3f25f1054c7b559ea2215456a587c58a5b511576d018170be93141579f436",
+    "engine.log": "34dab21005c718f6eff5eee37ea783938fa14c4cced530afe3ae596afa04ee4d",
+    "focused.log": "8e17409bfaa710227a3ddfa07681ecf9e9c4e05a408d5a6caf3339e725b52880",
+    "source-after-check.log": "9eb3e6dfc72a7b6cb91228f47f8ad5808c0eebab40f863d8244a2b3f0b0c2ece",
+    "result.json": "b65eb566603b01dd546c8ff65af5bc6d21c6cb0bdac03efb361a229dc5aa35d2"
+  },
+  "initial_failure": {
+    "clippy_exit": 101,
+    "issue": "private_interfaces: prefill_explicit returned a type visible only inside speculation",
+    "fix": "widened Prefilled to pub(in crate::kernels::cuda); no allow attribute",
+    "retained": true
+  },
+  "tool_sha256": "c39956adb9ad28302cc9f781ac85448b3baa09140d2d247f1905bb769732c2a9",
+  "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83",
+  "predicate_sha256": "d21700b78f97bb72f9354299fa2c47fc52ef1e33ad91db8086a18eed3af136f8",
+  "predicate_cpu_checks": {
+    "accepted_boundaries": [
+      1,
+      2047,
+      2048,
+      2049,
+      4096,
+      8192,
+      32767
+    ],
+    "chunk_counts": [
+      1,
+      1,
+      1,
+      2,
+      2,
+      4,
+      16
+    ],
+    "rejected_mutations": 10,
+    "rejected_default_off_report": true
+  },
+  "hardware_status": "queued: seven fresh boundaries, run and skip arms, no tolerance",
+  "defaults_changed": false,
+  "promoted": false
+}

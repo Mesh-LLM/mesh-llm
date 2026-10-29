@@ -1,6 +1,10 @@
 mod compare;
 mod fixture;
+mod k64_check;
 pub(in crate::kernels::cuda) mod launch;
+mod pipeline_captured;
+mod pipeline_check;
+mod pipeline_resident;
 mod resident;
 
 #[cfg(test)]
@@ -162,6 +166,32 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
         "cases": cases,
         "scope": "synthetic FC candidates only; no real-weight, model, MTP admission or timing claim",
     }))
+}
+
+pub(in crate::kernels) fn run_k64(ptx: &str, device: i32) -> Result<Value> {
+    k64_check::run(ptx, device)
+}
+
+pub(in crate::kernels) fn run_vector(ptx: &str, device: i32) -> Result<Value> {
+    k64_check::run_entry(ptx, device, "native_mtp_q8_fc_vector_k64")
+}
+
+pub(in crate::kernels) fn run_pipeline_resident(
+    artifact: &Path,
+    ptx: &str,
+    device: i32,
+) -> Result<Value> {
+    pipeline_resident::run(artifact, ptx, device)
+}
+
+pub(in crate::kernels) fn run_pipeline(ptx: &str, device: i32) -> Result<Value> {
+    pipeline_check::run(ptx, device)
+}
+
+pub(in crate::kernels::cuda) fn check_captured_pipeline(
+    request: launch::DeviceInputRequest<'_, '_, '_>,
+) -> Result<Value> {
+    pipeline_captured::run(request)
 }
 
 pub(in crate::kernels) fn run_resident(artifact: &Path, ptx: &str, device: i32) -> Result<Value> {

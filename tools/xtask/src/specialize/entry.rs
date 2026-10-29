@@ -51,6 +51,13 @@ pub(super) fn attention(args: &[String]) -> DynResult<()> {
     )
 }
 
+pub(super) fn draft_fc_pipeline_resident(args: &[String]) -> DynResult<()> {
+    run_trial(
+        args,
+        mesh_specialize::kernels::candidate_checks::draft_fc_pipeline_resident,
+    )
+}
+
 fn run_trial<E: std::fmt::Display>(
     args: &[String],
     trial: fn(&Path, &str, i32) -> Result<serde_json::Value, E>,

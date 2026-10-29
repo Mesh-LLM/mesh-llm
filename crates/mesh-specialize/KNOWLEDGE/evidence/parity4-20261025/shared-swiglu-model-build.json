@@ -1,0 +1,49 @@
+{
+  "schema": "shared-swiglu-model-bundle-validation-v1",
+  "scope": "Default-off host selector and native tool build only; GPU safety, actual application, quality and request performance pending",
+  "tests": {
+    "host_canonical": 46,
+    "native_canonical": 58,
+    "failed": 0
+  },
+  "host_linux_check_exit": 0,
+  "host_linux_clippy_exit": 0,
+  "host_xtask_clippy_exit": 0,
+  "native_linux_clippy_exit": 0,
+  "native_xtask_clippy_exit": 0,
+  "supported_tools_build_exit": 0,
+  "source_after_build_checks": 925,
+  "all_source_checks_passed": true,
+  "executable_sha256": "9af76b8c549a5aa8ec300fceaee45d052722718c18e797755c82d0bc9f15dbd7",
+  "ptx_sha256": "ae29ce507e1bd93a8af0f0680482a3928b5147c0a5f160e07f621ca9a277811d",
+  "source_manifest_sha256": "a49b82a3ffc1b11dcf6fb54d88b194b55242416f6c4482431887b8a8d8852b51",
+  "source_bindings": [
+    {
+      "path": "crates/mesh-specialize/src/kernels/canonical_target.rs",
+      "sha256": "c8eed087340c55f1d639b931b2360bce3ea027b53a5d3a4ad331d0743d5a2169",
+      "native_bundle_matches": true
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/canonical_nvfp4_rows.rs",
+      "sha256": "f61a8ad0d51d9ef51baebc1bf46800eda832016235dbdecbfc0fa71c763a767b",
+      "native_bundle_matches": true
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/canonical_target.rs",
+      "sha256": "562096e1cb4ef1dc6302e3bf78192275313d4a5721578efd84117d013102264a",
+      "native_bundle_matches": true
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/canonical_target/mlp.rs",
+      "sha256": "b1dc4eb63109276622c035f51c3185efe2461ae884a546ccd24edfaa2433f3f7",
+      "native_bundle_matches": true
+    },
+    {
+      "path": "crates/mesh-specialize/src/kernels/cuda/stream_forward.rs",
+      "sha256": "223b75f237609619308111023c3c2d551ce0f711fcb96625042deee911236ed7",
+      "native_bundle_matches": true
+    }
+  ],
+  "default_enabled": false,
+  "canonical_parent_required": true
+}

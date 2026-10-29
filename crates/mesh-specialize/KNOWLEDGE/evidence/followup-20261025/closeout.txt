@@ -1,0 +1,14 @@
+GPU operator batch: exit 0, both checks all_passed true
+Model batch: exit 0, ten valid samples, five arms in two reversed-order passes
+Memcheck: FC and reciprocal quantizer exit 0, ERROR SUMMARY: 0 errors
+Synccheck: FC and reciprocal quantizer exit 0, ERROR SUMMARY: 0 errors
+Racecheck FC: intentionally stopped at early checkpoint, exit 143, incomplete
+Racecheck reciprocal quantizer: not run after fail-fast FC stop
+Stopped only the owned FC racecheck timeout PID 2158079
+/comfyui-mcp running=false, as requested in this session
+ninfer-qwen38.service inactive
+battlecity-comfy.service inactive
+GPU0 compute-apps query empty
+GPU_LOCK_FREE
+Service NInfer build untouched
+No default flips, commits, or pushes
