@@ -13,6 +13,7 @@
 //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
 //! not bit-identical to `baseline`.
 
+mod attention_w4;
 mod epilogues;
 mod fp8_pair;
 mod gdn_projection;
@@ -308,6 +309,7 @@ struct Handles<'m, 'ctx>([Function<'m, 'ctx>; KERNELS.len()]);
 
 /// Selector state and dispatch counters held by `Functions`.
 pub(super) struct Verify<'m, 'ctx> {
+    attention_w4: attention_w4::AttentionW4<'m, 'ctx>,
     gdn_projection: gdn_projection::GdnProjection<'m, 'ctx>,
     epilogues: epilogues::Epilogues<'m, 'ctx>,
     schedule: Schedule,
@@ -348,6 +350,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             None
         };
         Ok(Self {
+            attention_w4: attention_w4::AttentionW4::new(module, schedule)?,
             gdn_projection: gdn_projection::GdnProjection::new(module, schedule)?,
             epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
             schedule,
@@ -390,6 +393,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({
             "requested": self.schedule.name(),
+            "attention_w4": self.attention_w4.report(),
             "gdn_projection": self.gdn_projection.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
             "epilogues": self.epilogues.report(),
             "env": ENV,
