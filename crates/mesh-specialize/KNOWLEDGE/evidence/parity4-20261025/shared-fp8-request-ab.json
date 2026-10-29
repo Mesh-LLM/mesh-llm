@@ -1,0 +1,42 @@
+{
+  "schema": "shared-fp8-request-ab-v1",
+  "scope": "7 alternating pairs per precision, MTP4, frozen pg19-8k prompt (8192), 256 outputs, canonical target + shared NVFP4 down/SwiGLU, MESH_SPECIALIZE_CANONICAL_SHARED_FP8 off vs on; same tool and PTX",
+  "selector": "shared fp8_a16_shared_tokens only at 4-5 verify rows and 10240/17408 channels; 6144, 1024, 12288 keep fp8_a16_token_rows",
+  "result": {
+    "bf16": {
+      "pairs": 7,
+      "ids_and_acceptance_identical": true,
+      "median_off_s": 2.8714,
+      "median_on_s": 2.7573,
+      "median_ratio": 0.9604,
+      "range": [
+        0.9588,
+        0.9608
+      ],
+      "all_faster": true
+    },
+    "fp8": {
+      "pairs": 7,
+      "ids_and_acceptance_identical": true,
+      "median_off_s": 3.0093,
+      "median_on_s": 2.8814,
+      "median_ratio": 0.9576,
+      "range": [
+        0.9574,
+        0.9585
+      ],
+      "all_faster": true
+    }
+  },
+  "vs_ninfer_same_prompt": {
+    "bf16_before": 1.4,
+    "bf16_after": 1.345,
+    "fp8_before": 1.58,
+    "fp8_after": 1.518
+  },
+  "enqueue_count_note": "report shows 128 shared enqueues per request; profile implies far more eligible launches. Likely the counter increments only during graph capture, not replay. Unverified; timing and identity are unaffected.",
+  "commit_note": "Wiring lives in the staged, uncommitted canonical-target integration files and will be committed with that integration after its qualification; kernel and operator proof already committed in 4c36a253ef.",
+  "bandwidth_finding": "At 5 verify rows the main verify kernels achieve ~48-55% of nominal 1792 GB/s (nvfp4_down_shared_t5 30%); fp8_a16_token_rows reaches 74-85% at 2 rows, so the kernels are not bandwidth-limited at verify width.",
+  "inputs_sha256": "988488fbcd91a8598ee09b1ac502fbdb604defc9b3c353d12eef926a25cec1a5",
+  "promoted": false
+}
