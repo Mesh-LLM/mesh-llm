@@ -3,6 +3,7 @@ mod collect;
 mod execute;
 pub mod model;
 mod ninfer;
+mod ninfer_bench;
 mod quality;
 mod raw;
 mod raw_report;
@@ -26,6 +27,10 @@ use std::{
 
 pub(super) fn run_bench(args: &[String]) -> DynResult<()> {
     bench::run(args)
+}
+
+pub(super) fn run_bench_ninfer(args: &[String]) -> DynResult<()> {
+    ninfer_bench::run(args)
 }
 
 pub(super) fn run_import_ninfer(args: &[String]) -> DynResult<()> {
