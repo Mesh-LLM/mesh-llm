@@ -1,0 +1,172 @@
+{
+  "schema": "nvfp4-shared-prefetch-request-ab-v1",
+  "candidate": "per-entry const PREFETCH (SwiGLU T2/T4/T5, down T2/T5)",
+  "control": "same xtask, PTX without prefetch (fp8-r80 bundle)",
+  "workload": "pg19-8k 8192 in, 256 out, MTP4, canonical target, graphs auto, capacity 40960, 7 alternating pairs",
+  "operator_checks": {
+    "swiglu": "75/75 all_passed",
+    "down": "75/75 all_passed"
+  },
+  "bf16": {
+    "identical": true,
+    "median_request_ratio": 0.9569460103559674,
+    "median_decode_ratio": 0.9367266168094296
+  },
+  "fp8": {
+    "identical": true,
+    "median_request_ratio": 0.9526460157739577,
+    "median_decode_ratio": 0.935215272978995
+  },
+  "pairs": {
+    "bf16": [
+      {
+        "pair": 0,
+        "old_s": 2.751274493,
+        "new_s": 2.628985488,
+        "ratio": 0.9555518704836116,
+        "decode_ratio": 0.9372234633811264,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 1,
+        "old_s": 2.7470482880000002,
+        "new_s": 2.62962167,
+        "ratio": 0.9572535297202609,
+        "decode_ratio": 0.9366738421262952,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 2,
+        "old_s": 2.747765626,
+        "new_s": 2.628007181,
+        "ratio": 0.9564160626121756,
+        "decode_ratio": 0.9364757848276506,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 3,
+        "old_s": 2.748003634,
+        "new_s": 2.629691114,
+        "ratio": 0.9569460103559674,
+        "decode_ratio": 0.9364432886092716,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 4,
+        "old_s": 2.746266888,
+        "new_s": 2.629713889,
+        "ratio": 0.9575594784653719,
+        "decode_ratio": 0.9369342362042312,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 5,
+        "old_s": 2.74747709,
+        "new_s": 2.629530306,
+        "ratio": 0.9570708762488717,
+        "decode_ratio": 0.9367266168094296,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      },
+      {
+        "pair": 6,
+        "old_s": 2.748300241,
+        "new_s": 2.629665596,
+        "ratio": 0.9568334480963283,
+        "decode_ratio": 0.9367708586472705,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 84
+      }
+    ],
+    "fp8": [
+      {
+        "pair": 0,
+        "old_s": 2.868251432,
+        "new_s": 2.732807253,
+        "ratio": 0.9527781360138443,
+        "decode_ratio": 0.9353912752994801,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 1,
+        "old_s": 2.869867831,
+        "new_s": 2.733968155,
+        "ratio": 0.9526460157739577,
+        "decode_ratio": 0.9352942322680717,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 2,
+        "old_s": 2.8703478430000002,
+        "new_s": 2.734195348,
+        "ratio": 0.9525658552735902,
+        "decode_ratio": 0.9350784170995524,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 3,
+        "old_s": 2.870143059,
+        "new_s": 2.734930367,
+        "ratio": 0.9528899120285975,
+        "decode_ratio": 0.9350910479791268,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 4,
+        "old_s": 2.871610617,
+        "new_s": 2.734801336,
+        "ratio": 0.9523579972193702,
+        "decode_ratio": 0.935215272978995,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 5,
+        "old_s": 2.870848307,
+        "new_s": 2.733807708,
+        "ratio": 0.952264771821676,
+        "decode_ratio": 0.9350145198674525,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      },
+      {
+        "pair": 6,
+        "old_s": 2.868930956,
+        "new_s": 2.734253401,
+        "ratio": 0.953056536715065,
+        "decode_ratio": 0.9361345189250383,
+        "ids_equal": true,
+        "acceptance_equal": true,
+        "rounds": 93
+      }
+    ]
+  },
+  "sha256": {
+    "inputs.sha256": "be8cb5711b9ad3362e1da8197f414dea6a5144c1e97adced3c6661e217d7f10c",
+    "swiglu-check.json": "77f2d6a6b365de58790624603e3fe0fa30873b661a6dbdc1d137582ac2b261e5",
+    "down-check.json": "de6094058ade7b5614d79a8a2360ad068f832c79cd2cd57ca23b4501ca2e7763",
+    "../nvfp4-pipe-operator/score.json": "929bd9203c7341cdd5ec3026b570818bcfb50ebf2736e0641ca3fd9d318c95ec"
+  }
+}

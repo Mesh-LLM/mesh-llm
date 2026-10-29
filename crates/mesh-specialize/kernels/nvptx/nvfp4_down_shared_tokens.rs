@@ -47,9 +47,17 @@ impl<V: Copy> Tokens<V> {
 type Pairs = [u32; 8];
 type Decoded = [(f32, f32); 8];
 
+#[derive(Clone, Copy)]
 struct WeightLoads {
     scales: [u32; 2],
     codes: [[u32; 2]; 2],
+}
+
+impl WeightLoads {
+    const ZERO: Self = Self {
+        scales: [0; 2],
+        codes: [[0; 2]; 2],
+    };
 }
 
 #[inline(always)]
@@ -234,6 +242,7 @@ fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accum
 
 #[inline(always)]
 unsafe fn phase_pair<const T: usize>(
+    weights: (WeightLoads, WeightLoads),
     rows: [Row; 2],
     input: *const u16,
     offset: usize,
@@ -242,9 +251,8 @@ unsafe fn phase_pair<const T: usize>(
     acc: &mut Tokens<Accumulators>,
 ) {
     // SAFETY: [6,10,11,13] first=0,2,..32, both lane-relative rows are complete.
-    let a = unsafe { load_weights(rows, first) };
-    // SAFETY: [6,10,11,13] The second phase is at most 33.
-    let b = unsafe { load_weights(rows, first + 1) };
+    // Both phases' weights were issued one phase pair earlier by the caller.
+    let (a, b) = weights;
     let mut loads = Tokens::splat(([0; 8], [0; 8]));
     macro_rules! load {
         ($i:literal, $field:ident) => {
@@ -306,7 +314,7 @@ unsafe fn store(acc: Accumulators, lane: usize, row: usize, residual: *const u16
 }
 
 #[inline(always)]
-unsafe fn project<const T: usize>(
+unsafe fn project<const T: usize, const PREFETCH: bool>(
     input: *const u16,
     codes: *const u8,
     scales: *const u8,
@@ -347,10 +355,39 @@ unsafe fn project<const T: usize>(
         },
     ];
     let mut acc = Tokens::splat([[0.0; 4]; 2]);
+    // Weights for the next phase pair are issued before the current pair's
+    // activation loads and decode, so two pairs of weight loads are in flight.
+    // Arithmetic order and operands are unchanged.
+    let mut next = if PREFETCH {
+        // SAFETY: Phases 0 and 1 are complete lane-relative spans.
+        unsafe { (load_weights(rows, 0), load_weights(rows, 1)) }
+    } else {
+        (WeightLoads::ZERO, WeightLoads::ZERO)
+    };
     let mut first = 0;
     while first < PHASES {
-        // SAFETY: [3,6,10,13] Active dense token rows and complete phase pairs.
-        unsafe { phase_pair::<T>(rows, input, lane * 16, first, tokens as usize, &mut acc) };
+        let current = if PREFETCH {
+            next
+        } else {
+            // SAFETY: first+1 < PHASES, inside both live rows.
+            unsafe { (load_weights(rows, first), load_weights(rows, first + 1)) }
+        };
+        if PREFETCH && first + 2 < PHASES {
+            // SAFETY: [6,10,11,13] first+3 < PHASES, inside both live rows.
+            next = unsafe { (load_weights(rows, first + 2), load_weights(rows, first + 3)) };
+        }
+        // SAFETY: [6,10,11,13] Active dense token rows and complete phase pairs.
+        unsafe {
+            phase_pair::<T>(
+                current,
+                rows,
+                input,
+                lane * 16,
+                first,
+                tokens as usize,
+                &mut acc,
+            )
+        };
         first += 2;
     }
     macro_rules! finish {
@@ -378,7 +415,7 @@ unsafe fn project<const T: usize>(
 }
 
 macro_rules! entry {
-    ($name:ident, $capacity:literal) => {
+    ($name:ident, $capacity:literal, $prefetch:literal) => {
         /// Inactive exact ordinary-down projection sharing phase weight decode.
         ///
         /// # Safety
@@ -408,7 +445,7 @@ macro_rules! entry {
             // SAFETY: [1..14] Caller upholds the complete launch contract above;
             // taxonomy disposition and instruction inventory are in the evidence.
             unsafe {
-                project::<$capacity>(
+                project::<$capacity, $prefetch>(
                     input,
                     codes,
                     scales,
@@ -423,8 +460,8 @@ macro_rules! entry {
     };
 }
 
-entry!(nvfp4_down_shared_t1, 1);
-entry!(nvfp4_down_shared_t2, 2);
-entry!(nvfp4_down_shared_t3, 3);
-entry!(nvfp4_down_shared_t4, 4);
-entry!(nvfp4_down_shared_t5, 5);
+entry!(nvfp4_down_shared_t1, 1, false);
+entry!(nvfp4_down_shared_t2, 2, true);
+entry!(nvfp4_down_shared_t3, 3, false);
+entry!(nvfp4_down_shared_t4, 4, false);
+entry!(nvfp4_down_shared_t5, 5, true);

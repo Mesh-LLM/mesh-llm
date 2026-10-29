@@ -46,9 +46,17 @@ impl<V: Copy> Tokens<V> {
 type Pairs = [u32; 8];
 type Decoded = [(f32, f32); 8];
 
+#[derive(Clone, Copy)]
 struct WeightLoads {
     scales: [u32; 2],
     codes: [[u32; 2]; 2],
+}
+
+impl WeightLoads {
+    const ZERO: Self = Self {
+        scales: [0; 2],
+        codes: [[0; 2]; 2],
+    };
 }
 
 #[inline(always)]
@@ -238,6 +246,7 @@ fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accum
 
 #[inline(always)]
 unsafe fn phase_pair<const T: usize>(
+    weights: (WeightLoads, WeightLoads),
     rows: [Row; 2],
     input: *const u16,
     offset: usize,
@@ -246,9 +255,8 @@ unsafe fn phase_pair<const T: usize>(
     acc: &mut Tokens<Accumulators>,
 ) {
     // SAFETY: first=0,2,..8, both lane-relative rows are complete.
-    let a = unsafe { load_weights(rows, first) };
-    // SAFETY: The second phase is at most 9.
-    let b = unsafe { load_weights(rows, first + 1) };
+    // Both phases' weights were issued one phase pair earlier by the caller.
+    let (a, b) = weights;
     let mut loads = Tokens::splat(([0; 8], [0; 8]));
     macro_rules! load {
         ($i:literal, $field:ident) => {
@@ -375,7 +383,7 @@ unsafe fn store(acc: Accumulators, lane: usize, channel: usize, out: *mut u16) {
 }
 
 #[inline(always)]
-unsafe fn project<const T: usize>(
+unsafe fn project<const T: usize, const PREFETCH: bool>(
     input: *const u16,
     gate_codes: *const u8,
     gate_scales: *const u8,
@@ -420,14 +428,40 @@ unsafe fn project<const T: usize>(
         },
     ];
     let mut acc = Tokens::splat([[0.0; 4]; 2]);
-    // SAFETY: Five full phase pairs cover K5120 exactly. Active rows are live
-    // and immutable, with aligned lane slices; every lane executes uniformly.
-    unsafe {
-        phase_pair::<T>(rows, input, lane * 16, 0, tokens as usize, &mut acc);
-        phase_pair::<T>(rows, input, lane * 16, 2, tokens as usize, &mut acc);
-        phase_pair::<T>(rows, input, lane * 16, 4, tokens as usize, &mut acc);
-        phase_pair::<T>(rows, input, lane * 16, 6, tokens as usize, &mut acc);
-        phase_pair::<T>(rows, input, lane * 16, 8, tokens as usize, &mut acc);
+    // Weights for the next phase pair are issued before the current pair's
+    // activation loads and decode, so two pairs of weight loads are in flight.
+    // Arithmetic order and operands are unchanged.
+    let mut next = if PREFETCH {
+        // SAFETY: Phases 0 and 1 are complete lane-relative spans.
+        unsafe { (load_weights(rows, 0), load_weights(rows, 1)) }
+    } else {
+        (WeightLoads::ZERO, WeightLoads::ZERO)
+    };
+    let mut first = 0;
+    while first < PHASES {
+        let current = if PREFETCH {
+            next
+        } else {
+            // SAFETY: first+1 < PHASES, inside both live rows.
+            unsafe { (load_weights(rows, first), load_weights(rows, first + 1)) }
+        };
+        if PREFETCH && first + 2 < PHASES {
+            // SAFETY: first+3 < PHASES, inside both live rows.
+            next = unsafe { (load_weights(rows, first + 2), load_weights(rows, first + 3)) };
+        }
+        // SAFETY: Active dense token rows and complete phase pairs.
+        unsafe {
+            phase_pair::<T>(
+                current,
+                rows,
+                input,
+                lane * 16,
+                first,
+                tokens as usize,
+                &mut acc,
+            )
+        };
+        first += 2;
     }
     macro_rules! finish {
         ($i:literal, $field:ident) => {
@@ -446,7 +480,7 @@ unsafe fn project<const T: usize>(
 }
 
 macro_rules! entry {
-    ($name:ident, $capacity:literal) => {
+    ($name:ident, $capacity:literal, $prefetch:literal) => {
         /// Inactive ordinary K5120 SwiGLU with shared phase weight decoding.
         ///
         /// # Safety
@@ -477,7 +511,7 @@ macro_rules! entry {
             // SAFETY: Caller supplies the complete geometry, extent, alignment,
             // disjointness, lifetime, and finite-value contract documented above.
             unsafe {
-                project::<$capacity>(
+                project::<$capacity, $prefetch>(
                     input,
                     gate_codes,
                     gate_scales,
@@ -494,8 +528,8 @@ macro_rules! entry {
     };
 }
 
-entry!(nvfp4_swiglu_shared_t1, 1);
-entry!(nvfp4_swiglu_shared_t2, 2);
-entry!(nvfp4_swiglu_shared_t3, 3);
-entry!(nvfp4_swiglu_shared_t4, 4);
-entry!(nvfp4_swiglu_shared_t5, 5);
+entry!(nvfp4_swiglu_shared_t1, 1, false);
+entry!(nvfp4_swiglu_shared_t2, 2, true);
+entry!(nvfp4_swiglu_shared_t3, 3, false);
+entry!(nvfp4_swiglu_shared_t4, 4, true);
+entry!(nvfp4_swiglu_shared_t5, 5, true);

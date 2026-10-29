@@ -23,8 +23,8 @@ storage and arithmetic are inherited from ordinary v2, not a barrier advantage.
 | Source | Sites and arithmetic ownership | Independent evidence |
 | --- | --- | --- |
 | `nvfp4_token_rows.rs` | `%ctaid.y`; ordinary loads-first native FP4/FP8 decode, four-chain reductions, FP32 SiLU or residual add, BF16 RNE | Existing decoded FP64 NVFP4 owners, 50 full-channel ordinary GPU comparisons |
-| `nvfp4_down_shared_tokens.rs` T1..T5 | Immutable packed loads, native FP4/FP8 conversion, separate named ordinary FMA chains, paired shuffle reduction and residual add | 75 exact cases, actual token-row timing control, all capacities/prefixes under three bounded sanitizers |
-| `nvfp4_swiglu_shared_tokens.rs` T1..T5 | Immutable gate/up packed loads, native FP4/FP8 conversion, separate named gate/up FMA chains, full-warp reduction, FP32 SiLU and BF16 RNE | 75 exact cases, distinct gate/up coefficients, actual token-row control, three bounded sanitizers |
+| `nvfp4_down_shared_tokens.rs` T1..T5 | Immutable packed loads, native FP4/FP8 conversion, separate named ordinary FMA chains, paired shuffle reduction and residual add | 75 exact cases, actual token-row timing control, all capacities/prefixes under three bounded sanitizers; T2/T5 issue the next phase pair's weight loads one pair early (const PREFETCH), same operands and order |
+| `nvfp4_swiglu_shared_tokens.rs` T1..T5 | Immutable gate/up packed loads, native FP4/FP8 conversion, separate named gate/up FMA chains, full-warp reduction, FP32 SiLU and BF16 RNE | 75 exact cases, distinct gate/up coefficients, actual token-row control, three bounded sanitizers; T2/T4/T5 issue the next phase pair's weight loads one pair early (const PREFETCH), same operands and order |
 
 No shared storage, barrier, atomics, or inter-token reduction is added by these
 entries. Exact ABI/alias/lifetime contracts are beside each exported entry.
