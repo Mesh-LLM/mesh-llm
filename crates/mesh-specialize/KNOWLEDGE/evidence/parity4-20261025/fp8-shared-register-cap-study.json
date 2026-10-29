@@ -1,0 +1,261 @@
+{
+  "schema": "fp8-shared-register-cap-study-v1",
+  "kernel": "fp8_a16_shared_tokens",
+  "method": "PTX .maxnreg directive on the shared entry only; source and arithmetic unchanged; same 1070-case bit-identity check and 4-arm timing",
+  "builds": {
+    "uncapped96": {
+      "registers": 96,
+      "local_bytes": 0
+    },
+    "cap80": {
+      "local_bytes": 48,
+      "max_threads_per_block": 768,
+      "registers": 80,
+      "static_shared_bytes": 0,
+      "all_passed": true,
+      "cases": 1070
+    },
+    "cap64": {
+      "local_bytes": 136,
+      "max_threads_per_block": 1024,
+      "registers": 64,
+      "static_shared_bytes": 0,
+      "all_passed": true,
+      "cases": 1070
+    }
+  },
+  "findings": [
+    "cap80 stays bit-identical (1070/1070) with 48 B spills; 25-28% faster than uncapped at N=6144, 13-16% slower at N=10240, ~flat at 5120/17408",
+    "cap64 stays bit-identical but spills 332 B stores and is ~2x slower everywhere: rejected (negative evidence)",
+    "per-width best build beats fp8_a16_token_rows by 14-20% at 4-5 tokens on every measured width"
+  ],
+  "decision": "per-width selection: cap80 build for N=6144, uncapped for 10240/17408/5120",
+  "rows": [
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 1,
+      "token_rows_us": 8.01400002092123,
+      "uncapped96_us": 8.907999843358994,
+      "cap80_us": 10.041999630630016,
+      "cap64_us": 36.3290011882782,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 1.112
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 2,
+      "token_rows_us": 12.462000362575054,
+      "uncapped96_us": 13.159000314772129,
+      "cap80_us": 13.930000364780426,
+      "cap64_us": 36.78100183606148,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 1.056
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 3,
+      "token_rows_us": 17.037000507116318,
+      "uncapped96_us": 15.946999192237854,
+      "cap80_us": 17.038000747561455,
+      "cap64_us": 39.129000157117844,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.936
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 4,
+      "token_rows_us": 24.05500039458275,
+      "uncapped96_us": 20.10500058531761,
+      "cap80_us": 21.066000685095787,
+      "cap64_us": 39.434000849723816,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.836
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 5,
+      "token_rows_us": 28.49400043487549,
+      "uncapped96_us": 23.499000817537308,
+      "cap80_us": 24.779999628663063,
+      "cap64_us": 57.447001338005066,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.825
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 1,
+      "token_rows_us": 7.939999923110008,
+      "uncapped96_us": 11.340999975800514,
+      "cap80_us": 10.060999542474747,
+      "cap64_us": 36.855001002550125,
+      "best_build": "cap80",
+      "best_over_token_rows": 1.267
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 2,
+      "token_rows_us": 11.982000432908535,
+      "uncapped96_us": 15.308000147342682,
+      "cap80_us": 12.551999650895596,
+      "cap64_us": 37.44899854063988,
+      "best_build": "cap80",
+      "best_over_token_rows": 1.048
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 3,
+      "token_rows_us": 17.8849995136261,
+      "uncapped96_us": 19.34099942445755,
+      "cap80_us": 16.071999445557594,
+      "cap64_us": 40.45400023460388,
+      "best_build": "cap80",
+      "best_over_token_rows": 0.899
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 4,
+      "token_rows_us": 21.966999396681786,
+      "uncapped96_us": 25.217000395059586,
+      "cap80_us": 18.82600039243698,
+      "cap64_us": 42.37300157546997,
+      "best_build": "cap80",
+      "best_over_token_rows": 0.857
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 5,
+      "token_rows_us": 26.58200077712536,
+      "uncapped96_us": 31.119000166654587,
+      "cap80_us": 22.32399955391884,
+      "cap64_us": 58.313999325037,
+      "best_build": "cap80",
+      "best_over_token_rows": 0.84
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 1,
+      "token_rows_us": 10.30299998819828,
+      "uncapped96_us": 13.306999579071999,
+      "cap80_us": 16.070999205112457,
+      "cap64_us": 54.8660010099411,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 1.292
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 2,
+      "token_rows_us": 19.36900056898594,
+      "uncapped96_us": 16.781000420451164,
+      "cap80_us": 20.873000845313072,
+      "cap64_us": 56.14100024104118,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.866
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 3,
+      "token_rows_us": 25.90000070631504,
+      "uncapped96_us": 21.385999396443367,
+      "cap80_us": 26.599999517202377,
+      "cap64_us": 62.1739998459816,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.826
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 4,
+      "token_rows_us": 34.28500145673752,
+      "uncapped96_us": 27.47100032866001,
+      "cap80_us": 31.881999224424362,
+      "cap64_us": 64.6359995007515,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.801
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 5,
+      "token_rows_us": 40.97399860620499,
+      "uncapped96_us": 33.86300057172775,
+      "cap80_us": 38.1230004131794,
+      "cap64_us": 89.00099992752075,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.826
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 1,
+      "token_rows_us": 17.61399954557419,
+      "uncapped96_us": 21.85700088739395,
+      "cap80_us": 25.65700002014637,
+      "cap64_us": 88.51999789476395,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 1.241
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 2,
+      "token_rows_us": 29.13299947977066,
+      "uncapped96_us": 27.468999847769737,
+      "cap80_us": 31.55200183391571,
+      "cap64_us": 90.12000262737274,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.943
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 3,
+      "token_rows_us": 40.936000645160675,
+      "uncapped96_us": 33.291999250650406,
+      "cap80_us": 37.42000088095665,
+      "cap64_us": 97.58199751377106,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.813
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 4,
+      "token_rows_us": 53.88600006699562,
+      "uncapped96_us": 45.12900114059448,
+      "cap80_us": 45.389000326395035,
+      "cap64_us": 101.71999782323837,
+      "best_build": "uncapped96",
+      "best_over_token_rows": 0.837
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 5,
+      "token_rows_us": 66.85200333595276,
+      "uncapped96_us": 57.06699937582016,
+      "cap80_us": 54.749999195337296,
+      "cap64_us": 140.55800437927246,
+      "best_build": "cap80",
+      "best_over_token_rows": 0.819
+    }
+  ],
+  "sha256": {
+    "report-cap80.json": "15ee0a0d5d0756970c82d84ca1963be8e37b50b49cad4943f57f5204aa9ae221",
+    "report-cap64.json": "1740f6437d1df46ddd4ad1a6c981b781f92fc5192e81d0bd533e01f3c32bb49d",
+    "inputs.sha256": "53a6e2716e184c1f951f4ad157498e3258d8ea1a63497f7065a2a18253299879"
+  },
+  "promoted": false
+}
