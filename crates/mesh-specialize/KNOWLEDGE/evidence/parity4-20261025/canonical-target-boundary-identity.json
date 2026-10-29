@@ -1,0 +1,84 @@
+{
+  "schema": "canonical-target-boundary-identity-v1",
+  "scope": "Seven-boundary fresh, eager, BF16, MTP4, 16-output boundary check with MESH_SPECIALIZE_CANONICAL_TARGET=on versus the same binary on the default stack; not the full placement/graph/KV matrix, quality, safety or performance",
+  "binary": {
+    "xtask_sha256": "5ffff1947e766450d5d5c9d5972366aefff00ada7e9cedeb905aaea7e3cf0104",
+    "ptx_sha256": "2b62c6d84576aae946d1f6d6073a8ff379b1bcf91071328230035eccf0046a83"
+  },
+  "boundaries": [
+    1,
+    2047,
+    2048,
+    2049,
+    4096,
+    8192,
+    32767
+  ],
+  "chunk_counts": [
+    1,
+    1,
+    1,
+    2,
+    2,
+    4,
+    16
+  ],
+  "canonical_on": {
+    "summary_all_passed": true,
+    "predicate_exit_per_case": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ordinary_equals_speculative_run_and_skip": true,
+    "hidden_run_equals_skip": true,
+    "canonical_enabled_in_every_report": true
+  },
+  "default_stack": {
+    "predicate_exit_per_case": [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "failing_case": 2047,
+    "failure": "ordinary/speculative continuation mismatch at outputs 14 and 15, identical under run and skip"
+  },
+  "predicate_fixes": [
+    "$e was bound after the leading `and`, so it held a boolean; now bound first",
+    "hidden byte bound was prompt_tokens*20480; the engine exports 10240 bytes per row, confirmed in all seven reports and compare.rs"
+  ],
+  "predicate_cpu_checks": {
+    "accepted_boundaries": 7,
+    "rejected_mutations": 9
+  },
+  "sha256": [
+    "8a470279327521a6c955855cf755f606c58434f479ddd28ca2ec1c6a05cafc5a  case-0000.json",
+    "ef5ad380101c75d545bdb4548992e977b5b7a21820dddc0ebea4601d35995cd9  case-0001.json",
+    "b0e304a5ed1621c4c970e6b07811554b90880068b83a53d59522f7e2bc54a421  case-0002.json",
+    "ed08dd6adc70b72ec76daf02d4b7691791f180e4449411e50482c34eacf7ff2d  case-0003.json",
+    "e5676a84bcd77899f144cfb9983d31bd0aeae82deb834907b4ec7e6a27f824d6  case-0004.json",
+    "926254d2c188e8ecfcdb2a41f9f42fc2d35c1f7a035164f401095df042d88b12  case-0005.json",
+    "c7b9898d824787536501121ce8529f8bd845bc46313ca7eb83e6e64d792aa7aa  case-0006.json",
+    "7142dfdc4e1bb320f67a42e6d7e2d25a1aa5be31480f7e4b9c6c7091e283db0d  summary.json",
+    "323723c6906030866dbad26a53ed5ae5b97dbd80e9482c99063e38836a7f0451  ../inputs.sha256"
+  ],
+  "promoted": false,
+  "remaining": [
+    "retained/fused/interleaved placements",
+    "graph decode/verify",
+    "FP8 KV",
+    "MTP1 and plain",
+    "256-output budget",
+    "quality NLL gate",
+    "sanitizers",
+    "paired performance cost of the canonical target"
+  ]
+}
