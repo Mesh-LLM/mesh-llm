@@ -1,0 +1,57 @@
+{
+  "schema": "ninfer-parity-reference-contract-v2",
+  "status": "INCOMPLETE",
+  "model_scope": "Qwen3.8-27B NVFP4, Carrack GPU0 RTX5090",
+  "reference_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "comparison": {
+    "primary_contract": "raw-ids-call-return-v2",
+    "http_contract": "separate-not-yet-qualified",
+    "capacity_tokens": 40960,
+    "target_chunk_rows": 2048,
+    "output_tokens": 256,
+    "concurrency": 1,
+    "pairs": 7,
+    "prompt_lengths": [106, 512, 2048, 8192, 32767],
+    "profiles": ["mtp0-bf16", "mtp1-bf16", "mtp4-bf16", "mtp0-fp8", "mtp1-fp8", "mtp4-fp8", "fastest"],
+    "fastest_proposal_head": "optimized-indexed-q4",
+    "prefix_reuse": false,
+    "timing_boundary": "before raw prompt preparation or session acquisition until synchronous complete-result return; serialization excluded",
+    "final_cost_point_ratio_maximum": 1.0,
+    "uncertainty_contract": "existing gate uncertainty must be retained; no new slower-than-reference margin qualifies final parity"
+  },
+  "reference_facts": {
+    "generated_ids": "request_done.result.generated_token_ids and public GenerationResult",
+    "http_prompt_ids": "not exposed in inspected schema31 request receipt",
+    "public_raw_input": "Engine::prepare_tokens(vector<TokenId>, allow_prefix_identity)",
+    "native_bench_raw_input": false,
+    "native_bench_readme_stale": true,
+    "context_capacity_policy_unit": "bytes, not tokens; explicit_bytes must be resolved from actual native context geometry",
+    "max_context_unit": "tokens, logical request ceiling",
+    "internal_phase_duration": "accumulated execution-kind nanoseconds, not external request wall",
+    "internal_total_releases_owners_after_timestamp": true
+  },
+  "source_hashes": {
+    "src/serve/request_log.cpp": "316f25874134187691e26e999fbaefddba47165b9a3d76a671991cc9e4fc8c1e",
+    "src/runtime/engine/engine_requests.inl": "1d3cba51a8ec0d98a6f0bcc66fdb646d2f39e629585c5cdb442260ba3faf3f7d",
+    "include/ninfer/engine.h": "6f7f0553cae4b54399d4728295f6585441efc2ee0e34c9df3ccff9931d98aab8",
+    "bench/inference/ninfer_bench.cpp": "482dbe8d83034e228ffb4768e449dedbf242bb2c7be94e06b9a6cbf7de9b4603"
+  },
+  "observed_binary_hashes": {
+    "build/rtx5090-dev/apps/ninfer-serve": "6b1693290084bc82c261655f4c4d835607e30470e6c15a4fb2d152abaa06aea2",
+    "build/rtx5090-dev/src/runtime/libninfer_engine.a": "0d63608e91c43c6775e491bae0ea5765fcbfcafa4a1902712dcbd86847010efb"
+  },
+  "observed_environment": {
+    "gpu_uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d",
+    "driver": "615.71.09",
+    "gpu_memory_mib": 32607,
+    "ptxas": "13.4.92",
+    "device_rustc": "1.100.0-nightly f7575a9da 2026-09-24"
+  },
+  "unverified": [
+    "raw-ID reference adapter build and actual request receipt",
+    "resolved native context byte capacity and usable token capacity",
+    "matching local call-return receipt and physical completion diagnostics",
+    "all required quality, state, safety, performance and technique rows"
+  ]
+}

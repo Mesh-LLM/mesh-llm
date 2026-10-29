@@ -27,6 +27,7 @@ mod nvfp4_prmt;
 mod observations;
 mod parity_contract;
 mod parity_diagnostics;
+mod prefill_boundary_check;
 mod probe;
 mod session_zero_model;
 mod stream_check;
@@ -38,6 +39,7 @@ use crate::command::DynResult;
 
 pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
+        [command, rest @ ..] if command == "qwen-prefill-boundary-check" => prefill_boundary_check::run(rest),
         [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
         [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
         [command, rest @ ..] if command == "parity-import-ours" => parity_contract::run_raw(rest),

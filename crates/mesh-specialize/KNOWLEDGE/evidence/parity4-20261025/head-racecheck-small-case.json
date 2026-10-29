@@ -1,0 +1,3 @@
+[
+  {"prompt_tokens":9,"chunk_rows":2048,"capacity":40960,"output_tokens":2,"path":"fresh","depth":1,"graph":"auto","kv":"fp8","failure":"none"}
+]

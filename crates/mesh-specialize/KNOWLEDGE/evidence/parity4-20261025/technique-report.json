@@ -1,0 +1,167 @@
+{
+  "schema": "ninfer-technique-report-v1",
+  "reference_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+  "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+  "reference_contract_sha256": "a52b353feef3a151edbe9b5be1199d63dd3b06bcc4a08fbac714cab049562dc3",
+  "complete": false,
+  "errors": [
+    "missing or malformed technique-evidence.json",
+    "wrong schema, pin, model or literal 15-row inventory",
+    "missing or digest-mismatched final Rust parity report",
+    "missing or digest-mismatched parity manifest",
+    "missing or digest-mismatched parity samples",
+    "missing or digest-mismatched parity quality"
+  ],
+  "rows": [
+    {
+      "mechanism": "Draft FC",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Prompt attention",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Quantization",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Prefill normalization",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "GDN normalization/gating",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "GDN convolution precision",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "GDN recurrence/recovery",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Verify projections",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Graph/device control",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Session initialization/reuse",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Scheduler/executor",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Context/cache ownership",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Prefix reuse",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Sampling",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    },
+    {
+      "mechanism": "Benchmark semantics",
+      "status": "not-run",
+      "complete": false,
+      "errors": [
+        "row not matched/superior",
+        "missing source-backed implementation",
+        "missing or altered independent live comparison report"
+      ]
+    }
+  ]
+}

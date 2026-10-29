@@ -1,0 +1,50 @@
+{
+  "pin": "2c94555b8a74c3feff25df8a50b767c22961e559",
+  "perplexity_binary_sha256": "18324c39dbc5e7302838c8a2e4fd1c70f0e927c07798f3233c3cba1b75709451",
+  "exit_code": 0,
+  "rows": [
+    {
+      "kv": "bf16",
+      "context": 512,
+      "stride": 256,
+      "targets": 49148,
+      "mean_nll": 1.6205715252067148
+    },
+    {
+      "kv": "bf16",
+      "context": 4096,
+      "stride": 2048,
+      "targets": 49148,
+      "mean_nll": 1.4632580313730301
+    },
+    {
+      "kv": "bf16",
+      "context": 8192,
+      "stride": 4096,
+      "targets": 49148,
+      "mean_nll": 1.4446754970944995
+    },
+    {
+      "kv": "fp8",
+      "context": 512,
+      "stride": 256,
+      "targets": 49148,
+      "mean_nll": 1.6208592067653507
+    },
+    {
+      "kv": "fp8",
+      "context": 4096,
+      "stride": 2048,
+      "targets": 49148,
+      "mean_nll": 1.4639748050100432
+    },
+    {
+      "kv": "fp8",
+      "context": 8192,
+      "stride": 4096,
+      "targets": 49148,
+      "mean_nll": 1.4469157674096853
+    }
+  ],
+  "scope": "existing native perplexity tool, all six required same-KV/window references; not raw request benchmark parity"
+}

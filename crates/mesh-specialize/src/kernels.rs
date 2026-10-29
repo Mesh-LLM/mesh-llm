@@ -90,6 +90,7 @@ mod partition_audit;
 pub mod ptx_diagnostics;
 mod ptx_launch_bounds;
 pub mod request_timing;
+pub mod sampling_request;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod session_zero;
 #[cfg(any(test, target_os = "linux"))]
@@ -966,6 +967,7 @@ pub mod kv_fp8_prompt_mma_v3_check;
 pub mod kv_fp8_verify_mma_check;
 pub mod kv_fp8_verify_v2_check;
 pub mod mtp_draft_prefill_wide_check;
+pub mod prefill_boundary_check;
 pub mod prefill_norm_rsqrt_check;
 #[cfg(any(test, target_os = "linux"))]
 #[path = "../reference/prefill_norm_rsqrt.rs"]

@@ -35,6 +35,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::time::Instant;
+mod sampling;
 
 const TIMING_SCOPE: &str = "prefill_seconds: target stream prefill plus the final-residual export the draft reads. draft_prefill_seconds: native MTP prefill over the shifted prompt, excluded from decode. decode_total_seconds: host Instant from the first speculative round to the final stream drain, covering every draft, verify, fold and teacher step plus first-use decode/verify graph capture or rebind for this fresh session. decode_tokens_per_second = (generated tokens - 1) / decode_total_seconds, the plain path's token count when no stop fires. No per-token intervals exist: a round emits 1..=depth+1 tokens.";
 
@@ -69,6 +70,9 @@ pub(super) fn run(
     bench: Bench<'_, '_>,
     memory: &mut MemoryTracker,
 ) -> Result<(Value, Value, Vec<Value>)> {
+    if let Some(request) = crate::kernels::sampling_request::current()? {
+        return sampling::run(bench, memory, request);
+    }
     let Bench {
         context,
         module,
@@ -95,8 +99,21 @@ pub(super) fn run(
     let speculator = Speculator::new(&stream, &draft, config)?;
 
     let warmup_tokens = OutputTokens::try_from(request.output_tokens.min(depth.get() + 2))?;
-    let warm = speculator.decode(request.tokens, depth, warmup_tokens, Stop::None)?;
-    speculator.warm_reuse_graphs(request.tokens, depth)?;
+    let timing_mode = super::raw_request::current()?;
+    let (warm, warm_timing) = match timing_mode {
+        crate::kernels::request_timing::BenchmarkTiming::Legacy => (
+            speculator.decode(request.tokens, depth, warmup_tokens, Stop::None)?,
+            None,
+        ),
+        crate::kernels::request_timing::BenchmarkTiming::RawIdsV2 => {
+            let (warm, timing) =
+                speculator.decode_timed(request.tokens, depth, warmup_tokens, Stop::None)?;
+            (warm, Some(timing))
+        }
+    };
+    if timing_mode == crate::kernels::request_timing::BenchmarkTiming::Legacy {
+        speculator.warm_reuse_graphs(request.tokens, depth)?;
+    }
     let warmup = json!({
         "protocol": "full-requested-prompt-plus-one-short-speculative-decode-v1",
         "input_token_ids": request.tokens,
@@ -104,6 +121,10 @@ pub(super) fn run(
         "generated_token_ids": warm.tokens,
         "final_cursor_past": warm.final_cursor_past,
         "speculation": warm.speculation,
+        "request_timing": warm_timing,
+        "reuse_graph_warmups": if timing_mode == crate::kernels::request_timing::BenchmarkTiming::Legacy {
+            "existing reuse-enabled tail warmups may execute outputs 2 through depth+1"
+        } else { "omitted by raw-ids-v2 one-explicit-warmup policy" },
     });
     memory.record(context, "warmup_forward_completed", None, None)?;
 
@@ -111,7 +132,17 @@ pub(super) fn run(
     for index in 0..request.repetitions {
         let repetition = index + 1;
         let sequence_start = Instant::now();
-        let decoded = speculator.decode(request.tokens, depth, output_tokens, stop)?;
+        let (decoded, raw_timing) = match timing_mode {
+            crate::kernels::request_timing::BenchmarkTiming::Legacy => (
+                speculator.decode(request.tokens, depth, output_tokens, stop)?,
+                None,
+            ),
+            crate::kernels::request_timing::BenchmarkTiming::RawIdsV2 => {
+                let (decoded, timing) =
+                    speculator.decode_timed(request.tokens, depth, output_tokens, stop)?;
+                (decoded, Some(timing))
+            }
+        };
         let sequence_wall_seconds = sequence_start.elapsed().as_secs_f64();
         memory.record(
             context,
@@ -119,12 +150,15 @@ pub(super) fn run(
             Some(repetition),
             None,
         )?;
-        repetitions.push(repetition_report(
-            repetition,
-            request,
-            &decoded,
-            sequence_wall_seconds,
-        ));
+        let mut report = repetition_report(repetition, request, &decoded, sequence_wall_seconds);
+        if let Some(timing) = raw_timing {
+            report["native_request_wall_seconds"] =
+                json!(std::time::Duration::from_nanos(timing.request_wall_ns).as_secs_f64());
+            report["request_timing"] = serde_json::to_value(timing)?;
+            report["timing_scope"] =
+                json!("raw-ids-call-return-v2; typed result before JSON/memory reporting");
+        }
+        repetitions.push(report);
     }
     let execution = json!({
         "execution": Execution::Stream.name(),
@@ -211,7 +245,10 @@ mod tests {
             draft_prefill_seconds: 3.0,
             decode_seconds: 4.0,
             final_cursor_past: 6,
-            speculation: json!({"rounds": 2}),
+            speculation: crate::kernels::cuda::stream_forward::speculation::bench_summary::SpeculationSummary {
+                rounds: 2,
+                ..Default::default()
+            },
         };
 
         let report = repetition_report(1, &request, &decoded, 11.0);

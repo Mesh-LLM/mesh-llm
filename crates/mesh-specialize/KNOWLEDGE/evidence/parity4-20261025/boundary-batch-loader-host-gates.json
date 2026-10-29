@@ -1,0 +1,18 @@
+{
+  "schema": "boundary-batch-loader-host-gates-v1",
+  "scope": "Retained source ownership,CLI failure receipts and compiler validation; no GPU/setup speedup claim",
+  "source_integrity_tests_passed": 18,
+  "runner_tests_passed": 2,
+  "runner_failure_test": "failed_batch_open_retains_every_case_without_cuda",
+  "host_check_exit": 0,
+  "host_clippy_exit": 0,
+  "linux_check_exit": 0,
+  "linux_clippy_exit": 0,
+  "lsp_errors": 0,
+  "source_test_log_sha256": "f45f98fd7bd94187579b46af51622e6bc696f2165c6c2a3ee37d545baba8502c",
+  "corrected_gate_log_sha256": "316648e58d5ac83a88e182bacb0432a5398e364cdc478c68d23d949b4676b58f",
+  "initial_failure": "CLI used anyhow macro without xtask dependency; corrected direct error JSON preserves all numbered reports",
+  "native": "PASS; see boundary-batch-loader-native-gates.json",
+  "hardware": "not yet qualified",
+  "source_copy_hash_and_poison_contract_unchanged": true
+}

@@ -1,0 +1,205 @@
+{
+  "schema": "parity4-state-diagnostic-v1",
+  "qualification_passed": false,
+  "observation": "first mismatch also occurs in full acceptance; rollback causality unproven",
+  "cases": [
+    {
+      "path": "fresh",
+      "comparisons": [
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 3934: 9 != 10",
+          "batched_ids": [
+            198,
+            248045,
+            248045,
+            248046,
+            248046
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045,
+            248045,
+            248045
+          ],
+          "round": 0,
+          "serial_ids": [
+            198,
+            248045,
+            248045,
+            248046,
+            248046
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 1718: 229 != 228",
+          "batched_ids": [
+            198,
+            248045,
+            86198,
+            198,
+            248068
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045,
+            74455,
+            198
+          ],
+          "round": 1,
+          "serial_ids": [
+            198,
+            248045,
+            86198,
+            198,
+            248068
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 3934: 9 != 10",
+          "batched_ids": [
+            248046,
+            198,
+            248045,
+            248045,
+            248046
+          ],
+          "inputs": [
+            86198,
+            248046,
+            198,
+            248045,
+            248045
+          ],
+          "round": 2,
+          "serial_ids": [
+            248046,
+            198,
+            248045,
+            248045,
+            248046
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 1718: 229 != 228",
+          "batched_ids": [
+            198,
+            248045,
+            248046
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045
+          ],
+          "round": 3,
+          "serial_ids": [
+            198,
+            248045,
+            248046
+          ]
+        }
+      ]
+    },
+    {
+      "path": "retained",
+      "comparisons": [
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 3934: 9 != 10",
+          "batched_ids": [
+            198,
+            248045,
+            248045,
+            248046,
+            248046
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045,
+            248045,
+            248045
+          ],
+          "round": 0,
+          "serial_ids": [
+            198,
+            248045,
+            248045,
+            248046,
+            248046
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 1718: 229 != 228",
+          "batched_ids": [
+            198,
+            248045,
+            86198,
+            198,
+            248068
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045,
+            74455,
+            198
+          ],
+          "round": 1,
+          "serial_ids": [
+            198,
+            248045,
+            86198,
+            198,
+            248068
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 3934: 9 != 10",
+          "batched_ids": [
+            248046,
+            198,
+            248045,
+            248045,
+            248046
+          ],
+          "inputs": [
+            86198,
+            248046,
+            198,
+            248045,
+            248045
+          ],
+          "round": 2,
+          "serial_ids": [
+            248046,
+            198,
+            248045,
+            248045,
+            248046
+          ]
+        },
+        {
+          "accepted_state_mismatch": "serial accepted prefix vs folded target/layers.00.gdn.history: first mismatch byte 1718: 229 != 228",
+          "batched_ids": [
+            198,
+            248045,
+            248046
+          ],
+          "inputs": [
+            248046,
+            198,
+            248045
+          ],
+          "round": 3,
+          "serial_ids": [
+            198,
+            248045,
+            248046
+          ]
+        }
+      ]
+    }
+  ]
+}

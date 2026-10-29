@@ -1,7 +1,7 @@
 //! Speculative-only decode for `qwen-model-bench`: prefill, then the same
 //! `Engines::speculate` loop the check runs, without the reference fork.
 
-use super::{accounting::Totals, decode::Engines};
+use super::{bench_summary::SpeculationSummary, decode::Engines};
 use crate::kernels::{
     DecoderConfig,
     committed_output_timing::CommittedOutputTimingReport,
@@ -11,7 +11,7 @@ use crate::kernels::{
     },
     stream_verify_check::{
         VerifyDepth,
-        speculation::{OutputTokens, mode::Mode, stop::Stop},
+        speculation::{OutputTokens, stop::Stop},
     },
 };
 use anyhow::{Result, ensure};
@@ -34,10 +34,41 @@ pub(in crate::kernels::cuda) struct SpeculativeDecode {
     /// Speculative loop from its first round to the final stream drain.
     pub(in crate::kernels::cuda) decode_seconds: f64,
     pub(in crate::kernels::cuda) final_cursor_past: usize,
-    pub(in crate::kernels::cuda) speculation: Value,
+    pub(in crate::kernels::cuda) speculation: SpeculationSummary,
 }
 
 impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+    pub(in crate::kernels::cuda) fn decode_timed(
+        &self,
+        prompt: &[u32],
+        depth: VerifyDepth,
+        output_tokens: OutputTokens,
+        stop: Stop,
+    ) -> Result<(
+        SpeculativeDecode,
+        crate::kernels::request_timing::RequestTimingReport,
+    )> {
+        ensure!(
+            self.engines.request_clock.borrow().is_none(),
+            "request clock already active"
+        );
+        *self.engines.request_clock.borrow_mut() = Some(super::request_clock::RequestClock::new());
+        let result = self.decode(prompt, depth, output_tokens, stop);
+        let clock = self
+            .engines
+            .request_clock
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("request clock missing"))?;
+        let decoded = result?;
+        let timing = clock.returned()?;
+        ensure!(
+            decoded.tokens.len() == timing.retained_outputs,
+            "MTP timing output mismatch"
+        );
+        Ok((decoded, timing))
+    }
+
     /// `stream` must come from `recorded_stream`.
     pub(in crate::kernels::cuda) fn new(
         stream: &'a StreamForward<'m, 'w, 'ctx>,
@@ -58,11 +89,16 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         stop: Stop,
     ) -> Result<SpeculativeDecode> {
         let output_tokens = output_tokens.get();
-        let base = self.engines.prefill(prompt)?;
+        let base = self.engines.prefill(prompt, None)?;
         let prefill_seconds = base.seconds;
-        let speculated =
-            self.engines
-                .speculate(base, prompt, depth.get(), output_tokens, stop.tokens())?;
+        let speculated = self.engines.speculate(
+            base,
+            prompt,
+            depth.get(),
+            output_tokens,
+            stop.tokens(),
+            None,
+        )?;
         self.engines.context.synchronize()?;
         let expected_past =
             prompt.len() + speculated.tokens.len() - 1 + speculated.discarded_after_stop;
@@ -71,27 +107,7 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "speculative decode cursor ended at {}, expected {expected_past}",
             speculated.target_past
         );
-        let totals: &Totals = &speculated.totals;
-        let speculation = json!({
-            "mode": Mode::Mtp(depth).name(),
-            "draft_token_mode": speculated.token_mode.name(),
-            "depth": depth.get(),
-            "rounds": totals.rounds,
-            "drafted": totals.drafted,
-            "accepted": totals.accepted,
-            "acceptance_rate": totals.acceptance_rate(),
-            "verify_argmax_chain_equal": totals.chain_mismatched_rounds == 0,
-            "verify_chain_mismatched_rounds": totals.chain_mismatched_rounds,
-            "all_accepted_rounds": totals.all_accepted_rounds,
-            "accepted_per_round": Totals::accepted_counts(&speculated.rounds),
-            "verify_rows": totals.verify_rows,
-            "fold_rows": totals.fold_rows,
-            "phase_seconds": totals.phase_seconds,
-            "draft_past": speculated.draft_past,
-            "stop": stop.name(),
-            "stopped": speculated.stopped,
-            "discarded_after_stop": speculated.discarded_after_stop,
-        });
+        let speculation = SpeculationSummary::from_run(&speculated, depth.get(), stop.name());
         Ok(SpeculativeDecode {
             committed_output_timing: speculated.committed_output_timing,
             tokens: speculated.tokens,
@@ -105,6 +121,36 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
 
     pub(in crate::kernels::cuda) fn report(&self) -> Value {
         let mut report = self.engines.stream.report();
+        report["mtp_q8_prefill_schedule"] = match crate::kernels::mtp_q8_prefill_schedule::current()
+        {
+            Ok(choices) => json!({
+                "fc": format!("{:?}", choices.fc),
+                "kv": format!("{:?}", choices.kv),
+                "vector_fc_enqueues": match &self.engines.draft {
+                    Draft::Native(model) => model.vector_fc_enqueues(),
+                    Draft::Legacy(_) => 0,
+                },
+                "counts_are": "successful native wide FC host enqueues; includes warmup, excludes graph replays",
+                "scope": "process selectors; explicit legacy paired-wide mode overrides both",
+            }),
+            Err(error) => json!({"error":error.to_string()}),
+        };
+        report["mtp_prefill_chunk_head"] = match super::super::head_schedule::mtp_chunk_head() {
+            Ok(mode) => json!({
+                "env": super::super::head_schedule::MTP_CHUNK_HEAD_ENV,
+                "selected": mode.name(),
+                "default": "skip",
+                "nonfinal_head": mode.mtp_selects_head(false),
+                "final_head": mode.mtp_selects_head(true),
+                "hidden_export": "every chunk",
+                "scope": "target MTP prefill; fresh, reused, and fused placement",
+            }),
+            Err(error) => json!({
+                "env": super::super::head_schedule::MTP_CHUNK_HEAD_ENV,
+                "selected": "invalid",
+                "error": error.to_string(),
+            }),
+        };
         report["mtp_session_reuse"] = json!({
             "env": crate::kernels::mtp_session_reuse::ENV,
             "selected": if self.engines.reuse_enabled {

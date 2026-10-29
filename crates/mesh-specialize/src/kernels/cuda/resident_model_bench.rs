@@ -1,5 +1,6 @@
 //! Fixed-length raw-token timing for the resident decoder model.
 
+mod raw_request;
 mod speculation;
 mod stream_profile;
 
@@ -23,6 +24,21 @@ use serde_json::{Value, json};
 use std::time::Instant;
 
 const MEMORY_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
+
+fn gpu_greedy(execution: Execution) -> Result<bool> {
+    Ok(crate::kernels::sampling_request::current()?.is_none()
+        && (execution != Execution::Legacy || super::model_greedy::enabled()?))
+}
+
+fn sampling_admission(profile: stream_profile::Phase) -> Result<()> {
+    if crate::kernels::sampling_request::current()?.is_some() {
+        ensure!(
+            !profile.is_on(),
+            "seeded host sampling cannot share a phase-profiler sequence"
+        );
+    }
+    Ok(())
+}
 const REQUIRED_KERNELS: [&str; 22] = [
     "embedding_norm_bf16",
     "fp8_quantize_bf16",
@@ -81,9 +97,16 @@ pub(in crate::kernels) fn run(
         "model bench requires SM120a PTX"
     );
     let speculation_mode = speculation_selector::current()?;
+    let timing_mode = raw_request::current()?;
     let execution = Execution::current()?;
     speculation::admit(speculation_mode, execution)?;
     let profile_phase = stream_profile::current()?;
+    sampling_admission(profile_phase)?;
+    super::stream_forward::bench::prefix_admission(
+        speculation_mode,
+        timing_mode,
+        profile_phase.is_on(),
+    )?;
     ensure!(
         !profile_phase.is_on() || matches!(speculation_mode, Mode::Off),
         "stream profile does not cover speculation"
@@ -122,26 +145,31 @@ pub(in crate::kernels) fn run(
                 config,
                 request.tokens.len(),
             )?;
-            let warmup = run_warmup(
-                &context,
-                &module,
-                &mut runner,
-                config,
-                request.tokens,
-                &mut memory,
-            )?;
+            let warmup =
+                benchmark_warmup(&context, &module, &mut runner, config, request, &mut memory)?;
+            runner.configure_prefix(artifact, ptx, config.capacity)?;
 
             let mut repetitions = Vec::with_capacity(request.repetitions);
             for index in 0..request.repetitions {
-                repetitions.push(run_repetition(
-                    &context,
-                    &module,
-                    &mut runner,
-                    config,
-                    request,
-                    index + 1,
-                    &mut memory,
-                )?);
+                repetitions.push(match timing_mode {
+                    crate::kernels::request_timing::BenchmarkTiming::Legacy => run_repetition(
+                        &context,
+                        &module,
+                        &mut runner,
+                        config,
+                        request,
+                        index + 1,
+                        &mut memory,
+                    )?,
+                    crate::kernels::request_timing::BenchmarkTiming::RawIdsV2 => raw_request::run(
+                        &context,
+                        &module,
+                        &mut runner,
+                        config,
+                        request,
+                        index + 1,
+                    )?,
+                });
             }
 
             if profile_phase.is_on() {
@@ -158,7 +186,7 @@ pub(in crate::kernels) fn run(
             let execution_report = runner.report();
             drop(runner);
             drop(model);
-            (execution_report, serde_json::to_value(warmup)?, repetitions)
+            (execution_report, warmup, repetitions)
         }
         Mode::Mtp(depth) => speculation::run(
             speculation::Bench {
@@ -206,7 +234,7 @@ pub(in crate::kernels) fn run(
         "ab_decode_shape":crate::kernels::ab_schedule::current()?.report(1, config.gdn_shape.value_heads, config.gdn_shape.hidden),
         "execution": execution_report,
         "speculation_mode": speculation_mode.name(),
-        "gpu_greedy": execution != Execution::Legacy || super::model_greedy::enabled()?,
+        "gpu_greedy": gpu_greedy(execution)?,
         "configured_gpu_greedy": super::model_greedy::enabled()?, "mlp_workspace":super::model_workspace::enabled()?, "fp8_split_k":super::resident_fp8_splitk::configured_splits()?,
         "configured_capacity": config.capacity,
         "prompt_token_ids": request.tokens,
@@ -234,8 +262,12 @@ pub(in crate::kernels) fn run(
         "profile": {
             "kind": "fixed-length raw-token engineering measurement",
             "eos_termination_ignored": true,
-            "prefill_includes_final_logits_and_first_greedy_token": true,
-            "timing_excludes": ["weight loading", "session allocation", "memory sampling", "JIT warmup", "graph capture and instantiation (separately reported per repetition)"],
+            "prefill_includes_final_logits_and_first_greedy_token": gpu_greedy(execution)?,
+            "timing_excludes": if timing_mode == crate::kernels::request_timing::BenchmarkTiming::RawIdsV2 {
+                json!(["weight loading", "memory sampling", "JSON reporting", "explicit startup warmup"])
+            } else {
+                json!(["weight loading", "session allocation", "memory sampling", "JIT warmup", "graph capture and instantiation (separately reported per repetition)"])
+            },
             "qualification_claim": false,
             "serving_claim": false,
             "memory_note": "CUDA free-memory samples remain checkpoints. Peak counts requested device-buffer bytes in this context, including weights and parked pool storage, after the named reset through executor teardown. Includes warmup and optional profiling; excludes driver-internal graph/JIT allocations. Category peaks are independent and must not be summed.",
@@ -387,6 +419,30 @@ struct Warmup {
     final_cursor_past: usize,
     decode_steps: usize,
     graph: Option<Value>,
+}
+
+fn benchmark_warmup<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    model: &mut Runner<'_, '_, '_, 'ctx>,
+    config: &DecoderConfig,
+    request: &ModelBenchRequest<'_>,
+    memory: &mut MemoryTracker,
+) -> Result<Value> {
+    match raw_request::current()? {
+        crate::kernels::request_timing::BenchmarkTiming::Legacy => Ok(serde_json::to_value(
+            run_warmup(context, module, model, config, request.tokens, memory)?,
+        )?),
+        crate::kernels::request_timing::BenchmarkTiming::RawIdsV2 => {
+            let warm_request = ModelBenchRequest {
+                tokens: request.tokens,
+                output_tokens: 2,
+                repetitions: 1,
+                capacity: request.capacity,
+            };
+            raw_request::run(context, module, model, config, &warm_request, 0)
+        }
+    }
 }
 
 fn run_warmup<'ctx>(

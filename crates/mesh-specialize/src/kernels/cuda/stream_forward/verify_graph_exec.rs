@@ -60,6 +60,13 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
         self.executables = std::array::from_fn(|_| None);
     }
 
+    pub(super) fn reader_count(&self) -> usize {
+        self.executables
+            .iter()
+            .filter(|owner| owner.is_some())
+            .count()
+    }
+
     fn launch(
         &self,
         active: &ActiveStream<'_, 'ctx>,

@@ -44,6 +44,38 @@ pub(super) fn report(enabled: bool) -> serde_json::Value {
 }
 
 impl StreamForward<'_, '_, '_> {
+    /// Target MTP chunk forward. A skipped head has no selected token, but the
+    /// completed forward still commits its cursor and makes hidden rows exportable.
+    pub(super) fn forward_mtp_prompt_chunk(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+        final_chunk: bool,
+    ) -> Result<Option<StreamOutput>> {
+        let policy = if super::head_schedule::mtp_chunk_head()?.mtp_selects_head(false) {
+            crate::kernels::prefill_boundary_check::ChunkHead::Run
+        } else {
+            crate::kernels::prefill_boundary_check::ChunkHead::Skip
+        };
+        self.forward_mtp_prompt_chunk_with_head(tokens, session, final_chunk, policy)
+    }
+
+    pub(super) fn forward_mtp_prompt_chunk_with_head(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+        final_chunk: bool,
+        policy: crate::kernels::prefill_boundary_check::ChunkHead,
+    ) -> Result<Option<StreamOutput>> {
+        if policy.selects(final_chunk) {
+            return self.forward_prompt_chunk(tokens, session, false).map(Some);
+        }
+        // Discarded uses the same prefill body as Prefill, not the generic
+        // forward's decode/verify body. Neither selection nor logits are read.
+        self.execute(tokens, session, Head::Discarded, |_| Ok(()))?;
+        Ok(None)
+    }
+
     /// Prompt chunk forward used by every prefill caller. It runs the prefill head variant when
     /// any prefill-only kernel family is loaded (small row kernels, fused attention prep, prefill
     /// residual norm), so those launches can select their candidates; with all three flags off it is

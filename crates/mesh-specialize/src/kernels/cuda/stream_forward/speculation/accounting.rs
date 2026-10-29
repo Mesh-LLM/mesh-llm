@@ -28,7 +28,7 @@ pub(super) fn first_divergence(left: &[u32], right: &[u32]) -> Option<usize> {
 
 /// Host-measured seconds per loop phase; each is a sum over rounds.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
-pub(super) struct PhaseSeconds {
+pub(in crate::kernels::cuda) struct PhaseSeconds {
     pub(super) draft: f64,
     pub(super) verify: f64,
     pub(super) fold: f64,

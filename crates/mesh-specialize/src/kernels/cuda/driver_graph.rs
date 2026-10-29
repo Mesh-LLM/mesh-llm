@@ -573,6 +573,7 @@ impl Function<'_, '_> {
             )
         };
         if result == super::CUDA_SUCCESS {
+            super::boundary_trace::launched(self.name.to_str()?);
             Ok(())
         } else {
             check_cuda(result, &format!("cuLaunchKernel ({})", self.name.to_str()?))
@@ -673,6 +674,7 @@ impl ActiveStream<'_, '_> {
                 &format!("cuLaunchKernel ({})", function.name.to_str()?),
             );
         }
+        super::boundary_trace::launched(function.name.to_str()?);
         timing.map_or(Ok(()), |timing| timing.finish())
     }
 

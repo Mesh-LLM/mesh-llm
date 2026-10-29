@@ -33,6 +33,15 @@ pub(super) struct DecodeGraph<'m, 'ctx> {
 }
 
 impl<'m, 'ctx> DecodeGraph<'m, 'ctx> {
+    pub(super) fn invalidate(&mut self) {
+        self.binding = None;
+        self.executable = None;
+    }
+
+    pub(super) fn reader_count(&self) -> usize {
+        usize::from(self.executable.is_some())
+    }
+
     /// Allocate the ingress buffer and resolve the device-position handles.
     pub(super) fn new(context: &'ctx Context, module: &'m Module<'ctx>) -> Result<Self> {
         let ingress = Buffer::new(context, INGRESS_BYTES)?;

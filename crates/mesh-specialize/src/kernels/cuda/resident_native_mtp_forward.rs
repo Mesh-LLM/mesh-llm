@@ -229,10 +229,20 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         })
     }
 
+    pub(in crate::kernels::cuda) fn vector_fc_enqueues(&self) -> usize {
+        self.vector_fc_enqueues.get()
+    }
+
     /// Host proposal selection, so every forward returns its proposal logits.
     pub(super) fn with_host_selection(mut self) -> Self {
         self.selector = None;
         self
+    }
+
+    pub(in crate::kernels::cuda) fn proposal_tokens(
+        &self,
+    ) -> &crate::packages::qwen3_8_27b::native_mtp_views::ProposalTokenMap {
+        &self.native.views().proposal_tokens
     }
 
     pub(super) fn target_hidden<'a>(

@@ -1,6 +1,7 @@
 //! Fixed Qwen3.8-27B text decoder and bounded independent correctness trials.
 mod entry;
 pub mod inventory;
+pub mod prefill_boundary_check;
 pub mod projections;
 pub use entry::trial;
 pub mod attention;

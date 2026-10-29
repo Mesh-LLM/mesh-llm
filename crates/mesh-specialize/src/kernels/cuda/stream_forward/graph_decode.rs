@@ -191,6 +191,10 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
         &self.session.state
     }
 
+    pub(in crate::kernels::cuda) fn successful_replays(&self) -> usize {
+        self.replays
+    }
+
     pub(in crate::kernels::cuda) fn report(&self) -> Value {
         json!({
             "execution": "graph", "rows": 1,

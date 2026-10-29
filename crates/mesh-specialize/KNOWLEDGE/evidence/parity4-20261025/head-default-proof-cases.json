@@ -1,0 +1,13 @@
+[
+  {
+    "prompt_tokens": 2047,
+    "chunk_rows": 2048,
+    "capacity": 40960,
+    "output_tokens": 16,
+    "path": "fresh",
+    "depth": 4,
+    "graph": "off",
+    "kv": "fp8",
+    "failure": "none"
+  }
+]

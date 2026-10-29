@@ -1,0 +1,97 @@
+{
+  "status": "INCOMPLETE",
+  "native_batch_exit": 1,
+  "binary_sha256": "58c2f27040faafeab0dcd225181689ae543598d2e33e6118dbfabbeb279c3316",
+  "ptx_sha256": "215d54c0ff364d81228b60167d50b04fd9817ff9371e068434dd5f2166482b32",
+  "request": {
+    "kv": "bf16",
+    "graph": "off",
+    "path": "fresh",
+    "chunk_rows": 2048,
+    "capacity": 40960,
+    "output_tokens": 16
+  },
+  "cases": [
+    {
+      "rows": 1,
+      "depth": 1,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 1,
+      "depth": 4,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 2047,
+      "depth": 1,
+      "all_passed": false,
+      "error": "ordinary/speculative continuation mismatch",
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": 14,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 2047,
+      "depth": 4,
+      "all_passed": false,
+      "error": "ordinary/speculative continuation mismatch",
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": 14,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 2048,
+      "depth": 1,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 2048,
+      "depth": 4,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 2,
+      "skip_boundaries": 2
+    },
+    {
+      "rows": 2049,
+      "depth": 1,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 3,
+      "skip_boundaries": 3
+    },
+    {
+      "rows": 2049,
+      "depth": 4,
+      "all_passed": true,
+      "error": null,
+      "run_skip_ids_equal": true,
+      "ordinary_first_difference": -1,
+      "run_boundaries": 3,
+      "skip_boundaries": 3
+    }
+  ],
+  "limitation": "Six native case verdicts pass; batch exit1 remains failing because both 2047-row depth variants diverge. Full boundary and technique qualification remain incomplete."
+}

@@ -1,0 +1,127 @@
+{
+  "scope": "same-schedule isolated versus interleaved session execution; not ordinary/MTP arithmetic equality",
+  "batch_exit": 1,
+  "full_qualification_complete": false,
+  "required_rows": 382,
+  "unrun_rows": 378,
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "all_passed": true,
+      "interleaving_all_passed": true,
+      "observations": 24,
+      "owners": [
+        0,
+        1
+      ],
+      "decode_graph": {
+        "mode": "off"
+      },
+      "verify_graph": {
+        "mode": "off"
+      }
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "all_passed": true,
+      "interleaving_all_passed": true,
+      "observations": 24,
+      "owners": [
+        0,
+        1
+      ],
+      "decode_graph": {
+        "captures": 10,
+        "instantiations": 3,
+        "launches": 16,
+        "mode": "on",
+        "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+        "replays": 6,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+        "update_fallback_instantiations": 0,
+        "updates": 7
+      },
+      "verify_graph": {
+        "captures": 24,
+        "instantiations": 12,
+        "keys": "one executable per verify row count (2..=5) and recording flag",
+        "launches": 32,
+        "launches_by_rows": {
+          "2": 8,
+          "3": 8,
+          "4": 8,
+          "5": 8
+        },
+        "mode": "on",
+        "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+        "replays": 8,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+        "update_fallback_instantiations": 0,
+        "updates": 12
+      }
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "all_passed": true,
+      "interleaving_all_passed": true,
+      "observations": 24,
+      "owners": [
+        0,
+        1
+      ],
+      "decode_graph": {
+        "mode": "off"
+      },
+      "verify_graph": {
+        "mode": "off"
+      }
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "interleaving_all_passed": true,
+      "observations": 24,
+      "owners": [
+        0,
+        1
+      ],
+      "decode_graph": {
+        "captures": 10,
+        "instantiations": 3,
+        "launches": 16,
+        "mode": "on",
+        "per_token": "one 8-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, 16-byte selection readback",
+        "replays": 6,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "M=1 only: ingress DtoD token copy, embedding, all layers, head, GPU greedy",
+        "update_fallback_instantiations": 0,
+        "updates": 7
+      },
+      "verify_graph": {
+        "captures": 24,
+        "instantiations": 12,
+        "keys": "one executable per verify row count (2..=5) and recording flag",
+        "launches": 32,
+        "launches_by_rows": {
+          "2": 8,
+          "3": 8,
+          "4": 8,
+          "5": 8
+        },
+        "mode": "on",
+        "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
+        "replays": 8,
+        "replays_are": "launches that reused the executable without capture",
+        "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
+        "update_fallback_instantiations": 0,
+        "updates": 12
+      }
+    }
+  ]
+}

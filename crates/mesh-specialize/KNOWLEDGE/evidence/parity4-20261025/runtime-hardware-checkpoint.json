@@ -1,0 +1,383 @@
+{
+  "schema": "parity4-runtime-hardware-checkpoint-v1",
+  "all_passed": true,
+  "scope": "bounded target checkpoint/executor and ordinary seeded replay only; no complete runtime parity",
+  "host_sha256": "66b0d892c96c3d2a447dd73c57eab39e9942b85354503d5a0b8e491feebecb97",
+  "ptx_sha256": "467215bcb3c4dc1dd05601911b5107b339d46637313910862a3ba7515e797372",
+  "partitions": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "passed": true,
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 128,
+        "capture_state_bytes": 154140672,
+        "capture_status_read_bytes": 0,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154171392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "executor": {
+        "actual_forward_calls": 9,
+        "all_passed": true,
+        "cancelled_prefix": [
+          8678,
+          198
+        ],
+        "committed_ids": [
+          8678,
+          198,
+          2523
+        ],
+        "replay_logits_exact": true,
+        "scope": "real serial submit/poll/publication/retirement; not scheduler fairness or rollback"
+      }
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "passed": true,
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 128,
+        "capture_state_bytes": 154140672,
+        "capture_status_read_bytes": 0,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154171392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154140672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "executor": {
+        "actual_forward_calls": 9,
+        "all_passed": true,
+        "cancelled_prefix": [
+          8678,
+          198
+        ],
+        "committed_ids": [
+          8678,
+          198,
+          2523
+        ],
+        "replay_logits_exact": true,
+        "scope": "real serial submit/poll/publication/retirement; not scheduler fairness or rollback"
+      }
+    },
+    {
+      "kv": "fp8",
+      "graph": "off",
+      "passed": true,
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 192,
+        "capture_state_bytes": 154044672,
+        "capture_status_read_bytes": 1536,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154075392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "executor": {
+        "actual_forward_calls": 9,
+        "all_passed": true,
+        "cancelled_prefix": [
+          8678,
+          198
+        ],
+        "committed_ids": [
+          8678,
+          198,
+          2523
+        ],
+        "replay_logits_exact": true,
+        "scope": "real serial submit/poll/publication/retirement; not scheduler fairness or rollback"
+      }
+    },
+    {
+      "kv": "fp8",
+      "graph": "auto",
+      "passed": true,
+      "prefix": {
+        "all_passed": true,
+        "cache_hits": 3,
+        "capture_hidden_bytes": 30720,
+        "capture_ranges": 192,
+        "capture_state_bytes": 154044672,
+        "capture_status_read_bytes": 1536,
+        "evicted_before_continuation": true,
+        "payload_bytes": 154075392,
+        "scope": "real target checkpoint restore and suffix continuation; draft rebuild and request-latency qualification separate",
+        "suffixes": [
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              77135
+            ]
+          },
+          {
+            "copied_hidden_bytes": 30720,
+            "copied_state_bytes": 154044672,
+            "past": 5,
+            "selected": 248046,
+            "tokens": [
+              248045,
+              846,
+              198,
+              3850,
+              0
+            ]
+          }
+        ]
+      },
+      "executor": {
+        "actual_forward_calls": 9,
+        "all_passed": true,
+        "cancelled_prefix": [
+          8678,
+          198
+        ],
+        "committed_ids": [
+          8678,
+          198,
+          2523
+        ],
+        "replay_logits_exact": true,
+        "scope": "real serial submit/poll/publication/retirement; not scheduler fairness or rollback"
+      }
+    }
+  ],
+  "sampling": [
+    {
+      "kv": "bf16",
+      "replay_exact": true,
+      "runs": [
+        {
+          "report_sha256": "c3ea5b2fd8d8fa4c228382f558f982378efb338ee7b8690cc853418898e11683",
+          "ids": [
+            760,
+            9662,
+            383,
+            5068,
+            6451,
+            52441,
+            1467,
+            524,
+            11894,
+            26,
+            424,
+            58330,
+            13,
+            1049,
+            557,
+            264
+          ],
+          "request": {
+            "frequency_penalty": 0.1,
+            "min_p": 0.05,
+            "presence_penalty": 0.1,
+            "seed": 42,
+            "temperature": 0.8,
+            "top_k": 20,
+            "top_p": 0.9
+          },
+          "outputs": 16
+        },
+        {
+          "report_sha256": "7f869cc7f35309a5ac5705d17914d9fb5b943d2d6d9e6a19a612355205b31d3c",
+          "ids": [
+            760,
+            9662,
+            383,
+            5068,
+            6451,
+            52441,
+            1467,
+            524,
+            11894,
+            26,
+            424,
+            58330,
+            13,
+            1049,
+            557,
+            264
+          ],
+          "request": {
+            "frequency_penalty": 0.1,
+            "min_p": 0.05,
+            "presence_penalty": 0.1,
+            "seed": 42,
+            "temperature": 0.8,
+            "top_k": 20,
+            "top_p": 0.9
+          },
+          "outputs": 16
+        }
+      ]
+    },
+    {
+      "kv": "fp8",
+      "replay_exact": true,
+      "runs": [
+        {
+          "report_sha256": "8a77d300e677dfb7f4e31b1d5e17c5dbec8f7ed5d880a5cc77a1c5cb5e1c98c0",
+          "ids": [
+            760,
+            9662,
+            383,
+            5068,
+            2085,
+            540,
+            10404,
+            1467,
+            524,
+            11894,
+            26,
+            424,
+            58330,
+            13,
+            1049,
+            557
+          ],
+          "request": {
+            "frequency_penalty": 0.1,
+            "min_p": 0.05,
+            "presence_penalty": 0.1,
+            "seed": 42,
+            "temperature": 0.8,
+            "top_k": 20,
+            "top_p": 0.9
+          },
+          "outputs": 16
+        },
+        {
+          "report_sha256": "a75f692341fa4de426c183e3a4ebfcb40462f548d7680b61e5ccc1db83aeac3f",
+          "ids": [
+            760,
+            9662,
+            383,
+            5068,
+            2085,
+            540,
+            10404,
+            1467,
+            524,
+            11894,
+            26,
+            424,
+            58330,
+            13,
+            1049,
+            557
+          ],
+          "request": {
+            "frequency_penalty": 0.1,
+            "min_p": 0.05,
+            "presence_penalty": 0.1,
+            "seed": 42,
+            "temperature": 0.8,
+            "top_k": 20,
+            "top_p": 0.9
+          },
+          "outputs": 16
+        }
+      ]
+    }
+  ]
+}

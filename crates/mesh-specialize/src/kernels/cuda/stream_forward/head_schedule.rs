@@ -155,6 +155,73 @@ pub(super) fn chunk_head() -> Result<ChunkHead> {
     }
 }
 
+/// Target MTP defaults to skipping discarded heads; explicit run restores every head.
+pub(super) const MTP_CHUNK_HEAD_ENV: &str = "MESH_SPECIALIZE_MTP_PREFILL_CHUNK_HEAD";
+
+/// Check-only opt-in: prove exported hidden rows are identical between the two
+/// chunk-head policies. Production selection never reads this value.
+pub(super) const CHUNK_HEAD_EQUIVALENCE_ENV: &str = "MESH_SPECIALIZE_CHUNK_HEAD_EQUIVALENCE";
+
+fn parse_chunk_head_equivalence(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{CHUNK_HEAD_EQUIVALENCE_ENV} must be off or on (found {other:?})"),
+    }
+}
+
+/// Reads the opt-in check toggle directly; it is intentionally not cached so a
+/// case runner can decide per case without touching a process selector.
+pub(super) fn chunk_head_equivalence() -> Result<bool> {
+    match std::env::var(CHUNK_HEAD_EQUIVALENCE_ENV) {
+        Ok(value) => parse_chunk_head_equivalence(Some(&value)),
+        Err(std::env::VarError::NotPresent) => parse_chunk_head_equivalence(None),
+        Err(error) => Err(anyhow!(error)),
+    }
+}
+
+fn parse_mtp_chunk_head(value: Option<&str>) -> Result<ChunkHead> {
+    match value {
+        None | Some("skip") => Ok(ChunkHead::Skip),
+        Some("run") => Ok(ChunkHead::Run),
+        Some(other) => bail!("{MTP_CHUNK_HEAD_ENV} must be run or skip (found {other:?})"),
+    }
+}
+
+pub(super) fn mtp_chunk_head() -> Result<ChunkHead> {
+    static VALUE: OnceLock<Result<ChunkHead, String>> = OnceLock::new();
+    match VALUE.get_or_init(|| match std::env::var(MTP_CHUNK_HEAD_ENV) {
+        Ok(value) => parse_mtp_chunk_head(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_mtp_chunk_head(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(value) => Ok(*value),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+impl ChunkHead {
+    /// Every chunk still runs its body and exports hidden rows; only the final
+    /// chunk must select a token when the MTP optimization is enabled.
+    pub(super) fn mtp_selects_head(self, final_chunk: bool) -> bool {
+        match self {
+            Self::Run => true,
+            Self::Skip => final_chunk,
+        }
+    }
+}
+
+impl From<ChunkHead> for crate::kernels::prefill_boundary_check::ChunkHead {
+    fn from(value: ChunkHead) -> Self {
+        match value {
+            ChunkHead::Run => Self::Run,
+            ChunkHead::Skip => Self::Skip,
+        }
+    }
+}
+
 /// The schedule plus the single-row and multi-row kernel handles it needs:
 /// `mma` resolves the single-row kernel, `batched` resolves both.
 pub(super) fn resolve<T>(
@@ -171,9 +238,79 @@ pub(super) fn resolve<T>(
 
 #[cfg(test)]
 mod tests {
+    use super::parse_mtp_chunk_head;
     use super::{
         CHANNELS, ChunkHead, MAX_ROWS, Pointers, Schedule, WIDTH, parse, parse_chunk_head,
+        parse_chunk_head_equivalence,
     };
+
+    #[test]
+    fn mtp_chunk_head_defaults_to_skip_and_preserves_explicit_run() {
+        // Given independent ordinary and MTP selectors, when parsed without overrides.
+        let ordinary = parse_chunk_head(None).unwrap();
+        let mtp = parse_mtp_chunk_head(None).unwrap();
+
+        // Then both defaults skip, and each selector retains its explicit run opt-out.
+        assert_eq!(ordinary, ChunkHead::Skip);
+        assert_eq!(mtp, ChunkHead::Skip);
+        assert_eq!(parse_mtp_chunk_head(Some("run")).unwrap(), ChunkHead::Run);
+        assert_eq!(parse_mtp_chunk_head(Some("skip")).unwrap(), mtp);
+        for invalid in ["", "off", "on", "0", "1", "Skip", "run ", " skip"] {
+            assert!(parse_mtp_chunk_head(Some(invalid)).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn mtp_chunk_head_plan_selects_only_final_chunk_when_enabled() {
+        // Given full chunks, single chunks and partial tails.
+        for rows in [1_usize, 2_047, 2_048, 2_049, 4_096, 8_192, 32_767] {
+            for mode in [ChunkHead::Skip, ChunkHead::Run] {
+                // When planning the head for every target chunk.
+                let plan: Vec<_> = (0..rows)
+                    .step_by(2_048)
+                    .map(|first| {
+                        let end = (first + 2_048).min(rows);
+                        (first, end, mode.mtp_selects_head(end == rows))
+                    })
+                    .collect();
+
+                // Then all hidden rows remain in the plan, and final selection
+                // cannot disappear even for a one-row tail or a one-chunk prompt.
+                let mut exported = 0;
+                let mut selected = Vec::new();
+                for (first, end, head) in plan {
+                    assert_eq!(first, exported);
+                    exported = end;
+                    if head {
+                        selected.push(end);
+                    }
+                }
+                assert_eq!(exported, rows);
+                assert_eq!(selected.last(), Some(&rows));
+                let expected = match mode {
+                    ChunkHead::Skip => 1,
+                    ChunkHead::Run => rows.div_ceil(2_048),
+                };
+                assert_eq!(selected.len(), expected, "rows={rows}, mode={mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn chunk_head_equivalence_defaults_off_and_rejects_unknown_values() {
+        // Given no override, when parsed, then the check-only gate stays closed.
+        assert!(!parse_chunk_head_equivalence(None).unwrap());
+        assert!(!parse_chunk_head_equivalence(Some("off")).unwrap());
+        assert!(parse_chunk_head_equivalence(Some("on")).unwrap());
+
+        // Then every empty, boolean-like, cased or padded value is rejected.
+        for invalid in ["", "true", "false", "1", "0", "On", "OFF", " on", "on "] {
+            assert!(
+                parse_chunk_head_equivalence(Some(invalid)).is_err(),
+                "{invalid:?}"
+            );
+        }
+    }
 
     #[test]
     fn chunk_head_defaults_to_skip_and_parses_run() {

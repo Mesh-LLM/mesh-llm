@@ -1,0 +1,6 @@
+[
+  {"prompt_tokens":1,"chunk_rows":2048,"capacity":40960,"output_tokens":16,"path":"fresh","depth":1,"graph":"auto","kv":"fp8","failure":"none"},
+  {"prompt_tokens":2047,"chunk_rows":2048,"capacity":40960,"output_tokens":16,"path":"retained","depth":4,"graph":"auto","kv":"fp8","failure":"none"},
+  {"prompt_tokens":4096,"chunk_rows":2048,"capacity":40960,"output_tokens":16,"path":"fused","depth":4,"graph":"auto","kv":"fp8","failure":"none"},
+  {"prompt_tokens":8192,"chunk_rows":2048,"capacity":40960,"output_tokens":256,"path":"retained_fused","depth":4,"graph":"auto","kv":"fp8","failure":"none"}
+]

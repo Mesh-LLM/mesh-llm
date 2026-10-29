@@ -1,0 +1,69 @@
+{
+  "schema": "parity4-phase-b-real-surface-v1",
+  "qualification_complete": false,
+  "statistics_commit": "1b0b34a751",
+  "ptx_commit": "91237f9510",
+  "report_archive_sha256": "bae28c7c93058885d83c8077c519224d63c12b6b974f8f6c1f40fa14c4a22c42",
+  "head_cases": [
+    {
+      "rows": 2049,
+      "path": "fresh",
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "boundaries": 3,
+      "outputs": 16,
+      "rounds": 5
+    },
+    {
+      "rows": 2048,
+      "path": "retained_fused",
+      "kv": "fp8",
+      "graph": "auto",
+      "all_passed": true,
+      "boundaries": 2,
+      "outputs": 16,
+      "rounds": 4
+    }
+  ],
+  "long_case": {
+    "rows": 32767,
+    "kv": "fp8",
+    "graph": "auto",
+    "path": "fresh",
+    "all_passed": true,
+    "boundaries": 17,
+    "outputs": 256,
+    "rounds": 66
+  },
+  "faults": {
+    "cases": 5,
+    "all_passed": true,
+    "kv": "fp8",
+    "draft_graph": "on"
+  },
+  "edge_batch": {
+    "all_passed": false,
+    "passed_rows": [1, 4096],
+    "ordinary_speculative_divergences": [
+      {"rows": 2047, "path": "retained", "output_index": 7, "run_skip_ids_equal": true},
+      {"rows": 8192, "path": "retained_fused", "output_index": 100, "run_skip_ids_equal": true}
+    ]
+  },
+  "timing": {
+    "input_tokens": 8192,
+    "outputs": 16,
+    "plain_ids_equal": true,
+    "mtp4_ids_equal": true,
+    "plain_warmup_outputs": 2,
+    "mtp4_warmup_outputs": 6,
+    "actual_process_clock_joins": true
+  },
+  "limitations": [
+    "Ordinary/speculative divergence at 2047 and 8192 rows is unresolved",
+    "BF16/eager/EOS/interleaving qualification pending",
+    "No full performance or generation quality claim",
+    "Sanitizers pending",
+    "Archive excludes multi-GB active-byte sidecars retained in owned remote root"
+  ]
+}

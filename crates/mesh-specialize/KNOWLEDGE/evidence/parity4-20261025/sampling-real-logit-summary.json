@@ -1,0 +1,131 @@
+{
+  "schema": "parity4-sampling-real-logit-v1",
+  "scope": "actual ordinary sampling; no stochastic MTP or NInfer RNG parity claim",
+  "all_passed": true,
+  "runs": [
+    {
+      "kv": "bf16",
+      "seed": 42,
+      "sha256": "191cc21fcbdbffa347666fb4113c55b4ff72860386d5177ef9eb39810717b19f",
+      "outputs": [
+        760,
+        9662,
+        383,
+        5068,
+        6451,
+        52441,
+        1467,
+        524,
+        11894,
+        26,
+        424,
+        58330,
+        13,
+        1049,
+        557,
+        264
+      ],
+      "checked": 16,
+      "allVocabulary": true,
+      "supportMismatches": 0,
+      "worst": 0,
+      "history": [
+        106,
+        121
+      ]
+    },
+    {
+      "kv": "bf16",
+      "seed": 99,
+      "sha256": "871e948b3b4df21f3e41ebdd39fd57dbbaefd37c130a9ecfc474148c520015da",
+      "outputs": [
+        760,
+        9662,
+        383,
+        351,
+        3965,
+        4963,
+        1467,
+        524,
+        11894,
+        26,
+        424,
+        58330,
+        13,
+        1049,
+        557,
+        264
+      ],
+      "checked": 16,
+      "allVocabulary": true,
+      "supportMismatches": 0,
+      "worst": 0,
+      "history": [
+        106,
+        121
+      ]
+    },
+    {
+      "kv": "fp8",
+      "seed": 42,
+      "sha256": "cc526c8d4a0fcf4e34e427555f45a064b30b3825e9913d0c550503e54b021c80",
+      "outputs": [
+        760,
+        9662,
+        383,
+        5068,
+        2085,
+        540,
+        10404,
+        1467,
+        524,
+        11894,
+        26,
+        424,
+        58330,
+        13,
+        1049,
+        557
+      ],
+      "checked": 16,
+      "allVocabulary": true,
+      "supportMismatches": 0,
+      "worst": 0,
+      "history": [
+        106,
+        121
+      ]
+    },
+    {
+      "kv": "fp8",
+      "seed": 99,
+      "sha256": "8460748bd18a3c596a7c910c70ff4fbea6dca74ab71095e3be33bed5c6e99aec",
+      "outputs": [
+        760,
+        9662,
+        383,
+        469,
+        602,
+        725,
+        10877,
+        1467,
+        524,
+        11894,
+        26,
+        424,
+        58330,
+        13,
+        1049,
+        557
+      ],
+      "checked": 16,
+      "allVocabulary": true,
+      "supportMismatches": 0,
+      "worst": 0,
+      "history": [
+        106,
+        121
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "classification": "dispatch-smoke-only",
+  "exit_code": 0,
+  "full_quality_qualified": false,
+  "inputs": "four actual corpus prefixes, 17 tokens each",
+  "reports": [
+    {
+      "kv": "bf16",
+      "all_passed": true,
+      "mode": "decode",
+      "targets": 64,
+      "profiles": {
+        "attention": "bf16-fp64-v1",
+        "fp8": "exact-a8-v1",
+        "fp8_split_k": null,
+        "mlp_workspace": false,
+        "nvfp4": "nvfp4-native-prefill-integer-decode-v1",
+        "nvfp4_decode_schedule": "baseline",
+        "nvfp4_mlp_profile": "baseline"
+      },
+      "baseline_selected": 14912,
+      "a16_selected": 0,
+      "kv_encode": 0,
+      "kv_decode": 0,
+      "logit_hashes": [
+        {
+          "id": "wikitext-00",
+          "sha256": "776f32c6104da1e1c2a1c75b27fa26219777f0e67113baa58301f1573eb5f705"
+        },
+        {
+          "id": "pg19-00",
+          "sha256": "9b5340a7af80a6050a5cc3d76dd225efefea5c27577d97eb4d01f773ba879126"
+        },
+        {
+          "id": "ninfer-00",
+          "sha256": "b6876eabb697a1684d7579d9da242202534ef3ff0ae5851cd77d046253e5133b"
+        },
+        {
+          "id": "zhwiki-00",
+          "sha256": "b4576123a46684ef445e5736fe721606e7b04f02ee328f32bd4fd0757c5d1c52"
+        }
+      ]
+    },
+    {
+      "kv": "fp8",
+      "all_passed": true,
+      "mode": "decode",
+      "targets": 64,
+      "profiles": {
+        "attention": "bf16-fp64-v1",
+        "fp8": "exact-a8-v1",
+        "fp8_split_k": null,
+        "mlp_workspace": false,
+        "nvfp4": "nvfp4-native-prefill-integer-decode-v1",
+        "nvfp4_decode_schedule": "baseline",
+        "nvfp4_mlp_profile": "baseline"
+      },
+      "baseline_selected": 14912,
+      "a16_selected": 0,
+      "kv_encode": 2048,
+      "kv_decode": 2048,
+      "logit_hashes": [
+        {
+          "id": "wikitext-00",
+          "sha256": "132be2c6cf8539ec2e8e9b855a61261f2e23a71c77820c75fd199e6cc80a7f40"
+        },
+        {
+          "id": "pg19-00",
+          "sha256": "ab1bc7ed3391d939a1a7aca17419c9cec59b218e579ce1bdab7c7df11be666f3"
+        },
+        {
+          "id": "ninfer-00",
+          "sha256": "c91debbba92ec611341a7f6fe85963cdec8b9461b0209849bdc886add655383a"
+        },
+        {
+          "id": "zhwiki-00",
+          "sha256": "3b774efa52449a5b49537edb9e72330d43f287a36b8ec3e4283b0a7873ab32c9"
+        }
+      ]
+    }
+  ]
+}

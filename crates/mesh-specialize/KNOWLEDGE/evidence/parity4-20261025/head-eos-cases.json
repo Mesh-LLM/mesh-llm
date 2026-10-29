@@ -1,0 +1,47 @@
+[
+  {
+    "prompt_tokens": 2047,
+    "path": "fresh",
+    "stop_tokens": [
+      248044,
+      248046
+    ],
+    "chunk_rows": 2048,
+    "capacity": 40960,
+    "output_tokens": 16,
+    "depth": 4,
+    "graph": "auto",
+    "kv": "fp8",
+    "failure": "none"
+  },
+  {
+    "prompt_tokens": 2049,
+    "path": "fresh",
+    "stop_tokens": [
+      248044,
+      248046
+    ],
+    "chunk_rows": 2048,
+    "capacity": 40960,
+    "output_tokens": 16,
+    "depth": 4,
+    "graph": "auto",
+    "kv": "fp8",
+    "failure": "none"
+  },
+  {
+    "prompt_tokens": 2048,
+    "path": "retained_fused",
+    "stop_tokens": [
+      248044,
+      248046
+    ],
+    "chunk_rows": 2048,
+    "capacity": 40960,
+    "output_tokens": 16,
+    "depth": 4,
+    "graph": "auto",
+    "kv": "fp8",
+    "failure": "none"
+  }
+]

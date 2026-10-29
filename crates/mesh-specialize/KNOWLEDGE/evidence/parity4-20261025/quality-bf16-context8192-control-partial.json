@@ -1,0 +1,41 @@
+{
+  "schema": "bf16-context8192-control-partial-record-check-v1",
+  "scope": "Two completed raw domain files while the other control domains still run; no manifest, dispatch, reference or full-quality admission",
+  "context_tokens": 8192,
+  "stride_tokens": 4096,
+  "validated_records": 24574,
+  "required_total_records": 49148,
+  "domains": [
+    {
+      "id": "wikitext-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "84346cd340d821ead2c403c073fbaa829b72361672748f24fa6117866b67919e",
+      "target_ids_match": true,
+      "all_finite": true,
+      "top64_unique_sorted_in_vocabulary": true,
+      "top64_mass_at_most_one_with_tolerance": true,
+      "mean_nll": 1.7026083129580343
+    },
+    {
+      "id": "pg19-00",
+      "records": 12287,
+      "bytes": 6438388,
+      "sha256": "0c57804674842562f1ae0ea957b5235376303df2a1b0d9766da6fdbb60f61a88",
+      "target_ids_match": true,
+      "all_finite": true,
+      "top64_unique_sorted_in_vocabulary": true,
+      "top64_mass_at_most_one_with_tolerance": true,
+      "mean_nll": 1.7909879364717467
+    }
+  ],
+  "source_corpus_sha256": "c5dafca42f0456fd913516c38f34cdbb6638bac9764b5ec9b12f54dc44b43f70",
+  "record_format": "little-endian Iff64I64f, 524 bytes",
+  "remote_copy_hashes_verified": true,
+  "full_control_complete": false,
+  "quality_verdict": "PENDING",
+  "dispatch_manifest_checked": false,
+  "reference_compared": false,
+  "repeatability_checked": false,
+  "promoted": false
+}

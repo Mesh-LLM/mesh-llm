@@ -1,0 +1,139 @@
+{
+  "schema": "parity4-ordinary-mtp-tie-v1",
+  "input_tokens": 8192,
+  "output_budget": 256,
+  "first_divergence": 100,
+  "round": 37,
+  "qualification_passed": false,
+  "comparison": {
+    "accepted_state_mismatch": "layers.00.gdn.history/byte 56566: 143 != 142",
+    "batched_ids": [
+      1292,
+      328,
+      328,
+      2631,
+      1024
+    ],
+    "batched_top_two": [
+      [
+        [
+          1292,
+          16779
+        ],
+        [
+          1587,
+          16779
+        ]
+      ],
+      [
+        [
+          328,
+          16787
+        ],
+        [
+          9063,
+          16781
+        ]
+      ],
+      [
+        [
+          328,
+          16784
+        ],
+        [
+          303,
+          16767
+        ]
+      ],
+      [
+        [
+          2631,
+          16817
+        ],
+        [
+          1613,
+          16748
+        ]
+      ],
+      [
+        [
+          1024,
+          16814
+        ],
+        [
+          14,
+          16789
+        ]
+      ]
+    ],
+    "full_state_mismatch": "layers.00.gdn.history/byte 4416: 111 != 112",
+    "inputs": [
+      1345,
+      551,
+      369,
+      9063,
+      2631
+    ],
+    "round": 37,
+    "serial_ids": [
+      1587,
+      328,
+      328,
+      2631,
+      1024
+    ],
+    "serial_top_two": [
+      [
+        [
+          1587,
+          16779
+        ],
+        [
+          9171,
+          16779
+        ]
+      ],
+      [
+        [
+          328,
+          16786
+        ],
+        [
+          9063,
+          16781
+        ]
+      ],
+      [
+        [
+          328,
+          16784
+        ],
+        [
+          303,
+          16768
+        ]
+      ],
+      [
+        [
+          2631,
+          16817
+        ],
+        [
+          1613,
+          16749
+        ]
+      ],
+      [
+        [
+          1024,
+          16814
+        ],
+        [
+          19816,
+          16790
+        ]
+      ]
+    ]
+  },
+  "conclusion": "actual lowest-ID argmax matches each BF16 logit row; shape-dependent arithmetic changes the tied set"
+}

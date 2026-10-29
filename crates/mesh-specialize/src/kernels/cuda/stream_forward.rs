@@ -27,6 +27,7 @@ mod decode_functions;
 mod decode_graph;
 mod decode_graph_exec;
 mod decode_norm;
+mod executor;
 mod fp8_a16;
 mod fp8_gemm_tail;
 mod fp8_prefill_pair;
@@ -65,9 +66,11 @@ mod nvfp4_swiglu_prefill;
 mod nvfp4_swiglu_tma;
 mod ops;
 mod plan;
+pub(in crate::kernels) mod prefill_boundary_check;
 mod prefill_dispatch_table;
 mod prefill_residual_norm;
 mod prefill_small;
+pub(in crate::kernels::cuda) mod prefix_checkpoint;
 mod program;
 pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
@@ -75,6 +78,7 @@ mod prompt_attention_tiled_schedule;
 pub(in crate::kernels) mod speculation;
 mod split_attention;
 mod staged_attention;
+pub(in crate::kernels::cuda) mod stochastic;
 mod verify;
 pub(in crate::kernels) mod verify_check;
 mod verify_graph;
@@ -551,6 +555,17 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         head: Head,
         read: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(T, usize)> {
+        self.execute_checked(tokens, session, head, None, read)
+    }
+
+    fn execute_checked<T>(
+        &self,
+        tokens: &[u32],
+        session: &mut Session<'_>,
+        head: Head,
+        check: Option<(&mut prefill_boundary_check::CheckContext<'_>, usize)>,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(T, usize)> {
         let rows = tokens.len();
         ensure!(
             (1..=self.max_rows).contains(&rows),
@@ -587,6 +602,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             self.recorded.set(None);
         }
         let transaction = session.cursor.begin(rows)?;
+        if let Some((check, index)) = check {
+            check.before_forward(index)?;
+        }
         let step = Step {
             rows,
             past: transaction.past(),
@@ -682,6 +700,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             matches!(head, Head::Prefill | Head::Discarded),
             matches!(head, Head::EveryRow | Head::EveryRowLogits),
         )?;
+        prefill_boundary_check::live::body_completed();
         self.enqueue_head(active, step.rows, head)?;
         self.enqueue_verify_export(active, head, step.rows)
     }

@@ -58,3 +58,17 @@ active `max_rows`. A 106-token prompt uses a 106-row workspace under the require
 2048-row chunk ceiling. Treating the workspace extent as the configured chunk
 size incorrectly rejected valid short cells. The corrected regression keeps
 the 106-row active extent but rejects a changed 512-row configured ceiling.
+
+The actual producer proof completed all eight BF16/FP8, ordinary/MTP4, and
+106/8192-token cells with the immutable verified runner tool. Every measured
+request emitted 16 output IDs. Parent checked every raw/launch/warmup/measured
+receipt, same-process warmup linkage, exact prompt vectors, ordered clocks,
+wall subtraction, and the actual ordinary-target joins. Its evidence-only gate
+correctly remained INCOMPLETE with missing reference/peak observations and no
+qualified comparison metrics. `live-producer-collector-proof.json` binds the
+observed results. This is not the final 35-cell benchmark or a reference adapter.
+
+NVIDIA process accounting is currently disabled on Carrack GPU0. This was a
+read-only query; accounting mode was not changed. Allocator counters and
+periodic device-memory samples remain distinct from a proven process/device
+high-water receipt. Missing peak evidence still cannot qualify final parity.

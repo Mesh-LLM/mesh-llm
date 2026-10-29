@@ -1,4 +1,5 @@
 //! Request owners retained only after successful completion of both CUDA streams.
+use super::super::prefill_boundary_check::CheckContext;
 use super::decode::{DraftCache, Engines, State};
 use crate::kernels::cuda::{driver::Buffer, resident_model::Session, resident_mtp};
 use anyhow::{Result, ensure};
@@ -15,29 +16,59 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         &self,
         prompt: &[u32],
         storage: Storage<'ctx>,
+        mut check: Option<&mut CheckContext<'_>>,
     ) -> Result<super::decode::Prefilled<'ctx>> {
         let Storage {
             mut target,
-            draft,
+            mut draft,
             hidden,
             cache,
         } = storage;
         self.context.synchronize()?;
         let start = std::time::Instant::now();
         let mut output = None;
-        for first in (0..prompt.len()).step_by(self.stream.max_rows()) {
-            let rows = self.stream.max_rows().min(prompt.len() - first);
-            output = Some(self.stream.forward_prompt_chunk(
-                &prompt[first..first + rows],
-                &mut target,
-                false,
-            )?);
-            self.stream.export_hidden_into(
-                0,
-                rows,
-                &hidden,
-                first * self.stream.hidden_width() * 2,
-            )?;
+        let operation = (|| -> Result<()> {
+            for first in (0..prompt.len()).step_by(self.stream.max_rows()) {
+                let rows = self.stream.max_rows().min(prompt.len() - first);
+                output = if let Some(check) = check.as_deref_mut() {
+                    self.stream.boundary_forward(
+                        &prompt[first..first + rows],
+                        &mut target,
+                        first / self.stream.max_rows(),
+                        first + rows == prompt.len(),
+                        check,
+                    )?
+                } else {
+                    self.stream.forward_mtp_prompt_chunk(
+                        &prompt[first..first + rows],
+                        &mut target,
+                        first + rows == prompt.len(),
+                    )?
+                };
+                if let Some(check) = check.as_deref_mut() {
+                    if first + rows == prompt.len() {
+                        check.terminal_logits = Some(self.stream.completed_prefill_logits()?);
+                        check.terminal_token = output.as_ref().map(|output| output.token);
+                    }
+                    check.exported(self.stream, &mut target, first / self.stream.max_rows())?;
+                }
+                self.stream.export_hidden_into(
+                    0,
+                    rows,
+                    &hidden,
+                    first * self.stream.hidden_width() * 2,
+                )?;
+                if let Some(check) = check.as_deref_mut() {
+                    check.chunk(self.stream, &target, Some(&draft), &hidden, first, rows)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = operation {
+            if let Some(check) = check {
+                check.failed(self.stream, &mut target, Some(&mut draft))?;
+            }
+            return Err(error);
         }
         let output = output.ok_or_else(|| anyhow::anyhow!("MTP prefill requires a prompt"))?;
         ensure!(

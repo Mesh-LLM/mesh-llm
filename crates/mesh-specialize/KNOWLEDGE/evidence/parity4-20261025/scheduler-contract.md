@@ -4,8 +4,11 @@ Status: parent registered the callable policy and ran its eight deterministic
 tests successfully. Host and cross-Linux warning-denying Clippy passed. A real
 CUDA adapter now rotates independent target sessions through the serial executor,
 charges selected output tokens, compares against cold requests, and retires actual
-owners before refunding reservations. That adapter compiles but has not run on
-hardware. This does not establish CUDA batching or complete NInfer runtime parity.
+owners before refunding reservations. BF16 eager hardware passed twenty actual
+forwards, alternating prefill owners, three selected outputs per request, queued
+cancellation, exact cold-owner IDs, and two post-release refunds. The remaining
+KV/graph partitions are queued. This does not establish CUDA batching or complete
+NInfer runtime parity.
 
 ## Inspected contracts
 

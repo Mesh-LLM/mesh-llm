@@ -1,0 +1,88 @@
+{
+  "schema": "parity4-quality-fp8-decode-short-v1",
+  "scope": "FP8 decode context512 stride256 only; other required quality rows remain open",
+  "verdict": "PASS",
+  "gates": [
+    {
+      "gate": "NLL increase overall",
+      "value": -0.0039842247306120055,
+      "op": "<=",
+      "threshold": 0.005,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase chinese_reference",
+      "value": -0.005626371055035183,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_long_form",
+      "value": -0.0023043422084354113,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase english_reference",
+      "value": -0.0035852864171108736,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL increase ninfer_code",
+      "value": -0.005125393166950368,
+      "op": "<=",
+      "threshold": 0.01,
+      "status": "PASS"
+    },
+    {
+      "gate": "Targets losing > 2.0 nats",
+      "value": 0.00026450720273459754,
+      "op": "<",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "NLL vs Ninfer",
+      "value": -0.003986899957143311,
+      "op": "<=",
+      "threshold": 0.001,
+      "status": "PASS"
+    },
+    {
+      "gate": "Full-logit determinism",
+      "value": true,
+      "op": "==",
+      "threshold": true,
+      "status": "PASS"
+    },
+    {
+      "gate": "Decode-mode scoring",
+      "value": "decode",
+      "op": "==",
+      "threshold": "decode",
+      "status": "PASS"
+    }
+  ],
+  "overall": {
+    "scored_tokens": 49148,
+    "control_mean_nll": 1.6208548532544313,
+    "candidate_mean_nll": 1.6143970032633626,
+    "nll_relative_increase": -0.0039842247306120055,
+    "tail_loss_fraction": 0.00026450720273459754,
+    "top1_agreement": 0.9509440872466834,
+    "mean_kl": 0.01401723694880329,
+    "p999_kl": 0.5954825268627347,
+    "max_kl": 6.548205902229974,
+    "mean_union_estimate_kl": 0.014159788648840788,
+    "p999_union_estimate_kl": 0.5954838175952607
+  },
+  "score_record_repeatable": true,
+  "task_overall_nll_limit": 0.001,
+  "task_overall_nll_passed": true,
+  "repeat_wall_seconds": 821.86350733,
+  "comparison_sha256": "4efbe65388011c8612978b61ffcb864276c63f02c909696839e6ebd279bb20f7"
+}

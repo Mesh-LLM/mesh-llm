@@ -3,6 +3,7 @@ use super::{
     ChainCompletion, Draft, Engines, Prefilled, State, draft_prefill, drain_chain_context,
     prefill_chunks,
 };
+use crate::kernels::cuda::stream_forward::prefill_boundary_check::CheckContext;
 use crate::kernels::{
     cuda::{
         driver::Buffer,
@@ -17,8 +18,15 @@ use anyhow::{Context as _, Result, ensure};
 use std::time::Instant;
 
 impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
-    pub(super) fn prefill_fused(&self, prompt: &[u32]) -> Result<Prefilled<'ctx>> {
+    pub(super) fn prefill_fused(
+        &self,
+        prompt: &[u32],
+        mut check: Option<&mut CheckContext<'_>>,
+    ) -> Result<Prefilled<'ctx>> {
         let chunk_rows = draft_prefill::fused_width()?;
+        if let Some(check) = check.as_deref_mut() {
+            check.draft_chunk_rows = chunk_rows;
+        }
         let Draft::Native(model) = &self.draft else {
             anyhow::bail!("fused draft prefill requires native MTP");
         };
@@ -42,34 +50,68 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                 None,
             ),
         };
+        if self.boundary_path.is_some() && cache.is_none() {
+            let mode = crate::kernels::session_zero::from_env()?;
+            target.state.poison_and_initialize(0xa5, mode)?;
+            draft.state.poison_and_initialize(0xa5, mode)?;
+        }
         self.context.synchronize()?;
         let start = Instant::now();
         let completion = ChainCompletion::new(|| drain_chain_context(self.context));
         let mut output = None;
-        for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
-            output = Some(self.stream.forward_prompt_chunk(
-                &prompt[first..first + rows],
-                &mut target,
-                false,
-            )?);
-            self.stream.export_hidden_into(
-                0,
-                rows,
-                &hidden,
-                first * self.stream.hidden_width() * 2,
-            )?;
-            mtp_draft_prefill_fused::append_ready(
-                self.context,
-                self.module,
-                model,
-                &mut draft,
-                Input {
-                    prompt,
-                    raw: &hidden,
-                    available: first + rows,
-                    chunk_rows,
-                },
-            )?;
+        let operation = (|| -> Result<()> {
+            for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
+                output = if let Some(check) = check.as_deref_mut() {
+                    self.stream.boundary_forward(
+                        &prompt[first..first + rows],
+                        &mut target,
+                        first / self.stream.max_rows(),
+                        first + rows == prompt.len(),
+                        check,
+                    )?
+                } else {
+                    self.stream.forward_mtp_prompt_chunk(
+                        &prompt[first..first + rows],
+                        &mut target,
+                        first + rows == prompt.len(),
+                    )?
+                };
+                if let Some(check) = check.as_deref_mut() {
+                    if first + rows == prompt.len() {
+                        check.terminal_logits = Some(self.stream.completed_prefill_logits()?);
+                        check.terminal_token = output.as_ref().map(|output| output.token);
+                    }
+                    check.exported(self.stream, &mut target, first / self.stream.max_rows())?;
+                }
+                self.stream.export_hidden_into(
+                    0,
+                    rows,
+                    &hidden,
+                    first * self.stream.hidden_width() * 2,
+                )?;
+                mtp_draft_prefill_fused::append_ready(
+                    self.context,
+                    self.module,
+                    model,
+                    &mut draft,
+                    Input {
+                        prompt,
+                        raw: &hidden,
+                        available: first + rows,
+                        chunk_rows,
+                    },
+                )?;
+                if let Some(check) = check.as_deref_mut() {
+                    check.chunk(self.stream, &target, Some(&draft), &hidden, first, rows)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = operation {
+            if let Some(check) = check {
+                check.failed(self.stream, &mut target, Some(&mut draft))?;
+            }
+            return Err(error);
         }
         // Account for all interleaved legacy-stream work in prefill, not tail time.
         self.context.synchronize()?;

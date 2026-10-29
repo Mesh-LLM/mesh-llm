@@ -1,5 +1,7 @@
 //! CUDA Driver API ownership for the specialized runtime.
 
+#[path = "driver_boundary_trace.rs"]
+pub(super) mod boundary_trace;
 #[path = "driver_current_context.rs"]
 mod current_context;
 #[path = "driver_pool.rs"]

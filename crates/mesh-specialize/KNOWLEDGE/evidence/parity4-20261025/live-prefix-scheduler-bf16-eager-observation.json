@@ -1,0 +1,60 @@
+{
+  "schema": "live-prefix-scheduler-bf16-eager-observation-v1",
+  "scope": "One BF16 eager live rotating-scheduler and ordinary prefix-request partition only; other graph/KV/safety/performance gates pending",
+  "scheduler": {
+    "actual_forward_calls": 20,
+    "all_passed": true,
+    "generated_ids": [
+      [
+        2523,
+        513,
+        449
+      ],
+      [
+        248046,
+        198,
+        248045
+      ]
+    ],
+    "independent_requests": 2,
+    "prefill_rotation": [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+    ],
+    "queued_cancellation": true,
+    "retired_reservation_units": 2,
+    "scope": "actual serial CUDA request scheduling; not concurrent GPU batching or speculative scheduling"
+  },
+  "vmm": {
+    "all_passed": true,
+    "first_mapped_bytes": 2097152,
+    "logical_bytes": 67108881,
+    "mapped_bytes": 6291456,
+    "middle_unmapped": true,
+    "retired": true,
+    "scope": "real driver VMM sparse pages; model session integration separate",
+    "stable_address": true,
+    "tail_roundtrip": true
+  },
+  "prefix_cache": {
+    "computed_prompt_tokens": 106,
+    "evictions": 0,
+    "hits": 2,
+    "insertions": 1,
+    "lookup_matches": 2,
+    "misses": 1,
+    "payload_bytes": 161976320,
+    "restored_prompt_tokens": 212,
+    "scope": "ordinary raw requests; immutable target state and full-prefix hidden; no draft reuse"
+  },
+  "ids_exact_three_repetitions": true,
+  "outputs": 32,
+  "final_cursor": 137,
+  "raw_report_sha256": "cf2603efeea04d8a40cf3f73727634363cb8cc7050d535cb026e353bbabe87d9",
+  "prefix_control_sha256": "df97d867cc2bfb7ce7ea4ea335b9214eb94a63600f6a8e397bd8cfb193d79b9b",
+  "prefix_candidate_sha256": "d43ae5df3b17d07d2f4e14e7cc50e5f42b722f8b2a48d1641e19f6481be91d02"
+}

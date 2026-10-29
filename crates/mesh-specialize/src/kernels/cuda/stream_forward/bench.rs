@@ -12,6 +12,29 @@ use crate::kernels::{
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
+mod prefix;
+mod sampling;
+pub(in crate::kernels::cuda) fn prefix_requested() -> Result<bool> {
+    Ok(prefix::current()?.is_some())
+}
+
+pub(in crate::kernels::cuda) fn prefix_admission(
+    mode: crate::kernels::stream_verify_check::speculation::mode::Mode,
+    timing: crate::kernels::request_timing::BenchmarkTiming,
+    profiling: bool,
+) -> Result<()> {
+    if prefix_requested()? {
+        ensure!(
+            matches!(
+                mode,
+                crate::kernels::stream_verify_check::speculation::mode::Mode::Off
+            ) && !profiling
+                && timing == crate::kernels::request_timing::BenchmarkTiming::RawIdsV2,
+            "prefix cache requires ordinary raw-ID timing without phase profiling"
+        );
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::kernels::cuda) enum Execution {
@@ -57,6 +80,8 @@ pub(in crate::kernels::cuda) struct Runner<'a, 'm, 'w, 'ctx> {
     model: &'a Model<'w, 'ctx>,
     execution: Execution,
     stream: Option<StreamForward<'m, 'w, 'ctx>>,
+    sampler: Option<std::cell::RefCell<sampling::Sampler>>,
+    prefix: Option<std::cell::RefCell<prefix::CachedPrefill<'ctx>>>,
 }
 
 impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
@@ -68,6 +93,11 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
         config: &DecoderConfig,
         max_rows: usize,
     ) -> Result<Self> {
+        let sampling = crate::kernels::sampling_request::current()?;
+        ensure!(
+            sampling.is_none() || execution == Execution::Stream,
+            "host sampling requires stream execution"
+        );
         if execution == Execution::Graph {
             ensure_position_attention(crate::kernels::attention_profile::current()?)?;
         }
@@ -82,6 +112,11 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
             model,
             execution,
             stream,
+            prefix: None,
+            sampler: sampling
+                .map(sampling::Sampler::new)
+                .transpose()?
+                .map(std::cell::RefCell::new),
         })
     }
 
@@ -100,8 +135,14 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
             None => self.model.forward_selected(ctx, module, tokens, session),
             Some(stream) => {
                 let output = stream.forward_chunked(tokens, session)?;
+                let token = match &self.sampler {
+                    Some(sampler) => sampler
+                        .borrow_mut()
+                        .select(&stream.download_logits()?, Some(tokens))?,
+                    None => output.token,
+                };
                 Ok(SelectedOutput {
-                    token: output.token,
+                    token,
                     past: output.past,
                 })
             }
@@ -134,13 +175,90 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
                 .model
                 .forward_selected_decode(ctx, module, tokens, session),
             Some(stream) => {
-                let output = stream.forward(tokens, session, false)?;
+                let output = stream.forward(tokens, session, self.sampler.is_some())?;
+                let token = match &self.sampler {
+                    Some(sampler) => sampler.borrow_mut().select(
+                        output
+                            .logits
+                            .as_deref()
+                            .ok_or_else(|| anyhow!("sampled logits missing"))?,
+                        None,
+                    )?,
+                    None => output.token,
+                };
                 Ok(SelectedOutput {
-                    token: output.token,
+                    token,
                     past: output.past,
                 })
             }
         }
+    }
+
+    pub(in crate::kernels::cuda) fn configure_prefix(
+        &mut self,
+        artifact: &crate::artifact::model_source::ModelArtifact,
+        ptx: &str,
+        capacity: usize,
+    ) -> Result<()> {
+        if let Some(limits) = prefix::current()? {
+            use sha2::{Digest, Sha256};
+            ensure!(
+                self.execution == Execution::Stream && self.sampler.is_none(),
+                "cached prefill requires ordinary unsampled stream execution"
+            );
+            let mut arithmetic = Sha256::new();
+            arithmetic.update(ptx.as_bytes());
+            arithmetic.update(serde_json::to_vec(&self.report())?);
+            let identity = crate::engine::prefix_cache::PrefixIdentity::new(
+                hex::encode(Sha256::digest(serde_json::to_vec(artifact.identity())?)),
+                hex::encode(arithmetic.finalize()),
+                crate::kernels::kv_dtype::current()?.name(),
+                format!("qwen-capacity-{capacity}"),
+            )?;
+            self.prefix = Some(std::cell::RefCell::new(prefix::CachedPrefill::new(
+                identity, limits,
+            )?));
+        }
+        Ok(())
+    }
+
+    pub(in crate::kernels::cuda) fn prefill_request(
+        &self,
+        ctx: &'ctx Context,
+        module: &Module<'_>,
+        config: &DecoderConfig,
+        tokens: &[u32],
+    ) -> Result<(Session<'ctx>, u32, f64)> {
+        match &self.prefix {
+            Some(cache) => {
+                let start = std::time::Instant::now();
+                let (session, token) = cache.borrow_mut().forward(
+                    self.stream
+                        .as_ref()
+                        .ok_or_else(|| anyhow!("cached stream missing"))?,
+                    config,
+                    tokens,
+                )?;
+                Ok((session, token, start.elapsed().as_secs_f64()))
+            }
+            None => {
+                let mut session = Session::new(ctx, config)?;
+                let start = std::time::Instant::now();
+                let output = self.forward_selected(ctx, module, tokens, &mut session)?;
+                ctx.synchronize()?;
+                Ok((session, output.token, start.elapsed().as_secs_f64()))
+            }
+        }
+    }
+
+    pub(in crate::kernels::cuda) fn retire_request_readers(&self) -> Result<()> {
+        if let Some(stream) = &self.stream {
+            ensure!(
+                stream.retire_boundary_readers()? == 0,
+                "request executable readers remained live"
+            );
+        }
+        Ok(())
     }
 
     /// Bind once, after prefill and outside every decode timing interval.
@@ -170,6 +288,8 @@ impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
             Some(stream) => json!({
                 "execution": self.execution.name(),
                 "stream_forward": stream.report(),
+                "sampling":self.sampler.as_ref().map(|s|s.borrow().report()),
+                "prefix_cache":self.prefix.as_ref().map(|s|s.borrow().report()),
             }),
         }
     }
@@ -212,6 +332,13 @@ impl DecodeRunner<'_, '_, '_, '_, '_> {
     pub(in crate::kernels::cuda) fn report(&self) -> Option<Value> {
         match self {
             Self::Graph(graph) => Some(graph.report()),
+            Self::Eager { .. } => None,
+        }
+    }
+
+    pub(in crate::kernels::cuda) fn successful_graph_replays(&self) -> Option<usize> {
+        match self {
+            Self::Graph(graph) => Some(graph.successful_replays()),
             Self::Eager { .. } => None,
         }
     }

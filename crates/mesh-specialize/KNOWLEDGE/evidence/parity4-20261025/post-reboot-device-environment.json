@@ -1,0 +1,14 @@
+{
+  "schema": "parity4-post-reboot-device-environment-v1",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "gpu_uuid": "GPU-80ded6bd-1a89-2628-3d94-902187dbab1d",
+  "driver_version": "615.78.08",
+  "compute_sanitizer": "2026.3.0.0 build 38855100",
+  "ptxas": "13.4.92 build cuda_13.4.r13.4/compiler.38855100_0",
+  "previous_reference_environment_driver": "615.71.09",
+  "reference_contract_environment_is_historical": true,
+  "reference_revision_unchanged": "2c94555b8a74c3feff25df8a50b767c22961e559",
+  "comparison_limit": "New kernel/model trials must bind this current environment; historical NInfer timings cannot satisfy a new matched-pair gate",
+  "service_state": "User-authorized ninfer-qwen38.service stopped until project cleanup",
+  "comfyui_mcp_running": false
+}

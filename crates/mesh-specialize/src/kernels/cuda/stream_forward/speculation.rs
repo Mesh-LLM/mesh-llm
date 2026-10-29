@@ -9,7 +9,9 @@
 
 mod accounting;
 mod bench;
-mod decode;
+pub(in crate::kernels::cuda) mod bench_summary;
+pub(in crate::kernels::cuda) mod decode;
+mod request_clock;
 mod reuse;
 
 pub(in crate::kernels::cuda) use bench::{SpeculativeDecode, Speculator};
@@ -69,7 +71,7 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
     let draft = NativeModel::new(&weights, &native, request.config)?;
     let stream = recorded_stream(&weights, &module, request.config, request.tokens.len())?;
     let engines = Engines::for_stream(&stream, Draft::Native(&draft), request.config);
-    let base = engines.prefill(request.tokens)?;
+    let base = engines.prefill(request.tokens, None)?;
     let reference_session = base.target.fork(&context)?;
     let prefill_seconds = base.seconds;
     let reference = engines.reference(
@@ -79,8 +81,14 @@ pub(in crate::kernels) fn run(request: StreamSpeculationLoadRequest<'_>) -> Resu
         stop.tokens(),
     )?;
     let depth = request.depth.get();
-    let speculated =
-        engines.speculate(base, request.tokens, depth, output_tokens, stop.tokens())?;
+    let speculated = engines.speculate(
+        base,
+        request.tokens,
+        depth,
+        output_tokens,
+        stop.tokens(),
+        None,
+    )?;
     context.synchronize()?;
     Ok(report(&Summary {
         device: serde_json::to_value(info)?,
@@ -234,9 +242,59 @@ fn report(summary: &Summary<'_>) -> Value {
     report["round_details"] = json!(speculated.rounds);
     report["verify_graph"] = summary.stream["verify_graph"].clone();
     report["stream_forward"] = summary.stream.clone();
-    report["all_passed"] = json!(chain_equal && cursors_equal);
+    report["all_passed"] = json!(chain_equal && cursors_equal && tokens_equal_to_greedy);
     for claim in ["native_mtp_admitted", "timing_claim", "qualified"] {
         report[claim] = json!(false);
     }
     report
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+
+    #[test]
+    fn valid_verify_chain_and_cursors_cannot_mask_wrong_greedy_ids() {
+        let reference = Decoded {
+            tokens: vec![7, 8],
+            stopped: false,
+            seconds: 1.0,
+            past: 2,
+        };
+        let mut speculated = Speculated {
+            committed_output_timing:
+                crate::kernels::committed_output_timing::CommittedOutputTiming::default().report(),
+            tokens: vec![7, 9],
+            rounds: vec![],
+            totals: Totals::default(),
+            draft_prefill_seconds: 0.0,
+            seconds: 1.0,
+            target_past: 2,
+            draft_past: 1,
+            stopped: false,
+            discarded_after_stop: 0,
+            token_mode: crate::kernels::cuda::resident_native_mtp_forward::TokenMode::Host,
+        };
+        let make = |speculated: &Speculated| {
+            report(&Summary {
+                device: Value::Null,
+                stream: Value::Null,
+                prompt: &[1],
+                depth: 1,
+                output_tokens: 2,
+                stop: Stop::None,
+                record_bytes: 0,
+                prefill_seconds: 0.0,
+                reference: &reference,
+                speculated,
+            })
+        };
+        let wrong = make(&speculated);
+        assert_eq!(wrong["verify_argmax_chain_equal"], true);
+        assert_eq!(wrong["cursors_equal"], true);
+        assert_eq!(wrong["all_passed"], false);
+        assert_eq!(wrong["first_divergence"], 1);
+        speculated.tokens[1] = 8;
+        assert_eq!(make(&speculated)["all_passed"], true);
+    }
 }

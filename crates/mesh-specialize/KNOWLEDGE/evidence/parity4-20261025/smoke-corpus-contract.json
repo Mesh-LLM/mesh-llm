@@ -1,0 +1,29 @@
+{
+  "corpus_id": "exact-control-dispatch-smoke-17",
+  "streams": [
+    {
+      "id": "wikitext-00",
+      "domain": "english_reference",
+      "tokens": 17,
+      "sha256_le_u32": "75da3e4865bf0114e7538ec63d1cea85a59dc4703add757bcd8b68303134cfb0"
+    },
+    {
+      "id": "pg19-00",
+      "domain": "english_long_form",
+      "tokens": 17,
+      "sha256_le_u32": "989dc63fe82bdce03ce67e2d4ac3cce2c5ae230bb1c58794d6966e35c114aac0"
+    },
+    {
+      "id": "ninfer-00",
+      "domain": "ninfer_code",
+      "tokens": 17,
+      "sha256_le_u32": "309a8ae04fdbd539d591a57d6d2ac3c8201977c4f30069a9cf7f7dbecccd3e04"
+    },
+    {
+      "id": "zhwiki-00",
+      "domain": "chinese_reference",
+      "tokens": 17,
+      "sha256_le_u32": "bd62240e11b670fc6f8c0279d9cf2ed82c7639fddf304175192027fbe70d3002"
+    }
+  ]
+}

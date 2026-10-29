@@ -1,0 +1,21 @@
+{
+  "schema": "parity4-service-hold-v1",
+  "unit": "ninfer-qwen38.service",
+  "scope": "user",
+  "authorization": "User requested stopping NInfer and deferring restoration until the parity project is over",
+  "command": "systemctl --user stop ninfer-qwen38.service",
+  "exit_code": 0,
+  "observed_after_stop": {
+    "ActiveState": "inactive",
+    "SubState": "dead",
+    "MainPID": 0,
+    "gpu0_free_mib": 31741,
+    "gpu0_used_mib": 428,
+    "comfyui_mcp_running": false
+  },
+  "configuration_modified": false,
+  "service_disabled_or_masked": false,
+  "service_build_modified": false,
+  "restore_when": "Final parity project cleanup, not individual trial completion",
+  "restoration_complete": false
+}

@@ -26,7 +26,15 @@ candidate completed all 49,148 targets in 1,331.423 seconds with mean NLL
 that arm or launching repeat/comparison. Both completed original arms are retained
 unchanged. Their dispatch/corpus gates were replayed successfully.
 
-A missing-arm-only launcher uses the new host scorer and the original candidate
-PTX. It requires exact record and full-logit hash agreement with the original
-candidate before admitting determinism. That repeat is queued, not yet complete.
-No full quality PASS follows from the two NLL means alone.
+The missing-arm-only launcher completed successfully using the new host scorer
+and original candidate PTX. All compact records and full-vocabulary logit hashes
+match the original candidate. All nine comparison gates passed, including the
+stricter control-relative NLL limit, same-KV NInfer NLL, tail loss, and full-logit
+determinism. Candidate NLL is 0.3984% below control and 0.3987% below pinned NInfer.
+The fraction losing more than two nats is 0.0002645072, below 0.001.
+
+The accelerated repeat took 821.864 seconds versus 1,331.423 seconds for the
+original candidate, with identical score records and logit hashes. This is an
+unpaired host-scoring wall comparison, not model inference throughput evidence.
+Only FP8 decode with context 512/stride 256 is qualified by this receipt; the
+other KV/window/mode quality rows remain open.

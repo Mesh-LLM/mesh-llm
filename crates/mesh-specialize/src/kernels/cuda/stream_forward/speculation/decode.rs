@@ -20,14 +20,22 @@
 //! device-seed mode checks an unused terminal seed. Both native chain modes
 //! drain the whole context before releasing request owners.
 
+#[path = "../prefill_boundary_check/execution.rs"]
+mod boundary_execution;
+#[path = "../prefill_boundary_check/interleaving.rs"]
+mod boundary_interleaving;
 mod draft_prefill;
 mod fused_prefill;
 mod suffix;
+#[path = "../prefill_boundary_check/prefill.rs"]
+mod target_prefill;
 
 use crate::kernels::cuda::native_draft_graph::DraftGraph;
 use crate::kernels::mtp_draft_graph::{self, Mode as DraftGraphMode};
 
+use super::super::prefill_boundary_check::CheckContext;
 use super::accounting::{self, PhaseSeconds, Round, Totals};
+use crate::kernels::prefill_boundary_check::{CursorPhase, Path};
 use crate::kernels::{
     DecoderConfig,
     committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
@@ -50,7 +58,7 @@ use std::{
 
 const SERIAL_DRAFT_ROWS: usize = 2048;
 
-pub(super) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
+pub(in crate::kernels::cuda) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) context: &'ctx Context,
     pub(super) module: &'m Module<'ctx>,
     pub(super) stream: &'a StreamForward<'m, 'w, 'ctx>,
@@ -59,11 +67,13 @@ pub(super) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) reuse: RefCell<Option<super::reuse::Storage<'ctx>>>,
     pub(super) reused_requests: Cell<usize>,
     pub(super) reuse_enabled: bool,
+    pub(super) request_clock: RefCell<Option<super::request_clock::RequestClock>>,
+    pub(in crate::kernels::cuda) boundary_path: Option<Path>,
 }
 
 /// Prefilled target: session at the prompt length, its greedy token, and the
 /// raw final residual of every prompt row.
-pub(super) struct Prefilled<'ctx> {
+pub(in crate::kernels::cuda) struct Prefilled<'ctx> {
     pub(super) target: Session<'ctx>,
     pub(super) pending: u32,
     pub(super) hidden: Buffer<'ctx>,
@@ -176,6 +186,17 @@ fn export_offset(first_row: usize, row_bytes: usize) -> Result<usize> {
 }
 
 impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
+    pub(in crate::kernels::cuda) fn for_boundary(
+        stream: &'a StreamForward<'m, 'w, 'ctx>,
+        draft: Draft<'a, 'dw, 'ctx>,
+        config: &'a DecoderConfig,
+        path: Path,
+    ) -> Self {
+        let mut engine = Self::for_stream(stream, draft, config);
+        engine.boundary_path = Some(path);
+        engine.reuse_enabled = path.retained();
+        engine
+    }
     /// Engines on the context and module the target stream was built with.
     pub(super) fn for_stream(
         stream: &'a StreamForward<'m, 'w, 'ctx>,
@@ -191,82 +212,13 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
             reuse: RefCell::new(None),
             reused_requests: Cell::new(0),
             reuse_enabled: false,
+            request_clock: RefCell::new(None),
+            boundary_path: None,
         }
     }
 }
 
 impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
-    pub(super) fn prefill(&self, prompt: &[u32]) -> Result<Prefilled<'ctx>> {
-        if mtp_draft_graph::current()? == DraftGraphMode::On {
-            let Draft::Native(model) = &self.draft else {
-                anyhow::bail!("MESH_SPECIALIZE_MTP_DRAFT_GRAPH=on requires native MTP");
-            };
-            model.graph_bindings(self.context)?;
-            mtp_draft_graph::prerequisites(
-                true,
-                true,
-                crate::kernels::attention_profile::current()?
-                    == crate::kernels::attention_profile::Profile::SplitDecode,
-            )?;
-        }
-        if crate::kernels::mtp_draft_prefill_fused::enabled()? {
-            return self.prefill_fused(prompt);
-        }
-        if self.reuse_enabled
-            && let Some(storage) = self.take_reused(prompt)?
-        {
-            return self.prefill_reused(prompt, storage);
-        }
-        let mut target = Session::new(self.context, self.config)?;
-        self.context.synchronize()?;
-        let start = Instant::now();
-        let (output, hidden) = if prompt.len() <= self.stream.max_rows() {
-            let output = self
-                .stream
-                .forward_prompt_chunk(prompt, &mut target, false)?;
-            (output, self.stream.export_hidden(0, prompt.len())?)
-        } else {
-            self.chunked_prefill(prompt, &mut target)?
-        };
-        let seconds = seconds_since(start);
-        ensure!(
-            output.past == prompt.len(),
-            "target prefill cursor differs from the prompt"
-        );
-        Ok(Prefilled {
-            target,
-            pending: output.token,
-            hidden,
-            seconds,
-            reused: None,
-            fused_draft: None,
-        })
-    }
-
-    /// Prefill a prompt longer than one forward, keeping every row's hidden
-    /// state for the draft. Each chunk runs a full forward, then its hidden rows
-    /// are copied once from the arena straight into the whole-prompt buffer at the
-    /// chunk's rows (no per-chunk buffer) before the next chunk overwrites the arena.
-    fn chunked_prefill(
-        &self,
-        prompt: &[u32],
-        target: &mut Session<'_>,
-    ) -> Result<(super::super::StreamOutput, Buffer<'ctx>)> {
-        let row_bytes = self.stream.hidden_width() * 2;
-        let hidden = Buffer::new(self.context, prompt.len() * row_bytes)?;
-        let mut output = None;
-        for (first, rows) in prefill_chunks(prompt.len(), self.stream.max_rows()) {
-            let step =
-                self.stream
-                    .forward_prompt_chunk(&prompt[first..first + rows], target, false)?;
-            let offset = export_offset(first, row_bytes)?;
-            self.stream.export_hidden_into(0, rows, &hidden, offset)?;
-            output = Some(step);
-        }
-        let output = output.context("chunked prefill requires a prompt")?;
-        Ok((output, hidden))
-    }
-
     /// Ordinary greedy decode: one M=1 stream forward per generated token.
     pub(super) fn reference(
         &self,
@@ -301,6 +253,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         depth: usize,
         output_tokens: usize,
         stop: &[u32],
+        mut check: Option<&mut CheckContext<'_>>,
     ) -> Result<Speculated> {
         let token_mode = self.draft.token_mode();
         let (draft, cache) = if let Some(reused) = base.reused.take() {
@@ -308,7 +261,16 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         } else {
             let draft = match base.fused_draft.take() {
                 Some(draft) => draft,
-                None => resident_mtp::Session::new(self.context, self.config)?,
+                None => {
+                    let mut draft = resident_mtp::Session::new(self.context, self.config)?;
+                    if self.boundary_path.is_some() {
+                        draft.state.poison_and_initialize(
+                            0xa5,
+                            crate::kernels::session_zero::from_env()?,
+                        )?;
+                    }
+                    draft
+                }
             };
             let cache = match token_mode {
                 TokenMode::DeviceSeed => DraftCache::DeviceSeed {
@@ -347,7 +309,20 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         };
         self.context.synchronize()?;
         let start = Instant::now();
-        self.initialize_draft(state, &base.hidden, prompt)?;
+        let initialized = self
+            .initialize_draft(state, &base.hidden, prompt)
+            .and_then(|()| {
+                if let Some(check) = check.as_deref_mut() {
+                    check.initialized(self.stream, &state.target, &state.draft, &base.hidden)?;
+                }
+                Ok(())
+            });
+        if let Err(error) = initialized {
+            if let Some(check) = check.as_deref_mut() {
+                check.failed(self.stream, &mut state.target, Some(&mut state.draft))?;
+            }
+            return Err(error);
+        }
         if device_tokens {
             // Finish prompt work inside its original timing interval without
             // consuming a device seed in the opt-in mode.
@@ -369,6 +344,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         } else {
             None
         };
+        if let Some(check) = check.as_deref_mut() {
+            check.draft_reader_owners = usize::from(draft_graph.is_some());
+        }
         // `base.hidden` stays owned by `base` until this function returns, so a whole-prompt
         // export above the pool's park cap is freed (a synchronizing cuMemFree) after both
         // timed intervals. Do not drop it before the decode timer stops.
@@ -377,6 +355,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         committed_output_timing.record_commit(1, Instant::now());
         let mut tokens = vec![base.pending];
         let mut stopped = stop.contains(&base.pending);
+        if let Some(clock) = self.request_clock.borrow_mut().as_mut() {
+            clock.publish(tokens.len(), stopped || tokens.len() == output_tokens)?;
+        }
         let mut discarded_after_stop = 0;
         let mut rounds = Vec::new();
         let mut totals = Totals::default();
@@ -386,15 +367,24 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                 let count = accounting::proposal_count(depth, output_tokens - tokens.len());
                 self.validate_unused_seed(&mut state.cache, count)?;
                 let round = if count == 0 {
-                    self.final_step(state)?
+                    self.final_step(state, rounds.len(), check.as_deref_mut())?
                 } else {
-                    self.round(state, count, &mut draft_graph)?
+                    self.round(
+                        state,
+                        count,
+                        &mut draft_graph,
+                        rounds.len(),
+                        check.as_deref_mut(),
+                    )?
                 };
                 totals.record(&round)?;
                 let (kept, discarded) = accounting::kept_until_stop(&round.emitted, stop);
                 committed_output_timing.record_commit(kept.len(), Instant::now());
                 tokens.extend_from_slice(kept);
                 stopped = kept.last().is_some_and(|token| stop.contains(token));
+                if let Some(clock) = self.request_clock.borrow_mut().as_mut() {
+                    clock.publish(tokens.len(), stopped || tokens.len() == output_tokens)?;
+                }
                 discarded_after_stop = discarded;
                 rounds.push(round);
             }
@@ -408,23 +398,43 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         })();
         let target_past = state.target.cursor.past();
         let draft_past = state.draft.cursor.past();
+        let injected = check
+            .as_deref_mut()
+            .map_or(Ok(()), |check| check.final_drain());
+        let checked_completion = if check.is_some() {
+            let drained = self.stream.drain().and(self.context.synchronize());
+            super::super::complete(looped, super::super::complete(injected, drained))
+        } else {
+            looped
+        };
+        if check.is_some()
+            && let Err(error) = checked_completion
+        {
+            drop(draft_graph.take());
+            if let Some(check) = check.as_deref_mut() {
+                check.draft_reader_owners = usize::from(draft_graph.is_some());
+                check.failed(self.stream, &mut state.target, Some(&mut state.draft))?;
+            }
+            return Err(error);
+        }
+        if let Some(check) = check {
+            check.completed(self.stream, &state.target, &state.draft)?;
+        }
         // The native guard covers both streams, including unused terminal seeds.
         // Host mode keeps its original target-only completion boundary.
         let completed = match &mut request {
             Some(request) => request.finish(),
             None => self.stream.drain(),
         };
-        super::super::complete(looped, completed)?;
+        super::super::complete(checked_completion, completed)?;
         let seconds = seconds_since(start);
         drop(draft_graph);
-        if self.reuse_enabled {
-            let state = match &mut request {
-                Some(request) => request.value.take(),
-                None => host_state.take(),
-            }
-            .context("completed MTP state missing")?;
-            self.retain_request(state, base.hidden);
+        let state = match &mut request {
+            Some(request) => request.value.take(),
+            None => host_state.take(),
         }
+        .context("completed MTP state missing")?;
+        self.finish_request_owners(state, base.hidden)?;
         Ok(Speculated {
             committed_output_timing: committed_output_timing.report(),
             tokens,
@@ -440,13 +450,41 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         })
     }
 
+    /// Called only after successful final drain and draft-graph destruction.
+    fn finish_request_owners(&self, state: State<'ctx>, hidden: Buffer<'ctx>) -> Result<()> {
+        let mut clock = self.request_clock.borrow_mut();
+        if clock.is_some() && !self.reuse_enabled {
+            // Completion is already established. Retire captured target pointers
+            // before releasing fresh state, without adding another device wait.
+            if let Some(graph) = &self.stream.decode_graph {
+                graph.borrow_mut().invalidate();
+            }
+            if let Some(graph) = &self.stream.verify_graph {
+                graph.borrow_mut().invalidate();
+            }
+        }
+        if let Some(clock) = clock.as_mut() {
+            clock.readers_complete()?;
+        }
+        if self.reuse_enabled {
+            self.retain_request(state, hidden);
+        } else {
+            drop(state);
+            drop(hidden);
+            if let Some(clock) = clock.as_mut() {
+                clock.owners_released()?;
+            }
+        }
+        Ok(())
+    }
+
     fn initialize_draft(
         &self,
         state: &mut State<'ctx>,
         hidden: &Buffer<'ctx>,
         prompt: &[u32],
     ) -> Result<()> {
-        if crate::kernels::mtp_draft_prefill_fused::enabled()? {
+        if self.fused_prefill_enabled()? {
             return self.initialize_fused_tail(state, hidden, prompt);
         }
         let shifted = resident_speculation::shifted_prompt(prompt, state.pending);
@@ -490,6 +528,8 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         state: &mut State<'ctx>,
         count: usize,
         graph: &mut Option<DraftGraph<'m, 'a, 'ctx>>,
+        round_index: usize,
+        mut check: Option<&mut CheckContext<'_>>,
     ) -> Result<Round> {
         let base_past = state.target.cursor.past();
         ensure!(
@@ -504,6 +544,29 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         let mut inputs = Vec::with_capacity(count + 1);
         inputs.push(state.pending);
         inputs.extend_from_slice(&proposals);
+        let checkpoint = if check
+            .as_ref()
+            .is_some_and(|c| c.diagnoses_round(round_index))
+        {
+            Some(state.target.fork(self.context)?)
+        } else {
+            None
+        };
+        let serial_verify = if let Some(checkpoint) = &checkpoint {
+            let mut serial = checkpoint.fork(self.context)?;
+            let mut ids = Vec::with_capacity(inputs.len());
+            let mut top_two = Vec::with_capacity(inputs.len());
+            for &input in &inputs {
+                let output = self.stream.forward(&[input], &mut serial, true)?;
+                ids.push(output.token);
+                top_two.push(super::super::prefill_boundary_check::live::top_two(
+                    &output.logits.context("missing diagnostic serial logits")?,
+                )?);
+            }
+            Some((ids, top_two, serial))
+        } else {
+            None
+        };
         let start = Instant::now();
         let (verify_past, verify_tokens, accepted, correction) =
             if self.stream.device_round_enabled() {
@@ -526,6 +589,31 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                 (verify.past, verify.tokens, accepted, correction)
             };
         phase.verify = seconds_since(start);
+        if let Some(check) = check.as_deref_mut() {
+            if check.diagnoses_round(round_index) {
+                let (serial_ids, serial_top_two, serial) =
+                    serial_verify.context("missing independent serial verify")?;
+                let full_state_mismatch = check.compare_targets(&serial, &state.target)?;
+                check.verify_comparisons.push(
+                    crate::kernels::prefill_boundary_check::VerifyComparison {
+                        round: round_index,
+                        inputs: inputs.clone(),
+                        serial_ids,
+                        serial_top_two,
+                        batched_top_two: self.stream.completed_verify_top_two(inputs.len())?,
+                        batched_ids: verify_tokens.clone(),
+                        full_state_mismatch,
+                        accepted_state_mismatch: None,
+                    },
+                );
+            }
+            check.cursors(
+                round_index,
+                CursorPhase::Verify,
+                &state.target,
+                &state.draft,
+            )?;
+        }
         ensure!(
             base_past.checked_add(inputs.len()) == Some(verify_past),
             "verify forward advanced the cursor unexpectedly"
@@ -550,9 +638,33 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             accepted + 1
         };
 
+        if let Some(check) = check.as_deref_mut() {
+            check.cursors(round_index, CursorPhase::Fold, &state.target, &state.draft)?;
+        }
         let emitted = resident_speculation::teacher_tokens(&proposals[..accepted], correction);
         let start = Instant::now();
         self.teach(state, &emitted)?;
+        if let Some(mut serial) = checkpoint {
+            for &input in &inputs[..accepted + 1] {
+                self.stream.forward(&[input], &mut serial, false)?;
+            }
+            if let Some(check) = check.as_deref_mut() {
+                let mismatch = check.compare_targets(&serial, &state.target)?;
+                check
+                    .verify_comparisons
+                    .last_mut()
+                    .context("missing verify diagnostic")?
+                    .accepted_state_mismatch = mismatch;
+            }
+        }
+        if let Some(check) = check {
+            check.cursors(
+                round_index,
+                CursorPhase::Teacher,
+                &state.target,
+                &state.draft,
+            )?;
+        }
         phase.teacher = seconds_since(start);
         state.pending = correction;
         Ok(Round {
@@ -735,13 +847,26 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
     }
 
     /// One token owed: an ordinary M=1 decode, no proposals, draft left untaught.
-    fn final_step(&self, state: &mut State<'ctx>) -> Result<Round> {
+    fn final_step(
+        &self,
+        state: &mut State<'ctx>,
+        round_index: usize,
+        check: Option<&mut CheckContext<'_>>,
+    ) -> Result<Round> {
         let base_past = state.target.cursor.past();
         let start = Instant::now();
         let token = self
             .stream
             .forward(&[state.pending], &mut state.target, false)?
             .token;
+        if let Some(check) = check {
+            check.cursors(
+                round_index,
+                CursorPhase::Verify,
+                &state.target,
+                &state.draft,
+            )?;
+        }
         let phase = PhaseSeconds {
             verify: seconds_since(start),
             ..PhaseSeconds::default()
@@ -784,198 +909,5 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{DraftCache, Pending, export_offset, prefill_chunks, unused_seed_read_count};
-    use anyhow::{Result, bail};
-    use std::{cell::RefCell, rc::Rc};
-
-    #[test]
-    fn only_device_seed_mode_reads_an_unused_terminal_teacher() {
-        use super::{TokenMode, terminal_seed_read_count};
-        for mode in [
-            TokenMode::Host,
-            TokenMode::HostSeedDeviceSuffix,
-            TokenMode::DeviceSeed,
-        ] {
-            let scheduled =
-                [0, 1, 2, 3, 4].map(|count| terminal_seed_read_count(mode, count, true));
-
-            let expected = match mode {
-                TokenMode::Host | TokenMode::HostSeedDeviceSuffix => [None; 5],
-                TokenMode::DeviceSeed => [Some(1), None, None, None, None],
-            };
-            assert_eq!(scheduled, expected);
-        }
-    }
-
-    const MAX_ROWS: usize = 2_048;
-    const ROW_BYTES: usize = 5_120 * 2;
-
-    /// Each chunk's in-place export starts where the previous one ended and the
-    /// last ends at the whole-prompt extent.
-    fn assert_exports_tile(rows: usize, expected: &[(usize, usize)]) {
-        let chunks: Vec<_> = prefill_chunks(rows, MAX_ROWS).collect();
-        assert_eq!(chunks.first(), expected.first(), "{rows}");
-        assert_eq!(chunks.last(), expected.last(), "{rows}");
-        let mut next = 0;
-        for &(first, count) in &chunks {
-            assert!((1..=MAX_ROWS).contains(&count), "{rows}");
-            assert_eq!(export_offset(first, ROW_BYTES).unwrap(), next, "{rows}");
-            next += count * ROW_BYTES;
-        }
-        assert_eq!(next, rows * ROW_BYTES, "{rows}");
-    }
-
-    #[test]
-    fn chunk_exports_tile_the_prompt_at_boundaries() {
-        assert_exports_tile(2_047, &[(0, 2_047)]);
-        assert_exports_tile(2_048, &[(0, 2_048)]);
-        assert_exports_tile(2_049, &[(0, 2_048), (2_048, 1)]);
-        assert_exports_tile(32_767, &[(0, 2_048), (30_720, 2_047)]);
-        assert_eq!(prefill_chunks(2_049, MAX_ROWS).count(), 2);
-        assert_eq!(prefill_chunks(32_767, MAX_ROWS).count(), 16);
-        assert_eq!(prefill_chunks(32_768, MAX_ROWS).count(), 16);
-    }
-
-    #[test]
-    fn chunks_match_slice_chunks() {
-        for rows in [1, 5, 2_047, 2_048, 2_049, 4_096, 32_767] {
-            let prompt: Vec<u32> = (0_u32..).take(rows).collect();
-            let sliced: Vec<_> = prompt.chunks(MAX_ROWS).collect();
-            let ranged: Vec<_> = prefill_chunks(rows, MAX_ROWS)
-                .map(|(first, count)| &prompt[first..first + count])
-                .collect();
-            assert_eq!(sliced, ranged, "{rows}");
-        }
-    }
-
-    #[test]
-    fn export_offset_rejects_overflow() {
-        assert_eq!(export_offset(2_048, ROW_BYTES).unwrap(), 2_048 * ROW_BYTES);
-        assert!(export_offset(usize::MAX, ROW_BYTES).is_err());
-    }
-
-    #[test]
-    fn uninitialized_host_cache_cannot_manufacture_a_proposal() {
-        let cache = DraftCache::Host { ready: None };
-
-        let result = cache.last_hidden();
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn unread_seed_is_validated_only_before_target_only_or_terminal_work() {
-        let counts = [0, 1, 2, 3, 4];
-
-        let scheduled = counts.map(|count| unused_seed_read_count(count, true));
-
-        assert_eq!(scheduled, [Some(1), None, None, None, None]);
-        assert!(
-            counts
-                .into_iter()
-                .all(|count| unused_seed_read_count(count, false).is_none())
-        );
-    }
-
-    #[test]
-    fn output_tails_schedule_seed_validation_for_the_final_target_only_step() {
-        let output_limits = [2, 3, 4, 5, 6];
-
-        let reads = output_limits.map(|limit| {
-            let count = super::accounting::proposal_count(4, limit - 1);
-            unused_seed_read_count(count, true)
-        });
-
-        assert_eq!(reads, [Some(1), None, None, None, None]);
-    }
-
-    struct Owner {
-        name: &'static str,
-        events: Rc<RefCell<Vec<&'static str>>>,
-    }
-
-    impl Drop for Owner {
-        fn drop(&mut self) {
-            self.events.borrow_mut().push(self.name);
-        }
-    }
-
-    fn request_owners(events: &Rc<RefCell<Vec<&'static str>>>) -> [Owner; 4] {
-        ["target", "draft", "chain", "cache"].map(|name| Owner {
-            name,
-            events: Rc::clone(events),
-        })
-    }
-
-    #[test]
-    fn pending_request_finishes_before_owner_release_on_success_or_error() {
-        for success in [true, false] {
-            let events = Rc::new(RefCell::new(Vec::new()));
-            let mut request = Pending::new(request_owners(&events), || {
-                events.borrow_mut().push("complete");
-                Ok(())
-            });
-            let operation = if success {
-                Ok(())
-            } else {
-                Err(anyhow::anyhow!("teacher failure"))
-            };
-
-            let result = super::super::super::complete(operation, request.finish());
-            drop(request);
-
-            assert_eq!(result.is_ok(), success);
-            assert_eq!(
-                *events.borrow(),
-                ["complete", "target", "draft", "chain", "cache"]
-            );
-        }
-    }
-
-    #[test]
-    fn pending_request_retains_owners_through_early_and_late_failure() {
-        for failure in [
-            "normalize",
-            "seed extraction",
-            "round initialization",
-            "teacher",
-        ] {
-            let events = Rc::new(RefCell::new(Vec::new()));
-
-            let result = (|| -> Result<()> {
-                let _request = Pending::new(request_owners(&events), || {
-                    events.borrow_mut().push("complete");
-                    Ok(())
-                });
-                events.borrow_mut().push(failure);
-                bail!(failure)
-            })();
-
-            assert!(result.is_err());
-            assert_eq!(
-                *events.borrow(),
-                [failure, "complete", "target", "draft", "chain", "cache"]
-            );
-        }
-    }
-
-    #[test]
-    fn pending_request_completes_before_owner_release_during_unwind() {
-        let events = Rc::new(RefCell::new(Vec::new()));
-
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _request = Pending::new(request_owners(&events), || {
-                events.borrow_mut().push("complete");
-                Ok(())
-            });
-            panic!("seed unwind");
-        }));
-
-        assert!(result.is_err());
-        assert_eq!(
-            *events.borrow(),
-            ["complete", "target", "draft", "chain", "cache"]
-        );
-    }
-}
+#[path = "../prefill_boundary_check/decode_tests.rs"]
+mod tests;
