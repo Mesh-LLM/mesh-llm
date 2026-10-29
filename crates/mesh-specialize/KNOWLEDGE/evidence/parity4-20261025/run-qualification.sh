@@ -265,14 +265,24 @@ case_passed() {
          else true end)' "$report" >/dev/null 2>&1
 }
 
+# Midround EOS uses the discovered short chat prompt: it stops inside the first
+# speculative round on both graph partitions (canonical-short-eos-discovery-20261029).
+short_eos_fixture() {
+    local manifest="$ROOT/inputs/short-eos-fixtures/manifest.json" file="$ROOT/inputs/short-eos-fixtures/ok.txt"
+    jq -e '.stop_tokens==[248044,248046]' "$manifest" >/dev/null
+    printf '%s  %s\n' "$(jq -r '.prompts[]|select(.name=="ok")|.file_sha256' "$manifest")" "$file" | sha256sum --check --status
+    printf '%s' "$file"
+}
+
 run_case() {
     local id=$1 input=$2 kind=$3 passed=false
     selected "$id" || return 0
     local dir="$OUT/${id//\//__}"
-    local corpus=wiki-32k
-    [[ $kind == first || $kind == midround ]] && corpus=pg19-8k
+    local corpus="$ROOT/inputs/wiki-32k.txt"
+    [[ $kind == first ]] && corpus="$ROOT/inputs/pg19-8k.txt"
+    [[ $kind == midround ]] && corpus=$(short_eos_fixture)
     run_command "$id" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" "$X" specialize qwen-prefill-boundary-check \
-        --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/$corpus.txt" --ptx "$P" \
+        --artifact "$ARTIFACT" --tokens "@$corpus" --ptx "$P" \
         --device 0 --cases "$input" --output "$dir"
     if [[ $COMMAND_RC == 0 ]] && jq -e '.all_passed == true and .cases == 1' "$dir/summary.json" >/dev/null 2>&1 &&
         case_passed "$dir/case-0000.json" "$kind" "$input"; then passed=true; fi
@@ -348,7 +358,7 @@ edge_cases() {
         n=2049; path=retained_fused; capacity=40960; failure='"none"'
         case $kind in
             first) n=2047; path=fresh;;
-            midround) path=fresh;;
+            midround) path=fresh; n=$(jq -er '.prompts[]|select(.name=="ok")|.prompt_tokens' "$ROOT/inputs/short-eos-fixtures/manifest.json");;
             capacity) capacity=2068;;
             forward) failure='{"forward_at":0}';;
             export) failure='{"export_at":1}';;
