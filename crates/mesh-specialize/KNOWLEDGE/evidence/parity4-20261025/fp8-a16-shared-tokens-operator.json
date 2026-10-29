@@ -1,0 +1,258 @@
+{
+  "schema": "fp8-a16-shared-tokens-operator-v1",
+  "kernel": "fp8_a16_shared_tokens",
+  "control": "fp8_a16_decode (ordinary one-token launches)",
+  "default": "off; no runtime selector installed",
+  "classification": "EXACT: bit-identical BF16 and FP32 outputs versus ordinary one-token decode",
+  "correctness": {
+    "all_passed": true,
+    "case_count": 1070,
+    "passed_by_candidate": {
+      "TokenRows": [
+        535,
+        535
+      ],
+      "Shared": [
+        535,
+        535
+      ]
+    },
+    "coverage": "K 256/512/5120/6144/17408 x N 1/2/15/16/17/31/33 x tokens 1-5 x 3 patterns, plus N 6144/10240 at K 5120; guards, input immutability, reversed-token permutation, FP64 bound"
+  },
+  "resources": {
+    "shared": {
+      "local_bytes": 0,
+      "max_threads_per_block": 640,
+      "registers": 96,
+      "static_shared_bytes": 0
+    },
+    "token_rows": {
+      "local_bytes": 0,
+      "max_threads_per_block": 1024,
+      "registers": 40,
+      "static_shared_bytes": 0
+    },
+    "history": "first build 480 B stack (runtime-indexed token array); named fields 96 B; explicit epilogue 0 B"
+  },
+  "timing_event_us": [
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 1,
+      "ordinary_us": 10.301999747753143,
+      "canonical_us": 10.30299998819828,
+      "shared_us": 13.306999579071999,
+      "shared_over_canonical": 1.2915655240526733,
+      "shared_over_ordinary": 1.2916909245677513
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 2,
+      "ordinary_us": 21.08299918472767,
+      "canonical_us": 19.36900056898594,
+      "shared_us": 16.781000420451164,
+      "shared_over_canonical": 0.8663844249827357,
+      "shared_over_ordinary": 0.795949393794369
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 3,
+      "ordinary_us": 31.005999073386192,
+      "canonical_us": 25.90000070631504,
+      "shared_us": 21.385999396443367,
+      "shared_over_canonical": 0.8257142398930108,
+      "shared_over_ordinary": 0.6897374713140564
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 4,
+      "ordinary_us": 41.356999427080154,
+      "canonical_us": 34.28500145673752,
+      "shared_us": 27.47100032866001,
+      "shared_over_canonical": 0.8012541683372613,
+      "shared_over_ordinary": 0.6642406535584463
+    },
+    {
+      "n": 10240,
+      "k": 5120,
+      "tokens": 5,
+      "ordinary_us": 51.66099965572357,
+      "canonical_us": 40.97399860620499,
+      "shared_us": 33.86300057172775,
+      "shared_over_canonical": 0.8264509621621268,
+      "shared_over_ordinary": 0.6554848105417186
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 1,
+      "ordinary_us": 7.883000187575817,
+      "canonical_us": 7.939999923110008,
+      "shared_us": 11.340999975800514,
+      "shared_over_canonical": 1.4283375422701985,
+      "shared_over_ordinary": 1.4386654453814116
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 2,
+      "ordinary_us": 15.456999652087688,
+      "canonical_us": 11.982000432908535,
+      "shared_us": 15.308000147342682,
+      "shared_over_canonical": 1.2775830073665577,
+      "shared_over_ordinary": 0.9903603863557775
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 3,
+      "ordinary_us": 22.988000884652138,
+      "canonical_us": 17.8849995136261,
+      "shared_us": 19.34099942445755,
+      "shared_over_canonical": 1.0814089991851643,
+      "shared_over_ordinary": 0.8413519523296392
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 4,
+      "ordinary_us": 30.667999759316444,
+      "canonical_us": 21.966999396681786,
+      "shared_us": 25.217000395059586,
+      "shared_over_canonical": 1.1479492460344278,
+      "shared_over_ordinary": 0.8222577472597986
+    },
+    {
+      "n": 6144,
+      "k": 5120,
+      "tokens": 5,
+      "ordinary_us": 38.541000336408615,
+      "canonical_us": 26.58200077712536,
+      "shared_us": 31.119000166654587,
+      "shared_over_canonical": 1.1706793791622134,
+      "shared_over_ordinary": 0.8074258554534022
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 1,
+      "ordinary_us": 8.011999540030956,
+      "canonical_us": 8.01400002092123,
+      "shared_us": 8.907999843358994,
+      "shared_over_canonical": 1.1115547566887822,
+      "shared_over_ordinary": 1.1118322959020759
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 2,
+      "ordinary_us": 16.270000487565994,
+      "canonical_us": 12.462000362575054,
+      "shared_us": 13.159000314772129,
+      "shared_over_canonical": 1.0559300218197918,
+      "shared_over_ordinary": 0.808789177654212
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 3,
+      "ordinary_us": 24.064000695943832,
+      "canonical_us": 17.037000507116318,
+      "shared_us": 15.946999192237854,
+      "shared_over_canonical": 0.9360215247734968,
+      "shared_over_ordinary": 0.6626911041822667
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 4,
+      "ordinary_us": 31.947001814842224,
+      "canonical_us": 24.05500039458275,
+      "shared_us": 20.10500058531761,
+      "shared_over_canonical": 0.835792985056251,
+      "shared_over_ordinary": 0.6293235497290719
+    },
+    {
+      "n": 5120,
+      "k": 6144,
+      "tokens": 5,
+      "ordinary_us": 40.39600118994713,
+      "canonical_us": 28.49400043487549,
+      "shared_us": 23.499000817537308,
+      "shared_over_canonical": 0.8246999529337935,
+      "shared_over_ordinary": 0.5817160145887218
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 1,
+      "ordinary_us": 17.595000565052032,
+      "canonical_us": 17.61399954557419,
+      "shared_us": 21.85700088739395,
+      "shared_over_canonical": 1.2408880124495,
+      "shared_over_ordinary": 1.2422279161961092
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 2,
+      "ordinary_us": 35.14600172638893,
+      "canonical_us": 29.13299947977066,
+      "shared_us": 27.468999847769737,
+      "shared_over_canonical": 0.9428826532895671,
+      "shared_over_ordinary": 0.7815682723063485
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 3,
+      "ordinary_us": 52.84300073981285,
+      "canonical_us": 40.936000645160675,
+      "shared_us": 33.291999250650406,
+      "shared_over_canonical": 0.8132694627213438,
+      "shared_over_ordinary": 0.6300171978229016
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 4,
+      "ordinary_us": 70.74999809265137,
+      "canonical_us": 53.88600006699562,
+      "shared_us": 45.12900114059448,
+      "shared_over_canonical": 0.8374902773352318,
+      "shared_over_ordinary": 0.6378657576993196
+    },
+    {
+      "n": 17408,
+      "k": 5120,
+      "tokens": 5,
+      "ordinary_us": 88.23499828577042,
+      "canonical_us": 66.85200333595276,
+      "shared_us": 57.06699937582016,
+      "shared_over_canonical": 0.853631851375346,
+      "shared_over_ordinary": 0.6467614946961846
+    }
+  ],
+  "finding": "15-20% faster than fp8_a16_token_rows at 4-5 tokens on three of four shapes; slower at 1 token (11-43%) and on N=6144 at every width. Estimated model gain about 1.1-1.5 ms per verify round; not measured end to end.",
+  "build_gates_on_isolated_commit_tree": {
+    "fmt": 0,
+    "check": 0,
+    "clippy": 0,
+    "canonical_fp8_tests": 0,
+    "ptx": 0,
+    "entry_present": 1
+  },
+  "sha256": {
+    "report.json": "a19945cd98b1909708d7db376d6c0f3435222e86b37575bb546ab18179ee3301",
+    "inputs.sha256": "ca54cea5f8e8a5ad19c1156d212f4daa35d452c612452fd2a85cee43c27e4bf7"
+  },
+  "promoted": false,
+  "next": [
+    "shape/width selector",
+    "register reduction for occupancy",
+    "model-level paired request cost"
+  ]
+}

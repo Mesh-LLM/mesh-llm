@@ -12,6 +12,12 @@ mod timing;
 const GUARD: usize = 256; // Preserves vector-load alignment at every rebased pointer.
 const UNUSED_ROWS: usize = 6;
 
+#[derive(Clone, Copy, Debug)]
+enum Variant {
+    TokenRows,
+    Shared,
+}
+
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ctx = Context::new(device)?;
     ensure!(
@@ -21,6 +27,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let module = Module::load(&ctx, ptx)?;
     let ordinary = module.function(candidate::CONTROL)?;
     let lifted = module.function(candidate::KERNEL)?;
+    let shared = module.function(candidate::SHARED_KERNEL)?;
     let mut cases = Vec::new();
     for k in [256, 512, 5120, 6144, 17408] {
         for n in [1, 2, 15, 16, 17, 31, 33] {
@@ -30,12 +37,17 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
                     Pattern::Cancellation,
                     Pattern::Bf16Boundary,
                 ] {
-                    cases.push(case(
-                        &ctx,
-                        [&ordinary, &lifted],
-                        Fixture::new(n, k, tokens, pattern),
-                        pattern,
-                    )?);
+                    for (variant, candidate) in
+                        [(Variant::TokenRows, &lifted), (Variant::Shared, &shared)]
+                    {
+                        cases.push(case(
+                            &ctx,
+                            [&ordinary, candidate],
+                            variant,
+                            Fixture::new(n, k, tokens, pattern),
+                            pattern,
+                        )?);
+                    }
                 }
             }
         }
@@ -44,12 +56,16 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     for n in [6144, 10240] {
         for tokens in 1..=5 {
             let pattern = Pattern::RandomFinite;
-            cases.push(case(
-                &ctx,
-                [&ordinary, &lifted],
-                Fixture::new(n, 5120, tokens, pattern),
-                pattern,
-            )?);
+            for (variant, candidate) in [(Variant::TokenRows, &lifted), (Variant::Shared, &shared)]
+            {
+                cases.push(case(
+                    &ctx,
+                    [&ordinary, candidate],
+                    variant,
+                    Fixture::new(n, 5120, tokens, pattern),
+                    pattern,
+                )?);
+            }
         }
     }
     Ok(json!({
@@ -58,6 +74,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         "device":ctx.info(), "jit_log":module.jit_log(),
         "ordinary_kernel":candidate::CONTROL, "candidate_kernel":candidate::KERNEL,
         "ordinary_resources":ordinary.resources()?, "candidate_resources":lifted.resources()?,
+        "shared_kernel":candidate::SHARED_KERNEL, "shared_resources":shared.resources()?,
         "block":[candidate::THREADS,1,1], "dynamic_shared_bytes":0,
         "guard_bytes_each_side":GUARD, "allocated_output_rows":UNUSED_ROWS,
         "case_count":cases.len(), "all_passed":cases.iter().all(|c| c["all_passed"] == true),
@@ -116,7 +133,7 @@ fn launch(
     ctx: &Context,
     functions: [&Function<'_, '_>; 2],
     fixture: &Fixture,
-    lifted: bool,
+    candidate_variant: Option<Variant>,
     poison: u8,
 ) -> Result<Planes> {
     let Fixture { n, k, tokens, .. } = fixture;
@@ -130,6 +147,7 @@ fn launch(
     let raw = Guarded::new(ctx, &vec![poison; UNUSED_ROWS * n * 4], poison)?;
     // Control is deliberately separate ordinary M1 launches, not a CPU copy or
     // a second invocation of the candidate. This diagnostic loop is not runtime dispatch.
+    let lifted = candidate_variant.is_some();
     let launches = if lifted { 1 } else { *tokens };
     for token in 0..launches {
         let mut pointers = [
@@ -159,7 +177,14 @@ fn launch(
         // One extra X/Y CTA exercises warp/channel and inactive-token early exits.
         unsafe {
             functions[usize::from(lifted)].launch(
-                [grid[0] + 1, if lifted { grid[1] + 1 } else { 1 }, 1],
+                [
+                    grid[0] + 1,
+                    match candidate_variant {
+                        Some(Variant::TokenRows) => grid[1] + 1,
+                        Some(Variant::Shared) | None => 1,
+                    },
+                    1,
+                ],
                 [candidate::THREADS, 1, 1],
                 0,
                 &mut args,
@@ -191,6 +216,7 @@ fn launch(
 fn case(
     ctx: &Context,
     functions: [&Function<'_, '_>; 2],
+    variant: Variant,
     mut fixture: Fixture,
     pattern: Pattern,
 ) -> Result<Value> {
@@ -206,8 +232,8 @@ fn case(
                 );
             }
         }
-        let control = launch(ctx, functions, &fixture, false, poison)?;
-        let actual = launch(ctx, functions, &fixture, true, poison)?;
+        let control = launch(ctx, functions, &fixture, None, poison)?;
+        let actual = launch(ctx, functions, &fixture, Some(variant), poison)?;
         let mut rows = Vec::new();
         for t in 0..fixture.tokens {
             rows.push(compare_row(
@@ -235,14 +261,16 @@ fn case(
             "guards_and_unused_rows_intact":intact,"inputs_unchanged":immutable,
             "unwritten_words":unwritten,
             "ordinary_launches":fixture.tokens,"candidate_launches":1,
-            "candidate_ctas":(fixture.n.div_ceil(16)+1)*(fixture.tokens+1),
+            "candidate_ctas":(fixture.n.div_ceil(16)+1)*match variant {Variant::TokenRows => fixture.tokens+1, Variant::Shared => 1},
             "ordinary_ctas":(fixture.n.div_ceil(16)+1)*fixture.tokens,
             "rows":rows,"all_passed":passed}));
         previous = Some(actual);
     }
-    Ok(json!({"n":fixture.n,"k":fixture.k,"tokens":fixture.tokens,
+    Ok(
+        json!({"candidate":format!("{variant:?}"),"n":fixture.n,"k":fixture.k,"tokens":fixture.tokens,
         "pattern":format!("{pattern:?}"),"variants":variants,
-        "all_passed":variants.iter().all(|v|v["all_passed"]==true)}))
+        "all_passed":variants.iter().all(|v|v["all_passed"]==true)}),
+    )
 }
 
 fn compare_row(

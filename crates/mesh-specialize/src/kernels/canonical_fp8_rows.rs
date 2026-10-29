@@ -5,6 +5,7 @@ use anyhow::{Result, ensure};
 pub mod reference;
 
 pub const KERNEL: &str = "fp8_a16_token_rows";
+pub const SHARED_KERNEL: &str = "fp8_a16_shared_tokens";
 pub const CONTROL: &str = "fp8_a16_decode";
 pub const THREADS: u32 = 256;
 

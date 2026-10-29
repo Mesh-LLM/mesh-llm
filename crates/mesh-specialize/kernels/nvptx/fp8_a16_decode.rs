@@ -9,11 +9,11 @@
 use core::arch::asm;
 
 const WARP_SIZE: u32 = 32;
-const ROWS_PER_WARP: usize = 2;
+pub(super) const ROWS_PER_WARP: usize = 2;
 const ROWS_PER_CTA: usize = 8 * ROWS_PER_WARP;
-const VALUES_PER_LANE: usize = 8;
-const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
-const ACCUMULATOR_CHAINS: usize = 4;
+pub(super) const VALUES_PER_LANE: usize = 8;
+pub(super) const VALUES_PER_PHASE: usize = WARP_SIZE as usize * VALUES_PER_LANE;
+pub(super) const ACCUMULATOR_CHAINS: usize = 4;
 
 pub(super) type Accumulators = [[f32; ACCUMULATOR_CHAINS]; ROWS_PER_WARP];
 
@@ -36,7 +36,7 @@ fn coordinates() -> (u32, u32) {
 
 /// One naturally aligned 8-byte E4M3 code pack (`Fp8CodePack<8>`).
 #[inline(always)]
-unsafe fn load_codes(pointer: *const u8) -> [u32; 2] {
+pub(super) unsafe fn load_codes(pointer: *const u8) -> [u32; 2] {
     let low: u32;
     let high: u32;
     // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
@@ -54,7 +54,7 @@ unsafe fn load_codes(pointer: *const u8) -> [u32; 2] {
 
 /// Eight BF16 activations as four BF16x2 words (`activation_pairs[0..4]`).
 #[inline(always)]
-unsafe fn load_activation_pairs(pointer: *const u16) -> [u32; 4] {
+pub(super) unsafe fn load_activation_pairs(pointer: *const u16) -> [u32; 4] {
     let (x, y, z, w): (u32, u32, u32, u32);
     // SAFETY: The caller supplies a 16-byte aligned, readable span of eight BF16 values.
     unsafe {
@@ -153,7 +153,7 @@ pub(super) fn add_rn(left: f32, right: f32) -> f32 {
 }
 
 #[inline(always)]
-fn mul_rn(left: f32, right: f32) -> f32 {
+pub(super) fn mul_rn(left: f32, right: f32) -> f32 {
     let result: f32;
     // SAFETY: Register-only round-to-nearest multiplication.
     unsafe {
@@ -233,7 +233,7 @@ fn accumulate_row(
 }
 
 #[inline(always)]
-fn accumulate_rows(
+pub(super) fn accumulate_rows(
     codes: [[u32; 2]; ROWS_PER_WARP],
     pairs: [u32; 4],
     acc: Accumulators,
