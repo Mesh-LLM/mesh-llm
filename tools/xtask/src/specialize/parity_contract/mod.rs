@@ -4,6 +4,7 @@ mod execute;
 pub mod model;
 mod ninfer;
 mod ninfer_bench;
+mod peak_memory;
 mod quality;
 mod raw;
 mod raw_report;
@@ -58,6 +59,9 @@ pub(super) fn run_raw(args: &[String]) -> DynResult<()> {
         hex::encode(Sha256::digest(&bytes)) == launch.raw_sha256,
         "raw report differs from process launch digest",
     )?;
+    let report_directory = Path::new(report)
+        .parent()
+        .ok_or("raw report has no parent")?;
     let report: raw_report::RawReport = serde_json::from_slice(&bytes)?;
     let cell = manifest
         .cells
@@ -66,7 +70,8 @@ pub(super) fn run_raw(args: &[String]) -> DynResult<()> {
         .ok_or("launch cell is outside manifest")?;
     let receipts = raw::receipts(&report, cell, &manifest, &launch)?;
     fs::create_dir(output)?;
-    for (name, receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
+    for (name, mut receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
+        peak_memory::import(report_directory, report.process_id, &mut receipt)?;
         write_new(
             Path::new(output)
                 .join(name)

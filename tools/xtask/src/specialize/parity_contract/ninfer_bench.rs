@@ -55,14 +55,20 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let tokens = format!("{output}/prompt.u32");
     fs::write(&tokens, encode(&cell.prompt_token_ids))?;
     let report = format!("{output}/adapter-report.json");
-    let status = Command::new(adapter)
+    let mut child = Command::new(adapter)
         .args(adapter_args(cell, artifact, &tokens, &report)?)
         .env_clear()
         .env("LD_LIBRARY_PATH", libraries)
         .env("CUDA_VISIBLE_DEVICES", "0")
         .stdout(fs::File::create(format!("{output}/adapter.stdout"))?)
         .stderr(fs::File::create(format!("{output}/adapter.stderr"))?)
-        .status()?;
+        .spawn()?;
+    let adapter_pid = child.id();
+    super::write_new(&format!("{output}/adapter-process.json"), &adapter_pid)?;
+    let status =
+        super::peak_memory::measure(adapter_pid, &build.gpu_uuid, Path::new(output), || {
+            Ok(child.wait()?)
+        })?;
     require(status.success(), "pinned NInfer adapter failed")?;
     let receipts = format!("{output}/receipts");
     super::ninfer::run(&[

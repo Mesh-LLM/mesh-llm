@@ -65,7 +65,17 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         pair < manifest.pairs && position == u8::from(!pair.is_multiple_of(2)),
         "benchmark pair or observed launch position is invalid",
     )?;
-    benchmark(cell, (artifact, ptx), output)?;
+    fs::create_dir(output)?;
+    let build = manifest
+        .builds
+        .get(&Side::Ours)
+        .ok_or("missing ours build")?;
+    super::peak_memory::measure(
+        std::process::id(),
+        &build.gpu_uuid,
+        Path::new(output),
+        || benchmark(cell, (artifact, ptx), output),
+    )?;
     let bytes = fs::read(Path::new(output).join("raw.json"))?;
     let report: raw_report::RawReport = serde_json::from_slice(&bytes)?;
     let launch = raw_report::Launch {
@@ -83,7 +93,8 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
             "exit_code":launch.exit_code,"raw_sha256":launch.raw_sha256,
         }),
     )?;
-    for (name, receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
+    for (name, mut receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
+        super::peak_memory::import(Path::new(output), report.process_id, &mut receipt)?;
         write_new(&format!("{output}/{name}"), &receipt)?;
     }
     Ok(())
@@ -91,7 +102,6 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
 
 fn benchmark(cell: &Cell, inputs: (&str, &str), output: &str) -> DynResult<()> {
     let (artifact, ptx) = inputs;
-    fs::create_dir(output)?;
     let tokens = cell
         .prompt_token_ids
         .iter()

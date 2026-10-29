@@ -106,6 +106,9 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         launch.pair < manifest.pairs && launch.position == u8::from(launch.pair.is_multiple_of(2)),
         "NInfer pair or observed launch position is invalid",
     )?;
+    let report_directory = std::path::Path::new(report)
+        .parent()
+        .ok_or("adapter report has no parent")?;
     let report: AdapterReport = load(report)?;
     check_report(&report, cell)?;
     let build = manifest
@@ -117,7 +120,13 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         ("warmup.json", Role::Warmup, &report.warmups[0]),
         ("measured.json", Role::Measured, &report.repetitions[0]),
     ] {
-        let receipt = receipt(request, role, cell, build, &launch, &report)?;
+        let mut receipt = receipt(request, role, cell, build, &launch, &report)?;
+        if report_directory.join("peak-memory.json").exists() {
+            let adapter_pid: u32 = serde_json::from_slice(&std::fs::read(
+                report_directory.join("adapter-process.json"),
+            )?)?;
+            super::peak_memory::import(report_directory, adapter_pid, &mut receipt)?;
+        }
         super::collect::validate_receipt(&receipt, cell, &manifest)?;
         write_new(&format!("{output}/{name}"), &receipt)?;
     }
