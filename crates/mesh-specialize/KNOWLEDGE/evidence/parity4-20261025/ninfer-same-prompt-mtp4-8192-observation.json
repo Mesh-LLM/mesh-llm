@@ -1,0 +1,74 @@
+{
+  "schema": "ninfer-same-prompt-mtp4-8192-observation-v1",
+  "scope": "NInfer adapter vs recorded mesh-specialize exact path on byte-identical 8192 prompt IDs; NInfer 3 repetitions, ours pair 0 of a recorded 7-pair run; not paired, not the parity runner, not a parity claim",
+  "prompt_sha256": "e24406cc3d18b85df09a36201d877344d0448511744d7ef0e18da20e3d13236b",
+  "mtp_depth": 4,
+  "head": "optimized",
+  "output_tokens": 256,
+  "ninfer": {
+    "bf16": {
+      "request_s": 2.05,
+      "prefill_s": 0.562,
+      "rounds": 90,
+      "accepted": 165,
+      "drafted": 354,
+      "ms_per_round": 16.54
+    },
+    "fp8": {
+      "request_s": 1.898,
+      "prefill_s": 0.561,
+      "rounds": 82,
+      "accepted": 173,
+      "drafted": 325,
+      "ms_per_round": 16.3
+    }
+  },
+  "ours_exact_best": {
+    "configuration": "canonical target + shared NVFP4 down and SwiGLU",
+    "bf16": {
+      "request_s": 2.874,
+      "prefill_s": 0.607,
+      "rounds": 84,
+      "accepted": 171,
+      "drafted": 329,
+      "ms_per_round": 26.98,
+      "phase_s": {
+        "verify": 1.868,
+        "draft": 0.17,
+        "teacher": 0.068,
+        "fold": 0.0001
+      }
+    },
+    "fp8": {
+      "request_s": 3.011,
+      "prefill_s": 0.61,
+      "rounds": 93,
+      "accepted": 162,
+      "drafted": 370,
+      "ms_per_round": 25.81,
+      "phase_s": {
+        "verify": 2.043,
+        "draft": 0.182,
+        "teacher": 0.075,
+        "fold": 0.0001
+      }
+    }
+  },
+  "ratio_ours_over_ninfer": {
+    "bf16": 1.399,
+    "fp8": 1.583
+  },
+  "findings": [
+    "Gap is per-round cost, not acceptance: on the same prompt our BF16 path does fewer rounds and accepts a higher fraction",
+    "Verify forward dominates our round: about 22 ms of about 27 ms in BF16, draft about 2 ms",
+    "Prefill nearly matches: 0.61 s ours vs 0.56 s NInfer",
+    "Engines generate different output IDs from identical prompts: first divergence at output 4 (BF16) and 18 (FP8); cause not measured, so decode comparisons are approximate"
+  ],
+  "earlier_correction": "A previous turn compared different prompts and attributed the gap to acceptance; that conclusion was wrong",
+  "sha256": {
+    "ninfer_bf16": "b079cfdb859828680df970c6340826b7ab5f01e48111e2425cfab51bb6c25125",
+    "ninfer_fp8": "40b9da221388aa27393f3b4c663ff735d9e4494aeaa8288536b9bdbfd35e1b5e",
+    "ninfer_inputs": "4f0df82242a7a4322762f0edfdc3cd1a8ab66ac1d0d3eac882d6d129ce457d0c"
+  },
+  "promoted": false
+}
