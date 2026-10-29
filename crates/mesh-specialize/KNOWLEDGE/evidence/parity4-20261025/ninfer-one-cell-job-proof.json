@@ -1,0 +1,45 @@
+{
+  "schema": "ninfer-one-cell-job-proof-v1",
+  "scope": "One real NInfer cell through parity-bench-ninfer against a phase-B fixture manifest; pipeline proof only, not pairing, statistics or a parity claim",
+  "cell": {
+    "profile": "bf16-off",
+    "input_tokens": 106,
+    "output_tokens": 16,
+    "pair": 0,
+    "pair_position": 1
+  },
+  "job_exit": 0,
+  "receipts_validated_by": "collect::validate_receipt (same check as our side)",
+  "process_id": "ninfer-3740957",
+  "prompt_ids_exact": true,
+  "warmup_outputs": 2,
+  "measured_outputs": 16,
+  "finish_reason": "length",
+  "call_return_clock_exact": true,
+  "ninfer_measured_metrics": {
+    "decode_tok_s": 76.28265935264461,
+    "full_request_ms": 214.424312,
+    "target_prefill_ms": 17.632766,
+    "ttft_ms": 17.739676
+  },
+  "peak_memory_bytes": null,
+  "peak_memory_status": "not measured; contract requires a separate device high-water pass",
+  "manifest": "fixture derived from inputs/live-producer-manifest.json with only builds.ninfer.build_receipt_sha256 and executable_sha256 replaced",
+  "sha256": {
+    "xtask": "dff7e767cb169c75b7fa596b5a9a23ec5d8afc631929d84361feb3b87de94cc2",
+    "ninfer_parity_adapter": "69886137f3e8463099ac1dce798558d4ec81017f03f3a0fb5feba997dcb89279",
+    "SHA256SUMS": "f5344606a9c9aab14413b0a3f8d499f0adc1048b7415409c09fb4bd9500ce2f8",
+    "fixture-manifest.json": "676373bd9a8206bce8fecd8b1a2a282d7bdaf51e6fde9e34f23a99e26de677ed",
+    "warmup.json": "3c87c3fee1c7356e8b5a5ec2a52cbf8ae8e5839a7104606023b64175bde156de",
+    "measured.json": "bf7e2eb22d8448abd2d590fcfc6741d2534db398f5da0890fd6dd8778332c0b5",
+    "adapter-report.json": "b9e5c40f674aabc3f820d0f9917d298c1c398624d8851b12662147d95f5c2b33"
+  },
+  "commits": [
+    "0e7ef4322b",
+    "ec90cab61d",
+    "bbe5c18e01",
+    "c738a467e3",
+    "7213277c89"
+  ],
+  "promoted": false
+}
