@@ -452,6 +452,10 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             decode,
         } = options;
         crate::kernels::kv_dtype::ensure_bf16("the legacy resident model forward")?;
+        ensure!(
+            session.state.storage_report()["kind"] == "dense",
+            "paged target state requires stream execution"
+        );
         let mut recovery = Vec::new();
         ensure!(
             tokens.iter().all(|&id| (id as usize) < self.vocabulary),

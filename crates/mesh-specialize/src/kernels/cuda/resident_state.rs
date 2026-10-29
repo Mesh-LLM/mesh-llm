@@ -1,4 +1,6 @@
-//! One bounded CUDA allocation for canonical persistent model state.
+//! Canonical persistent model state with dense or demand-backed target storage.
+
+mod backing;
 
 use super::driver::{Attribution, Buffer, Category, Context};
 use crate::engine::layout::Layout;
@@ -8,12 +10,13 @@ use crate::kernels::{
     session_zero::{self, Mode as ZeroMode},
 };
 use anyhow::{Context as _, Result, ensure};
+use backing::{Backing, frontier_ranges};
 use serde_json::{Value, json};
 
 const TRANSFER_CHUNK_BYTES: usize = 1024 * 1024;
 
 pub(super) struct ResidentState<'ctx> {
-    arena: Buffer<'ctx>,
+    arena: Backing<'ctx>,
     layout: Layout,
     v_format: SessionVFormat,
 }
@@ -31,11 +34,7 @@ impl<'ctx> ResidentState<'ctx> {
         v_format: SessionVFormat,
     ) -> Result<Self> {
         let canonical = canonical_layout(layout)?;
-        let bytes = usize::try_from(canonical.bytes)
-            .context("resident-state layout size does not fit usize")?;
-        let attribution = state_attribution(&canonical)?;
-        let arena = Buffer::new_accounted(ctx, bytes, attribution)?;
-        initialize_arena(&arena, &canonical, session_zero::from_env()?)?;
+        let arena = Backing::new(ctx, &canonical, session_zero::from_env()?)?;
         Ok(Self {
             arena,
             layout: canonical,
@@ -47,15 +46,17 @@ impl<'ctx> ResidentState<'ctx> {
         &self.v_format
     }
 
-    /// Qualification only: replace every byte, including padding, before running
-    /// the same initialization policy used at construction. No cursor is changed.
+    /// Qualification only: materialize the full logical arena, including padding,
+    /// and poison it before initialization. This intentionally defeats paging's
+    /// memory savings; no cursor is changed.
     pub(super) fn poison_and_initialize(&mut self, pattern: u8, mode: ZeroMode) -> Result<()> {
+        self.arena.ensure_range(0, self.arena.len())?;
         let chunk = vec![pattern; TRANSFER_CHUNK_BYTES];
         for offset in (0..self.arena.len()).step_by(chunk.len()) {
             let length = (self.arena.len() - offset).min(chunk.len());
             self.arena.upload_at(offset, &chunk[..length])?;
         }
-        initialize_arena(&self.arena, &self.layout, mode)
+        self.arena.initialize(&self.layout, mode)
     }
 
     pub(super) fn cache_entry(&self, access: CacheAccess) -> Result<&'static str> {
@@ -82,8 +83,7 @@ impl<'ctx> ResidentState<'ctx> {
             self.arena.len() == bytes,
             "resident-state arena extent differs from its layout"
         );
-        let arena = Buffer::new_accounted(context, bytes, self.arena.attribution())?;
-        arena.copy_from_at(0, &self.arena, 0, bytes)?;
+        let arena = self.arena.fork(context)?;
         Ok(ResidentState {
             arena,
             layout,
@@ -94,6 +94,29 @@ impl<'ctx> ResidentState<'ctx> {
     /// Base device address and extent; graph replay keys captured state addresses on these.
     pub(super) fn extent(&self) -> (u64, usize) {
         (self.arena.pointer(), self.arena.len())
+    }
+
+    /// Map every KV plane through the end of the pending forward, before graph
+    /// capture or execution. Mapping is not initialization: append must write
+    /// these rows before any attention read. Dense storage remains a no-op.
+    pub(super) fn ensure_frontier(
+        &mut self,
+        past: usize,
+        rows: usize,
+        capacity: usize,
+    ) -> Result<()> {
+        if !self.arena.is_paged() {
+            return Ok(());
+        }
+        for range in frontier_ranges(&self.layout, past, rows, capacity)? {
+            self.arena.ensure_range(range.start, range.len())?;
+        }
+        Ok(())
+    }
+
+    /// Actual allocation kind and physical backing, not virtual reservation size.
+    pub(super) fn storage_report(&self) -> Value {
+        self.arena.storage_report()
     }
 
     /// Reset recurrence after a completed request. KV rows are overwritten before
@@ -107,7 +130,7 @@ impl<'ctx> ResidentState<'ctx> {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
-        zero_ranges(&self.arena, ranges, session_zero::from_env()?)
+        self.arena.zero_ranges(ranges, session_zero::from_env()?)
     }
 
     pub(super) fn pointer(&self, name: &str, bytes: usize) -> Result<u64> {
@@ -124,7 +147,7 @@ impl<'ctx> ResidentState<'ctx> {
 
     pub(super) fn copy_from(&mut self, name: &str, source: &Buffer<'_>) -> Result<()> {
         self.pointer(name, source.len())?;
-        self.arena.copy_from_at(
+        self.arena.copy_from_buffer(
             usize::try_from(self.layout.region(name)?.offset)?,
             source,
             0,
@@ -154,7 +177,8 @@ impl<'ctx> ResidentState<'ctx> {
         bytes: usize,
     ) -> Result<()> {
         let start = self.region_range(name, offset, bytes)?;
-        destination.copy_from_at(destination_offset, &self.arena, start, bytes)
+        self.arena
+            .copy_to_buffer(start, destination, destination_offset, bytes)
     }
 
     pub(super) fn copy_region_from_at(
@@ -166,7 +190,8 @@ impl<'ctx> ResidentState<'ctx> {
         bytes: usize,
     ) -> Result<()> {
         let start = self.region_range(name, offset, bytes)?;
-        self.arena.copy_from_at(start, source, source_offset, bytes)
+        self.arena
+            .copy_from_buffer(start, source, source_offset, bytes)
     }
 
     fn region_range(&self, name: &str, offset: usize, bytes: usize) -> Result<usize> {
@@ -193,6 +218,8 @@ impl<'ctx> ResidentState<'ctx> {
             .download_at(self.region_range(name, offset, bytes.len())?, bytes)
     }
 
+    /// Whole-logical-arena qualification, not a defined-state comparator. Reject
+    /// sparse backing before the first read; never materialize holes to verify.
     pub(super) fn verify_zero(&self) -> Result<Value> {
         let bytes_checked = usize::try_from(self.layout.bytes)
             .context("resident-state layout size does not fit usize")?;
@@ -200,6 +227,7 @@ impl<'ctx> ResidentState<'ctx> {
             self.arena.len() == bytes_checked,
             "resident-state arena extent differs from its layout"
         );
+        self.arena.check_mapped(0, bytes_checked)?;
         let mut chunk = vec![0_u8; TRANSFER_CHUNK_BYTES];
         let mut offset = 0_usize;
         let mut nonzero_bytes = 0_u64;

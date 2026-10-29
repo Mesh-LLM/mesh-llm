@@ -1,0 +1,68 @@
+{
+  "schema": "paged-explicit-graph-identity-observation-v1",
+  "batch_exit": 0,
+  "all_ids_exact": true,
+  "scope": "BF16 stream/explicit-graph dense/paged64-output identity only; actual replay counter absent from old raw reports and remains pending",
+  "rows": [
+    {
+      "execution": "stream",
+      "storage": "dense",
+      "outputs_per_repetition": 64,
+      "repetitions": 2,
+      "ids_exact": true,
+      "final_cursor": 169,
+      "physical_mapped_bytes": 2838298624,
+      "logical_bytes": 2838298624,
+      "sha256": "0792cc205c5cd846bf9fb59b933c5629901245496d9087e0c2990ba0e0e548ab"
+    },
+    {
+      "execution": "stream",
+      "storage": "paged",
+      "outputs_per_repetition": 64,
+      "repetitions": 2,
+      "ids_exact": true,
+      "final_cursor": 169,
+      "physical_mapped_bytes": 228589568,
+      "logical_bytes": 2838298624,
+      "sha256": "451dda75fe337b5cb9f5ebc5d9f74435fe803af7c66ee53c2fe66bdfed1a6e2e"
+    },
+    {
+      "execution": "graph",
+      "storage": "dense",
+      "outputs_per_repetition": 64,
+      "repetitions": 2,
+      "ids_exact": true,
+      "final_cursor": 169,
+      "physical_mapped_bytes": 2838298624,
+      "logical_bytes": 2838298624,
+      "sha256": "f7b1cbd891bf5696dad93d05a2ab1fc5ba20cc1dd50f752ea4a2c59b255ceb87"
+    },
+    {
+      "execution": "graph",
+      "storage": "paged",
+      "outputs_per_repetition": 64,
+      "repetitions": 2,
+      "ids_exact": true,
+      "final_cursor": 169,
+      "physical_mapped_bytes": 228589568,
+      "logical_bytes": 2838298624,
+      "sha256": "06e13de6f0a8afd079ba9d67f7105901710b544d58e76e7f0039dc27b546c0fa"
+    }
+  ],
+  "launch_bindings": [
+    {
+      "sha256": "08cfbcf0a21bd96132573edb0156f80193e766cda4fba6bea1f8dc022c12546e",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-explicit-graph-bundle/xtask"
+    },
+    {
+      "sha256": "f23732765b35a129384a3d421bd0fc40343492c4d3e8b01d8d84f4522722a8a7",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/paged-explicit-graph-bundle/probes.ptx"
+    },
+    {
+      "sha256": "3e1feda0aca4e40b4543754e8ad9b4afccf31826ad7668e1d825db5ddff7f66d",
+      "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/run-paged-explicit-graph.sh"
+    }
+  ],
+  "replay_counter_qualified": false,
+  "owner_retirement_safety_qualified": false
+}

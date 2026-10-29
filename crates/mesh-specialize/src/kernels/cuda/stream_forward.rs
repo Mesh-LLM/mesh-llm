@@ -578,6 +578,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "stream forward positions exceed the precomputed RoPE capacity"
         );
         let token_bytes: Vec<u8> = tokens.iter().flat_map(|id| id.to_le_bytes()).collect();
+        session
+            .state
+            .ensure_frontier(session.cursor.past(), rows, session.cursor.capacity())?;
         self.completed_rows.set(0);
         self.verify_exported.set(0);
         if !self.recording.get() {

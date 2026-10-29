@@ -1,0 +1,54 @@
+{
+  "schema": "paged-target-bf16-observation-v1",
+  "scope": "BF16 eager/auto graph dense/paged target requests only, 106 inputs/32 outputs/two repetitions; not full ownership or safety parity",
+  "all_passed": true,
+  "capacity": 40960,
+  "rows": [
+    {
+      "kv": "bf16",
+      "graph": "off",
+      "ids_exact": true,
+      "repetitions": 2,
+      "outputs": 32,
+      "dense_storage": {
+        "kind": "dense",
+        "logical_bytes": 2838298624,
+        "physical_mapped_bytes": 2838298624
+      },
+      "paged_storage": {
+        "kind": "paged",
+        "logical_bytes": 2838298624,
+        "physical_mapped_bytes": 228589568
+      },
+      "dense_report_sha256": "371f2871297ebdb3de5bb952acf0c17304baa78371c5e5c463671d39b8c8ce2d",
+      "paged_report_sha256": "8231d7f2bab20cf79869eaa374ce127b8736ace434308458d41c27934b3faa90"
+    },
+    {
+      "kv": "bf16",
+      "graph": "auto",
+      "ids_exact": true,
+      "repetitions": 2,
+      "outputs": 32,
+      "dense_storage": {
+        "kind": "dense",
+        "logical_bytes": 2838298624,
+        "physical_mapped_bytes": 2838298624
+      },
+      "paged_storage": {
+        "kind": "paged",
+        "logical_bytes": 2838298624,
+        "physical_mapped_bytes": 228589568
+      },
+      "dense_report_sha256": "65512a445af0d36485a3ddb822e0e9a07ddf8d9b97de2a248668c86bf3ea7a90",
+      "paged_report_sha256": "36fc10a17116d07c1e1c4bc0e670bd5f27e5dd0c49d04596c90939accf04a671"
+    }
+  ],
+  "default_storage_changed": false,
+  "remaining": [
+    "FP8 partitions",
+    "Sparse forks and prefix restore",
+    "Explicit graph lifetime",
+    "Sanitizers",
+    "Full request performance"
+  ]
+}

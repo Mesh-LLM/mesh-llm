@@ -12,6 +12,8 @@ mod function_resources;
 pub(super) mod graph;
 #[path = "driver_launch_limits.rs"]
 mod launch_limits;
+#[path = "driver_vmm.rs"]
+pub(super) mod vmm;
 
 use anyhow::{Result, anyhow, bail};
 use libloading::Library;

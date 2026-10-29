@@ -73,6 +73,9 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
             session.state.belongs_to(forward.context),
             "graph session belongs to another context"
         );
+        session
+            .state
+            .ensure_frontier(session.cursor.past(), 1, session.cursor.capacity())?;
         let position_buffer = Buffer::new(forward.context, 4)?;
         let position = Position::new(forward.module, position_buffer.pointer())?;
         let mut bound = Self {
@@ -139,6 +142,11 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
             (token as usize) < self.forward.shapes.vocabulary,
             "graph token outside vocabulary"
         );
+        self.session.state.ensure_frontier(
+            self.session.cursor.past(),
+            1,
+            self.session.cursor.capacity(),
+        )?;
         let transaction = self.session.cursor.begin(1)?;
         let mut bytes = [0_u8; 8];
         bytes[..4].copy_from_slice(&token.to_le_bytes());

@@ -1,8 +1,8 @@
 # Actual paged target identity and backing
 
 All four BF16/FP8 eager/graph-auto model partitions passed dense-versus-paged
-comparison. Each arm completed two 106-input/32-output requests at capacity40,960.
-Every generated ID matched the dense control, and final cursors were137. The
+comparison. Each arm completed two 106-input/32-output requests at capacity 40,960.
+Every generated ID matched the dense control, and final cursors were 137. The
 completed command exited zero; parent read every repetition and bound all eight
 raw report hashes plus executable, PTX, and launch script.
 
