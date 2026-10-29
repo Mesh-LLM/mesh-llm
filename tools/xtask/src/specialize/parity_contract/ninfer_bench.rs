@@ -1,6 +1,7 @@
 //! One NInfer job: run the pinned adapter, then publish receipts bound to this PID.
 use super::{load, model::*, require, validate};
 use crate::command::DynResult;
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
 
 const ARGS: [&str; 9] = [
@@ -45,6 +46,11 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         .iter()
         .find(|cell| cell.key == key)
         .ok_or("NInfer cell is outside manifest")?;
+    let build = manifest
+        .builds
+        .get(&Side::Ninfer)
+        .ok_or("manifest has no NInfer build identity")?;
+    verify_adapter(Path::new(adapter), build)?;
     fs::create_dir(output)?;
     let tokens = format!("{output}/prompt.u32");
     fs::write(&tokens, encode(&cell.prompt_token_ids))?;
@@ -91,6 +97,44 @@ fn flags(args: &[String]) -> DynResult<[&String; 9]> {
     )?;
     let values: Vec<&String> = args.iter().skip(1).step_by(2).collect();
     Ok(values.try_into().map_err(|_| "flag count mismatch")?)
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+fn verify_adapter(adapter: &Path, build: &BuildIdentity) -> DynResult<()> {
+    let receipt_path = adapter.with_file_name("SHA256SUMS");
+    let receipt = fs::read(&receipt_path)?;
+    require(
+        sha256(&receipt) == build.build_receipt_sha256,
+        "adapter build receipt differs from the manifest NInfer build",
+    )?;
+    let name = adapter
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("adapter path has no file name")?;
+    let listed = adapter_digest(std::str::from_utf8(&receipt)?, name)?;
+    require(
+        sha256(&fs::read(adapter)?) == listed,
+        "adapter binary differs from its build receipt",
+    )
+}
+
+fn adapter_digest(receipt: &str, name: &str) -> DynResult<String> {
+    let mut matches = receipt.lines().filter_map(|line| {
+        let (digest, file) = line.split_once("  ")?;
+        (file == name && digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| digest.to_ascii_lowercase())
+    });
+    let digest = matches
+        .next()
+        .ok_or("adapter is not listed in its build receipt")?;
+    require(
+        matches.next().is_none(),
+        "adapter is listed twice in its build receipt",
+    )?;
+    Ok(digest)
 }
 
 fn encode(tokens: &[u32]) -> Vec<u8> {
@@ -140,6 +184,47 @@ fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adapter_digest_reads_exactly_one_listed_binary() {
+        let good = format!(
+            "{}  ninfer_parity_adapter\n{}  other\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        );
+        assert_eq!(
+            adapter_digest(&good, "ninfer_parity_adapter").unwrap(),
+            "a".repeat(64)
+        );
+        assert!(adapter_digest(&good, "missing").is_err());
+        let twice = format!(
+            "{0}  ninfer_parity_adapter\n{0}  ninfer_parity_adapter\n",
+            "a".repeat(64)
+        );
+        assert!(adapter_digest(&twice, "ninfer_parity_adapter").is_err());
+        assert!(adapter_digest("short  ninfer_parity_adapter\n", "ninfer_parity_adapter").is_err());
+    }
+
+    #[test]
+    fn swapped_adapter_or_receipt_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("ninfer-bench-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let adapter = dir.join("ninfer_parity_adapter");
+        fs::write(&adapter, b"real adapter").unwrap();
+        let receipt = format!("{}  ninfer_parity_adapter\n", sha256(b"real adapter"));
+        fs::write(dir.join("SHA256SUMS"), &receipt).unwrap();
+        let mut build: BuildIdentity = serde_json::from_value(serde_json::json!({
+            "source_revision":"r","source_tree_sha256":"t","build_receipt_sha256":sha256(receipt.as_bytes()),
+            "executable_sha256":"e","ptx_sha256":"p","model_sha256":"m","tokenizer_sha256":"k",
+            "gpu_uuid":"g","driver":"d"})).unwrap();
+        assert!(verify_adapter(&adapter, &build).is_ok());
+        fs::write(&adapter, b"swapped adapter").unwrap();
+        assert!(verify_adapter(&adapter, &build).is_err());
+        fs::write(&adapter, b"real adapter").unwrap();
+        build.build_receipt_sha256 = "0".repeat(64);
+        assert!(verify_adapter(&adapter, &build).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn prompt_tokens_encode_little_endian_u32() {
