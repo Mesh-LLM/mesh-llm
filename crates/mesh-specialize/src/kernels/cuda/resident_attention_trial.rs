@@ -167,7 +167,7 @@ impl Trial<'_, '_, '_> {
                 && partition.iter().sum::<usize>() == case.tokens.len(),
             "invalid attention partition"
         );
-        let mut state = ResidentState::new(self.context, &self.config.state_layout)?;
+        let mut state = ResidentState::new_whole_zero(self.context, &self.config.state_layout)?;
         let mut output = Vec::new();
         let mut past = 0;
         let mut boundaries = Vec::new();

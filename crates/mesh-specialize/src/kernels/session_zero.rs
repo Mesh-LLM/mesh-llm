@@ -1,9 +1,10 @@
 //! Process-fixed selector for how per-request session arenas are zeroed.
 //!
-//! `host` (default) zero-fills with 1 MiB synchronous host uploads. `device` zeroes with
-//! `cuMemsetD8_v2` and one context synchronize, so the arena is zero before return either way.
-//! `selective` uses device zeroing only for read-before-write state; known KV
-//! planes stay uninitialized until an append exposes their rows.
+//! `selective` (default) uses device zeroing only for read-before-write state; known KV
+//! planes stay uninitialized until an append exposes their rows. `device` zeroes the whole
+//! arena with `cuMemsetD8_v2` and one context synchronize. `host` zero-fills with 1 MiB
+//! synchronous host uploads and remains the explicit whole-arena control; it costs about
+//! 124 ms per cold request (session-zero-ttft-ab-20261029) with identical token IDs.
 use anyhow::{Result, anyhow, bail};
 use std::{ffi::OsStr, sync::OnceLock};
 
@@ -19,7 +20,7 @@ pub(crate) enum Mode {
 impl Mode {
     fn parse(value: Option<&OsStr>) -> Result<Self> {
         match value {
-            None => Ok(Self::Host),
+            None => Ok(Self::Selective),
             Some(value) => match value.to_str() {
                 Some("host") => Ok(Self::Host),
                 Some("device") => Ok(Self::Device),
@@ -64,8 +65,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selector_defaults_host_and_rejects_invalid_values() {
-        assert_eq!(Mode::parse(None).unwrap(), Mode::Host);
+    fn selector_defaults_selective_and_rejects_invalid_values() {
+        assert_eq!(Mode::parse(None).unwrap(), Mode::Selective);
         assert_eq!(Mode::parse(Some(OsStr::new("host"))).unwrap(), Mode::Host);
         assert_eq!(
             Mode::parse(Some(OsStr::new("device"))).unwrap(),

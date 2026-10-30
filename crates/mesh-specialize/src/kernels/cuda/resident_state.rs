@@ -42,6 +42,21 @@ impl<'ctx> ResidentState<'ctx> {
         })
     }
 
+    /// Whole-arena zero state for diagnostics that read every byte (residency
+    /// `verify_zero`, unused-tail checks). Independent of the process default,
+    /// whose `selective` mode leaves unexposed KV rows uninitialized.
+    pub(super) fn new_whole_zero(ctx: &'ctx Context, layout: &Layout) -> Result<Self> {
+        let v_format =
+            SessionVFormat::continuation(SessionScope::ResidentForward, kv_dtype::current()?)?;
+        let canonical = canonical_layout(layout)?;
+        let arena = Backing::new(ctx, &canonical, ZeroMode::Device)?;
+        Ok(Self {
+            arena,
+            layout: canonical,
+            v_format,
+        })
+    }
+
     pub(super) fn v_format(&self) -> &SessionVFormat {
         &self.v_format
     }

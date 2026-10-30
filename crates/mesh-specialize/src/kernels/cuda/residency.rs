@@ -63,7 +63,7 @@ pub(in crate::kernels) fn run(
     let weights = ResidentWeights::load(&context, artifact, objects)?;
     let after_weights = context.memory()?;
     let weight_checks = weights.verify()?;
-    let state = ResidentState::new(&context, state_layout)?;
+    let state = ResidentState::new_whole_zero(&context, state_layout)?;
     let after_states = context.memory()?;
     let state_check = state.verify_zero()?;
     let entry_check = residency_entry::run(&context, &module, &weights, objects, entry)?;
