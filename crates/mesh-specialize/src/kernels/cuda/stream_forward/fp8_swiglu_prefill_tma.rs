@@ -2,9 +2,9 @@
 //!
 //! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=on` retains the original 64-token, 128-weight-row
 //! TMA experiment with three stages and the MMA form selected by
-//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA`. Default `off` retains cp.async.
+//! `MESH_SPECIALIZE_FP8_SWIGLU_MMA`. `off` retains cp.async as the explicit control.
 //!
-//! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk` launches
+//! `MESH_SPECIALIZE_FP8_SWIGLU_TMA=bulk` (default) launches
 //! `fp8_a8_swiglu_prefill_tma_t128r256` for admitted rows >192. The 128-token,
 //! 256-weight-row tile uses two TMA stages and gathers separate gate/up tensors
 //! into 32 gate then 32 up rows per warp. Smaller rows retain the cp.async path.
@@ -74,9 +74,9 @@ impl Mode {
 
 fn parse(value: Option<&str>) -> Result<Mode> {
     match value {
-        None | Some("off") => Ok(Mode::Off),
+        None | Some("bulk") => Ok(Mode::Bulk),
+        Some("off") => Ok(Mode::Off),
         Some("on") => Ok(Mode::On),
-        Some("bulk") => Ok(Mode::Bulk),
         Some(other) => bail!("{ENV} must be off, on or bulk, got {other:?}"),
     }
 }
@@ -232,8 +232,8 @@ mod tests {
     }
 
     #[test]
-    fn tma_is_off_by_default_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), Mode::Off);
+    fn tma_is_bulk_by_default_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), Mode::Bulk);
         assert_eq!(parse(Some("off")).unwrap(), Mode::Off);
         assert_eq!(parse(Some("on")).unwrap(), Mode::On);
         assert_eq!(parse(Some("bulk")).unwrap(), Mode::Bulk);
