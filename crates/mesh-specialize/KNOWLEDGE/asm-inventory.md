@@ -1,5 +1,11 @@
 # Assembly inventory
 
+## FP8 verify vector V staging (default where v2 runs), 2026-10-30
+
+| Entry | Sites and arithmetic ownership | Independent evidence |
+| --- | --- | --- |
+| `kv_fp8_verify_v2/tile.rs::stage_values_vector` | Eight-channel `ld.shared.v2.b32` and `st.shared.v4.b32`; unchanged E4M3x2 to FP16x2 conversion and FP16x2 multiply. Aligned disjoint chunks, existing CTA barrier before PV. Selected only by `fp8_kv_verify_vector_kernel[_position]`. | Existing dequantized-cache FP64 attention and F1b tolerances, plus bit-exact v2 BF16/FP32 check in `kv-fp8-verify-v2-check`; [scope](findings/fp8-verify-vector-20261030.md). GPU: operator pass, 7 pairs verify 0.9993 IDs identical, synccheck/racecheck/memcheck clean ([promotion](evidence/parity4-20261025/fp8-verify-vector-promotion-20261030.md)); default since 040104b47b. |
+
 ## Opt-in draft FC scaled-BF16 MMA, 2026-10-30
 
 | Entry | Sites and arithmetic ownership | Independent evidence |
@@ -1420,6 +1426,12 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
 | Source symbol | New sites | Target and independent reference | Status |
 | --- | --- | --- | --- |
 | `gdn_verify_fp32_window.rs::gdn_verify_conv_fp32_window` | Coordinate reads, four ordered `fma.rn.f32` operations, shared `silu_ninfer` arithmetic, BF16 RNE global publication; FP32 projected history retained within T2/T3 window | SM120a; independent logical joined-history CPU f32-FMA/f64 convolution and SiLU oracle, exact BF16 history/record bytes | CHANGED, `MESH_SPECIALIZE_VERIFY_GDN_CONV_ARITHMETIC=fp32-window`; default rounded; GPU qualification pending |
+
+### GDN verify preparation fusion, 2026-10-30
+
+| Source symbol | New sites | Target and reference | Status |
+| --- | --- | --- | --- |
+| `gdn_verify_prepare.rs::{shuffle,inverse,divide,root,gdn_recurrent_ninfer_record_prepare}` | Full-mask butterfly and lane-zero indexed shuffle; rounded FP32 division and square root; BF16 scalar loads; reuses v2 recurrence loads/stores and FMA helpers | SM120a; original Q/K halving tree plus bytewise state/output/record control and independent `gdn_recurrent_reference::WideF64`, state 1e-5/output 1e-4 | REJECTED 2026-10-30: EXACT but verify 1.0025 BF16 / 1.0027 FP8 (slower), `/data/parity4-evidence-20261025/gdn-20261030`; source not committed (archived outside the tree); [finding](findings/gdn-verify-prepare-20261030.md) |
 
 ### Current pinned T5 GDN FP8 projection, 2026-10-25
 
