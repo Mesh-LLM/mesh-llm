@@ -26,6 +26,32 @@ pub fn current() -> Result<bool> {
     }
 }
 
+pub const MAINLOOP_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP";
+
+/// Producer-warp 128x256 mainloop (`fp8_gemm_tail_partial_producer`); default on,
+/// `off` keeps the single-role entry as the explicit control.
+pub fn parse_mainloop(value: Option<&str>) -> Result<bool> {
+    match value {
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
+        Some(other) => bail!("{MAINLOOP_ENV} must be off or on, got {other:?}"),
+    }
+}
+
+pub fn mainloop() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    match VALUE.get_or_init(|| match std::env::var(MAINLOOP_ENV) {
+        Ok(value) => parse_mainloop(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_mainloop(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(value) => Ok(*value),
+        Err(error) => bail!("{error}"),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub full: usize,
@@ -86,6 +112,17 @@ mod tests {
         assert_eq!(settings.map(Result::unwrap), [true, false, true]);
         for invalid in ["", "ON", "1", "on "] {
             assert!(parse(Some(invalid)).is_err());
+        }
+    }
+
+    #[test]
+    fn mainloop_flag_defaults_on_and_rejects_invalid_when_parsed() {
+        // Given / When: absent, explicit, and malformed settings cross the boundary.
+        let settings = [None, Some("off"), Some("on")].map(parse_mainloop);
+        // Then: the producer-warp mainloop is the default; off is the control.
+        assert_eq!(settings.map(Result::unwrap), [true, false, true]);
+        for invalid in ["", "ON", "1", "on "] {
+            assert!(parse_mainloop(Some(invalid)).is_err());
         }
     }
 

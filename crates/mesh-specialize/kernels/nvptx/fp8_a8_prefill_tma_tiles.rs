@@ -25,6 +25,8 @@ mod swiglu_bulk;
 mod gemm_tail;
 #[path = "fp8_gemm_tail_entries.rs"]
 mod gemm_tail_entries;
+#[path = "fp8_gemm_tail_producer.rs"]
+mod gemm_tail_producer;
 
 #[derive(Clone, Copy)]
 struct Maps {

@@ -10,7 +10,7 @@ const ELEMENTS: u64 = 128 * 256;
 /// # Safety
 /// Thread zero only after initialization or after every consumer released this stage.
 #[inline(always)]
-unsafe fn issue(maps: Maps, location: [u32; 3], tiles: [u32; 2]) {
+pub(super) unsafe fn issue(maps: Maps, location: [u32; 3], tiles: [u32; 2]) {
     let [base, token, row] = location;
     let [local, absolute] = tiles;
     let barrier = base + BARRIER + (local % 2) * 8;
@@ -70,7 +70,7 @@ impl Plan {
 }
 
 #[inline(always)]
-fn matrix(input: Input, matrices: [Matrix; 2], tile: u32) -> (Matrix, u32) {
+pub(super) fn matrix(input: Input, matrices: [Matrix; 2], tile: u32) -> (Matrix, u32) {
     let split = input.m.div_ceil(128) * (matrices[0].n / 256);
     if tile < split { (matrices[0], tile) } else { (matrices[1], tile - split) }
 }

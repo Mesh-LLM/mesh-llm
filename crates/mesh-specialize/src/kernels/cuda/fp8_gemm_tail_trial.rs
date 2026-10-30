@@ -8,6 +8,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 const GUARD: usize = 256;
+pub(in crate::kernels) mod mainloop;
 
 struct Guarded<'a> {
     buffer: Buffer<'a>,

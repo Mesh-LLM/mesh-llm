@@ -454,6 +454,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 .map(|f| f.resources().map(|r| [r.registers, r.local_bytes]).ok())
                 .collect::<Vec<_>>()
         }));
+        report["fp8_prefill_mainloop"] = json!(
+            self.fp8_tma
+                .as_ref()
+                .and_then(|tma| tma.tail.as_ref())
+                .map(fp8_gemm_tail::Tail::report)
+        );
         report["nvfp4_down_decode"] = self.kernels.nvfp4_down_decode_report();
         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
         report["nvfp4_quantize"] = json!({

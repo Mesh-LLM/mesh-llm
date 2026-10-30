@@ -75,6 +75,7 @@ below retain their original scope; they do not qualify later changes.
 | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
 | [Paired FP8 MLP gate/up](findings/mlp-fp8-pair-20261012.md) | Default | Gate+up share one pair launch on verify/prefill/decode; bit-identical, decode +1.4% (72.5 -> 73.6), prefill/MTP4 noise |
 | [FP8 GEMM final-wave split-K](findings/fp8-gemm-tail-20261024.md) | Opt-in `MESH_SPECIALIZE_FP8_GEMM_TAIL`; CHANGED (FP32 split order); GPU NOT RUN |
+| [Producer-warp FP8 128x256 mainloop](findings/fp8-prefill-mainloop-20261030.md) | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`; EXACT; 168 regs, 0 spill, hot loop 206 vs 284 SASS; GPU NOT RUN |
 | [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Negative: identical tokens, -0.9 to -1.6% prefill; default off |
 | [Paired FP8 verify projections](findings/verify-fp8-pair-20261012.md) | Default `VERIFY_FP8_PAIR=on`: identical, +0.5% MTP4 |
 | [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |

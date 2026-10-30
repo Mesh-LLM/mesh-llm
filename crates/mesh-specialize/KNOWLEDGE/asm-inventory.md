@@ -1357,6 +1357,18 @@ Reuses the existing mxf8 128x256 tile MMA/TMA/mbarrier PTX through `ptx::*`; no 
 `fp8_a8_tma_mma.cuh:24-220` (design only) and the current `fp8_a8_prefill_tma_mxf8_t128r256`. PTX `.local` count 0 for both entries.
 Check: `fp8-gemm-tail-check`. Finding: [fp8-gemm-tail-20261024](findings/fp8-gemm-tail-20261024.md).
 
+## Producer-warp FP8 128x256 mainloop (opt-in, 2026-10-30, GPU NOT RUN)
+
+`kernels/nvptx/fp8_gemm_tail_producer.rs`: entry `fp8_gemm_tail_partial_producer` (288 threads).
+New sites: `ldmatrix.sync.aligned.m8n8.x4.shared.b16` and `.x2` with a compile-time byte offset
+folded into the address operand (`[{address} + {off}]`, as `attention_prompt_pipelined.rs`), and
+inline `cvt.rn.bf16.f32` / `st.shared.b32` BF16 pair staging copied from `Output::pair`. Every
+other site (TMA, mbarrier, `mma_mxf8`, `bar.sync 1, 256`) reuses `ptx::*` / `instructions.rs`.
+Launch bounds `.maxntid 288` / `.maxnreg 168` come from `src/kernels/ptx_launch_bounds/fp8_mainloop.rs`.
+Reference: NInfer 2c94555b `fp8_a8_tma_mma.cuh:138-206`, `fp8_a8_mma_common.cuh:59-223` (design);
+bitwise against `fp8_gemm_tail_partial`/`_reduce` and `fp8_a8_prefill_tma_mxf8_t128r256[_pair]`.
+Check: `fp8-prefill-mainloop-check`. Finding: [fp8-prefill-mainloop-20261030](findings/fp8-prefill-mainloop-20261030.md).
+
 ## Fused prefill attention preparation, 2026-10-24
 
 Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding

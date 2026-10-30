@@ -1,5 +1,6 @@
 //! Driver-independent entry transforms shared by offline export and CUDA loading.
 
+pub(crate) mod fp8_mainloop;
 pub(crate) mod grouped;
 pub(crate) mod prompt_v2;
 pub(crate) mod prompt_v3;

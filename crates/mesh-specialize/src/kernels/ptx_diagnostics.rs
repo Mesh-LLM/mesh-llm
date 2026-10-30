@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-v1";
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-fp8mainloop-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -14,6 +14,7 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
     Ok(ptx.into_owned())
 }
 
