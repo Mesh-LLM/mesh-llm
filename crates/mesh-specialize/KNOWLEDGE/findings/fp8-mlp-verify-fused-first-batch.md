@@ -179,3 +179,5 @@ long quality/NLL and determinism at matched KV dtype; peak-memory checks; and
 seven alternating full-request control/candidate pairs including combined MTP.
 Token identity does not close state, NLL, safety, or performance gates.
 Preserve all historical failures and every new failed receipt.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.

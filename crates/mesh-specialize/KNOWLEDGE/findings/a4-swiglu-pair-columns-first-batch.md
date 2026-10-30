@@ -155,3 +155,5 @@ Parent integration required, not performed:
 Stop condition met: private source, reference, prepared fixtures, and this handoff
 exist. Registration, compilation, executable tests, GPU identity/safety/quality,
 and performance qualification are explicitly NOT RUN. No default promotion.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.

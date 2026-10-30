@@ -161,3 +161,5 @@ are not relabeled as this candidate. Their receipts and option-off control remai
 Source baseline is the current worktree file read during this task; no new revision
 hash was asserted. Parent must bind final evidence to its immutable revision plus
 owned overlay. Device/driver/clocks/compiler for this candidate are not measured.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.

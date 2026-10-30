@@ -15,3 +15,5 @@
 - `findings/fp8-mlp-verify-fused-first-batch.md:12-13` shows separate `fp8_a16_decode::mainloop` calls for gate and up: activation-level fusion only, with no shared-input load reuse.
 - Verify share is unmeasured.
 - Reopen only with a shared-load design plus a measured verify MLP share.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.
