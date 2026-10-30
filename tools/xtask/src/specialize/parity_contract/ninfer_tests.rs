@@ -37,6 +37,14 @@ fn report(depth: u8) -> AdapterReport {
         reference_head: PIN.into(),
         prompt_token_ids: vec![1, 2, 3],
         options: options(depth),
+        context_capacity: AdapterContextCapacity {
+            mode: "explicit".into(),
+            tokens: 40960,
+            explicit_bytes: 4096 * 640,
+            resolved_bytes: 4096 * 640,
+            minimum_bytes: 4096 * 640,
+            block_bytes: 4096,
+        },
         warmups: vec![request(warmup_outputs(depth).unwrap())],
         repetitions: vec![request(256)],
     }
@@ -48,6 +56,38 @@ fn warmup_lengths_follow_the_depth_contract() {
     assert_eq!(warmup_outputs(1).unwrap(), 3);
     assert_eq!(warmup_outputs(4).unwrap(), 6);
     assert!(warmup_outputs(2).is_err());
+}
+
+#[test]
+fn context_capacity_must_be_explicit_native_minimum_for_cell_capacity() {
+    let (manifest, _) = super::super::tests::fixture();
+    let cell = manifest
+        .cells
+        .iter()
+        .find(|cell| cell.key.profile == Profile::Bf16Mtp4 && cell.key.input_tokens == 106)
+        .unwrap();
+    let mut ok = report(4);
+    ok.options.proposal_head = "optimized".into();
+    ok.prompt_token_ids = cell.prompt_token_ids.clone();
+    check_report(&ok, cell).unwrap();
+    let cases: [fn(&mut AdapterContextCapacity); 5] = [
+        |c| c.mode = "automatic".into(),
+        |c| c.tokens = 8192,
+        |c| c.resolved_bytes += 4096,
+        |c| c.minimum_bytes -= 4096,
+        |c| {
+            c.explicit_bytes += 1;
+            c.resolved_bytes += 1;
+            c.minimum_bytes += 1;
+        },
+    ];
+    for mutate in cases {
+        let mut bad = report(4);
+        bad.options.proposal_head = "optimized".into();
+        bad.prompt_token_ids = cell.prompt_token_ids.clone();
+        mutate(&mut bad.context_capacity);
+        assert!(check_report(&bad, cell).is_err());
+    }
 }
 
 #[test]

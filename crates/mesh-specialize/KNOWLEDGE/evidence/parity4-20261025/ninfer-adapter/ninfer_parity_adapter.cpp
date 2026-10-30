@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace ninfer;
@@ -79,6 +80,52 @@ json speculative_json(const SpeculativeStats& s) {
     return {{"backend", static_cast<int>(s.backend)}, {"enabled", s.enabled},
         {"draft_window", s.draft_window}, {"rounds", s.rounds},
         {"drafted_tokens", s.drafted_tokens}, {"accepted_tokens", s.accepted_tokens}};
+}
+
+struct CapacityProbe {
+    std::uint64_t minimum_bytes = 0, automatic_bytes = 0, block_bytes = 0;
+    pid_t process_id = 0;
+};
+
+// NInfer exposes the minimum Context backing for a max_context only after startup. Resolve it
+// with an automatic-policy engine in a child process so that fill-the-card probe allocation is
+// never attributed to the measured adapter process; the child exits before the real engine.
+CapacityProbe probe_context_capacity(const EngineOptions& options) {
+    int fds[2];
+    if (pipe(fds) != 0) die("pipe failed");
+    const pid_t child = fork();
+    if (child < 0) die("fork failed");
+    if (child == 0) {
+        close(fds[0]);
+        int code = 1;
+        try {
+            CapacityProbe probe;
+            {
+                Engine engine(options);
+                const auto& ranks = engine.startup_report().ranks;
+                for (const auto& pool : engine.description().context_pools)
+                    if (pool.rank == 0 && pool.domain == ContextMemoryDomain::Device)
+                        probe.block_bytes = pool.block_bytes;
+                if (ranks.size() != 1 || !probe.block_bytes) die("probe expects one device rank");
+                probe.minimum_bytes   = ranks[0].minimum_context_capacity_bytes;
+                probe.automatic_bytes = ranks[0].context_capacity_bytes;
+            }
+            probe.process_id = getpid();
+            if (write(fds[1], &probe, sizeof probe) == sizeof probe) code = 0;
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "ninfer_parity_adapter probe: %s\n", e.what());
+        }
+        _exit(code);
+    }
+    close(fds[1]);
+    CapacityProbe probe;
+    const auto got = read(fds[0], &probe, sizeof probe);
+    close(fds[0]);
+    int status = 0;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+        got != sizeof probe || !probe.minimum_bytes || probe.minimum_bytes % probe.block_bytes)
+        die("context capacity probe failed");
+    return probe;
 }
 
 json run_once(Engine& engine, const std::vector<TokenId>& ids, std::uint32_t outputs,
@@ -177,7 +224,23 @@ int main(int argc, char** argv) {
             options.speculative.proposal_head = head == "full" ? ProposalHead::Full : ProposalHead::Optimized;
         }
 
+        const auto probe_capacity = probe_context_capacity(options);
+        options.context_capacity =
+            ContextCapacityPolicy::explicit_capacity(probe_capacity.minimum_bytes);
         Engine engine(std::move(options));
+        const auto& budget = engine.startup_report().ranks.at(0);
+        if (budget.context_capacity_bytes != probe_capacity.minimum_bytes ||
+            budget.minimum_context_capacity_bytes != probe_capacity.minimum_bytes)
+            die("engine did not resolve the explicit minimum Context capacity");
+        const json context_capacity = {{"mode", "explicit"}, {"tokens", max_context},
+            {"rule", "minimum startup working-set bytes for max_context"},
+            {"explicit_bytes", probe_capacity.minimum_bytes},
+            {"resolved_bytes", budget.context_capacity_bytes},
+            {"minimum_bytes", budget.minimum_context_capacity_bytes},
+            {"block_bytes", probe_capacity.block_bytes},
+            {"runtime_reservation_bytes", budget.runtime_reservation_bytes},
+            {"probe_automatic_bytes", probe_capacity.automatic_bytes},
+            {"probe_process_id", probe_capacity.process_id}};
         const auto probe = engine.tokenize_text("The quick brown fox jumps over the lazy dog.");
         const float temperature = std::stof(f.at("--temperature"));
         const auto seed = to_u64(f.at("--seed"), "--seed");
@@ -221,6 +284,7 @@ int main(int argc, char** argv) {
                 {"kv", kv}, {"speculation", depth}, {"proposal_head", head},
                 {"output_tokens", outputs}, {"warmup_output_tokens", warmup_outputs}, {"temperature", temperature}, {"seed", seed},
                 {"allow_prefix_reuse", reuse}, {"stop", stop}, {"cuda_graph", true}, {"max_concurrency", 1}}},
+            {"context_capacity", context_capacity},
             {"prompt_token_ids", ids}, {"prompt_token_count", ids.size()},
             {"tokenizer_probe", {{"text", "The quick brown fox jumps over the lazy dog."}, {"ids", probe}}},
             {"warmups", warmups}, {"repetitions", reps}};

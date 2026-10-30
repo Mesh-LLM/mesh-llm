@@ -10,6 +10,7 @@ struct AdapterReport {
     reference_head: String,
     prompt_token_ids: Vec<u32>,
     options: AdapterOptions,
+    context_capacity: AdapterContextCapacity,
     warmups: Vec<AdapterRequest>,
     repetitions: Vec<AdapterRequest>,
 }
@@ -24,6 +25,17 @@ struct AdapterOptions {
     allow_prefix_reuse: bool,
     stop: String,
     max_context: usize,
+}
+
+/// Explicit NInfer Context backing resolved from native geometry for exactly `max_context`.
+#[derive(Deserialize)]
+struct AdapterContextCapacity {
+    mode: String,
+    tokens: usize,
+    explicit_bytes: u64,
+    resolved_bytes: u64,
+    minimum_bytes: u64,
+    block_bytes: u64,
 }
 
 #[derive(Deserialize)]
@@ -159,6 +171,17 @@ fn check_report(report: &AdapterReport, cell: &Cell) -> DynResult<()> {
             && options.stop == "none"
             && options.max_context == cell.resolved.capacity,
         "adapter options differ from the resolved cell",
+    )?;
+    let capacity = &report.context_capacity;
+    require(
+        capacity.mode == "explicit"
+            && capacity.tokens == cell.resolved.capacity
+            && capacity.explicit_bytes > 0
+            && capacity.resolved_bytes == capacity.explicit_bytes
+            && capacity.minimum_bytes == capacity.explicit_bytes
+            && capacity.block_bytes > 0
+            && capacity.explicit_bytes.is_multiple_of(capacity.block_bytes),
+        "adapter Context capacity is not the explicit native minimum for the cell capacity",
     )?;
     require(
         report.warmups.len() == 1 && report.repetitions.len() == 1,
