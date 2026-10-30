@@ -215,9 +215,20 @@ fn core<'ctx>(
     capacity: usize,
     state: &ResidentState<'_>,
 ) -> Result<()> {
-    let plan = Plan::new(1, 0, capacity, capacity)?;
+    let mut plan = Plan::new(1, 0, capacity, capacity)?;
     if state.layout().region(layout::K_SCALE).is_ok() {
         return core_fp8(p, ctx, capacity, state, &plan);
+    }
+    let candidate = crate::kernels::mtp_ops::attention()?;
+    if candidate {
+        plan.split_slots = crate::kernels::verify_attention_mma::slots(capacity);
+        plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+        plan.workspace_bytes = 24 * plan.split_slots * 258 * 4;
+        anyhow::ensure!(
+            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
+                == "attention_split_decode_bf16_position",
+            "MTP attention candidate requires BF16 V storage"
+        );
     }
     let capacity = u32::try_from(capacity)?;
     let bytes = usize::try_from(capacity)? * 1024 * 2;
@@ -243,9 +254,13 @@ fn core<'ctx>(
     let workspace = p.allocate(ctx, "split", plan.workspace_bytes)?;
     let slots = u32::try_from(plan.split_slots)?;
     p.bind(
-        state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?,
+        if candidate {
+            "attention_split_fine_bf16_mma_position"
+        } else {
+            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
+        },
         plan.partial_grid,
-        192,
+        if candidate { 128 } else { 192 },
         vec![
             P(p.pointer("query")?),
             P(k),
@@ -264,7 +279,7 @@ fn core<'ctx>(
     let output = p.allocate(ctx, "attended", 6144 * 2)?;
     let raw = p.allocate(ctx, "attention_raw", 6144 * 4)?;
     p.bind(
-        "attention_split_reduce_bf16",
+        crate::kernels::mtp_ops::merge_entry(candidate),
         plan.reduce_grid,
         256,
         vec![P(workspace), P(output), P(raw), W(1), W(slots)],

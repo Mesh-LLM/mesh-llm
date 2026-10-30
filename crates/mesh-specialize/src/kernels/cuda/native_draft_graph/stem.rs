@@ -19,7 +19,7 @@ pub(super) fn norm(
     output: [u64; 3],
 ) -> Result<()> {
     program.bind(
-        "embedding_norm_bf16",
+        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, false)?,
         [1, 1, 1],
         256,
         vec![

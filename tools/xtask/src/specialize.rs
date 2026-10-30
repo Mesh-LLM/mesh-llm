@@ -40,6 +40,9 @@ use crate::command::DynResult;
 
 pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
+        [command, rest @ ..] if command == "mtp-ops-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::mtp_ops)
+        }
         [command, rest @ ..] if command == "qwen-prefill-boundary-check" => prefill_boundary_check::run(rest),
         [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
         [command, rest @ ..] if command == "technique-runtime-report" => {

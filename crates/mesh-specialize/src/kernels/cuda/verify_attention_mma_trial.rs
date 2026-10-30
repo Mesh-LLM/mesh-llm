@@ -25,7 +25,11 @@ const TIMING_KEYS: [usize; 2] = [8192, 32767];
 const TIMING_MAX_DIFF: f32 = 1.0e-3;
 /// (rows, past, magnitude, spare capacity): tails inside and across 32-key tiles, past 0,
 /// every row count 2..=5, wide magnitude, and a wide capacity so most splits are inactive.
-const CASES: [(usize, usize, f32, usize); 17] = [
+const CASES: [(usize, usize, f32, usize); 21] = [
+    (1, 0, 1.0, 19),
+    (1, 511, 1.0, 19),
+    (1, 8191, 1.0, 19),
+    (1, 32766, 1.0, 19),
     (5, 507, 1.0, 19),
     (5, 8187, 1.0, 19),
     (5, 32762, 1.0, 19),
@@ -511,7 +515,7 @@ fn timing_case(ctx: &Context, kernels: &Kernels<'_, '_>, f: Fixture) -> Result<V
 /// keys (or `--keys`) with `--rows` rows (default 5).
 pub(crate) fn run(ptx: &str, device: i32, shape: PromptVShape) -> Result<Value> {
     ensure!(
-        selector::uses(shape.rows),
+        (1..=selector::MAX_ROWS).contains(&shape.rows),
         "verify attention MMA check needs --rows in {}..={}",
         selector::MIN_ROWS,
         selector::MAX_ROWS

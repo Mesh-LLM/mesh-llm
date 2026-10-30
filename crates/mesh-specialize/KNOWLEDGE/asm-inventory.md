@@ -1275,6 +1275,18 @@ terminal receipt and is not covered by the four-codegen PTX hash above.
 | `attention_verify_qcache.rs::{attention_split_fine_bf16_v2_qcache,attention_split_fine_bf16_v2_qcache_position}` and children | `memory::shared_base` reads a dynamic `.extern .shared .align 16 attention_verify_qcache_shared[]` (global_asm) via `mov.u32`; `ld.shared.v4.b32`; butterfly/indexed full-mask shuffles; Q staged with reused `cp.async.cg.shared.global` 16B. Reuses v2 arithmetic and the unchanged reducer. | SM120a target; `reference/attention_verify_qcache.rs` ([contract](findings/attention-verify-qcache-first-batch.md)). Complete FP64 attention, v2 budgets. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on` (rows2..8, past>=4096, 73728 B dynamic shared). Eager/graph, safety, quality and speed are NOTRUN. |
 | `attention_split_mma.rs::{attention_split_fine_bf16_mma,attention_split_fine_bf16_mma_position}` | Static `.shared .align 16 attention_split_mma_tiles[49152]` via `mov.u32`; reused `ops::copy_16` (`cp.async.cg.shared.global`), `store_zero_16`, `commit`/`wait_all`, `barrier`; reused `ldmatrix.sync.aligned.m8n8.x4[.trans].shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `ex2.approx.f32`, `max.f32`, `cvt.rn.bf16x2.f32`, quad `shfl.sync.bfly.b32`. No new instruction; P is split into two BF16 parts (hi, lo) for PV. | SM120a target; `reference/attention_v2.rs` (complete FP64 attention) via `verify-attention-mma-check`. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on` (rows 2..=5). PTX builds with both entries and no `.local`; ptxas, GPU correctness, timing, graph and quality are NOTRUN. |
 
+MTP operator candidate sites (2026-10-30): `mtp_norm.rs::{mtp_embedding_norm_wide,
+mtp_residual_norm_wide}` each declare one aligned 1024-byte CTA shared array
+and reuse the existing exact FP32 operations, tree/shuffle reduction and BF16
+conversion. Twenty literal-index slots per thread keep all arrays in registers.
+References: `reference/{embedding_norm,residual_norm}.rs`, `mtp-ops-check`
+(all output bytes versus control, independent scalar tolerance, guards and
+repeats). The spilling FP8 query-transform experiment was withdrawn; it adds
+no retained assembly sites or dispatch changes. No new MMA or codec instruction
+is introduced.
+See [MTP operators](findings/mtp-operators-20261030.md) for launch contracts,
+retained spill evidence and unrun GPU gates.
+
 The BF16 grouped entry's 2026-10-30 revision uses two QK producer warps and
 four channel-half PV consumer warps,
 shared-resident Q and the existing `fp8_kv_verify_v2_merge` natural merge.

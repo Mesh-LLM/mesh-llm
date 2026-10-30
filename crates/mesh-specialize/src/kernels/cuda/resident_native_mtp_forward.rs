@@ -147,6 +147,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         config: &DecoderConfig,
     ) -> Result<Self> {
         let token_mode = device_tokens::mode::current()?;
+        crate::kernels::mtp_ops::norms()?;
+        crate::kernels::mtp_ops::attention()?;
         crate::kernels::mtp_q8_prefill_schedule::current()?;
         crate::kernels::kv_v_format::SessionVFormat::continuation(
             crate::kernels::kv_v_format::SessionScope::NativeDraft,

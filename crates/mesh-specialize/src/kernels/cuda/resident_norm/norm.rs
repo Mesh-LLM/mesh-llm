@@ -73,6 +73,19 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         self.weight
     }
 
+    pub(in crate::kernels::cuda) fn entry(
+        &self,
+        rows: usize,
+        residual: bool,
+    ) -> Result<&'static str> {
+        crate::kernels::mtp_ops::norm_entry(
+            matches!(self.owner, NormOwner::NativeMtp(_)),
+            rows,
+            self.width,
+            residual,
+        )
+    }
+
     pub(in crate::kernels::cuda) fn belongs_to(&self, context: &Context) -> bool {
         match &self.owner {
             NormOwner::Weights(owner) => owner.belongs_to(context),
@@ -132,7 +145,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         // All rows have exact BF16/FP32 extents, row IDs select each input row,
         // and the owner, module, and buffers were checked against this context.
         unsafe {
-            module.function("embedding_norm_bf16")?.launch(
+            module.function(self.entry(rows, false)?)?.launch(
                 [u32::try_from(rows)?, 1, 1],
                 [256, 1, 1],
                 0,
@@ -187,7 +200,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         // Exact extents and shared context ownership were checked before launch;
         // fresh output allocations remain live until synchronization completes.
         unsafe {
-            module.function("residual_norm_bf16")?.launch(
+            module.function(self.entry(rows, true)?)?.launch(
                 [u32::try_from(rows)?, 1, 1],
                 [256, 1, 1],
                 0,

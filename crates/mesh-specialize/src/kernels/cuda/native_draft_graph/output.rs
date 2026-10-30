@@ -32,7 +32,7 @@ pub(super) fn build<'ctx>(
     let residual = p.allocate(ctx, "post_residual", 5120 * 2)?;
     let normalized = p.allocate(ctx, "post_norm", 5120 * 2)?;
     p.bind(
-        "residual_norm_bf16",
+        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, true)?,
         [1, 1, 1],
         256,
         vec![

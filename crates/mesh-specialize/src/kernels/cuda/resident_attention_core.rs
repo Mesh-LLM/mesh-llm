@@ -81,7 +81,13 @@ pub(super) fn run<'a>(
     let split = profile
         .uses_split(shape.rows)
         .then(|| {
-            super::resident_attention_split::Prepared::new(context, module, shape, state.v_format())
+            super::resident_attention_split::Prepared::new(
+                context,
+                module,
+                shape,
+                state.v_format(),
+                state_prefix == "mtp",
+            )
         })
         .transpose()?;
     let staged = profile

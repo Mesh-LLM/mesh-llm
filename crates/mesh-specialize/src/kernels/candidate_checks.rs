@@ -1,3 +1,13 @@
+pub fn mtp_ops(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::mtp_ops_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("MTP operator qualification requires Linux and CUDA")
+    }
+}
+
 pub fn prefill_fp8_quantize(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::prefill_fp8_quantize_trial::run(ptx, device);

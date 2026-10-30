@@ -79,6 +79,7 @@ mod greedy_bf16;
 mod kv_fp8;
 mod logprob_math;
 mod memory;
+mod mtp_norm;
 mod mtp_round_control;
 mod norm_prefill;
 mod norm_v2;

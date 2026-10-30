@@ -121,6 +121,17 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
 
     pub(in crate::kernels::cuda) fn report(&self) -> Value {
         let mut report = self.engines.stream.report();
+        report["mtp_ops"] = json!({
+            "env": crate::kernels::mtp_ops::NORMS_ENV,
+            "selected": crate::kernels::mtp_ops::norms().map_or("invalid", |v| if v { "on" } else { "off" }),
+            "arithmetic": "EXACT", "scope": "native MTP width-5120 norms, rows 1..=5; eager and graph",
+        });
+        report["mtp_attention"] = json!({
+            "env": crate::kernels::mtp_ops::ATTENTION_ENV,
+            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |v| if v { "on" } else { "off" }),
+            "arithmetic": "CHANGED", "scope": "native MTP BF16 grouped MMA and natural merge; eager and graph",
+            "fp8": "existing path; spilling candidate withdrawn",
+        });
         report["mtp_q8_prefill_schedule"] = match crate::kernels::mtp_q8_prefill_schedule::current()
         {
             Ok(choices) => json!({

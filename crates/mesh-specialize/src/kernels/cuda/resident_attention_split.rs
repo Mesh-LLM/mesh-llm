@@ -46,6 +46,7 @@ pub(super) struct Prepared<'m, 'module_ctx, 'workspace> {
     reduce: Function<'m, 'module_ctx>,
     workspace: Buffer<'workspace>,
     plan: Plan,
+    threads: u32,
 }
 
 impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
@@ -54,6 +55,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         module: &'m Module<'module_ctx>,
         shape: &Shape,
         v_format: &SessionVFormat,
+        native_mtp: bool,
     ) -> Result<Self> {
         ensure!(
             module.belongs_to(context),
@@ -61,6 +63,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         );
         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
         let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
+        let candidate = native_mtp && shape.rows <= 5 && crate::kernels::mtp_ops::attention()?;
         let reader = if shape.rows > 1 && v2_enabled()? {
             plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
@@ -72,14 +75,32 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
                 _ => Reader::SplitBf16,
             }
         };
-        let partial = module.function(v_format.entry(CacheAccess::Read(reader))?)?;
-        let reduce = module.function("attention_split_reduce_bf16")?;
+        let entry = if candidate {
+            ensure!(
+                v_format.entry(CacheAccess::Read(reader))?
+                    == match reader {
+                        Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
+                        Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
+                        _ => "attention_split_bf16",
+                    },
+                "MTP attention candidate requires BF16 V storage"
+            );
+            plan.split_slots = crate::kernels::verify_attention_mma::slots(shape.capacity);
+            plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+            plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
+            "attention_split_fine_bf16_mma"
+        } else {
+            v_format.entry(CacheAccess::Read(reader))?
+        };
+        let partial = module.function(entry)?;
+        let reduce = module.function(crate::kernels::mtp_ops::merge_entry(candidate))?;
         let workspace = Buffer::new(context, plan.workspace_bytes)?;
         Ok(Self {
             partial,
             reduce,
             workspace,
             plan,
+            threads: if candidate { 128 } else { 192 },
         })
     }
 
@@ -117,8 +138,12 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         // SAFETY: Prepared plan fixes the four-pointer/seven-u32/FP32 ABI. Sources
         // and workspace satisfy the caller's launch/lifetime contract above.
         unsafe {
-            self.partial
-                .launch(self.plan.partial_grid, [192, 1, 1], 0, &mut arguments)?;
+            self.partial.launch(
+                self.plan.partial_grid,
+                [self.threads, 1, 1],
+                0,
+                &mut arguments,
+            )?;
         }
         let mut reduce_pointers = [self.workspace.pointer(), pointers[3], pointers[4]];
         let mut dimensions = [self.plan.rows as u32, self.plan.split_slots as u32];

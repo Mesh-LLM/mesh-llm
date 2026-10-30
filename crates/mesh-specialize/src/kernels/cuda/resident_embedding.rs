@@ -187,12 +187,14 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         // through sync (or stay parked in the pool, reused in legacy-stream order;
         // the persistent host ids are rewritten only by a legacy-ordered upload).
         unsafe {
-            module.function("embedding_norm_bf16")?.launch(
-                [u32::try_from(tokens.len())?, 1, 1],
-                [256, 1, 1],
-                0,
-                &mut args,
-            )?;
+            module
+                .function(self.norm.entry(tokens.len(), false)?)?
+                .launch(
+                    [u32::try_from(tokens.len())?, 1, 1],
+                    [256, 1, 1],
+                    0,
+                    &mut args,
+                )?;
         }
         context.synchronize_unless_pooled()?;
         drop(ids);
