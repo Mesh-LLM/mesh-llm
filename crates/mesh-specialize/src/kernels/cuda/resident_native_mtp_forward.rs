@@ -96,6 +96,7 @@ pub(super) struct Model<'w, 'ctx> {
     chain: Cell<Option<device_tokens::ChainSlot>>,
     token_mode: TokenMode,
     vector_fc_enqueues: Cell<usize>,
+    mma_fc_enqueues: Cell<usize>,
 }
 
 /// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
@@ -226,11 +227,16 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
             chain: Cell::new(None),
             token_mode,
             vector_fc_enqueues: Cell::new(0),
+            mma_fc_enqueues: Cell::new(0),
         })
     }
 
     pub(in crate::kernels::cuda) fn vector_fc_enqueues(&self) -> usize {
         self.vector_fc_enqueues.get()
+    }
+
+    pub(in crate::kernels::cuda) fn mma_fc_enqueues(&self) -> usize {
+        self.mma_fc_enqueues.get()
     }
 
     /// Host proposal selection, so every forward returns its proposal logits.

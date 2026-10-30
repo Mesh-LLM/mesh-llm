@@ -18,6 +18,16 @@ pub fn draft_fc_k64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value>
     }
 }
 
+pub fn draft_fc_mma(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::native_mtp_q8_fc_operator::run_mma(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("draft FC MMA qualification requires Linux and CUDA")
+    }
+}
+
 pub fn draft_fc_vector(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::native_mtp_q8_fc_operator::run_vector(ptx, device);

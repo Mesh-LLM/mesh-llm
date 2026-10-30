@@ -267,6 +267,9 @@ fn project_fc<'a>(
                 .vector_fc_enqueues
                 .set(model.vector_fc_enqueues.get() + 1);
         }
+        if schedule.fc_launch(rows)?.entry == crate::kernels::mtp_q8_prefill_schedule::FC_MMA {
+            model.mma_fc_enqueues.set(model.mma_fc_enqueues.get() + 1);
+        }
         return Ok(output);
     }
     let output = Rows::new(

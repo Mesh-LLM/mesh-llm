@@ -2,6 +2,7 @@ mod compare;
 mod fixture;
 mod k64_check;
 pub(in crate::kernels::cuda) mod launch;
+mod mma_check;
 mod pipeline_captured;
 mod pipeline_check;
 mod pipeline_resident;
@@ -170,6 +171,10 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
 
 pub(in crate::kernels) fn run_k64(ptx: &str, device: i32) -> Result<Value> {
     k64_check::run(ptx, device)
+}
+
+pub(in crate::kernels) fn run_mma(ptx: &str, device: i32) -> Result<Value> {
+    mma_check::run(ptx, device)
 }
 
 pub(in crate::kernels) fn run_vector(ptx: &str, device: i32) -> Result<Value> {

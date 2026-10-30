@@ -1,5 +1,11 @@
 # Assembly inventory
 
+## Opt-in draft FC scaled-BF16 MMA, 2026-10-30
+
+| Entry | Sites and arithmetic ownership | Independent evidence |
+| --- | --- | --- |
+| `native_mtp_q8_fc_r64t128/mma.rs::native_mtp_q8_fc_mma` | 64 channels x 128 tokens x K64, eight warps; reuses `instructions.rs` coordinates, barrier, BF16 MMA and output RNE. `mma_instructions.rs` owns 46080-byte static shared allocation, zero-fill cg cp.async, commit/wait, FP16 scale decode, signed-code FP32 multiply then BF16 RNE, shared pair stores, x4/x2 ldmatrix. | Existing independent logical FC FP64 reference, exact-dyadic checks at T2048/T1/T2047, guards, output poison/repeat, immutable planes. CHANGED; [contract and gate scope](findings/mtp-fc-mma-20261030.md). |
+
 ## Opt-in W4 attention input, 2026-10-29
 
 | Entry | Sites and arithmetic ownership | Independent evidence |

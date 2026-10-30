@@ -135,6 +135,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "native-mtp-q8-fc-k64-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_k64)
         }
+        [command, rest @ ..] if command == "native-mtp-q8-fc-mma-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_mma)
+        }
         [command, rest @ ..] if command == "native-mtp-q8-fc-vector-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_vector)
         }

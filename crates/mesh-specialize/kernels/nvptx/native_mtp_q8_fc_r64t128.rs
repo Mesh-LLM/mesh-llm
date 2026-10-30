@@ -1,6 +1,8 @@
 //! Fixed N5120/K10240 FC with separate G32 and bounded K64 staging entries.
 #[path = "native_mtp_q8_fc_r64t128/instructions.rs"]
 mod instructions;
+#[path = "native_mtp_q8_fc_r64t128/mma.rs"]
+mod mma;
 #[path = "native_mtp_q8_fc_r64t128/staging.rs"]
 mod staging;
 

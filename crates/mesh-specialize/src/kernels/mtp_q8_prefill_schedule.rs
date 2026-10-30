@@ -6,6 +6,7 @@ pub(crate) const KV_ENV: &str = "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL";
 pub(crate) const FC_WIDE: &str = "native_mtp_q8_fc_r64t128";
 pub(crate) const FC_K64: &str = "native_mtp_q8_fc_r64t128_k64";
 pub(crate) const FC_VECTOR: &str = "native_mtp_q8_fc_vector_k64";
+pub(crate) const FC_MMA: &str = "native_mtp_q8_fc_mma";
 pub(crate) const KV_PAIR: &str = "native_mtp_q8_kv_c128_pair";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,6 +15,7 @@ pub(crate) enum Fc {
     R64T128,
     R64T128K64,
     Vector2048,
+    Mma,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,7 +46,8 @@ fn value<'a>(input: Option<&'a OsStr>, env: &str) -> Result<Option<&'a str>> {
 }
 
 impl Choices {
-    /// Both projections on the 5-row window entries (the selectors' default).
+    /// Both projections on the 5-row window entries (the explicit `window` control; the
+    /// unset FC selector defaults to the tiled `mma` entry since 2026-10-30).
     pub(crate) const WINDOW: Self = Self {
         fc: Fc::Window,
         kv: Kv::Window,
@@ -59,13 +62,14 @@ impl Choices {
 
     fn parse(fc: Option<&OsStr>, kv: Option<&OsStr>) -> Result<Self> {
         let fc = match value(fc, FC_ENV)? {
-            None | Some("window") => Fc::Window,
+            Some("window") => Fc::Window,
             Some("r64t128") => Fc::R64T128,
             Some("r64t128-k64") => Fc::R64T128K64,
             Some("vector-2048") => Fc::Vector2048,
+            None | Some("mma") => Fc::Mma,
             Some(other) => {
                 bail!(
-                    "{FC_ENV} must be window, r64t128, r64t128-k64 or vector-2048 (found {other:?})"
+                    "{FC_ENV} must be window, r64t128, r64t128-k64, vector-2048 or mma (found {other:?})"
                 )
             }
         };
@@ -87,6 +91,7 @@ impl Choices {
             (Fc::R64T128, 6..=2048) => (FC_WIDE, 80, 128),
             (Fc::R64T128K64, 6..=2048) => (FC_K64, 80, 128),
             (Fc::Vector2048, 2048) => (FC_VECTOR, 80, 128),
+            (Fc::Mma, 49..=2048) => (FC_MMA, 80, 128),
             _ => ("native_mtp_q8_sliced_k_fc_c8", 320, 5),
         };
         Ok(Launch {

@@ -130,6 +130,10 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
                     Draft::Native(model) => model.vector_fc_enqueues(),
                     Draft::Legacy(_) => 0,
                 },
+                "mma_fc_enqueues": match &self.engines.draft {
+                    Draft::Native(model) => model.mma_fc_enqueues(),
+                    Draft::Legacy(_) => 0,
+                },
                 "counts_are": "successful native wide FC host enqueues; includes warmup, excludes graph replays",
                 "scope": "process selectors; explicit legacy paired-wide mode overrides both",
             }),
