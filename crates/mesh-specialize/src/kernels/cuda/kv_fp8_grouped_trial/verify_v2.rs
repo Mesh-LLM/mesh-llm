@@ -37,9 +37,9 @@ fn run_v2(
     module: &Module<'_>,
     cache: &Cache<'_>,
     q: &[u16],
-    shape: (usize, usize, bool),
+    shape: (usize, usize, bool, bool),
 ) -> Result<Outcome> {
-    let (rows, past, positional) = shape;
+    let (rows, past, positional, vector) = shape;
     let slots = v2::slots(cache.capacity, v2::SM_COUNT);
     let workspace_bytes = rows * 24 * slots * 258 * 4;
     let q = allocate(ctx, &bytes(q))?;
@@ -67,7 +67,12 @@ fn run_v2(
         u64::try_from(slots)?,
         u64::from(0.0625_f32.to_bits()),
     ]);
-    let partial = module.function(v2::KERNELS[usize::from(positional)])?;
+    let kernels = if vector {
+        v2::VECTOR_KERNELS
+    } else {
+        v2::KERNELS
+    };
+    let partial = module.function(kernels[usize::from(positional)])?;
     partial.set_max_dynamic_shared(v2::shared_bytes())?;
     launch_shared(
         &partial,
@@ -139,8 +144,21 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
     let mut variants = Vec::new();
     let mut passed = control_error.0 <= MAX_ABS && control_error.1 <= MEAN_ABS;
     if v2::uses(rows) {
-        let eager = run_v2(ctx, module, &cache, &q, (rows, past, false))?;
-        let graph = run_v2(ctx, module, &cache, &q, (rows, past, true))?;
+        let vector = v2::vector_from_env()?;
+        let eager = run_v2(ctx, module, &cache, &q, (rows, past, false, vector))?;
+        let graph = run_v2(ctx, module, &cache, &q, (rows, past, true, vector))?;
+        if vector {
+            let baseline = run_v2(ctx, module, &cache, &q, (rows, past, false, false))?;
+            let exact = baseline.guards_intact
+                && eager.bf16 == baseline.bf16
+                && eager
+                    .unrounded
+                    .iter()
+                    .zip(&baseline.unrounded)
+                    .all(|(a, b)| a.to_bits() == b.to_bits());
+            passed &= exact;
+            variants.push(json!({"vector_equals_v2_bits":exact}));
+        }
         for (positional, out) in [(false, &eager), (true, &graph)] {
             let host = compare(&out.bf16, &expected);
             let (dmax, dmean) = reference::errors(
@@ -186,7 +204,8 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ptx = v2::launch_bounds(ptx)?;
     let module = Module::load(&ctx, &ptx)?;
     let mut resources = Vec::new();
-    for name in [v2::KERNELS[0], v2::KERNELS[1], v2::MERGE] {
+    let kernels = v2::selected_kernels()?;
+    for name in [kernels[0], kernels[1], v2::MERGE] {
         let r = module.function(name)?.resources()?;
         resources.push(json!({"entry":name,"registers":r.registers,"local_bytes":r.local_bytes,
             "static_shared_bytes":r.static_shared_bytes,"max_threads_per_block":r.max_threads_per_block}));
@@ -203,8 +222,12 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
             cases.push(case(&ctx, &module, rows, past)?);
         }
     }
+    for live in [512, 8192, 32767] {
+        cases.push(case(&ctx, &module, 5, live - 5)?);
+    }
     let all_passed = spill_free && registers_ok && cases.iter().all(|c| c["all_passed"] == true);
     Ok(json!({"kind":"kv-fp8-verify-v2","class":"CHANGED",
+        "vector_selected":v2::vector_from_env()?,
         "reference":"F1b grouped partial + attention_split_reduce_bf16, and host FP64 on the dequantized unrotated cache",
         "tolerance":{"max_abs":MAX_ABS,"mean_abs":MEAN_ABS},
         "resources":resources,"spill_free":spill_free,"registers_within_budget":registers_ok,

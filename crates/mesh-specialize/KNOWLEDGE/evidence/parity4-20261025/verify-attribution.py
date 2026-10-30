@@ -61,6 +61,12 @@ class Result:
 def family(name: str) -> str:
     """Ordered, shared rules; ambiguous matrix roles stay explicitly unresolved."""
     n = name.lower()
+    # Classify the entry, not argument types such as QuantizedCausalCacheView.
+    entry = n.split("<", 1)[0]
+    if any(s in entry for s in (
+        "fp8_kv_", "causal_natural_merge_kernel", "::kv::write_",
+    )):
+        return "attention / KV"
     if "quantiz" in n:
         return "quantize"
     if "sampling" in n or "argmax" in n or "topk" in n or "greedy" in n:

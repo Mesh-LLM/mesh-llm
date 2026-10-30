@@ -111,6 +111,37 @@ fn stage_values(base: u32, loader: usize) {
     }
 }
 
+/// NInfer's eight-channel loader granularity, retaining the existing FP16x2 arithmetic.
+#[inline(always)]
+fn stage_values_vector(base: u32, loader: usize) {
+    let mut chunk = loader;
+    while chunk < KEYS * WIDTH / 8 {
+        let row = chunk / (WIDTH / 8);
+        let channel = (chunk % (WIDTH / 8)) * 8;
+        let scale = rotation::load(base + V_SCALES + row as u32 * 4);
+        let source = code_address(base + V_CODES, row, channel);
+        let (lo, hi): (u32, u32);
+        // SAFETY: Eight-byte aligned span of the published, padded V-code tile.
+        unsafe {
+            asm!("ld.shared.v2.b32 {{{lo}, {hi}}}, [{src}];",
+                lo=out(reg32)lo, hi=out(reg32)hi, src=in(reg32)source, options(nostack));
+        }
+        let a = dequant_half(lo as u16, scale);
+        let b = dequant_half((lo >> 16) as u16, scale);
+        let c = dequant_half(hi as u16, scale);
+        let d = dequant_half((hi >> 16) as u16, scale);
+        let destination = swizzled(base + V_OFFSET, row as u32, (channel / 8) as u32);
+        // SAFETY: Each loader owns a distinct aligned sixteen-byte destination.
+        // The existing CTA barrier publishes all chunks before PV reads them.
+        unsafe {
+            asm!("st.shared.v4.b32 [{dst}], {{{a}, {b}, {c}, {d}}};",
+                dst=in(reg32)destination, a=in(reg32)a, b=in(reg32)b,
+                c=in(reg32)c, d=in(reg32)d, options(nostack));
+        }
+        chunk += THREADS - PRODUCERS;
+    }
+}
+
 /// Fragment geometry of one thread. `gid` selects A/C rows `gid` and `gid + 8`; `tid4`
 /// selects the column pair `2 * tid4, 2 * tid4 + 1` of A/B/C fragments.
 #[derive(Clone, Copy)]
@@ -363,7 +394,7 @@ impl State {
 }
 
 #[inline(always)]
-pub(super) unsafe fn compute(
+pub(super) unsafe fn compute<const VECTOR: bool>(
     input: Inputs,
     head: usize,
     split: usize,
@@ -398,6 +429,8 @@ pub(super) unsafe fn compute(
         if thread < PRODUCERS {
             let mut s = scores(input, base, start, total, g);
             state.update(bound, input.scale, start, g, &mut s, base);
+        } else if VECTOR {
+            stage_values_vector(base, thread - PRODUCERS);
         } else {
             stage_values(base, thread - PRODUCERS);
         }

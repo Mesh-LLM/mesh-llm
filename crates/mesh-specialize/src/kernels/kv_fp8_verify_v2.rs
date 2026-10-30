@@ -9,6 +9,12 @@ use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_V2";
+pub(crate) const VECTOR_ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_VECTOR";
+#[cfg(target_os = "linux")]
+pub(crate) const VECTOR_KERNELS: [&str; 2] = [
+    "fp8_kv_verify_vector_kernel",
+    "fp8_kv_verify_vector_kernel_position",
+];
 #[cfg(target_os = "linux")]
 pub(crate) const KERNELS: [&str; 2] = [
     "fp8_kv_verify_v2_kernel",
@@ -98,6 +104,41 @@ pub(crate) fn from_env() -> Result<Mode> {
     })
 }
 
+/// Unset follows the v2 parent (on exactly where v2 runs); explicit `on` rejects missing v2,
+/// `off` keeps the v2 staging as the control.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn vector_from_env() -> Result<bool> {
+    static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
+    fixed_selection(&SELECTED, || {
+        let mode = vector_selection(std::env::var_os(VECTOR_ENV).as_deref(), from_env()?)?;
+        Ok(if mode { Mode::On } else { Mode::Off })
+    })
+    .map(|mode| mode == Mode::On)
+}
+
+fn vector_selection(value: Option<&OsStr>, parent: Mode) -> Result<bool> {
+    let enabled = match value.and_then(OsStr::to_str) {
+        None if value.is_none() => parent == Mode::On,
+        Some("off") => false,
+        Some("on") => true,
+        _ => bail!("{VECTOR_ENV} must be off or on"),
+    };
+    ensure!(
+        !enabled || parent == Mode::On,
+        "{VECTOR_ENV}=on requires {ENV}=on"
+    );
+    Ok(enabled)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn selected_kernels() -> Result<&'static [&'static str; 2]> {
+    Ok(if vector_from_env()? {
+        &VECTOR_KERNELS
+    } else {
+        &KERNELS
+    })
+}
+
 /// Startup admission for `on`: every unmet prerequisite is an error, never a fallback.
 pub(crate) fn ensure_prerequisites(grouped_on: bool, verify_mma_on: bool) -> Result<()> {
     ensure!(
@@ -145,6 +186,18 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vector_selection_follows_v2_when_unset_and_explicit_on_requires_v2() {
+        // Given a v2 parent, when unset, then the vector staging follows the parent.
+        assert!(vector_selection(None, Mode::On).unwrap());
+        assert!(!vector_selection(None, Mode::Off).unwrap());
+        assert!(!vector_selection(Some(OsStr::new("off")), Mode::On).unwrap());
+        assert!(!vector_selection(Some(OsStr::new("off")), Mode::Off).unwrap());
+        assert!(vector_selection(Some(OsStr::new("on")), Mode::On).unwrap());
+        assert!(vector_selection(Some(OsStr::new("on")), Mode::Off).is_err());
+        assert!(vector_selection(Some(OsStr::new("ON")), Mode::On).is_err());
+    }
 
     #[test]
     fn selection_defaults_follow_parents_and_reject_unknown_values() {
