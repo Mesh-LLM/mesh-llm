@@ -50,6 +50,7 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     /// Grouped tensor-core replacements for the fine partial (eager, graph position) at
     /// rows 2..=5; set only under `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on`. 128-thread block.
     mma: Option<[Function<'m, 'ctx>; 2]>,
+    mma_reduce: Option<Function<'m, 'ctx>>,
     /// Verify enqueues that launched the MMA partial: eager launches and graph captures,
     /// not graph replays.
     mma_enqueues: Cell<u64>,
@@ -200,6 +201,10 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             })
             .transpose()?;
         let decode = decode::Decode::new(module, capacity)?;
+        let mma_reduce = mma
+            .as_ref()
+            .map(|_| module.function(mma::MERGE))
+            .transpose()?;
         let mut bytes =
             persistent_workspace_bytes(max_rows, capacity)?.max(decode.workspace_bytes());
         if fine.is_some() {
@@ -222,6 +227,7 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             v2,
             qcache,
             mma,
+            mma_reduce,
             mma_enqueues: Cell::new(0),
             canonical: canonical::resolve(module)?,
             canonical_enqueues: Cell::new(0),
@@ -315,7 +321,12 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             .ptrs(&[self.workspace.pointer(), pointers[3], pointers[4]])
             .u32(to_u32(step.rows)?)
             .u32(to_u32(plan.split_slots)?);
-        e.launch(&self.reduce, plan.reduce_grid, [256, 1, 1], arguments)
+        let reduce = if grouped.is_some() {
+            self.mma_reduce.as_ref().unwrap_or(&self.reduce)
+        } else {
+            &self.reduce
+        };
+        e.launch(reduce, plan.reduce_grid, [256, 1, 1], arguments)
     }
 
     /// Also called before the first forward enqueue, so admission failures cannot append KV.
@@ -334,7 +345,11 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             Plan::new(step.rows, step.past, step.capacity, self.capacity)?
         };
         if self.fine.is_some() && step.rows > 1 {
-            plan.split_slots = fine_slots(self.capacity);
+            plan.split_slots = if self.mma.is_some() && mma::uses(step.rows) {
+                mma::slots(self.capacity)
+            } else {
+                fine_slots(self.capacity)
+            };
             plan.partial_grid[1] = to_u32(plan.split_slots)?;
             plan.workspace_bytes =
                 step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
@@ -371,10 +386,14 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
-            "verify_attention_kernel":if self.mma.is_some() {"v2_mma"} else if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
+            "verify_attention_kernel":if self.mma.is_some() {"grouped_mma_v2"} else if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
             "v2_kernels":V2_KERNELS,
             "verify_attention_mma":{"env":mma::ENV,"selected":self.mma.is_some(),
                 "kernels":mma::KERNELS,"rows":[mma::MIN_ROWS,mma::MAX_ROWS],
+                "merge":mma::MERGE,"arithmetic":"CHANGED",
+                "split_target":mma::SPLIT_TARGET,"split_slots":mma::slots(self.capacity),
+                "split_policy":"max(64, ceil(ceil(live/85)/32)*32); target pinned to RTX 5090",
+                "probabilities":"BF16 high+low; V remains BF16",
                 "threads":mma::THREADS,"dispatch_count":self.mma_enqueues.get(),
                 "dispatch_count_scope":"enqueues that launched or captured the MMA partial; graph replays are not counted",
                 "other_rows":"keep the selected v2/v1 partial"},

@@ -1,10 +1,11 @@
-//! Process-fixed opt-in selector for the grouped tensor-core BF16 verify attention.
+//! Process-fixed selector for the grouped tensor-core BF16 verify attention.
 //!
-//! `off` (default) keeps the selected v2/v1 partial kernel. `on` replaces the partial
-//! kernel with `attention_split_fine_bf16_mma[_position]` for verify rows 2..=5 at any
-//! past; other row counts keep the existing kernel. The entry packs `rows * 6` GQA
+//! `on` (default) replaces the partial kernel with
+//! `attention_split_fine_bf16_mma[_position]` for verify rows 2..=5 at any past; `off`
+//! keeps the v2/v1 partial kernel as the explicit control; other row counts keep the
+//! existing kernel. The entry packs `rows * 6` GQA
 //! query heads into `mma.sync.m16n8k16` BF16 (FP32 accumulate) and writes the v2
-//! partial layout, so `attention_split_reduce_bf16` is reused unchanged. The kernel
+//! partial layout, with the existing natural merge `fp8_kv_verify_v2_merge`. The kernel
 //! choice depends only on `rows`, so a captured verify graph never needs to fall back.
 use anyhow::{Result, anyhow, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
@@ -20,10 +21,19 @@ pub(crate) const KERNELS: [&str; 2] = [
 /// Fewest and most verify rows the kernel packs into two 16-row MMA tiles.
 pub(crate) const MIN_ROWS: usize = 2;
 pub(crate) const MAX_ROWS: usize = 5;
-/// Block width of the partial kernel (four warps).
+/// Block width: two QK producer warps, four channel-half PV consumers.
 #[cfg(target_os = "linux")]
 pub(crate) const THREADS: u32 = 128;
+#[cfg(target_os = "linux")]
+pub(crate) const MERGE: &str = "fp8_kv_verify_v2_merge";
+/// RTX 5090: two CTAs per SM / four KV heads. Same target below/above 32768.
+pub(crate) const SPLIT_TARGET: usize = 85;
 const MAX_CAPACITY: usize = 262_144;
+
+/// Graph-stable envelope covering every live length up to capacity.
+pub(crate) fn slots(capacity: usize) -> usize {
+    capacity.div_ceil(64).clamp(1, SPLIT_TARGET)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
@@ -34,7 +44,7 @@ pub(crate) enum Mode {
 impl Mode {
     fn parse(value: Option<&OsStr>) -> Result<Self> {
         match value {
-            None => Ok(Self::Off),
+            None => Ok(Self::On),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -93,8 +103,9 @@ pub(crate) fn ensure_launch(rows: usize, past: usize, capacity: usize, slots: us
         "MMA attention interval exceeds capacity"
     );
     ensure!(
-        (1..=512).contains(&slots),
-        "MMA attention needs 1..=512 split slots (found {slots})"
+        (self::slots(capacity)..=256).contains(&slots),
+        "MMA attention needs {}..=256 split slots (found {slots})",
+        self::slots(capacity)
     );
     Ok(())
 }

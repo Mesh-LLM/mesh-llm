@@ -1,17 +1,16 @@
 //! Grouped tensor-core BF16 split-sequence D256 verify attention (opt-in `v2_mma`).
 //!
-//! Same ABI, grid `[4,slots,1]`, split partition (32-key tiles, `active =
-//! min(ceil((past+rows)/32), slots)`), 258-float partial record and reduce contract as
-//! `attention_split_fine_bf16_v2[_position]`; only the block differs (128 threads, four
-//! warps). One CTA owns a (KV head, split). The `rows x 6` GQA query heads of the group
+//! Same ABI, grid `[4,slots,1]` and 258-float partial record as the v2 path.
+//! Four warps own one (KV head, split). The `rows x 6` GQA query heads of the group
 //! are packed into the M dimension of `mma.sync.m16n8k16`: `m = row * 6 + head_in_group`,
 //! so `rows <= 5` fits two 16-row M-tiles (rows 2..=5 are host-dispatched).
 //!
-//! Warp `w`: M-tile `w & 1`, channel half `w >> 1`.
+//! Warp `w` owns M-tile `w & 1` and channel half `w >> 1`.
 //! - QK: BF16 `mma` over 16 k-steps and four 8-key n-tiles. Q fragments come straight
-//!   from global (L1 resident); K B-fragments come from swizzled shared via `ldmatrix`.
-//!   The two warps of an M-tile compute the same scores redundantly (no cross-warp
-//!   exchange, no extra barrier) and keep identical online-softmax state.
+//!   from a shared cache loaded once; K B-fragments come from swizzled shared.
+//!   Only the first two warps compute QK; the other two read their shared scores.
+//!   The live partition uses NInfer's
+//!   minimum 64 keys, 32-key rounding and 85-split target for the RTX 5090.
 //! - Softmax: v2 arithmetic (`exp2((s*scale - m) * log2 e)`), row max/sum reduced across
 //!   the four lanes that share a row; per-row causal mask `key <= past + row`.
 //! - PV: probabilities are split `p = hi + lo` into two BF16 values (`hi = RNE(p)`,
@@ -19,9 +18,10 @@
 //!   (`ldmatrix.trans`), FP32 accumulate, so P keeps ~16 mantissa bits.
 //!   The softmax denominator sums the unrounded FP32 `p`.
 //!
-//! Shared layout (49,152 B static): K0, K1, V, each BF16 [32,256] = 16 KiB, all rows with
-//! the 16-byte chunk index XOR `row & 7`. K is double-buffered and V is single-buffered
-//! with the same `cp.async` schedule and barrier order as v2.
+//! Shared layout (49,152 B static): K, V, Q, each BF16 [32,256] = 16 KiB, all rows with
+//! the 16-byte chunk index XOR `row & 7`. Q remains resident in shared instead of
+//! registers: the high+low PV accuracy contract otherwise spills the two-warp tile.
+//! The retired K tile holds 4096 bytes of shared scores between QK and PV.
 use super::{
     attention_prompt_ops as ops, attention_prompt_pipelined::unroll, attention_split::MAX_SLOTS,
 };
@@ -36,12 +36,14 @@ const MAX_ROWS: usize = 5;
 /// Bytes of one unpadded 256-element BF16 row.
 const ROW_BYTES: u32 = 512;
 const TILE_BYTES: u32 = KEYS as u32 * ROW_BYTES;
-const V_OFFSET: u32 = 2 * TILE_BYTES;
+const V_OFFSET: u32 = TILE_BYTES;
+const Q_OFFSET: u32 = 2 * TILE_BYTES;
 /// 16-byte chunks in one K or V tile.
 const CHUNKS: usize = KEYS * WIDTH / 8;
 /// Channel n-tiles (8 channels) owned by one warp.
 const CHANNEL_TILES: usize = 16;
 const LOG2_E: f32 = core::f32::consts::LOG2_E;
+
 
 #[derive(Clone, Copy)]
 struct Inputs {
@@ -59,7 +61,7 @@ struct Inputs {
 #[inline(always)]
 fn shared_base() -> u32 {
     let base: u32;
-    // SAFETY: Statically allocates K0, K1 and V (three BF16 [32,256] tiles) per CTA.
+    // SAFETY: Statically allocates K, V and Q (three BF16 [32,256] tiles) per CTA.
     unsafe {
         asm!(".shared .align 16 .b8 attention_split_mma_tiles[49152];",
         "mov.u32 {base}, attention_split_mma_tiles;", base=out(reg32)base, options(nostack));
@@ -158,78 +160,20 @@ impl Geometry {
     }
 }
 
-/// Q rows of this thread's two fragment rows, read straight from global.
-#[derive(Clone, Copy)]
-struct QRows {
-    q: *const u16,
-    /// Element offset of `[row, qhead, 0]`.
-    offset: [usize; 2],
-    valid: [bool; 2],
-    pair: usize,
-}
-
-impl QRows {
-    #[inline(always)]
-    fn new(input: Inputs, head: usize, g: Geometry) -> Self {
-        let m = [g.packed_row(0), g.packed_row(1)];
-        let valid = [m[0] < input.rows * GROUP, m[1] < input.rows * GROUP];
-        let offset = m.map(|m| ((m / GROUP) * 24 + head * GROUP + m % GROUP) * WIDTH);
-        Self {
-            q: input.q,
-            offset,
-            valid,
-            pair: 2 * g.tid4 as usize,
-        }
-    }
-
-    /// Two consecutive BF16 of fragment row `which` starting at element `element`.
-    ///
-    /// # Safety
-    /// `q` is 4-byte aligned BF16 `[rows,24,256]`; `element + pair + 1 < 256`.
-    #[inline(always)]
-    unsafe fn word(&self, which: usize, element: usize) -> u32 {
-        if self.valid[which] {
-            // SAFETY: Valid rows address inside Q; offset, element and pair are even.
-            unsafe {
-                self.q
-                    .add(self.offset[which] + element + self.pair)
-                    .cast::<u32>()
-                    .read()
-            }
-        } else {
-            0
-        }
-    }
-
-    /// A fragment of k-step `ks`: (row, k), (row+8, k), (row, k+8), (row+8, k+8).
-    #[inline(always)]
-    unsafe fn fragment(&self, ks: usize) -> [u32; 4] {
-        // SAFETY: Forwarded contract of `word`.
-        unsafe {
-            [
-                self.word(0, ks * 16),
-                self.word(1, ks * 16),
-                self.word(0, ks * 16 + 8),
-                self.word(1, ks * 16 + 8),
-            ]
-        }
-    }
-}
-
 /// S = Q K^T for this warp's M-tile over the 32 keys of `kbuf`: one `[4][4]` C fragment
 /// per 8-key n-tile.
 ///
 /// # Safety
-/// `kbuf` is a K tile published by a barrier; `q` obeys `QRows::word`.
+/// `kbuf` and `qbuf` are swizzled 16 KiB tiles published by a CTA barrier.
 #[inline(always)]
-unsafe fn scores(q: &QRows, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
+fn scores(qbuf: u32, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
     let (matrix, row) = (g.lane >> 3, g.lane & 7);
     let mut s = [[0.0_f32; 4]; 4];
-    unroll!(KS in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
-        // SAFETY: Forwarded contract of `fragment`.
-        let a = unsafe { q.fragment(KS) };
-        let chunk = KS as u32 * 2 + (matrix & 1);
-        unroll!(PAIR in [0, 1] {
+    unroll!(PAIR in [0, 1] {
+        unroll!(KS in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
+            let qrow = g.mtile * 16 + (g.lane & 7) + ((g.lane >> 3) & 1) * 8;
+            let a = ops::load_matrix_x4(swizzled(qbuf, qrow, KS as u32 * 2 + (g.lane >> 4)));
+            let chunk = KS as u32 * 2 + (matrix & 1);
             // Matrices: (n-tile 2p, chunk), (2p, chunk+1), (2p+1, chunk), (2p+1, chunk+1).
             let key = (PAIR as u32 * 2 + (matrix >> 1)) * 8 + row;
             let b = ops::load_matrix_x4(swizzled(kbuf, key, chunk));
@@ -240,7 +184,39 @@ unsafe fn scores(q: &QRows, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
     s
 }
 
-/// Split `a`, `b` into two BF16 pairs with `hi + lo ~= value` to about 16 mantissa bits.
+/// Share producer scores with the channel-half consumer after retiring the K tile.
+///
+/// No branch may surround a barrier: LLVM tail-duplicated the publishing barrier into
+/// both `half` arms, which synccheck reports as divergent. Every warp therefore stores
+/// (consumers into a disjoint scratch 4 KiB of the retired tile) and every warp reloads
+/// the producer words, so producer scores round-trip bit-exactly through shared.
+#[inline(always)]
+fn shared_scores(qbuf: u32, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
+    let mut result = [[0.0; 4]; 4];
+    if g.half == 0 {
+        result = scores(qbuf, kbuf, g);
+    }
+    // Every QK reader must finish before the K tile becomes score storage.
+    ops::barrier();
+    let offset = kbuf + (g.mtile * 32 + g.lane) * 64;
+    let store = offset + g.half * 4096;
+    unroll!(N in [0, 1, 2, 3] {
+        unroll!(C in [0, 1, 2, 3] {
+            super::attention_split_math::store_word(store + (N * 4 + C) as u32 * 4,
+                result[N][C].to_bits());
+        });
+    });
+    ops::barrier();
+    unroll!(N in [0, 1, 2, 3] {
+        unroll!(C in [0, 1, 2, 3] {
+            result[N][C] = f32::from_bits(super::kv_fp8_hadamard::load(
+                offset + (N * 4 + C) as u32 * 4));
+        });
+    });
+    result
+}
+
+/// Split probabilities into high and residual BF16 pairs.
 #[inline(always)]
 fn split_pair(a: f32, b: f32) -> (u32, u32) {
     let hi = ops::pack_bf16x2(a, b);
@@ -346,10 +322,10 @@ impl State {
     #[inline(always)]
     fn accumulate(&mut self, vbuf: u32, g: Geometry, hi: &PFragments, lo: &PFragments) {
         let (matrix, row) = (g.lane >> 3, g.lane & 7);
-        unroll!(KSTEP in [0, 1] {
-            // Matrices: (keys 16s..+8, chunk n), (keys +8, chunk n), (.., chunk n+1), (.., n+1).
-            let key = KSTEP as u32 * 16 + (matrix & 1) * 8 + row;
-            unroll!(PAIR in [0, 1, 2, 3, 4, 5, 6, 7] {
+        unroll!(PAIR in [0, 1, 2, 3, 4, 5, 6, 7] {
+            unroll!(KSTEP in [0, 1] {
+                // Finish each channel pair before loading the next V fragment.
+                let key = KSTEP as u32 * 16 + (matrix & 1) * 8 + row;
                 let chunk = g.half * CHANNEL_TILES as u32 + PAIR as u32 * 2 + (matrix >> 1);
                 let b = ops::load_matrix_x4_trans(swizzled(vbuf, key, chunk));
                 ops::mma_bf16(&mut self.acc[PAIR * 2], hi[KSTEP], b[0], b[1]);
@@ -370,7 +346,7 @@ impl State {
             if m < input.rows * GROUP {
                 let qhead = head * GROUP + m % GROUP;
                 let offset = (((m / GROUP) * 24 + qhead) * input.slots + split) * STRIDE;
-                // SAFETY: Valid rows only; the channel-half-zero warp owns the metadata and
+                // SAFETY: Valid rows only; channel-half-zero owns the metadata and
                 // each warp owns its disjoint 128 channels.
                 unsafe {
                     if g.half == 0 && g.tid4 == 0 {
@@ -394,14 +370,30 @@ unsafe fn compute(
     head: usize,
     split: usize,
     thread: usize,
-    active: usize,
+    keys_per_split: usize,
     base: u32,
 ) {
     let g = Geometry::new(thread);
-    let q = QRows::new(input, head, g);
+    let qbuf = base + Q_OFFSET;
+    let mut chunk = thread;
+    while chunk < CHUNKS {
+        let packed = chunk / (WIDTH / 8);
+        let column = chunk % (WIDTH / 8);
+        let address = swizzled(qbuf, packed as u32, column as u32);
+        if packed < input.rows * GROUP {
+            let offset = ((packed / GROUP) * 24 + head * GROUP + packed % GROUP) * WIDTH;
+            // SAFETY: Packed rows below rows*GROUP map to initialized aligned Q chunks.
+            unsafe {
+                ops::copy_16(address, input.q.add(offset + column * 8));
+            }
+        } else {
+            ops::store_zero_16(address);
+        }
+        chunk += THREADS;
+    }
     // Exclusive causal key limit of each fragment row; padding rows see no key.
     let bound = [0, 1].map(|which| {
-        if q.valid[which] {
+        if g.packed_row(which as u32) < input.rows * GROUP {
             input.past + g.packed_row(which as u32) / GROUP + 1
         } else {
             0
@@ -409,39 +401,27 @@ unsafe fn compute(
     });
     let total = input.past + input.rows;
     let tiles = total.div_ceil(KEYS);
-    let begin = tiles * split / active;
-    let end = tiles * (split + 1) / active;
+    let begin = split * (keys_per_split / KEYS);
+    let end = ((split + 1) * (keys_per_split / KEYS)).min(tiles);
     let vbuf = base + V_OFFSET;
     let mut state = State::new();
-    // SAFETY: K0 is this CTA's tile; tails zero-fill without reading poison.
-    unsafe {
-        stage_tile(input.k, total, base, begin * KEYS, head, thread);
-    }
     ops::commit();
     ops::wait_all();
     ops::barrier();
     for tile in begin..end {
-        let step = tile - begin;
         let start = tile * KEYS;
-        // SAFETY: V is free (all PV of the previous tile precedes the last barrier);
-        // K[(step+1)&1] was last read by the previous tile's QK, before its barrier.
+        // SAFETY: The previous tile's consumers finish before the loop-ending barrier.
         unsafe {
+            stage_tile(input.k, total, base, start, head, thread);
             stage_tile(input.v, total, vbuf, start, head, thread);
-            if tile + 1 < end {
-                let next = base + ((step + 1) & 1) as u32 * TILE_BYTES;
-                stage_tile(input.k, total, next, start + KEYS, head, thread);
-            }
         }
         ops::commit();
-        let kbuf = base + (step & 1) as u32 * TILE_BYTES;
-        // SAFETY: K(tile) was published by the barrier that ended the previous step.
-        let s = unsafe { scores(&q, kbuf, g) };
-        let (hi, lo) = state.update(bound, input.scale, start, g, &s);
-        // V(tile) and K(tile+1) must be complete and visible to all warps.
         ops::wait_all();
         ops::barrier();
+        let s = shared_scores(qbuf, base, g);
+        let (hi, lo) = state.update(bound, input.scale, start, g, &s);
         state.accumulate(vbuf, g, &hi, &lo);
-        // No producer may replace V before all four consumer warps finish PV.
+        // No producer may replace K/V before all four consumer warps finish PV.
         ops::barrier();
     }
     // SAFETY: This CTA owns exactly (head,split).
@@ -467,7 +447,12 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
     {
         return;
     }
-    let active = (input.past + input.rows).div_ceil(KEYS).min(input.slots);
+    let total = input.past + input.rows;
+    let keys_per_split = (total.div_ceil(85).div_ceil(KEYS) * KEYS).max(64);
+    let active = total.div_ceil(keys_per_split);
+    if input.slots < active {
+        return;
+    }
     let (thread, head, split) = super::attention_split_math::coordinates();
     let (thread, head, split) = (thread as usize, head as usize, split as usize);
     if head >= 4 || split >= input.slots {
@@ -480,7 +465,7 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
             clear_inactive(input, head, split, thread);
             return;
         }
-        compute(input, head, split, thread, active, base);
+        compute(input, head, split, thread, keys_per_split, base);
     }
 }
 
@@ -490,10 +475,10 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
 /// # Safety
 /// Grid [4,slots,1], block [128,1,1], dynamic shared 0 (48 KiB static). Same data
 /// contract as attention_split_fine_bf16_v2 with rows 1..=5 and slots>=min(85,
-/// ceil((past+rows)/16)); splits cover 32-key tiles, active=min(ceil((past+rows)/32),
-/// slots), inactive splits write neutral records. Q, K and V must be 16-byte aligned
+/// ceil(capacity/64)); splits use the live 85-target partition documented above.
+/// Inactive splits write neutral records. Q, K and V must be 16-byte aligned
 /// (checked; a misaligned or out-of-range launch returns without writing, so the host
-/// must reject it first). Use the unchanged attention_split_reduce_bf16 afterwards.
+/// must reject it first). Use fp8_kv_verify_v2_merge (natural-unit maxima) afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma(
     q: *const u16,

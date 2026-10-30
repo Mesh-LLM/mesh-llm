@@ -1,8 +1,8 @@
 use super::*;
 
 #[test]
-fn default_off_explicit_on_and_off() {
-    assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
+fn default_on_explicit_on_and_off() {
+    assert_eq!(Mode::parse(None).unwrap(), Mode::On);
     assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
     assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
 }
@@ -84,7 +84,29 @@ fn launch_admission_mirrors_the_device_contract() {
     assert!(ensure_launch(1, 8192, 40960, 85).is_err());
     assert!(ensure_launch(6, 8192, 40960, 85).is_err());
     assert!(ensure_launch(5, 8192, 40960, 0).is_err());
+    assert!(ensure_launch(5, 8192, 40960, 84).is_err());
+    assert!(ensure_launch(5, 8192, 40960, 257).is_err());
     assert!(ensure_launch(5, 8192, 40960, 513).is_err());
     assert!(ensure_launch(5, 8192, 262_145, 85).is_err());
     assert!(ensure_launch(5, 8192, 0, 85).is_err());
+}
+
+#[test]
+fn capture_slots_cover_every_live_partition() {
+    for capacity in [5, 63, 64, 65, 512, 8192, 32767, 40960, 262144] {
+        let reserved = slots(capacity);
+        for live in 1..=capacity {
+            let keys = (live.div_ceil(SPLIT_TARGET).div_ceil(32) * 32).max(64);
+            assert!(live.div_ceil(keys) <= reserved);
+        }
+    }
+}
+
+#[test]
+fn grouped_partition_has_ninfer_key_rounding() {
+    for (live, keys, active) in [(512_usize, 64, 8), (8192, 128, 64), (32767, 416, 79)] {
+        let chunk = (live.div_ceil(SPLIT_TARGET).div_ceil(32) * 32).max(64);
+        assert_eq!(chunk, keys);
+        assert_eq!(live.div_ceil(chunk), active);
+    }
 }

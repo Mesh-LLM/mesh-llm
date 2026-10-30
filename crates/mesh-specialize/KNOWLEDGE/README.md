@@ -16,6 +16,7 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |
 | [First focused follow-up checkpoint](evidence/followup-20261025/README.md) | Three serial default-off candidates; local gates, operators, ten short model runs and memcheck/synccheck pass; racecheck incomplete/unrun; no promotion |
 | [Draft FC K64 staging](findings/mtp-fc-k64-staging-20261025.md) | Isolated FC selector; 102 registers, zero local bytes; two-pair model result negative, do not promote |
 | [MTP chunk-head skip](findings/mtp-prefill-chunk-head-20261025.md) | User-approved default `skip`, explicit `run` opt-out; two 8K pairs retain IDs/cursor, small prefill gain; broader device equivalence pending |

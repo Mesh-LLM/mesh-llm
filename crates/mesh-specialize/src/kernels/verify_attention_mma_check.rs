@@ -1,7 +1,8 @@
 //! Public entry for the standalone grouped tensor-core verify attention check.
 
 /// Qualify `attention_split_fine_bf16_mma[_position]` against the FP64 oracle and
-/// `attention_split_fine_bf16_v2`, then time both with AB/BA ordering; no dispatch change.
+/// `attention_split_fine_bf16_v2`, using each path's production merge, then time
+/// both with AB/BA ordering. Includes five rows at 512/8192/32767 keys.
 pub fn verify_attention_mma_trial(
     ptx: &str,
     device: i32,

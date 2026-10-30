@@ -1269,6 +1269,20 @@ terminal receipt and is not covered by the four-codegen PTX hash above.
 | `attention_verify_qcache.rs::{attention_split_fine_bf16_v2_qcache,attention_split_fine_bf16_v2_qcache_position}` and children | `memory::shared_base` reads a dynamic `.extern .shared .align 16 attention_verify_qcache_shared[]` (global_asm) via `mov.u32`; `ld.shared.v4.b32`; butterfly/indexed full-mask shuffles; Q staged with reused `cp.async.cg.shared.global` 16B. Reuses v2 arithmetic and the unchanged reducer. | SM120a target; `reference/attention_verify_qcache.rs` ([contract](findings/attention-verify-qcache-first-batch.md)). Complete FP64 attention, v2 budgets. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on` (rows2..8, past>=4096, 73728 B dynamic shared). Eager/graph, safety, quality and speed are NOTRUN. |
 | `attention_split_mma.rs::{attention_split_fine_bf16_mma,attention_split_fine_bf16_mma_position}` | Static `.shared .align 16 attention_split_mma_tiles[49152]` via `mov.u32`; reused `ops::copy_16` (`cp.async.cg.shared.global`), `store_zero_16`, `commit`/`wait_all`, `barrier`; reused `ldmatrix.sync.aligned.m8n8.x4[.trans].shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `ex2.approx.f32`, `max.f32`, `cvt.rn.bf16x2.f32`, quad `shfl.sync.bfly.b32`. No new instruction; P is split into two BF16 parts (hi, lo) for PV. | SM120a target; `reference/attention_v2.rs` (complete FP64 attention) via `verify-attention-mma-check`. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on` (rows 2..=5). PTX builds with both entries and no `.local`; ptxas, GPU correctness, timing, graph and quality are NOTRUN. |
 
+The BF16 grouped entry's 2026-10-30 revision uses two QK producer warps and
+four channel-half PV consumer warps,
+shared-resident Q and the existing `fp8_kv_verify_v2_merge` natural merge.
+It adds no assembly site. `shared_scores` reuses shared word stores/loads
+and two CTA barriers to publish scores in the retired K tile. All QK readers
+finish before score writes, and all score consumers finish before the next
+K load. Every warp supplies published swizzled Q/K/V addresses; high/low P
+fragments and accumulator mapping are unchanged. The independent oracle remains
+`reference/attention_v2.rs`, now explicitly exercised at 512/8192/32767 keys,
+five rows, with unchanged tolerance. See
+[BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md)
+for the CHANGED contract and resource/gate evidence; earlier resource and
+qualification statements above describe the old four-warp revision only.
+
 BF16 M1 adds no device assembly site. Its independent host selector reuses
 `attention_split_fine_bf16_v2` and its position entry with a decode-owned fixed
 workspace plan. BF16 M1 v2 became the user-approved default on 2026-10-16; FP8 KV defaults to v1, and verify selection is unchanged. Existing

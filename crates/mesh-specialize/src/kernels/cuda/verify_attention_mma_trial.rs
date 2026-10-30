@@ -1,6 +1,6 @@
 //! Bounded synthetic qualification of `attention_split_fine_bf16_mma[_position]` against
 //! the independent FP64 oracle and the `attention_split_fine_bf16_v2` control (both
-//! followed by the unchanged `attention_split_reduce_bf16`); CUDA-event timing is
+//! followed by their production merge, natural for MMA and online for v2); CUDA-event timing is
 //! partial-plus-reduce on synthetic inputs, never model throughput.
 use super::driver::{Buffer, Context, Event, Function, Module};
 use crate::{
@@ -25,7 +25,10 @@ const TIMING_KEYS: [usize; 2] = [8192, 32767];
 const TIMING_MAX_DIFF: f32 = 1.0e-3;
 /// (rows, past, magnitude, spare capacity): tails inside and across 32-key tiles, past 0,
 /// every row count 2..=5, wide magnitude, and a wide capacity so most splits are inactive.
-const CASES: [(usize, usize, f32, usize); 14] = [
+const CASES: [(usize, usize, f32, usize); 17] = [
+    (5, 507, 1.0, 19),
+    (5, 8187, 1.0, 19),
+    (5, 32762, 1.0, 19),
     (2, 0, 1.0, 19),
     (3, 1, 1.0, 19),
     (4, 14, 1.0, 19),
@@ -224,6 +227,7 @@ struct Kernels<'m, 'ctx> {
     mma: Function<'m, 'ctx>,
     mma_position: Function<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
+    mma_reduce: Function<'m, 'ctx>,
 }
 
 impl<'m, 'ctx> Kernels<'m, 'ctx> {
@@ -233,6 +237,7 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
             mma: module.function(selector::KERNELS[0])?,
             mma_position: module.function(selector::KERNELS[1])?,
             reduce: module.function("attention_split_reduce_bf16")?,
+            mma_reduce: module.function(selector::MERGE)?,
         })
     }
 
@@ -244,7 +249,12 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         f: &Fixture,
     ) -> Result<()> {
         launch_partial(partial, inputs, out, f)?;
-        launch_reduce(&self.reduce, out, f)
+        let reduce = if partial.block == selector::THREADS {
+            &self.mma_reduce
+        } else {
+            &self.reduce
+        };
+        launch_reduce(reduce, out, f)
     }
 }
 
@@ -320,12 +330,20 @@ fn correctness(ctx: &Context, kernels: &Kernels<'_, '_>, f: Fixture) -> Result<V
         context,
     )?;
     let identical = eager.bits == graph.bits && eager.raw == graph.raw;
+    let repeated = pass(
+        ctx,
+        kernels,
+        partial(&kernels.mma, selector::THREADS, None),
+        context,
+    )?;
+    let deterministic = eager.bits == repeated.bits && eager.raw == repeated.raw;
     let unchanged = inputs_unchanged([(&q, &f.q), (&k, &f.k), (&v, &f.v)])?;
     let passed = [
         control.report["all_passed"] == true,
         eager.report["all_passed"] == true,
         graph.report["all_passed"] == true,
         identical,
+        deterministic,
         unchanged,
     ];
     Ok(
@@ -334,7 +352,8 @@ fn correctness(ctx: &Context, kernels: &Kernels<'_, '_>, f: Fixture) -> Result<V
         "max_abs_error_vs_fp64": {"v2": control.report["max_abs_error_vs_fp64"],
             "mma": eager.report["max_abs_error_vs_fp64"]},
         "max_abs_mma_vs_v2": max_abs(&eager.raw, &control.raw),
-        "position_bitwise_identical": identical, "inputs_unchanged": unchanged,
+        "position_bitwise_identical": identical, "repeated_bitwise_identical": deterministic,
+        "inputs_unchanged": unchanged,
         "all_passed": passed.iter().all(|&x| x)}),
     )
 }
@@ -537,7 +556,7 @@ pub(crate) fn run(ptx: &str, device: i32, shape: PromptVShape) -> Result<Value> 
         "timing": timing,
         "resources": {"v2": kernels.v2.resources()?, "mma": kernels.mma.resources()?,
             "mma_position": kernels.mma_position.resources()?,
-            "reduce": kernels.reduce.resources()?},
+            "reduce": kernels.reduce.resources()?, "mma_reduce": kernels.mma_reduce.resources()?},
         "scope": "synthetic operator correctness and timing only; stream wiring, graph replay and model quality unqualified"}),
     )
 }
