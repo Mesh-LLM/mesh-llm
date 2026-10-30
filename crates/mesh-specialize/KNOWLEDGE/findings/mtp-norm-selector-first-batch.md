@@ -134,3 +134,5 @@ driver, clocks and compiler execution are not measured. The plan's recorded
 `20315d79ba8bc74f1f7d35049638247335ff9e03` is a historical checkpoint, not an
 assertion of this dirty worktree's current revision. Unrelated teacher and row-guard
 qualification do not gate writing this private contract and were not awaited.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.

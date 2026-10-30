@@ -89,3 +89,5 @@ Each file has fewer than150 total lines, hence fewer than250 pure source lines.
 Functions are below the workspace200-line limit. Prepared host tests cover
 neutral-record poison rejection, compressed-prefix staging with invalid future
 tails, and persistent replay bounds. Tests were not run.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.

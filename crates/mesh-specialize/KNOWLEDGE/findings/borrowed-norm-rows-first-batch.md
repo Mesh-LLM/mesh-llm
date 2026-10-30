@@ -331,3 +331,5 @@ relative to `completion/`, but the existing files are under `completion/tests/`.
 `#[path = "tests/fatal.rs"]` and `#[path = "tests/submission.rs"]` paths.
 No test bodies or failure expectations changed. The suite remains `NOTRUN` until
 the parent reruns it; no passing test or CUDA validation is claimed.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.

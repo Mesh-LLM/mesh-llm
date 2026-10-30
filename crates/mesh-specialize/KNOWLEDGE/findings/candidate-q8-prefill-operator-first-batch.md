@@ -137,3 +137,5 @@ arithmetic, CUDA submission, completion, reporting, and pure tests. The only
 new unsafe operation is the frozen-ABI launch; no numeric casts or production
 unwrap/expect calls were added. Parent formatting, Clippy, tests, and GPU checks
 remain required before qualification.
+
+Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.
