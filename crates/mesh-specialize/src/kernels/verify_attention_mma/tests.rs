@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn default_on_explicit_on_and_off() {
-    assert_eq!(Mode::parse(None).unwrap(), Mode::On);
+    assert_eq!(Mode::parse(None).unwrap(), Mode::Auto);
     assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
     assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
 }
@@ -109,4 +109,15 @@ fn grouped_partition_has_ninfer_key_rounding() {
         assert_eq!(chunk, keys);
         assert_eq!(live.div_ceil(chunk), active);
     }
+}
+
+#[test]
+fn auto_selects_only_where_prerequisites_hold_and_on_stays_strict() {
+    assert!(selected(Mode::Auto, KvDtype::Bf16, true, false).unwrap());
+    assert!(!selected(Mode::Auto, KvDtype::Fp8, true, false).unwrap());
+    assert!(!selected(Mode::Auto, KvDtype::Bf16, false, false).unwrap());
+    assert!(!selected(Mode::Auto, KvDtype::Bf16, true, true).unwrap());
+    assert!(selected(Mode::On, KvDtype::Bf16, true, false).unwrap());
+    assert!(selected(Mode::On, KvDtype::Fp8, true, false).is_err());
+    assert!(!selected(Mode::Off, KvDtype::Bf16, true, false).unwrap());
 }

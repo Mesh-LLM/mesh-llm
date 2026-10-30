@@ -191,15 +191,19 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
                 Ok(functions)
             })
             .transpose()?;
-        let mma = (mma::from_env()? == mma::Mode::On)
-            .then(|| -> Result<_> {
-                mma::ensure_prerequisites(kv_dtype::current()?, fine.is_some(), qcache_on)?;
-                Ok([
-                    module.function(mma::KERNELS[0])?,
-                    module.function(mma::KERNELS[1])?,
-                ])
-            })
-            .transpose()?;
+        let mma = mma::selected(
+            mma::from_env()?,
+            kv_dtype::current()?,
+            fine.is_some(),
+            qcache_on,
+        )?
+        .then(|| -> Result<_> {
+            Ok([
+                module.function(mma::KERNELS[0])?,
+                module.function(mma::KERNELS[1])?,
+            ])
+        })
+        .transpose()?;
         let decode = decode::Decode::new(module, capacity)?;
         let mma_reduce = mma
             .as_ref()

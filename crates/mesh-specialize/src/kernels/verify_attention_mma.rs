@@ -39,12 +39,14 @@ pub(crate) fn slots(capacity: usize) -> usize {
 pub(crate) enum Mode {
     Off,
     On,
+    /// Unset: selected exactly when its prerequisites hold (BF16 KV fast path default).
+    Auto,
 }
 
 impl Mode {
     fn parse(value: Option<&OsStr>) -> Result<Self> {
         match value {
-            None => Ok(Self::On),
+            None => Ok(Self::Auto),
             Some(value) => match value.to_str() {
                 Some("off") => Ok(Self::Off),
                 Some("on") => Ok(Self::On),
@@ -85,6 +87,16 @@ pub(crate) fn ensure_prerequisites(kv: KvDtype, fine: bool, qcache_on: bool) -> 
         super::verify_attention_qcache::ENV
     );
     Ok(())
+}
+
+/// Resolve the mode at startup: `on` requires every prerequisite, `auto` takes the MMA
+/// path only where they hold (FP8 KV keeps its own verify attention), `off` never does.
+pub(crate) fn selected(mode: Mode, kv: KvDtype, fine: bool, qcache_on: bool) -> Result<bool> {
+    match mode {
+        Mode::Off => Ok(false),
+        Mode::On => ensure_prerequisites(kv, fine, qcache_on).map(|()| true),
+        Mode::Auto => Ok(kv == KvDtype::Bf16 && fine && !qcache_on),
+    }
 }
 
 /// Whether a verify forward launches the MMA partial (eager and graph alike).

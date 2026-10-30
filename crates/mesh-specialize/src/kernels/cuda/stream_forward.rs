@@ -241,7 +241,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         ensure!(
             split_attention.is_some()
                 || crate::kernels::verify_attention_mma::from_env()?
-                    == crate::kernels::verify_attention_mma::Mode::Off,
+                    != crate::kernels::verify_attention_mma::Mode::On,
             "{}=on requires split-decode attention",
             crate::kernels::verify_attention_mma::ENV
         );
