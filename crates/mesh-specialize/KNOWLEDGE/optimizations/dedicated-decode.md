@@ -65,3 +65,5 @@ Ninfer restored at 13:57:40 EDT, PID 3293651, HTTP 200; ComfyUI unchanged.
 This closes the first dedicated-decode improvement. Longer prefill is next; MTP
 remains unimplemented. The earlier transposed MMA remains a recorded experiment,
 not the selected resident decode path.
+
+Source removed in this change (refactor(mesh-specialize): remove the dedicated NVFP4 decode entry); see git history.

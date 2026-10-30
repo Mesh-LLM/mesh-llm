@@ -181,7 +181,6 @@ mod native_mtp_q8_kv_c128_pair;
 mod native_mtp_q8_projection;
 mod native_mtp_q8_sliced_k_fc;
 mod nvfp4_a4_prefill;
-mod nvfp4_decode;
 mod nvfp4_decode_exact;
 mod nvfp4_decode_prmt;
 mod nvfp4_down_shared_tokens;

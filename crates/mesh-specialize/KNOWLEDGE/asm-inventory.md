@@ -506,6 +506,8 @@ packed loaders and output conversion with weight/activation operands transposed.
 Independent signed/tail and whole-model checks pass, but model gain was below 1%.
 The resident path selects the grouped-dot candidate instead; see
 [dedicated decode](optimizations/dedicated-decode.md).
+Removed: `nvfp4_decode.rs` and its `nvfp4_decode` entry were deleted in
+refactor(mesh-specialize): remove the dedicated NVFP4 decode entry; see git history.
 
 `nvfp4_decode_exact.rs` adds packed signed-byte DP4A and coordinates, reusing the
 qualified i64 warp reduction and conversion helpers. Reference: independent
