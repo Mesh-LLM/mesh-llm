@@ -304,7 +304,7 @@ mod device {
             );
             validate_forward(forward, self.cursor.capacity(), &self.format)?;
             forward.context.synchronize()?;
-            let mut state = ResidentState::new_with_format(
+            let mut state = ResidentState::for_prefix_restore(
                 forward.context,
                 &self.plan.layout,
                 self.format.clone(),

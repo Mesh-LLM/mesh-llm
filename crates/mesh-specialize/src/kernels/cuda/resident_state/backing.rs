@@ -91,8 +91,15 @@ pub(super) enum Backing<'ctx> {
 
 impl<'ctx> Backing<'ctx> {
     pub(super) fn new(ctx: &'ctx Context, layout: &Layout, mode: ZeroMode) -> Result<Self> {
+        let mut arena = Self::for_restore(ctx, layout, mode)?;
+        arena.initialize(layout, mode)?;
+        Ok(arena)
+    }
+
+    /// Allocate backing without clearing bytes that a checkpoint will overwrite.
+    pub(super) fn for_restore(ctx: &'ctx Context, layout: &Layout, mode: ZeroMode) -> Result<Self> {
         let bytes = usize::try_from(layout.bytes)?;
-        let mut arena = match Storage::current()?.for_layout(layout)? {
+        let arena = match Storage::current()?.for_layout(layout)? {
             Storage::Dense => Self::Dense(Buffer::new_accounted(
                 ctx,
                 bytes,
@@ -106,7 +113,6 @@ impl<'ctx> Backing<'ctx> {
                 Self::Paged(Vmm::new(ctx, bytes)?)
             }
         };
-        arena.initialize(layout, mode)?;
         Ok(arena)
     }
 

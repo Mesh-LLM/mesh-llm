@@ -46,6 +46,23 @@ impl<'ctx> ResidentState<'ctx> {
         &self.v_format
     }
 
+    /// Checkpoint-only allocation. The caller must restore every defined GDN
+    /// range and active KV row, then synchronize before publishing a cursor.
+    /// Unused KV capacity remains write-before-read, as in selective zero mode.
+    pub(super) fn for_prefix_restore(
+        ctx: &'ctx Context,
+        layout: &Layout,
+        v_format: SessionVFormat,
+    ) -> Result<Self> {
+        let canonical = canonical_layout(layout)?;
+        let arena = Backing::for_restore(ctx, &canonical, session_zero::from_env()?)?;
+        Ok(Self {
+            arena,
+            layout: canonical,
+            v_format,
+        })
+    }
+
     /// Qualification only: materialize the full logical arena, including padding,
     /// and poison it before initialization. This intentionally defeats paging's
     /// memory savings; no cursor is changed.
