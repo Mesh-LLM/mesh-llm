@@ -23,3 +23,5 @@ The t96 kernel stays in the PTX but is not routed. The 106-token story-128
 prompt still uses t128.
 
 Evidence: [stream-prefill-a4-small-tiles-20261010](../evidence/stream-prefill-a4-small-tiles-20261010/).
+
+Source removed in this change (refactor(mesh-specialize): remove unrouted M96 NVFP4 A4 prefill entries); see git history.
