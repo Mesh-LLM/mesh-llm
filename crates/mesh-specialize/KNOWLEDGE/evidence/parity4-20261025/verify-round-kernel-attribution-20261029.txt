@@ -1,0 +1,236 @@
+
+ninfer-bf16: window [8217388036, 9728574903], last generate; after final initial-token sampling; through generate end
+kernels=72410, graph-node kernels=72230, accepted=165, drafted=354
+decode visible kernel total=1489.998587 ms
+NAME nvfp4 swiglu | 5040 | 324.349388 ms | void ninfer::ops::detail::nvfp4_a4_mma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>>>(const unsigned char *, const unsigned char *, const unsigned char *, const unsigned char *, int, int, float, T4, T3, T5, int, int)
+NAME fp8 projections | 4320 | 228.059567 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)7, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)10240, (int)6144>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME nvfp4 down | 5040 | 188.813459 ms | void ninfer::ops::detail::nvfp4_a16_simt_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A16SimtSchedule<(int)4, (int)1, (int)2, (int)16, (int)5, (int)1, (ninfer::ops::detail::Nvfp4SimtActivationAccess)1, (ninfer::ops::detail::Nvfp4ScaleAccess)1, (ninfer::ops::detail::Nvfp4CodeCache)0, (int)1, (ninfer::ops::detail::Nvfp4SimtBlockOrder)0, (int)1>, (int)17408, (int)5, (bool)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Nvfp4IdentityRows>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, float, T2, T3, T4, int, int)
+NAME fp8 projections | 5760 | 127.934971 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME fp8 projections | 720 | 81.677566 ms | void ninfer::ops::detail::fp8_a8_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>>>(ninfer::ops::detail::Fp8A8Operands, T4, T3, T5, int, int)
+NAME other | 360 | 76.854781 ms | void ninfer::ops::detail::q4_a16_gemv_kernel<ninfer::ops::detail::Q4A16GemvSchedule<(int)4, (int)1, (int)16, (int)1, (ninfer::ops::detail::Q4GemvActivationAccess)0, (ninfer::ops::detail::Q4GemvLaneMapping)1, (ninfer::ops::detail::Q4GemvDecodeMode)1, (ninfer::ops::detail::Q4GemvCodeTransfer)1, (ninfer::ops::detail::Q4GemvScaleAccess)1, (ninfer::ops::Cache)0, (int)0, (int)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T2, T3, int, int, int)
+NAME fp8 projections | 90 | 67.691740 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)16, (int)8, (int)1, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)0, (int)1>, (int)5120, (int)8, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME fp8 projections | 1440 | 67.277370 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)6144, (int)1024, (int)6144, (int)1024>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME attention / KV | 1440 | 43.001882 ms | void ninfer::ops::detail::bf16_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvGroupedMmaSchedule<(int)32, (int)32, (int)1, (int)2, (int)0>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Key *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Value *, const long *, const int *, const int *, int, int, float, ninfer::ops::detail::Bf16KvPartition, ninfer::ops::detail::CausalPartialView)
+NAME head / lm | 360 | 41.926202 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)4, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)1, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME fp8 projections | 720 | 40.728060 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)8, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME GDN recurrence | 4320 | 30.972576 ms | void ninfer::ops::detail::gated_delta_net::recurrent_record_kernel<(bool)1>(ninfer::ops::detail::gated_delta_net::RecordAccess<T1>)
+NAME head / lm | 360 | 21.286971 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)17408, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME head / lm | 360 | 17.645663 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)3, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME GDN control | 4320 | 16.496797 ms | void ninfer::ops::detail::gdn_control::norm_simt_kernel<(int)2, (int)512>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __nv_bfloat16 *, float *, float *, int, float)
+NAME head / lm | 430 | 15.358463 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)10240, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME GDN recurrence | 90 | 14.976928 ms | void ninfer::ops::detail::gated_delta_net::recurrent_fold_kernel<ninfer::ops::detail::gated_delta_net::FoldGeometry<(int)48, (int)16, (int)48, (int)10240>, ninfer::ops::detail::gated_delta_net::GdnReplayFoldKernelRows>(ninfer::ops::detail::gated_delta_net::FoldAccess<T1, T2>)
+NAME norms | 9300 | 13.863199 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)
+NAME GDN recurrence | 4320 | 11.875776 ms | void ninfer::ops::detail::<unnamed>::gdn_projected_conv_kernel<(int)10240, (int)2048, (int)2048, (int)6144, (int)0, ninfer::ops::detail::NoHistoryPublish>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, const long *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, T6)
+NAME attention / KV | 1800 | 10.011231 ms | void ninfer::ops::detail::bf16_kv_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvMergeSchedule<(int)256, (int)256>, (bool)0, (bool)1>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::Bf16KvPartition, __nv_bfloat16 *)
+NAME attention / KV | 360 | 9.348991 ms | void ninfer::ops::detail::bf16_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvGroupedMmaSchedule<(int)16, (int)32, (int)2, (int)2, (int)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Key *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Value *, const long *, const int *, const int *, int, int, float, ninfer::ops::detail::Bf16KvPartition, ninfer::ops::detail::CausalPartialView)
+NAME head / lm | 360 | 8.154976 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)6144, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME quantize | 5040 | 7.843232 ms | void ninfer::ops::detail::nvfp4_a4_quantize_kernel<ninfer::ops::detail::Nvfp4ActivationGeometry<(int)5120>, (int)256, (ninfer::ops::detail::Nvfp4ScaleLayout)0, __nv_bfloat16>(const T4 *, unsigned char *, unsigned char *, int, int, float)
+NAME norms | 4320 | 5.530016 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_d128_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)2, (int)128>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, long, float)
+NAME norms | 3670 | 4.571359 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)
+NAME attention / KV | 1800 | 3.296960 ms | void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)
+NAME other | 1800 | 2.585024 ms | ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)
+NAME sampling | 450 | 1.539584 ms | void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)
+NAME other | 720 | 1.026912 ms | ninfer::ops::<unnamed>::residual_add_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)
+NAME quantize | 720 | 0.992672 ms | void ninfer::ops::detail::<unnamed>::fp8_a8_quantize_kernel<ninfer::ops::detail::Fp8ActivationGeometry<(int)5120>, (int)256>(const __nv_bfloat16 *, unsigned char *, float *)
+NAME head / lm | 106 | 0.744288 ms | void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)0, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)
+NAME other | 520 | 0.716992 ms | void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)
+NAME other | 360 | 0.562464 ms | ninfer::ops::<unnamed>::silu_mul_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, long)
+NAME other | 430 | 0.464864 ms | ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)
+NAME other | 360 | 0.446239 ms | ninfer::ops::<unnamed>::remap_ids_inplace_kernel(int *, int, const int *, int)
+NAME other | 360 | 0.354784 ms | ninfer::ops::<unnamed>::split_bf16_features_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int)
+NAME head / lm | 34 | 0.250336 ms | void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)1, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)
+NAME sampling | 90 | 0.200032 ms | void ninfer::ops::sampling_detail::speculative_sampling_partial_topk_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>>(const __nv_bfloat16 *, const int *, const int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)
+NAME sampling | 90 | 0.193888 ms | void ninfer::ops::sampling_detail::speculative_sampling_group_finalize_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>, (bool)0>(const int *, const int *, const int *, const float *, const int *, int *, int *, int *, int *, int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)
+NAME other | 70 | 0.133568 ms | void ninfer::ops::detail::kv::write_bf16_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, ninfer::ops::detail::kv::BatchMetadata<(bool)1>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, T2, __nv_bfloat16 *, __half *, int)
+NAME verify control | 90 | 0.124768 ms | ninfer::ops::<unnamed>::prepare_verify_inputs_kernel(const int *, const int *, const int *, const int *, int *, int *, int)
+NAME attention / KV | 70 | 0.114048 ms | void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)
+
+ours-bf16: window [74959677754, 76773584655], explicit audited GPU bounds
+kernels=80333, graph-node kernels=69700, accepted=-1, drafted=-1
+decode visible kernel total=1777.738806 ms
+NAME nvfp4 swiglu | 5488 | 359.611360 ms | nvfp4_swiglu_small_t_w8s2_ninfer_silu
+NAME fp8 projections | 6144 | 261.443076 ms | fp8_a16_small_t_w16s1_pair
+NAME nvfp4 down | 5488 | 208.990031 ms | nvfp4_verify_down_add_v2
+NAME fp8 projections | 6912 | 168.165518 ms | fp8_a16_small_t_w8s2
+NAME attention / KV | 1568 | 100.764405 ms | attention_split_fine_bf16_v2_position
+NAME fp8 projections | 784 | 88.666907 ms | fp8_verify_swiglu_w4s1
+NAME head / lm | 389 | 84.446779 ms | native_mtp_q4_head_gemv
+NAME fp8 projections | 98 | 74.131835 ms | fp8_a16_head_mma_rows
+NAME fp8 projections | 1536 | 60.385658 ms | fp8_a16_small_t_w16s1
+NAME GDN recurrence | 4704 | 38.666908 ms | gdn_recurrent_ninfer_record_v2
+NAME mtp draft-specific | 316 | 37.614170 ms | native_mtp_q8_projection_mlp_c4
+NAME attention / KV | 1957 | 36.684954 ms | attention_split_reduce_bf16
+NAME mtp draft-specific | 77 | 26.230621 ms | native_mtp_q8_sliced_k_fc_c8
+NAME mtp draft-specific | 316 | 20.469501 ms | native_mtp_q8_projection_mlp_down_c4
+NAME other | 1671 | 20.358367 ms | embedding_norm_bf16
+NAME mtp draft-specific | 316 | 18.032447 ms | native_mtp_q8_projection_qkv_c4
+NAME attention / KV | 316 | 17.761504 ms | attention_split_decode_bf16
+NAME GDN recurrence | 81 | 16.910621 ms | gdn_fold_batched_fma
+NAME GDN recurrence | 4704 | 16.779518 ms | gdn_norm_gating_ninfer
+NAME other | 6272 | 16.525565 ms | residual_norm_bf16_v2
+NAME mtp draft-specific | 316 | 12.997310 ms | native_mtp_q8_sliced_k_fc_c4
+NAME mtp draft-specific | 73 | 9.021727 ms | native_mtp_q8_projection_mlp_c8
+NAME mtp draft-specific | 316 | 7.595648 ms | native_mtp_q8_projection_attention_output_c4
+NAME GDN recurrence | 4704 | 6.278976 ms | gdn_verify_conv_v2
+NAME other | 389 | 5.666015 ms | residual_norm_bf16
+NAME attention / KV | 3136 | 5.526720 ms | attention_qk_prepare_position
+NAME GDN recurrence | 4704 | 5.108607 ms | gdn_qk_norm
+NAME other | 491 | 4.753439 ms | fp8_embedding_gather
+NAME mtp draft-specific | 8 | 4.600031 ms | native_mtp_q8_projection_kv_c8
+NAME GDN control | 4704 | 4.485311 ms | gdn_gated_rms_norm_ninfer
+NAME mtp draft-specific | 73 | 4.323871 ms | native_mtp_q8_projection_mlp_down_c8
+NAME mtp draft-specific | 73 | 3.756991 ms | native_mtp_q8_projection_qkv_c8
+NAME fp8 projections | 144 | 3.680992 ms | fp8_a16_simt_r2v16s_t4
+NAME attention / KV | 73 | 3.502880 ms | attention_split_fine_bf16_v2
+NAME sampling | 876 | 3.372064 ms | greedy_bf16_tiles
+NAME other | 1765 | 2.735936 ms | embedding_norm_bf16_v2
+NAME fp8 projections | 96 | 2.562080 ms | fp8_a16_simt_r2v16s_t2
+NAME fp8 projections | 72 | 1.799552 ms | fp8_a16_simt_r1v16p_t4
+NAME fp8 projections | 72 | 1.749792 ms | fp8_a16_simt_r1v16p_t2
+NAME mtp draft-specific | 73 | 1.697472 ms | native_mtp_q8_projection_attention_output_c8
+NAME attention / KV | 782 | 1.560000 ms | attention_qk_prepare
+NAME attention / KV | 1568 | 1.172096 ms | attention_gate_bf16
+NAME attention / KV | 1568 | 1.128896 ms | attention_kv_append_position
+NAME other | 1174 | 1.098272 ms | residual_add_bf16
+NAME fp8 projections | 48 | 0.813152 ms | fp8_a16_simt_r2v16p_t2
+NAME fp8 projections | 1 | 0.774208 ms | fp8_a16_head_mma
+NAME sampling | 876 | 0.766624 ms | greedy_bf16_finish
+NAME mtp draft-specific | 1167 | 0.764447 ms | native_mtp_gather_columns
+NAME mtp draft-specific | 393 | 0.513792 ms | native_mtp_concat_rows
+NAME mtp draft-specific | 290 | 0.354752 ms | native_mtp_proposal_token
+NAME mtp draft-specific | 389 | 0.327648 ms | native_mtp_silu_mul_paired
+NAME attention / KV | 393 | 0.324000 ms | attention_kv_append
+NAME mtp draft-specific | 389 | 0.285760 ms | native_mtp_attention_gate
+
+ninfer-fp8: window [7324610769, 8683036836], last generate; after final initial-token sampling; through generate end
+kernels=66009, graph-node kernels=65845, accepted=173, drafted=325
+decode visible kernel total=1338.577561 ms
+NAME nvfp4 swiglu | 4592 | 294.547396 ms | void ninfer::ops::detail::nvfp4_a4_mma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>>>(const unsigned char *, const unsigned char *, const unsigned char *, const unsigned char *, int, int, float, T4, T3, T5, int, int)
+NAME fp8 projections | 3936 | 208.175153 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)7, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)10240, (int)6144>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME nvfp4 down | 4592 | 171.057779 ms | void ninfer::ops::detail::nvfp4_a16_simt_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A16SimtSchedule<(int)4, (int)1, (int)2, (int)16, (int)5, (int)1, (ninfer::ops::detail::Nvfp4SimtActivationAccess)1, (ninfer::ops::detail::Nvfp4ScaleAccess)1, (ninfer::ops::detail::Nvfp4CodeCache)0, (int)1, (ninfer::ops::detail::Nvfp4SimtBlockOrder)0, (int)1>, (int)17408, (int)5, (bool)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Nvfp4IdentityRows>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, float, T2, T3, T4, int, int)
+NAME fp8 projections | 5248 | 116.381429 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME fp8 projections | 656 | 74.103644 ms | void ninfer::ops::detail::fp8_a8_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>>>(ninfer::ops::detail::Fp8A8Operands, T4, T3, T5, int, int)
+NAME other | 328 | 70.387676 ms | void ninfer::ops::detail::q4_a16_gemv_kernel<ninfer::ops::detail::Q4A16GemvSchedule<(int)4, (int)1, (int)16, (int)1, (ninfer::ops::detail::Q4GemvActivationAccess)0, (ninfer::ops::detail::Q4GemvLaneMapping)1, (ninfer::ops::detail::Q4GemvDecodeMode)1, (ninfer::ops::detail::Q4GemvCodeTransfer)1, (ninfer::ops::detail::Q4GemvScaleAccess)1, (ninfer::ops::Cache)0, (int)0, (int)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T2, T3, int, int, int)
+NAME fp8 projections | 82 | 61.682907 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)16, (int)8, (int)1, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)0, (int)1>, (int)5120, (int)8, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME fp8 projections | 1312 | 61.276445 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)6144, (int)1024, (int)6144, (int)1024>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME head / lm | 328 | 38.195362 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)4, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)1, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME fp8 projections | 656 | 36.977052 ms | void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)8, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)
+NAME GDN recurrence | 3936 | 28.337310 ms | void ninfer::ops::detail::gated_delta_net::recurrent_record_kernel<(bool)1>(ninfer::ops::detail::gated_delta_net::RecordAccess<T1>)
+NAME quantize | 1312 | 27.336031 ms | void ninfer::ops::detail::fp8_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Fp8KvGroupedMmaSchedule<(int)5, (int)8, (int)64, (int)1, (bool)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput, (bool)0>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::KeyScale *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::ValueScale *, const long *, const int *, const int *, int, int, int, ninfer::ops::detail::CausalKvPartition, float, float *, float *, float *)
+NAME head / lm | 328 | 19.396283 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)17408, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME head / lm | 328 | 16.070075 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)3, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME GDN control | 3936 | 14.998559 ms | void ninfer::ops::detail::gdn_control::norm_simt_kernel<(int)2, (int)512>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __nv_bfloat16 *, float *, float *, int, float)
+NAME head / lm | 395 | 14.076255 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)10240, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME GDN recurrence | 82 | 13.711583 ms | void ninfer::ops::detail::gated_delta_net::recurrent_fold_kernel<ninfer::ops::detail::gated_delta_net::FoldGeometry<(int)48, (int)16, (int)48, (int)10240>, ninfer::ops::detail::gated_delta_net::GdnReplayFoldKernelRows>(ninfer::ops::detail::gated_delta_net::FoldAccess<T1, T2>)
+NAME norms | 8483 | 12.665216 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)
+NAME GDN recurrence | 3936 | 10.857344 ms | void ninfer::ops::detail::<unnamed>::gdn_projected_conv_kernel<(int)10240, (int)2048, (int)2048, (int)6144, (int)0, ninfer::ops::detail::NoHistoryPublish>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, const long *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, T6)
+NAME head / lm | 328 | 7.442143 ms | void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)6144, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)
+NAME quantize | 4592 | 7.137728 ms | void ninfer::ops::detail::nvfp4_a4_quantize_kernel<ninfer::ops::detail::Nvfp4ActivationGeometry<(int)5120>, (int)256, (ninfer::ops::detail::Nvfp4ScaleLayout)0, __nv_bfloat16>(const T4 *, unsigned char *, unsigned char *, int, int, float)
+NAME other | 1640 | 7.048383 ms | void ninfer::ops::detail::causal_natural_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, (int)256, (bool)0, (bool)1, (bool)0>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::CausalKvPartition, __nv_bfloat16 *)
+NAME norms | 3936 | 5.043968 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_d128_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)2, (int)128>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, long, float)
+NAME quantize | 328 | 4.828096 ms | void ninfer::ops::detail::fp8_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Fp8KvGroupedMmaSchedule<(int)1, (int)8, (int)32, (int)2, (bool)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput, (bool)0>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::KeyScale *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::ValueScale *, const long *, const int *, const int *, int, int, int, ninfer::ops::detail::CausalKvPartition, float, float *, float *, float *)
+NAME norms | 3347 | 4.161024 ms | void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)
+NAME attention / KV | 1640 | 3.006560 ms | void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)
+NAME other | 1640 | 2.359264 ms | ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)
+NAME sampling | 410 | 1.404416 ms | void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)
+NAME other | 656 | 0.953728 ms | ninfer::ops::<unnamed>::residual_add_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)
+NAME quantize | 656 | 0.903616 ms | void ninfer::ops::detail::<unnamed>::fp8_a8_quantize_kernel<ninfer::ops::detail::Fp8ActivationGeometry<(int)5120>, (int)256>(const __nv_bfloat16 *, unsigned char *, float *)
+NAME other | 477 | 0.660032 ms | void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)
+NAME head / lm | 92 | 0.657056 ms | void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)0, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)
+NAME other | 328 | 0.514144 ms | ninfer::ops::<unnamed>::silu_mul_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, long)
+NAME other | 395 | 0.424992 ms | ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)
+NAME other | 328 | 0.406624 ms | ninfer::ops::<unnamed>::remap_ids_inplace_kernel(int *, int, const int *, int)
+NAME other | 328 | 0.322272 ms | ninfer::ops::<unnamed>::split_bf16_features_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int)
+NAME head / lm | 42 | 0.305376 ms | void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)1, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)
+NAME sampling | 82 | 0.182880 ms | void ninfer::ops::sampling_detail::speculative_sampling_partial_topk_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>>(const __nv_bfloat16 *, const int *, const int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)
+NAME other | 67 | 0.180512 ms | void ninfer::ops::detail::kv::write_fp8_batch_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, ninfer::ops::detail::kv::BatchMetadata<T2>, unsigned char *, unsigned char *, __half *, __half *, int)
+NAME sampling | 82 | 0.177408 ms | void ninfer::ops::sampling_detail::speculative_sampling_group_finalize_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>, (bool)0>(const int *, const int *, const int *, const float *, const int *, int *, int *, int *, int *, int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)
+NAME verify control | 82 | 0.115104 ms | ninfer::ops::<unnamed>::prepare_verify_inputs_kernel(const int *, const int *, const int *, const int *, int *, int *, int)
+NAME attention / KV | 67 | 0.108736 ms | void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)
+
+ours-fp8: window [62857456415, 64417107500], explicit audited GPU bounds
+kernels=72982, graph-node kernels=63252, accepted=-1, drafted=-1
+decode visible kernel total=1523.271567 ms
+NAME nvfp4 swiglu | 4984 | 325.757393 ms | nvfp4_swiglu_small_t_w8s2_ninfer_silu
+NAME fp8 projections | 5632 | 239.914709 ms | fp8_a16_small_t_w16s1_pair
+NAME nvfp4 down | 4984 | 186.525241 ms | nvfp4_verify_down_add_v2
+NAME fp8 projections | 6336 | 153.873080 ms | fp8_a16_small_t_w8s2
+NAME fp8 projections | 712 | 80.099995 ms | fp8_verify_swiglu_w4s1
+NAME head / lm | 356 | 77.350522 ms | native_mtp_q4_head_gemv
+NAME fp8 projections | 89 | 67.321469 ms | fp8_a16_head_mma_rows
+NAME fp8 projections | 1408 | 55.375644 ms | fp8_a16_small_t_w16s1
+NAME attention / KV | 1424 | 34.611774 ms | fp8_kv_verify_v2_kernel_position
+NAME GDN recurrence | 4272 | 34.105755 ms | gdn_recurrent_ninfer_record_v2
+NAME mtp draft-specific | 281 | 34.089760 ms | native_mtp_q8_projection_mlp_c4
+NAME mtp draft-specific | 79 | 26.463550 ms | native_mtp_q8_sliced_k_fc_c8
+NAME other | 1530 | 18.514880 ms | embedding_norm_bf16
+NAME mtp draft-specific | 281 | 18.122271 ms | native_mtp_q8_projection_mlp_down_c4
+NAME mtp draft-specific | 281 | 16.062205 ms | native_mtp_q8_projection_qkv_c4
+NAME GDN recurrence | 4272 | 15.275935 ms | gdn_norm_gating_ninfer
+NAME other | 5696 | 14.925598 ms | residual_norm_bf16_v2
+NAME GDN recurrence | 69 | 14.432032 ms | gdn_fold_batched_fma
+NAME mtp draft-specific | 281 | 11.543934 ms | native_mtp_q8_sliced_k_fc_c4
+NAME mtp draft-specific | 75 | 9.316576 ms | native_mtp_q8_projection_mlp_c8
+NAME mtp draft-specific | 281 | 6.774016 ms | native_mtp_q8_projection_attention_output_c4
+NAME attention / KV | 281 | 5.975680 ms | fp8_kv_grouped_mma_decode
+NAME GDN recurrence | 4272 | 5.759200 ms | gdn_verify_conv_v2
+NAME attention / KV | 356 | 5.495680 ms | attention_split_reduce_bf16
+NAME other | 356 | 5.158175 ms | residual_norm_bf16
+NAME attention / KV | 2848 | 5.041504 ms | attention_qk_prepare_position
+NAME GDN recurrence | 4272 | 4.850304 ms | gdn_qk_norm
+NAME mtp draft-specific | 8 | 4.631456 ms | native_mtp_q8_projection_kv_c8
+NAME mtp draft-specific | 75 | 4.622080 ms | native_mtp_q8_projection_mlp_down_c8
+NAME other | 449 | 4.345888 ms | fp8_embedding_gather
+NAME GDN control | 4272 | 4.006016 ms | gdn_gated_rms_norm_ninfer
+NAME attention / KV | 1424 | 3.916608 ms | fp8_kv_verify_v2_merge
+NAME mtp draft-specific | 75 | 3.853216 ms | native_mtp_q8_projection_qkv_c8
+NAME fp8 projections | 144 | 3.677664 ms | fp8_a16_simt_r2v16s_t4
+NAME sampling | 801 | 3.110623 ms | greedy_bf16_tiles
+NAME attention / KV | 75 | 2.868223 ms | fp8_kv_grouped_mma_kernel
+NAME other | 1603 | 2.530112 ms | embedding_norm_bf16_v2
+NAME fp8 projections | 72 | 1.804992 ms | fp8_a16_simt_r1v16p_t4
+NAME attention / KV | 1424 | 1.781503 ms | attention_kv_append_fp8_hadamard_position
+NAME mtp draft-specific | 75 | 1.746752 ms | native_mtp_q8_projection_attention_output_c8
+NAME attention / KV | 716 | 1.440704 ms | attention_qk_prepare
+NAME attention / KV | 1424 | 1.059040 ms | attention_gate_bf16
+NAME other | 1069 | 1.004672 ms | residual_add_bf16
+NAME fp8 projections | 1 | 0.774976 ms | fp8_a16_head_mma
+NAME mtp draft-specific | 1068 | 0.714176 ms | native_mtp_gather_columns
+NAME sampling | 801 | 0.678880 ms | greedy_bf16_finish
+NAME attention / KV | 360 | 0.532928 ms | attention_kv_append_fp8_hadamard
+NAME mtp draft-specific | 360 | 0.495328 ms | native_mtp_concat_rows
+NAME mtp draft-specific | 266 | 0.326048 ms | native_mtp_proposal_token
+NAME mtp draft-specific | 356 | 0.314368 ms | native_mtp_silu_mul_paired
+NAME mtp draft-specific | 356 | 0.298432 ms | native_mtp_attention_gate
+
+| ms/round unless noted | ninfer-bf16 | ours-bf16 | ninfer-fp8 | ours-fp8 |
+|---|---:|---:|---:|---:|
+| nvfp4 swiglu | 3.603882 | 3.669504 | 3.592041 | 3.660195 |
+| nvfp4 down | 2.097927 | 2.132551 | 2.086070 | 2.095789 |
+| nvfp4 projection / unresolved role | 0.000000 | 0.000000 | 0.000000 | 0.000000 |
+| fp8 projections | 6.815214 | 6.777273 | 6.812154 | 6.773512 |
+| attention / KV | 0.730812 | 1.718627 | 0.037991 | 0.704760 |
+| GDN recurrence | 0.642503 | 0.854537 | 0.645198 | 0.836216 |
+| GDN conv | 0.000000 | 0.000000 | 0.000000 | 0.000000 |
+| GDN control | 0.183298 | 0.045768 | 0.182909 | 0.045011 |
+| norms | 0.266273 | 0.000000 | 0.266710 | 0.000000 |
+| quantize | 0.098177 | 0.000000 | 0.490311 | 0.000000 |
+| head / lm | 1.170743 | 0.861702 | 1.172470 | 0.869107 |
+| mtp draft-specific | 0.000000 | 1.516186 | 0.000000 | 1.566002 |
+| sampling | 0.021483 | 0.042232 | 0.021521 | 0.042579 |
+| verify control | 0.001386 | 0.000000 | 0.001404 | 0.000000 |
+| other | 0.923840 | 0.521812 | 1.015337 | 0.522240 |
+| verify rounds | 90 | 98 | 82 | 89 |
+| wall ms/round (profiled) | 16.768562 | 18.117612 | 16.539885 | 17.128479 |
+| visible kernel SUM ms/round | 16.555540 | 18.140192 | 16.324117 | 17.115411 |
+| visible kernel UNION ms/round | 16.541587 | 18.087682 | 16.309967 | 17.065873 |
+| kernel+graph envelope UNION ms/round | 16.541587 | 18.087682 | 16.309967 | 17.065873 |
+| wall minus envelope (lower bound) | 0.226975 | 0.029930 | 0.229918 | 0.062606 |
+| wall minus kernel busy (idle if complete) | 0.226975 | 0.029930 | 0.229918 | 0.062606 |
+
+/data/parity4-evidence-20261025/ours-nsys-verify-mtp4-8192-20261029-DxJYXx
+b1adc44cae72bcded837d9251234cb63038008c9b1190e31093d012ae6c80103  /data/parity4-evidence-20261025/ninfer-nsys-node-mtp4-8192-20261029/bf16.sqlite
+11f6198d129dd159f6b2bd3ff438aa6c78787994c401074e531c3c56dcf80760  /data/parity4-evidence-20261025/ninfer-nsys-node-mtp4-8192-20261029/fp8.sqlite
+b0f91a78ebcf7f714c77b81040694be1c7e9823dfa58ac35fb58f90659a3e0c2  /data/parity4-evidence-20261025/ours-nsys-verify-mtp4-8192-20261029-DxJYXx/bf16.sqlite
+e9f5dcb72b1c8d82aadfb8bd1641ddd8016d8710b87b32b966adc5a1ffb8b5cd  /data/parity4-evidence-20261025/ours-nsys-verify-mtp4-8192-20261029-DxJYXx/fp8.sqlite
+4a73ad658129d3c6db3685b3950d139375aad523a5cd3215529bf4c62ad0c36b  verify-attribution.py
