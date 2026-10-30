@@ -1,0 +1,2454 @@
+{
+ "report_sha256": "69a518917ea3ce3780c7d07838f798017c73c127d20b14ebe784b7c86c4dfd09",
+ "rows": [
+  {
+   "id": "operator/prefill-small-kernels-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/prefill-small-kernels-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/prefill-small-kernels-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/prefill-small-kernels-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/kv-fp8-prompt-mma-v3-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/kv-fp8-prompt-mma-v3-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/kv-fp8-prompt-mma-v3-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/kv-fp8-prompt-mma-v3-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/attn-prep-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/attn-prep-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/attn-prep-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/attn-prep-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/fp8-gemm-tail-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/fp8-gemm-tail-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/fp8-gemm-tail-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/fp8-gemm-tail-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/gdn-prefill-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/gdn-prefill-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/gdn-prefill-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/gdn-prefill-fused-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/nvfp4-verify-down-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/nvfp4-verify-down-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/nvfp4-verify-down-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/nvfp4-verify-down-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/gdn-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/gdn-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/gdn-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/gdn-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/mtp-draft-fp8-kv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/mtp-draft-fp8-kv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/mtp-draft-fp8-kv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/mtp-draft-fp8-kv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/prefill-residual-norm-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/prefill-residual-norm-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/prefill-residual-norm-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/prefill-residual-norm-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/kv-fp8-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/kv-fp8-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/kv-fp8-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/kv-fp8-verify-v2-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/kv-fp8-grouped-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/kv-fp8-grouped-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/kv-fp8-grouped-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/kv-fp8-grouped-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/kv-fp8-prompt-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/kv-fp8-prompt-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/kv-fp8-prompt-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/kv-fp8-prompt-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/kv-fp8-verify-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/kv-fp8-verify-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/kv-fp8-verify-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/kv-fp8-verify-mma-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/verify-down-add-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/verify-down-add-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/verify-down-add-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/verify-down-add-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/verify-fp8-swiglu-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/verify-fp8-swiglu-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/verify-fp8-swiglu-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/verify-fp8-swiglu-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/fp8-verify-path-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/fp8-verify-path-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/fp8-verify-path-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/fp8-verify-path-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-fp8-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-fp8-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-fp8-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-fp8-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-fp8-add-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-fp8-add-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-fp8-add-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-fp8-add-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-nvfp4-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-nvfp4-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-nvfp4-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-nvfp4-rows-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-gdn-conv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-gdn-conv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-gdn-conv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-gdn-conv-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-fp8-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-fp8-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-fp8-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-fp8-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "operator/canonical-bf16-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/memcheck/canonical-bf16-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/synccheck/canonical-bf16-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "sanitizer/racecheck/canonical-bf16-attention-check",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "interleaving/bf16/off",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fresh/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/off/retained_fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/bf16/off/first",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/bf16/off/midround",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/off/capacity",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/off/forward",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/off/export",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/off/drain",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/off/wrongextent",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "interleaving/bf16/auto",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fresh/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/bf16/auto/retained_fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/bf16/auto/first",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/bf16/auto/midround",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/auto/capacity",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/auto/forward",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/auto/export",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/auto/drain",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/bf16/auto/wrongextent",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "quality/bf16/512/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/512/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/4096/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/bf16/8192/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/bf16/story-128/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/bf16/story-128/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/bf16/pg19-512/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/bf16/pg19-512/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/off/memcheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/off/synccheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/off/racecheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/auto/memcheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/auto/synccheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/bf16/auto/racecheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "interleaving/fp8/off",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fresh/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/off/retained_fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/fp8/off/first",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/fp8/off/midround",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/off/capacity",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/off/forward",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/off/export",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/off/drain",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/off/wrongextent",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "interleaving/fp8/auto",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fresh/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/1/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/1/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2047/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2047/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2048/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2048/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2049/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/2049/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/4096/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/4096/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/8192/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/8192/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/32767/1",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "boundary/fp8/auto/retained_fused/32767/4",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/fp8/auto/first",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "eos/fp8/auto/midround",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/auto/capacity",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/auto/forward",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/auto/export",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/auto/drain",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "failure/fp8/auto/wrongextent",
+   "passed": true,
+   "reason": null,
+   "exit_code": 0
+  },
+  {
+   "id": "quality/fp8/512/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/512/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/4096/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/repeat",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/compare",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/on-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/repeat-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "quality/fp8/8192/compare-decode",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/fp8/story-128/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/fp8/story-128/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/fp8/pg19-512/off",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "generation/fp8/pg19-512/on",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/off/memcheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/off/synccheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/off/racecheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/auto/memcheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/auto/synccheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  },
+  {
+   "id": "stack-sanitizer/fp8/auto/racecheck",
+   "passed": false,
+   "reason": "unrun",
+   "exit_code": null
+  }
+ ],
+ "bundle": {
+  "source_revision": "fb5ae9ecbc",
+  "xtask_sha256": "3044085e5cf54bd531ca01991423bd873e363b74d48f75cc8fd24f70be3df8db",
+  "ptx_sha256": "6f6fce4c6b76e14612d57aaffe813baf08cdde36caeff65e5efdbb87c47f7799"
+ },
+ "evidence_root": "/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc",
+ "selection": "256 core rows (RT/inputs/qual-int-rows.txt); BOUNDARY_TARGET_ARITHMETIC=on",
+ "summary": {
+  "total": 406,
+  "passed": 256,
+  "failed_ran": 0,
+  "unrun": 150
+ }
+}
