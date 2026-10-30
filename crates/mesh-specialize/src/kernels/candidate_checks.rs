@@ -18,6 +18,16 @@ pub fn prefill_fp8_quantize(ptx: &str, device: i32) -> anyhow::Result<serde_json
     }
 }
 
+pub fn prefill_fused_quant(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::prefill_fused_quant_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("prefill fused quant qualification requires Linux and CUDA")
+    }
+}
+
 pub fn draft_fc_k64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::native_mtp_q8_fc_operator::run_k64(ptx, device);

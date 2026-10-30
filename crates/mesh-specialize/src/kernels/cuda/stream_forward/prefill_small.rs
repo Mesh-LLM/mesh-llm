@@ -43,6 +43,12 @@ pub(super) fn report(enabled: bool) -> serde_json::Value {
     })
 }
 
+/// Whether prefill FP8 activation quantization keeps the exact `div.rn` arithmetic
+/// (not the CHANGED reciprocal candidate); fused quantizers require it.
+pub(super) fn fp8_quantize_exact() -> Result<bool> {
+    Ok(fp8_selection::current()? == fp8_selection::Mode::Exact)
+}
+
 impl StreamForward<'_, '_, '_> {
     /// Target MTP chunk forward. A skipped head has no selected token, but the
     /// completed forward still commits its cursor and makes hidden rows exportable.

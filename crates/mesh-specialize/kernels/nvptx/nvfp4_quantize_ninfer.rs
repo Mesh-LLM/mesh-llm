@@ -165,9 +165,22 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
     let first = load_v4(unsafe { input.add(group * GROUP_VALUES) });
     // SAFETY: Same group, second 16-byte half.
     let second = load_v4(unsafe { input.add(group * GROUP_VALUES + 8) });
-    let [w0, w1, w2, w3] = first;
-    let [w4, w5, w6, w7] = second;
+    let (codes, scale_code, effective_scale) = quantize_group(first, second, global_scale);
+    // SAFETY: This thread owns the aligned output group and its scale slots.
+    unsafe {
+        packed.cast::<u64>().add(group).write(codes);
+        scales.add(group).write(scale_code);
+        effective.add(group).write(effective_scale);
+    }
+}
 
+/// Existing quantizer arithmetic shared with the fused norm row epilogue.
+#[inline(always)]
+pub(super) fn quantize_group(
+    [w0, w1, w2, w3]: [u32; 4],
+    [w4, w5, w6, w7]: [u32; 4],
+    global_scale: f32,
+) -> (u64, u8, f32) {
     let magnitude = |word: u32| ((word << 16) & 0x7fff_0000).max(word & 0x7fff_0000);
     let amax_bits = magnitude(w0)
         .max(magnitude(w1))
@@ -198,11 +211,5 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
         | (byte(w5) << 40)
         | (byte(w6) << 48)
         | (byte(w7) << 56);
-    // SAFETY: Each thread owns its group's 8 code bytes, scale byte and effective slot;
-    // the packed buffer is 8-byte aligned so the group's code word is aligned.
-    unsafe {
-        packed.cast::<u64>().add(group).write(codes);
-        scales.add(group).write(scale_code);
-        effective.add(group).write(effective_scale);
-    }
+    (codes, scale_code, effective_scale)
 }

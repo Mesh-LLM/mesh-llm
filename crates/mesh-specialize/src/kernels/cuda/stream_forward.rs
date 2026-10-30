@@ -70,6 +70,7 @@ mod ops;
 mod plan;
 pub(in crate::kernels) mod prefill_boundary_check;
 mod prefill_dispatch_table;
+mod prefill_fused_quant;
 mod prefill_residual_norm;
 mod prefill_small;
 pub(in crate::kernels::cuda) mod prefix_checkpoint;
@@ -281,6 +282,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         fp8_swiglu_prefill::prepare_selected(&mut specs)?;
         fp8_a16::prepare_selected(&mut specs)?;
         fused_norm_fp8::prepare_selected(&mut specs)?;
+        prefill_fused_quant::prepare_selected(&mut specs)?;
         fp8_prefill_triple::prepare_selected(&mut specs, max_rows)?;
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
@@ -447,6 +449,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         report["prefill_small_kernels"] = prefill_small::report(self.kernels.small.is_some());
         report["prefill_residual_norm"] =
             prefill_residual_norm::report(self.kernels.prefill_norm.is_some());
+        report["prefill_fused_quant"] =
+            prefill_fused_quant::report(self.kernels.fused_quant.as_ref());
         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
             [Some(&tma.function), tma.pair.as_ref()]
                 .into_iter()
@@ -747,6 +751,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let (slots, shapes) = (&self.slots, &self.shapes);
         layers::entry(&e, &self.bound, slots, shapes, step.rows)?;
         for layer in &self.bound.layers {
+            e.fquant_mlp = Some((&layer.mlp, slots));
+            e.fquant_ready.set(false);
             match &layer.block {
                 Block::Gdn(weights) => {
                     e.record = recording.map(|record| (record, gdn_ordinal));

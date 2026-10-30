@@ -110,12 +110,14 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let g = &s.gate;
-        self.nvfp4_quantize(
-            [input, g.codes, g.scales, g.effective],
-            rows,
-            w.gate.width,
-            input_scale,
-        )?;
+        if !self.fquant_ready.get() {
+            self.nvfp4_quantize(
+                [input, g.codes, g.scales, g.effective],
+                rows,
+                w.gate.width,
+                input_scale,
+            )?;
+        }
         let args = Args::new()
             .ptrs(&[
                 g.codes,

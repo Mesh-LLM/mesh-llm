@@ -103,6 +103,8 @@ pub(super) fn nvfp4_schedule(rows: usize) -> (bool, usize, usize, u32) {
 
 /// Stream enqueue context for one forward.
 pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
+    pub(super) fquant_mlp: Option<(&'a super::weights::MlpWeights, &'a super::program::Slots)>,
+    pub(super) fquant_ready: std::cell::Cell<bool>,
     pub(super) canonical: bool,
     pub(super) prefill: bool,
     active: &'a ActiveStream<'s, 'ctx>,
@@ -130,6 +132,8 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         kernels: &'a Functions<'m, 'ctx>,
     ) -> Self {
         Self {
+            fquant_mlp: None,
+            fquant_ready: std::cell::Cell::new(false),
             canonical: false,
             prefill: false,
             active,
@@ -257,6 +261,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         rows: usize,
         width: usize,
     ) -> Result<()> {
+        if self.fused_quant_mlp([residual, branch, weight], outputs, rows, width)? {
+            return Ok(());
+        }
         let shape = super::prefill_residual_norm::Shape {
             rows,
             width,
@@ -435,6 +442,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         width: usize,
         shared: Option<[u64; 2]>,
     ) -> Result<Option<[u64; 2]>> {
+        if shared.is_some() && self.fused_quant_admits(rows, width)? {
+            return Ok(shared);
+        }
         if self.kernels.fp8_quantize_schedule != Fp8QuantizeSchedule::ReuseInput {
             return Ok(None);
         }

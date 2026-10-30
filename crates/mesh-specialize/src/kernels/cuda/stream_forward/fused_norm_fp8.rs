@@ -77,8 +77,20 @@ impl Enqueue<'_, '_, '_, '_> {
         out: &NormSlots,
         [rows, width]: [usize; 2],
         projection: (&ProjectionWeights, &ProjectionSlots),
+        keep_bf16: bool,
     ) -> Result<Option<[u64; 2]>> {
         let (weights, slots) = projection;
+        if matches!(weights.arithmetic, Arithmetic::Fp8)
+            && self.fused_quant_norm_input(
+                [table, ids, weight],
+                out,
+                [rows, width],
+                slots,
+                keep_bf16,
+            )?
+        {
+            return Ok(Some([slots.codes, slots.scales]));
+        }
         let fused = self.kernels.fused_norm_fp8.as_ref().filter(|_| {
             matches!(weights.arithmetic, Arithmetic::Fp8)
                 && rows >= PREFILL_MIN_ROWS

@@ -226,6 +226,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "prefill-residual-norm-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
         }
+        [command, rest @ ..] if command == "prefill-fused-quant-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_fused_quant)
+        }
         [command, rest @ ..] if command == "prefill-norm-rsqrt-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_norm_rsqrt_check::run)
         }

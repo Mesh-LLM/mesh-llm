@@ -92,6 +92,7 @@ mod nvfp4_a4_swiglu;
 mod nvfp4_a4_swiglu_tma;
 mod nvfp4_gemm;
 mod ordinary_mma;
+mod prefill_fused_quant;
 mod prefill_norm_rsqrt;
 mod prefill_small_ops;
 mod register_budget;

@@ -28,6 +28,7 @@ below retain their original scope; they do not qualify later changes.
 | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |
 | [Fused prefill attention preparation](findings/attn-prep-fused-20261024.md) | Default-off `MESH_SPECIALIZE_ATTN_PREP_FUSED`; Q/K prep, FP8 KV encode and gate in fewer launches; EXACT target; GPU NOT RUN |
 | [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |
+| [Fused prefill residual/norm/quantize](findings/prefill-fused-quant-20261030.md) | Default-off `MESH_SPECIALIZE_PREFILL_FUSED_QUANT`: v2 norm plus exact FP8/NVFP4 quantize in one prefill launch; EXACT by construction; CPU gates pass, GPU NOT RUN |
 | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
 | [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
 | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |

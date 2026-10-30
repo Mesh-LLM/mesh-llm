@@ -60,7 +60,7 @@ fn embedding_partials_base() -> u32 {
 /// The v2 block sum for 512 virtual threads: warp `w` of the lower half is virtual warp
 /// `w`, of the upper half virtual warp `w + 8`. Totals are added in ascending warp order.
 #[inline(always)]
-fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
+pub(super) fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
     let lower = warp_butterfly_sum(partials[0]);
     let upper = warp_butterfly_sum(partials[1]);
     if thread % 32 == 0 {
@@ -79,7 +79,7 @@ fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
 
 /// Pair index of `slot` in virtual half `half` for `thread`.
 #[inline(always)]
-fn pair_of(thread: u32, half: usize, slot: usize) -> usize {
+pub(super) fn pair_of(thread: u32, half: usize, slot: usize) -> usize {
     thread as usize + half * HALF_STRIDE + slot * SLOT_STRIDE
 }
 

@@ -81,7 +81,7 @@ fn gdn_input_projections(
     let normalized = if ninfer {
         None
     } else {
-        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
+        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv), true)?)
     };
     if ninfer && !fused_gating {
         e.embedding_norm(norm, &g.norm, rows, h)?;
@@ -92,7 +92,9 @@ fn gdn_input_projections(
             Some(first) => first,
             None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
         };
-        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+        let fused_quant = e.fused_quant_admits(rows, h)?;
+        let shared_fp8 =
+            first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
         let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
         if !e.verify_fp8_pair(pair, g.norm.out, rows)?
             && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
@@ -408,7 +410,12 @@ pub(super) fn attention(
         )
     };
     let norm = [s.hidden, s.row_ids, w.norm];
-    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
+    // Only the fused norm/quantize path may omit the BF16 plane, and only when every
+    // consumer reads the shared FP8 codes instead (all-FP8 Q/K/V at prefill rows).
+    let keep = ![&w.q, &w.k, &w.v]
+        .iter()
+        .all(|p| matches!(p.arithmetic, super::weights::Arithmetic::Fp8));
+    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q), keep)?;
     super::attention_projections::enqueue(e, w, a, rows, first)?;
     prepare_qk(e, (w, a), (shapes, step))?;
     let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
@@ -623,6 +630,10 @@ pub(super) fn mlp(
         e.projection(&w.down, m.activation[0], &m.down, rows)?;
         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
     }
+    anyhow::ensure!(
+        !e.fquant_ready.get(),
+        "fused prefill quantize omitted post.x but no fused SwiGLU consumed its codes"
+    );
     let shared_fp8 = e.prepare_projection_input(&w.gate, s.post_x, &m.gate, rows)?;
     let pair = [(&w.gate, &m.gate), (&w.up, &m.up)];
     if !e.verify_fp8_pair(pair, s.post_x, rows)?

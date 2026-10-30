@@ -43,6 +43,7 @@ pub(super) fn normalization(
             &g.norm,
             [rows, 5120],
             (&w.qkv, &g.qkv),
+            true,
         )?;
         ensure!(first.is_none(), "unsupported quantized preparation");
         Ok(first)

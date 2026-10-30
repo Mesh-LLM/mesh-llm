@@ -121,7 +121,9 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let g = &s.gate;
-        self.quantize_fp8_input(input, g.codes, g.scales, rows, w.gate.width)?;
+        if !self.fquant_ready.get() {
+            self.quantize_fp8_input(input, g.codes, g.scales, rows, w.gate.width)?;
+        }
         let args = Args::new()
             .ptrs(&[
                 g.codes,

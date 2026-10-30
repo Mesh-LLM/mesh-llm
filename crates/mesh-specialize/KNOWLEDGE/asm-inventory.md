@@ -1445,3 +1445,11 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
 | `kv_fp8_verify_v2/merge.rs` | Natural merge: `shfl.sync.bfly` block max/sum, `ex2.approx`, `div.rn`, `cvt.rn.bf16.f32`; static shared 1,056 B `kv_fp8_verify_v2_merge_scratch` | SM120a | Same op check | Replaces `attention_split_reduce_bf16` only under the flag |
 | `kv_fp8_verify_v2.rs::launch_bounds` | Adds `.maxntid 256` and `.maxnreg 232` to the two v2 partial entries before JIT; no other entry changes | SM120a | Host idempotence test | Raw rustc PTX needs the same directives for offline ptxas |
 | `kv_fp8_verify_v2/tile.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound so the loop stays rolled | SM120a | Same op check; ptxas at cap 232: 168 regs, 0 B spill (was 292 B) | No arithmetic change |
+
+### Fused prefill residual/norm/quantize, 2026-10-30
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `prefill_fused_quant.rs::{scratch,store_word,load_word}` | `.shared .align 16 .b8 prefill_fused_quant_scratch[10304]` (16 reduction words, 2560-word rounded row), `mov.u32` base, `st.shared.u32`/`ld.shared.u32` | SM120a; separate `*_norm_bf16_prefill` + `fp8_quantize_bf16_rows` / `nvfp4_quantize_ninfer` bitwise (`prefill-fused-quant-check`) | Default off; ptxas 56 regs, 0 stack/spill; GPU NOT RUN |
+| `prefill_fused_quant.rs::prefill_fused_quant` | No other new sites: reuses `norm_prefill.rs` (`block_sum_halves`, `pair_of`), `norm_v2.rs`, `embedding_norm.rs` (`add.rn`, BF16 RNE, partials, `bar.sync 0`), `prefill_small_ops.rs` (`div.rn`, full-mask `shfl.sync.bfly`), `fp8_quantize.rs::encode_e4m3fn_rne`, `nvfp4_quantize_ninfer::quantize_group` | Same | Same |
+| `nvfp4_quantize_ninfer.rs::quantize_group` | Existing group arithmetic moved unchanged out of the entry; entry stores its result | Existing NVFP4 quantizer checks | No arithmetic change |
