@@ -4,7 +4,8 @@ attention_split
 fp8_a8_
 native_mtp_
 norm_wide
-gdn_chunk_ninfer
+gdn_chunk_ninfer_prepare_fused
+gdn_chunk_ninfer_recurrence
 nvfp4_a4_
 greedy_bf16_
 gdn_qk_norm

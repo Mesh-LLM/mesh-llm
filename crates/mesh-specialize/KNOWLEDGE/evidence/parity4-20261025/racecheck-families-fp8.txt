@@ -1,6 +1,7 @@
 native_mtp_
 norm_wide
-gdn_chunk_ninfer
+gdn_chunk_ninfer_prepare_fused
+gdn_chunk_ninfer_recurrence
 nvfp4_a4_
 greedy_bf16_
 fp8_kv_grouped_mma

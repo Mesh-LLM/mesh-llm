@@ -1237,10 +1237,6 @@
     "mtp_embedding_norm_wide",
     "mtp_residual_norm_wide"
    ],
-   "gdn_chunk_ninfer": [
-    "gdn_chunk_ninfer_prepare_fused",
-    "gdn_chunk_ninfer_recurrence"
-   ],
    "nvfp4_a4_": [
     "nvfp4_a4_linear_add_prefill_tma_ldm",
     "nvfp4_a4_swiglu_prefill_tma_ldm"
@@ -1297,6 +1293,12 @@
    ],
    "nvfp4_swiglu_small_t_w8s2_ninfer_silu": [
     "nvfp4_swiglu_small_t_w8s2_ninfer_silu"
+   ],
+   "gdn_chunk_ninfer_prepare_fused": [
+    "gdn_chunk_ninfer_prepare_fused"
+   ],
+   "gdn_chunk_ninfer_recurrence": [
+    "gdn_chunk_ninfer_recurrence"
    ]
   },
   "fp8": {
@@ -1323,10 +1325,6 @@
    "norm_wide": [
     "mtp_embedding_norm_wide",
     "mtp_residual_norm_wide"
-   ],
-   "gdn_chunk_ninfer": [
-    "gdn_chunk_ninfer_prepare_fused",
-    "gdn_chunk_ninfer_recurrence"
    ],
    "nvfp4_a4_": [
     "nvfp4_a4_linear_add_prefill_tma_ldm",
@@ -1412,8 +1410,17 @@
    ],
    "attention_prompt_fp8_mma_v3_k_rotated_vio": [
     "attention_prompt_fp8_mma_v3_k_rotated_vio"
+   ],
+   "gdn_chunk_ninfer_prepare_fused": [
+    "gdn_chunk_ninfer_prepare_fused"
+   ],
+   "gdn_chunk_ninfer_recurrence": [
+    "gdn_chunk_ninfer_recurrence"
    ]
   }
  },
- "superseded": "racecheck-families.txt (built from an 8192/256 bench trace) listed fp8_a16_small_t_w16s1/simt_r2v16s_t4 that this case never launches and missed fp8_a16_small_t_w4v16_segments, fp8_a16_simt_r2v16s_t3, fp8_gemm_tail_partial_producer, prefill_fused_quant and others."
+ "superseded": "racecheck-families.txt (built from an 8192/256 bench trace) listed fp8_a16_small_t_w16s1/simt_r2v16s_t4 that this case never launches and missed fp8_a16_small_t_w4v16_segments, fp8_a16_simt_r2v16s_t3, fp8_gemm_tail_partial_producer, prefill_fused_quant and others.",
+ "splits": {
+  "gdn_chunk_ninfer": "One racecheck run over gdn_chunk_ninfer_prepare_fused (96 launches, 6144 blocks) and gdn_chunk_ninfer_recurrence (96 launches, 62 KB shared) OOM-killed at the 46G cap after 494 s; split into one entry per kernel."
+ }
 }
