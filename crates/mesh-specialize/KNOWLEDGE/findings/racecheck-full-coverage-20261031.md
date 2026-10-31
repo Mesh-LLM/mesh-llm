@@ -16,10 +16,18 @@ Method (racecheck-families-{bf16,fp8}.txt, racecheck-family-coverage.json):
    The filter is applied before any tool. kns=norm_wide instrumented the same 152/38 launches under memcheck
    as under racecheck, in 117 s. Every family must instrument at least one launch, and the counts must match
    nsys.
-5. Kernels that exceed the cap alone use `name:skip:count` passes (`--launch-skip`, `--launch-count`):
-   `gdn_chunk_ninfer_prepare_fused` (2 x 24 of 96: both chunks) and `prefill_fused_quant` (4 x 8 of 256:
-   both nvfp4 flag paths, both edges, both chunks). launch_caps records why each subset reaches every shared
-   path. These two are narrower than full launch coverage and are reported as such.
+5. Kernels that exceed the cap alone run as windows of global launches. compute-sanitizer
+   `--launch-skip`/`--launch-count` count every kernel launch in the process, not launches matching
+   `--kernel-name`. A probe with `--launch-count 24` instrumented 2 of the 96 prepare_fused launches,
+   and with skip 48 it instrumented 1. So each window `name:skip:count` is a global range taken from an
+   uncapped memcheck launch dump of the same case (30,922 launches). The dump numbers launches from #1,
+   so a window starting at launch #N uses `--launch-skip N-1`; using N instrumented 23 of 24. The probe
+   of skip 15471, count 437 instrumented exactly 24. Capped kernels and windows (launch_caps.global_windows):
+   `gdn_chunk_ninfer_prepare_fused` 2 x 24 of 96 (both chunks), `prefill_fused_quant` 4 x 8 of 256
+   (both nvfp4 flag paths, both edges, both chunks), `fp8_gemm_tail_partial_producer` 2 x 12 of 304
+   (all four grid shapes, both chunks) and `nvfp4_swiglu_small_t_w8s2_ninfer_silu` 2 x 16 of 560 (Run
+   and Skip trials). launch_caps records why each subset reaches every shared path. These are
+   narrower than full launch coverage and are reported as such.
 
 Failure modes found and fixed: a SIGTERM-stopped unit reported as success, so a clean summary line is now
 required. Rewriting the families file mid-pass garbled a line. Stale output dirs triggered "File exists".
