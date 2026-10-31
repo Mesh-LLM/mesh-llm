@@ -16,10 +16,13 @@
 
 | Entry | Sites and arithmetic ownership | Independent evidence |
 | --- | --- | --- |
-| `a16_verify/gap_attention.rs::fp8_gap_attn_t5_w4s1` | W4/S1 capacity8, ca activation/cg weight copies, BF16 m16n8k16 MMA, CTA split-K reduction, BF16 RNE and FP32 raw output; 128 threads, 8192 static shared bytes | T5/K5120 decoded FP64 oracle, finite/RNE/repeat/poison/guard checks; [measurement and scope](findings/fp8-attention-w4-20261029.md) |
+| `a16_verify/gap_attention.rs::fp8_gap_attn_t5_w4s1` (removed) | W4/S1 capacity8, ca activation/cg weight copies, BF16 m16n8k16 MMA, CTA split-K reduction, BF16 RNE and FP32 raw output; 128 threads, 8192 static shared bytes | T5/K5120 decoded FP64 oracle, finite/RNE/repeat/poison/guard checks; [measurement and scope](findings/fp8-attention-w4-20261029.md) |
 
 The measured entry is retained verbatim from the kernel-gap patch. Runtime
 selection is default off and limited to attention-input T5/K5120/N>=10240.
+Removed: the request A/B rejected the selector, and `gap_attention.rs` plus
+`MESH_SPECIALIZE_FP8_ATTN_W4` were deleted in refactor(mesh-specialize): remove
+rejected FP8 W4 attention-input selector; see git history.
 
 ## Standalone canonical grouped FP8 attention, 2026-10-26
 

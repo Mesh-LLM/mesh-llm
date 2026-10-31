@@ -29,3 +29,9 @@ order and is classified CHANGED. These operator ratios do not establish request
 speedup or quality. The parent A/B script uses seven alternating pairs per KV
 dtype, pg19-8k, MTP4, 256 outputs, and raw-ids-v2 timing. No GPU was used by the
 integration helper. Host/PTX gate evidence is in `.omo/notes/w4attn.md`.
+
+REJECTED: the request A/B (seven alternating pairs per KV dtype, pg19-8k, MTP4, 256 outputs)
+measured BF16 median on/off 0.9997 and FP8 1.0019 (slower), with generated IDs differing in all
+14 pairs. Evidence: `/data/parity4-evidence-20261025/w4attn-request-ab-20261029-d91jLj/comparisons.json`.
+
+Source removed in this change (refactor(mesh-specialize): remove rejected FP8 W4 attention-input selector); see git history.

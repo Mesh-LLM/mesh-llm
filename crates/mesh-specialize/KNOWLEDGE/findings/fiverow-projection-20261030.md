@@ -76,7 +76,9 @@ The host side is `stream_forward/verify_schedule/fiverow.rs` and
 non-canonical `ninfer` verify with FP8 at T5 and K5120, and only for the exact
 segment sets `[10240,6144]` and `[12288,1024,1024]`. Every segment must be the
 `Fp8W16S1` selection it replaces. The launch is declined when the GDN T16 or
-attention W4 CHANGED overrides would have taken it.
+attention W4 CHANGED overrides would have taken it. The W4 clause was dropped when
+the rejected W4 selector was removed (refactor(mesh-specialize): remove rejected FP8 W4
+attention-input selector); the GDN T16 clause remains.
 
 The plan widens the later segments' output lifetimes (`gdn.z.*`, `attn.{k,v}.*`) so
 they start at the first segment's step. Unit tests cover non-aliasing at rows

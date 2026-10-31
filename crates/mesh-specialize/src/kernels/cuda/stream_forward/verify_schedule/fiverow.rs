@@ -71,7 +71,6 @@ impl Enqueue<'_, '_, '_, '_> {
         let attention = segments.len() == selection::ATTENTION.len();
         if self.canonical
             || segments.len() > selection::MAX_SEGMENTS
-            || (attention && verify.attention_w4.requested)
             || !selection::admits(candidate.requested, rows, segments[0].0.width, &channels)
         {
             return Ok(false);

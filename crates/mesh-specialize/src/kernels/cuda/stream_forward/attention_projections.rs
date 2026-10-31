@@ -14,9 +14,7 @@ pub(super) fn enqueue(
     {
         return Ok(());
     }
-    if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {
-        e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
-    }
+    e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
     let fused_quant = e.fused_quant_admits(rows, w.q.width)?;
     let shared = first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
     let pair = [(&w.k, &a.k), (&w.v, &a.v)];
