@@ -5,7 +5,10 @@ attention_prompt_fp8
 attention_qk_prepare
 attention_split
 embedding_norm
-fp8_a16_
+fp8_a16_head_mma
+fp8_a16_simt_r2v16s_t4
+fp8_a16_small_t_w16s1
+fp8_a16_small_t_w8s2
 fp8_a8_
 fp8_gemm_tail
 fp8_kv_

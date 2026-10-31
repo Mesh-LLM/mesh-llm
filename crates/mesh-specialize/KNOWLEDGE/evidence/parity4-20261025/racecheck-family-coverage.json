@@ -1300,10 +1300,14 @@
    "gdn_recurrent_ninfer_record_v2": "0/0",
    "gdn_verify_conv_v2": "0/0",
    "nvfp4_quantize_ninfer": "0/0",
-   "nvfp4_verify_down_add_v2": "0/0"
+   "nvfp4_verify_down_add_v2": "0/0",
+   "fp8_a16_simt_r1v16p_t4": "0/0 (kept out of the fp8_a16_ split)"
   },
   "consequence": "racecheck detects shared-memory hazards only (compute-sanitizer racecheck); a kernel with no shared-memory instruction cannot have one. These families are recorded as racecheck-not-applicable; global-memory safety stays with memcheck and synccheck (unfiltered).",
   "reference": "https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html: 'The racecheck tool is a run time shared memory data access hazard detector.'",
   "trigger": "causal_conv4 (384 launches, 40960-block grids, 0 shared memory) OOM-killed racecheck at the 46G cap in 94 s with nothing to check"
+ },
+ "split": {
+  "fp8_a16_": "OOM-killed at the 46G cap (13000+ launches across 7 kernels); split into fp8_a16_head_mma (head_mma, head_mma_rows), fp8_a16_simt_r2v16s_t4, fp8_a16_small_t_w16s1 (w16s1, w16s1_pair), fp8_a16_small_t_w8s2. fp8_a16_simt_r1v16p_t4 has no shared-memory instruction."
  }
 }
