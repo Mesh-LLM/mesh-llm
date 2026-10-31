@@ -509,9 +509,26 @@ stack_racecheck_union() {
             --ptx "$P" --device 0 --cases "$cases" --output "$dir"
         if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases" &&
             sanitizer_passed racecheck "$OUT/${fid//\//__}.log"; then ok=true; fi
+        # Coverage receipt: a launch dump in a separate run (dumps count as displayed records there,
+        # so its verdict is ignored). The family must have instrumented at least one launch.
+        local cov="$base/$family.coverage"
+        if [[ $ok == true ]]; then
+            run_command "$fid/coverage" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
+                "$SANITIZER" --tool racecheck --kernel-name "kns=$family" --dump-kernel-launches \
+                --print-limit 0 --show-backtrace no --log-file "$base/$family.dump" "$X" specialize \
+                qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
+                --ptx "$P" --device 0 --cases "$cases" --output "$dir-coverage"
+            awk '/^========= Launch #/{inst=($0 !~ /filtered/)} /^=========   Kernel:/{if(inst) n[$3]++}
+                END{for(k in n) print k, n[k]}' "$base/$family.dump" 2>/dev/null | sort > "$cov"
+            rm -f "$base/$family.dump"
+            [[ -s $cov ]] || ok=false
+        fi
+        [[ -f $cov ]] || : > "$cov"
         [[ $ok == true ]] || { passed=false; [[ $COMMAND_RC == 0 ]] && rc=1 || rc=$COMMAND_RC; }
         jq -nc --arg f "$family" --argjson rc "$COMMAND_RC" --argjson ok "$ok" \
-            '{family:$f,exit_code:$rc,passed:$ok}' >> "$base/families.jsonl"
+            --rawfile cov "$cov" '{family:$f,exit_code:$rc,passed:$ok,
+                instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
+            >> "$base/families.jsonl"
     done < "$families"
     record "$id" "$rc" "$passed" "$base/families.jsonl"
 }
