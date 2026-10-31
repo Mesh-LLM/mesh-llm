@@ -16,14 +16,6 @@ pub const SHARED_DOWN: [&str; 5] = [
     "nvfp4_down_shared_t4",
     "nvfp4_down_shared_t5",
 ];
-/// CHANGED-arithmetic one-chain down candidates by capacity; T1 keeps the exact entry.
-pub const SIMT1_DOWN: [&str; 5] = [
-    "nvfp4_down_shared_t1",
-    "nvfp4_down_simt1_t2",
-    "nvfp4_down_simt1_t3",
-    "nvfp4_down_simt1_t4",
-    "nvfp4_down_simt1_t5",
-];
 pub const SHARED_SWIGLU: [&str; 5] = [
     "nvfp4_swiglu_shared_t1",
     "nvfp4_swiglu_shared_t2",
@@ -97,16 +89,6 @@ pub fn check_shared(ptx: &str, device: i32) -> Result<serde_json::Value> {
     {
         let _ = (ptx, device);
         anyhow::bail!("shared NVFP4 down check requires Linux CUDA")
-    }
-}
-
-pub fn check_down_simt1(ptx: &str, device: i32) -> Result<serde_json::Value> {
-    #[cfg(target_os = "linux")]
-    return super::cuda::canonical_nvfp4_rows_trial::run_down_simt1(ptx, device);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (ptx, device);
-        anyhow::bail!("one-chain NVFP4 down check requires Linux CUDA")
     }
 }
 

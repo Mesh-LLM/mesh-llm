@@ -232,40 +232,6 @@ fn accumulate_row(mut acc: [f32; 4], weights: &Decoded, pairs: &Pairs) -> [f32; 
     acc
 }
 
-/// NInfer verify-SIMT arithmetic: every pair feeds one sequential FMA chain
-/// (`nvfp4_a16_simt.cuh`, `AccumulatorChains == 1`). CHANGED relative to the
-/// ordinary four-chain decode order; selected only by `simt1` entries.
-#[inline(always)]
-fn accumulate_row_one(mut acc: [f32; 4], weights: &Decoded, pairs: &Pairs) -> [f32; 4] {
-    macro_rules! pair {
-        ($i:literal) => {
-            acc[0] = fma_rn(weights[$i].0, f32::from_bits(pairs[$i] << 16), acc[0]);
-            acc[0] = fma_rn(
-                weights[$i].1,
-                f32::from_bits(pairs[$i] & 0xffff_0000),
-                acc[0],
-            );
-        };
-    }
-    pair!(0);
-    pair!(1);
-    pair!(2);
-    pair!(3);
-    pair!(4);
-    pair!(5);
-    pair!(6);
-    pair!(7);
-    acc
-}
-
-#[inline(always)]
-fn accumulate_one(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accumulators {
-    [
-        accumulate_row_one(acc[0], &weights[0], pairs),
-        accumulate_row_one(acc[1], &weights[1], pairs),
-    ]
-}
-
 #[inline(always)]
 fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accumulators {
     [
@@ -275,7 +241,7 @@ fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accum
 }
 
 #[inline(always)]
-unsafe fn phase_pair<const T: usize, const ONE_CHAIN: bool>(
+unsafe fn phase_pair<const T: usize>(
     weights: (WeightLoads, WeightLoads),
     rows: [Row; 2],
     input: *const u16,
@@ -311,11 +277,7 @@ unsafe fn phase_pair<const T: usize, const ONE_CHAIN: bool>(
     macro_rules! apply {
         ($weights:ident, $phase:tt, $i:literal, $field:ident) => {
             if T > $i && active > $i {
-                acc.$field = if ONE_CHAIN {
-                    accumulate_one(acc.$field, &$weights, &loads.$field.$phase)
-                } else {
-                    accumulate(acc.$field, &$weights, &loads.$field.$phase)
-                };
+                acc.$field = accumulate(acc.$field, &$weights, &loads.$field.$phase);
             }
         };
     }
@@ -352,7 +314,7 @@ unsafe fn store(acc: Accumulators, lane: usize, row: usize, residual: *const u16
 }
 
 #[inline(always)]
-unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
+unsafe fn project<const T: usize, const PREFETCH: bool>(
     input: *const u16,
     codes: *const u8,
     scales: *const u8,
@@ -416,7 +378,7 @@ unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
         }
         // SAFETY: [6,10,11,13] Active dense token rows and complete phase pairs.
         unsafe {
-            phase_pair::<T, ONE_CHAIN>(
+            phase_pair::<T>(
                 current,
                 rows,
                 input,
@@ -454,9 +416,6 @@ unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
 
 macro_rules! entry {
     ($name:ident, $capacity:literal, $prefetch:literal) => {
-        entry!($name, $capacity, $prefetch, false);
-    };
-    ($name:ident, $capacity:literal, $prefetch:literal, $one:literal) => {
         /// Inactive exact ordinary-down projection sharing phase weight decode.
         ///
         /// # Safety
@@ -486,7 +445,7 @@ macro_rules! entry {
             // SAFETY: [1..14] Caller upholds the complete launch contract above;
             // taxonomy disposition and instruction inventory are in the evidence.
             unsafe {
-                project::<$capacity, $prefetch, $one>(
+                project::<$capacity, $prefetch>(
                     input,
                     codes,
                     scales,
@@ -506,9 +465,3 @@ entry!(nvfp4_down_shared_t2, 2, true);
 entry!(nvfp4_down_shared_t3, 3, false);
 entry!(nvfp4_down_shared_t4, 4, false);
 entry!(nvfp4_down_shared_t5, 5, true);
-
-// CHANGED-arithmetic candidates: NInfer verify-SIMT single-chain order.
-entry!(nvfp4_down_simt1_t2, 2, true, true);
-entry!(nvfp4_down_simt1_t3, 3, false, true);
-entry!(nvfp4_down_simt1_t4, 4, false, true);
-entry!(nvfp4_down_simt1_t5, 5, true, true);

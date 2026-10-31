@@ -18,17 +18,6 @@ pub(crate) fn check_rejected(ptx: &str, device: i32) -> Result<Value> {
 }
 
 pub(crate) fn run_shared(ptx: &str, device: i32, op: Operator) -> Result<Value> {
-    run_shared_symbols(ptx, device, op, false)
-}
-
-/// CHANGED-arithmetic down candidate (`nvfp4_down_simt1_*`): bit identity with
-/// the ordinary control is reported but not required; the FP64 oracle limits,
-/// guards, finiteness, residual alias and permutation checks still gate.
-pub(crate) fn run_down_simt1(ptx: &str, device: i32) -> Result<Value> {
-    run_shared_symbols(ptx, device, Operator::DownAdd, true)
-}
-
-fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Result<Value> {
     let ctx = Context::new(device)?;
     let module = Module::load(&ctx, ptx)?;
     let [control, lifted] = op.symbols();
@@ -40,7 +29,6 @@ fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Re
     let mut rejected_cases = Vec::new();
     let safety = crate::kernels::canonical_operator_scope::safety()?;
     let (symbols, real, kind) = match op {
-        Operator::DownAdd if changed => (candidate::SIMT1_DOWN, 5120, "nvfp4-down-simt1-check"),
         Operator::DownAdd => (candidate::SHARED_DOWN, 5120, "nvfp4-down-shared-check"),
         Operator::SwiGlu => (candidate::SHARED_SWIGLU, 17408, "nvfp4-swiglu-shared-check"),
     };
@@ -71,7 +59,6 @@ fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Re
                     &mut fixture,
                     pattern,
                     true,
-                    changed,
                 )?);
                 if !safety && tokens == capacity && n == real {
                     let verify = (op == Operator::DownAdd && tokens >= 2)
@@ -139,7 +126,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
                     continue;
                 }
                 let mut fixture = Fixture::new(op, n, tokens, pattern);
-                cases.push(case(&ctx, functions, &mut fixture, pattern, false, false)?);
+                cases.push(case(&ctx, functions, &mut fixture, pattern, false)?);
                 if n == real {
                     let verify = if op == Operator::DownAdd && tokens >= 2 {
                         Some(module.function("nvfp4_verify_down_add_v2")?)
@@ -367,7 +354,6 @@ fn case(
     f: &mut Fixture,
     pattern: Pattern,
     shared: bool,
-    changed: bool,
 ) -> Result<Value> {
     let mut variants = Vec::new();
     let mut previous: Option<Vec<u16>> = None;
@@ -403,7 +389,7 @@ fn case(
             }
             rows.push(json!({"token":token,"bf16_mismatches":mismatches,
                 "permutation_exact":permuted,"oracle_samples":sampled,
-                "passed":(changed || mismatches==0) && permuted}));
+                "passed":mismatches==0 && permuted}));
         }
         let finite = actual
             .bits

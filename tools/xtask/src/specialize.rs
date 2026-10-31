@@ -156,9 +156,6 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "nvfp4-down-shared-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared)
         }
-        [command, rest @ ..] if command == "nvfp4-down-simt1-check" => {
-            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_down_simt1)
-        }
         [command, rest @ ..] if command == "nvfp4-swiglu-shared-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_swiglu)
         }
