@@ -465,6 +465,7 @@ generation_passed() {
 stack_safety() {
     local kv=$1 graph=$2 tool=$3 id="stack-sanitizer/$1/$2/$3" passed=false
     selected "$id" || return 0
+    if [[ $tool == racecheck ]]; then stack_racecheck_union "$kv" "$graph"; return 0; fi
     local cases="$OUT/stack-$kv-$graph-$tool-cases.json" dir="$OUT/${id//\//__}"
     jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
         capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
@@ -483,6 +484,36 @@ stack_safety() {
         if sanitizer_passed "$tool" "$OUT/${id//\//__}.log"; then passed=true; fi
     fi
     record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
+}
+
+# Whole-stack racecheck as the union of one run per kernel-name family. A single unfiltered racecheck
+# of this case exceeds host memory (48G cgroup OOM, 2026-10-31). One run per family stays under it, and
+# RACECHECK_FAMILIES lists prefixes that cover every kernel the BF16 and FP8 default stacks launch
+# (80 names, racecheck-families.txt). The row passes only if every family's process, receipt and summary pass.
+stack_racecheck_union() {
+    local kv=$1 graph=$2 id="stack-sanitizer/$1/$2/racecheck" passed=true family rc=0
+    local cases="$OUT/stack-$kv-$graph-racecheck-cases.json" base="$OUT/${id//\//__}"
+    local families=${RACECHECK_FAMILIES:-$here/racecheck-families.txt}
+    [[ -s $families ]] || { record "$id" 2 false "$families"; return 0; }
+    jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
+        capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
+        stop_tokens:[],failure:"none"}]' > "$cases"
+    mkdir -p "$base"
+    : > "$base/families.jsonl"
+    while read -r family; do
+        [[ -n $family ]] || continue
+        local fid="$id/$family" dir="$base/$family" ok=false
+        run_command "$fid" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
+            "$SANITIZER" --tool racecheck --kernel-name "kns=$family" --error-exitcode 3 "$X" specialize \
+            qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
+            --ptx "$P" --device 0 --cases "$cases" --output "$dir"
+        if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases" &&
+            sanitizer_passed racecheck "$OUT/${fid//\//__}.log"; then ok=true; fi
+        [[ $ok == true ]] || { passed=false; [[ $COMMAND_RC == 0 ]] && rc=1 || rc=$COMMAND_RC; }
+        jq -nc --arg f "$family" --argjson rc "$COMMAND_RC" --argjson ok "$ok" \
+            '{family:$f,exit_code:$rc,passed:$ok}' >> "$base/families.jsonl"
+    done < "$families"
+    record "$id" "$rc" "$passed" "$base/families.jsonl"
 }
 
 # The receipt failed only on a Run/Skip state or hidden byte mismatch (no harness, capacity or
