@@ -329,5 +329,981 @@
     "residual_norm_bf16_v2"
    ]
   }
+ },
+ "kernels": {
+  "attention_gate": {
+   "attention_gate_bf16": {
+    "bf16": {
+     "launches": 1376,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    },
+    "fp8": {
+     "launches": 1440,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    }
+   },
+   "attention_gate_fused": {
+    "bf16": {
+     "launches": 128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 6144
+    },
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 6144
+    }
+   }
+  },
+  "attention_kv_append": {
+   "attention_kv_append": {
+    "bf16": {
+     "launches": 481,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 8192
+    }
+   },
+   "attention_kv_append_position": {
+    "bf16": {
+     "launches": 1376,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 20
+    }
+   },
+   "attention_kv_append_fp8_hadamard": {
+    "fp8": {
+     "launches": 369,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 16384
+    }
+   },
+   "attention_kv_append_fp8_hadamard_position": {
+    "fp8": {
+     "launches": 1440,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 40
+    }
+   }
+  },
+  "attention_prep": {
+   "attention_prep_qk_fused": {
+    "bf16": {
+     "launches": 128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 7168
+    },
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 7168
+    }
+   },
+   "attention_prep_kv_encode": {
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 8192
+    }
+   }
+  },
+  "attention_prompt_bf16": {
+   "attention_prompt_bf16_tiled": {
+    "bf16": {
+     "launches": 128,
+     "max_shared_bytes": 98304,
+     "max_grid_blocks": 768
+    }
+   }
+  },
+  "attention_qk_prepare": {
+   "attention_qk_prepare": {
+    "bf16": {
+     "launches": 698,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 8192
+    },
+    "fp8": {
+     "launches": 730,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 8192
+    }
+   },
+   "attention_qk_prepare_position": {
+    "bf16": {
+     "launches": 2752,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 120
+    },
+    "fp8": {
+     "launches": 2880,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 120
+    }
+   }
+  },
+  "attention_split": {
+   "attention_split_decode_bf16": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 16384,
+     "max_grid_blocks": 340
+    }
+   },
+   "attention_split_fine_bf16_mma_position": {
+    "bf16": {
+     "launches": 1376,
+     "max_shared_bytes": 49152,
+     "max_grid_blocks": 340
+    }
+   },
+   "attention_split_fine_bf16_v2": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 49152,
+     "max_grid_blocks": 340
+    }
+   },
+   "attention_split_reduce_bf16": {
+    "bf16": {
+     "launches": 345,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    },
+    "fp8": {
+     "launches": 361,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    }
+   }
+  },
+  "causal_conv4": {
+   "causal_conv4_ninfer_prefill": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 40960
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 40960
+    }
+   }
+  },
+  "embedding_norm": {
+   "embedding_norm_bf16": {
+    "bf16": {
+     "launches": 1500,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    },
+    "fp8": {
+     "launches": 1568,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    }
+   },
+   "embedding_norm_bf16_prefill": {
+    "bf16": {
+     "launches": 520,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    },
+    "fp8": {
+     "launches": 520,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    }
+   },
+   "embedding_norm_bf16_v2": {
+    "bf16": {
+     "launches": 1550,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    },
+    "fp8": {
+     "launches": 1622,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    }
+   }
+  },
+  "fp8_a16_": {
+   "fp8_a16_head_mma": {
+    "bf16": {
+     "launches": 2,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 15520
+    },
+    "fp8": {
+     "launches": 2,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 15520
+    }
+   },
+   "fp8_a16_head_mma_rows": {
+    "bf16": {
+     "launches": 86,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 15520
+    },
+    "fp8": {
+     "launches": 90,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 15520
+    }
+   },
+   "fp8_a16_simt_r1v16p_t4": {
+    "bf16": {
+     "launches": 72,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 640
+    },
+    "fp8": {
+     "launches": 72,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 640
+    }
+   },
+   "fp8_a16_simt_r2v16s_t4": {
+    "bf16": {
+     "launches": 144,
+     "max_shared_bytes": 4096,
+     "max_grid_blocks": 768
+    },
+    "fp8": {
+     "launches": 144,
+     "max_shared_bytes": 4096,
+     "max_grid_blocks": 768
+    }
+   },
+   "fp8_a16_small_t_w16s1": {
+    "bf16": {
+     "launches": 1360,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 768
+    },
+    "fp8": {
+     "launches": 1424,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 768
+    }
+   },
+   "fp8_a16_small_t_w16s1_pair": {
+    "bf16": {
+     "launches": 5440,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 1024
+    },
+    "fp8": {
+     "launches": 5696,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 1024
+    }
+   },
+   "fp8_a16_small_t_w8s2": {
+    "bf16": {
+     "launches": 6120,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 6408,
+     "max_shared_bytes": 32768,
+     "max_grid_blocks": 320
+    }
+   }
+  },
+  "fp8_a8_": {
+   "fp8_a8_prefill_tma_mxf8_t128r256": {
+    "bf16": {
+     "launches": 704,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 768
+    },
+    "fp8": {
+     "launches": 704,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 768
+    }
+   },
+   "fp8_a8_prefill_tma_mxf8_t128r256_pair": {
+    "bf16": {
+     "launches": 128,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 128
+    },
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 128
+    }
+   },
+   "fp8_a8_swiglu_prefill_tma_t128r256": {
+    "bf16": {
+     "launches": 64,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 64,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 2176
+    }
+   }
+  },
+  "fp8_embedding": {
+   "fp8_embedding_gather": {
+    "bf16": {
+     "launches": 447,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 2048
+    },
+    "fp8": {
+     "launches": 467,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 2048
+    }
+   }
+  },
+  "fp8_gemm_tail": {
+   "fp8_gemm_tail_partial": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 1036
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 99392,
+     "max_grid_blocks": 1036
+    }
+   },
+   "fp8_gemm_tail_reduce": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 128
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 128
+    }
+   }
+  },
+  "fp8_kv_": {
+   "fp8_kv_verify_v2_merge": {
+    "bf16": {
+     "launches": 1376,
+     "max_shared_bytes": 2048,
+     "max_grid_blocks": 120
+    },
+    "fp8": {
+     "launches": 1440,
+     "max_shared_bytes": 2048,
+     "max_grid_blocks": 120
+    }
+   },
+   "fp8_kv_grouped_mma_decode": {
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 40320,
+     "max_grid_blocks": 340
+    }
+   },
+   "fp8_kv_grouped_mma_kernel": {
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 83712,
+     "max_grid_blocks": 340
+    }
+   },
+   "fp8_kv_verify_v2_kernel_position": {
+    "fp8": {
+     "launches": 1440,
+     "max_shared_bytes": 78592,
+     "max_grid_blocks": 168
+    }
+   }
+  },
+  "fp8_quantize": {
+   "fp8_quantize_bf16_rows": {
+    "bf16": {
+     "launches": 1280,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    },
+    "fp8": {
+     "launches": 1280,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    }
+   }
+  },
+  "fp8_verify": {
+   "fp8_verify_swiglu_w4s1": {
+    "bf16": {
+     "launches": 688,
+     "max_shared_bytes": 8192,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 720,
+     "max_shared_bytes": 8192,
+     "max_grid_blocks": 2176
+    }
+   }
+  },
+  "gdn_chunk": {
+   "gdn_chunk_ninfer_prepare_fused": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 12288,
+     "max_grid_blocks": 6144
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 12288,
+     "max_grid_blocks": 6144
+    }
+   },
+   "gdn_chunk_ninfer_recurrence": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 61952,
+     "max_grid_blocks": 96
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 61952,
+     "max_grid_blocks": 96
+    }
+   }
+  },
+  "gdn_fold": {
+   "gdn_fold_batched_fma": {
+    "bf16": {
+     "launches": 60,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 2304
+    },
+    "fp8": {
+     "launches": 69,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 2304
+    }
+   }
+  },
+  "gdn_gat": {
+   "gdn_gated_rms_norm_ninfer": {
+    "bf16": {
+     "launches": 4512,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 24576
+    },
+    "fp8": {
+     "launches": 4704,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 24576
+    }
+   },
+   "gdn_gating_ninfer_finish": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 384
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 384
+    }
+   },
+   "gdn_gating_ninfer_partial_split4": {
+    "bf16": {
+     "launches": 384,
+     "max_shared_bytes": 40960,
+     "max_grid_blocks": 192
+    },
+    "fp8": {
+     "launches": 384,
+     "max_shared_bytes": 40960,
+     "max_grid_blocks": 192
+    }
+   }
+  },
+  "gdn_norm": {
+   "gdn_norm_gating_ninfer": {
+    "bf16": {
+     "launches": 4128,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 240
+    },
+    "fp8": {
+     "launches": 4320,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 240
+    }
+   }
+  },
+  "gdn_qk": {
+   "gdn_qk_norm": {
+    "bf16": {
+     "launches": 4128,
+     "max_shared_bytes": 2048,
+     "max_grid_blocks": 80
+    },
+    "fp8": {
+     "launches": 4320,
+     "max_shared_bytes": 2048,
+     "max_grid_blocks": 80
+    }
+   }
+  },
+  "gdn_recurrent": {
+   "gdn_recurrent_ninfer_record_v2": {
+    "bf16": {
+     "launches": 4128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 384
+    },
+    "fp8": {
+     "launches": 4320,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 384
+    }
+   }
+  },
+  "gdn_verify": {
+   "gdn_verify_conv_v2": {
+    "bf16": {
+     "launches": 4128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 160
+    },
+    "fp8": {
+     "launches": 4320,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 160
+    }
+   }
+  },
+  "greedy_bf16": {
+   "greedy_bf16_finish": {
+    "bf16": {
+     "launches": 776,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 1
+    },
+    "fp8": {
+     "launches": 812,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 1
+    }
+   },
+   "greedy_bf16_tiles": {
+    "bf16": {
+     "launches": 776,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 243
+    },
+    "fp8": {
+     "launches": 812,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 243
+    }
+   }
+  },
+  "native_mtp_": {
+   "native_mtp_attention_gate": {
+    "bf16": {
+     "launches": 345,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    },
+    "fp8": {
+     "launches": 361,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 120
+    }
+   },
+   "native_mtp_concat_rows": {
+    "bf16": {
+     "launches": 353,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 81920
+    },
+    "fp8": {
+     "launches": 369,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 81920
+    }
+   },
+   "native_mtp_gather_columns": {
+    "bf16": {
+     "launches": 1035,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 240
+    },
+    "fp8": {
+     "launches": 1083,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 240
+    }
+   },
+   "native_mtp_proposal_token": {
+    "bf16": {
+     "launches": 257,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 1
+    },
+    "fp8": {
+     "launches": 269,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 1
+    }
+   },
+   "native_mtp_q4_head_gemv": {
+    "bf16": {
+     "launches": 345,
+     "max_shared_bytes": 3072,
+     "max_grid_blocks": 32768
+    },
+    "fp8": {
+     "launches": 361,
+     "max_shared_bytes": 3072,
+     "max_grid_blocks": 32768
+    }
+   },
+   "native_mtp_q8_fc_mma": {
+    "bf16": {
+     "launches": 8,
+     "max_shared_bytes": 46080,
+     "max_grid_blocks": 1280
+    },
+    "fp8": {
+     "launches": 8,
+     "max_shared_bytes": 46080,
+     "max_grid_blocks": 1280
+    }
+   },
+   "native_mtp_q8_projection_attention_output_c4": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_q8_projection_attention_output_c8": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_q8_projection_kv_c8": {
+    "bf16": {
+     "launches": 16,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 26240
+    },
+    "fp8": {
+     "launches": 16,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 26240
+    }
+   },
+   "native_mtp_q8_projection_mlp_c4": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 2176
+    }
+   },
+   "native_mtp_q8_projection_mlp_c8": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 2176
+    }
+   },
+   "native_mtp_q8_projection_mlp_down_c4": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_q8_projection_mlp_down_c8": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_q8_projection_qkv_c4": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 896
+    },
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 896
+    }
+   },
+   "native_mtp_q8_projection_qkv_c8": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 896
+    },
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 9216,
+     "max_grid_blocks": 896
+    }
+   },
+   "native_mtp_q8_sliced_k_fc_c4": {
+    "bf16": {
+     "launches": 275,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 284,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_q8_sliced_k_fc_c8": {
+    "bf16": {
+     "launches": 70,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 77,
+     "max_shared_bytes": 17408,
+     "max_grid_blocks": 320
+    }
+   },
+   "native_mtp_silu_mul_paired": {
+    "bf16": {
+     "launches": 345,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 340
+    },
+    "fp8": {
+     "launches": 361,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 340
+    }
+   }
+  },
+  "nvfp4_a4_": {
+   "nvfp4_a4_linear_add_prefill_tma_ldm": {
+    "bf16": {
+     "launches": 448,
+     "max_shared_bytes": 91200,
+     "max_grid_blocks": 320
+    },
+    "fp8": {
+     "launches": 448,
+     "max_shared_bytes": 91200,
+     "max_grid_blocks": 320
+    }
+   },
+   "nvfp4_a4_swiglu_prefill_tma_ldm": {
+    "bf16": {
+     "launches": 448,
+     "max_shared_bytes": 91200,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 448,
+     "max_shared_bytes": 91200,
+     "max_grid_blocks": 2176
+    }
+   }
+  },
+  "nvfp4_quantize": {
+   "nvfp4_quantize_ninfer": {
+    "bf16": {
+     "launches": 896,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 8704
+    },
+    "fp8": {
+     "launches": 896,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 8704
+    }
+   }
+  },
+  "nvfp4_swiglu": {
+   "nvfp4_swiglu_small_t_w8s2_ninfer_silu": {
+    "bf16": {
+     "launches": 4816,
+     "max_shared_bytes": 25600,
+     "max_grid_blocks": 2176
+    },
+    "fp8": {
+     "launches": 5040,
+     "max_shared_bytes": 25600,
+     "max_grid_blocks": 2176
+    }
+   }
+  },
+  "nvfp4_verify": {
+   "nvfp4_verify_down_add_v2": {
+    "bf16": {
+     "launches": 4816,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 640
+    },
+    "fp8": {
+     "launches": 5040,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 640
+    }
+   }
+  },
+  "residual_": {
+   "residual_add_bf16": {
+    "bf16": {
+     "launches": 1097,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 40960
+    },
+    "fp8": {
+     "launches": 1145,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 40960
+    }
+   },
+   "residual_norm_bf16": {
+    "bf16": {
+     "launches": 345,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    },
+    "fp8": {
+     "launches": 361,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    }
+   },
+   "residual_norm_bf16_prefill": {
+    "bf16": {
+     "launches": 512,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    },
+    "fp8": {
+     "launches": 512,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 2048
+    }
+   },
+   "residual_norm_bf16_v2": {
+    "bf16": {
+     "launches": 5504,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    },
+    "fp8": {
+     "launches": 5760,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 5
+    }
+   }
+  },
+  "attention_prompt_fp8": {
+   "attention_prompt_fp8_mma_v3_k_rotated": {
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 99072,
+     "max_grid_blocks": 2688
+    }
+   },
+   "attention_prompt_fp8_mma_v3_merge": {
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 0,
+     "max_grid_blocks": 6144
+    }
+   }
+  },
+  "kv_fp8_encode": {
+   "kv_fp8_encode_bf16_width256_hadamard": {
+    "fp8": {
+     "launches": 128,
+     "max_shared_bytes": 1024,
+     "max_grid_blocks": 8192
+    }
+   }
+  }
+ },
+ "zero_shared_families": [
+  "attention_gate",
+  "causal_conv4",
+  "fp8_embedding",
+  "gdn_fold",
+  "gdn_recurrent",
+  "gdn_verify",
+  "nvfp4_quantize",
+  "nvfp4_verify"
+ ],
+ "zero_shared_proof": {
+  "method": "ptxas -arch=sm_120a -O3 probes.ptx (final-bundle-5e82392666) then cuobjdump -sass -fun <kernel>: count STS/LDS/ATOMS/LDSM/STSM and BAR",
+  "result": {
+   "causal_conv4_ninfer_prefill": "0 shared ops, 0 BAR",
+   "attention_gate_bf16": "0/0",
+   "attention_gate_fused": "0/0",
+   "fp8_embedding_gather": "0/0",
+   "gdn_fold_batched_fma": "0/0",
+   "gdn_recurrent_ninfer_record_v2": "0/0",
+   "gdn_verify_conv_v2": "0/0",
+   "nvfp4_quantize_ninfer": "0/0",
+   "nvfp4_verify_down_add_v2": "0/0"
+  },
+  "consequence": "racecheck detects shared-memory hazards only (compute-sanitizer racecheck); a kernel with no shared-memory instruction cannot have one. These families are recorded as racecheck-not-applicable; global-memory safety stays with memcheck and synccheck (unfiltered).",
+  "reference": "https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html: 'The racecheck tool is a run time shared memory data access hazard detector.'",
+  "trigger": "causal_conv4 (384 launches, 40960-block grids, 0 shared memory) OOM-killed racecheck at the 46G cap in 94 s with nothing to check"
  }
 }
