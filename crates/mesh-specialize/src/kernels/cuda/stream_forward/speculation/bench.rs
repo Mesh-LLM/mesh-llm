@@ -126,9 +126,12 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "selected": crate::kernels::mtp_ops::norms().map_or("invalid", |v| if v { "on" } else { "off" }),
             "arithmetic": "EXACT", "scope": "native MTP width-5120 norms, rows 1..=5; eager and graph",
         });
+        let (applied, existing) = crate::kernels::mtp_ops::attention_counts();
         report["mtp_attention"] = json!({
             "env": crate::kernels::mtp_ops::ATTENTION_ENV,
-            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |v| if v { "on" } else { "off" }),
+            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |m| m.name()),
+            "applied": applied, "existing": existing,
+            "counts_are": "process BF16 draft attention preparations (eager per call, graph per build) that took the candidate / the existing path",
             "arithmetic": "CHANGED", "scope": "native MTP BF16 grouped MMA and natural merge; eager and graph",
             "fp8": "existing path; spilling candidate withdrawn",
         });

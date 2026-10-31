@@ -219,16 +219,17 @@ fn core<'ctx>(
     if state.layout().region(layout::K_SCALE).is_ok() {
         return core_fp8(p, ctx, capacity, state, &plan);
     }
-    let candidate = crate::kernels::mtp_ops::attention()?;
+    // BF16 draft KV only: FP8 returned above. The graph is native MTP with one row.
+    let mode = crate::kernels::mtp_ops::attention()?;
+    let bf16_v = mode != crate::kernels::mtp_ops::Mode::Off
+        && state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
+            == "attention_split_decode_bf16_position";
+    let candidate = crate::kernels::mtp_ops::attention_selected(mode, true, bf16_v)?;
+    crate::kernels::mtp_ops::record_attention(candidate);
     if candidate {
         plan.split_slots = crate::kernels::verify_attention_mma::slots(capacity);
         plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
         plan.workspace_bytes = 24 * plan.split_slots * 258 * 4;
-        anyhow::ensure!(
-            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
-                == "attention_split_decode_bf16_position",
-            "MTP attention candidate requires BF16 V storage"
-        );
     }
     let capacity = u32::try_from(capacity)?;
     let bytes = usize::try_from(capacity)? * 1024 * 2;

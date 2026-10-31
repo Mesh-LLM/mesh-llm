@@ -63,7 +63,8 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
         );
         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
         let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
-        let candidate = native_mtp && shape.rows <= 5 && crate::kernels::mtp_ops::attention()?;
+        let mode = crate::kernels::mtp_ops::attention()?;
+        let eligible = native_mtp && shape.rows <= 5;
         let reader = if shape.rows > 1 && v2_enabled()? {
             plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
@@ -75,16 +76,19 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
                 _ => Reader::SplitBf16,
             }
         };
+        let bf16_v = eligible
+            && mode != crate::kernels::mtp_ops::Mode::Off
+            && v_format.entry(CacheAccess::Read(reader))?
+                == match reader {
+                    Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
+                    Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
+                    _ => "attention_split_bf16",
+                };
+        let candidate = crate::kernels::mtp_ops::attention_selected(mode, eligible, bf16_v)?;
+        if native_mtp {
+            crate::kernels::mtp_ops::record_attention(candidate);
+        }
         let entry = if candidate {
-            ensure!(
-                v_format.entry(CacheAccess::Read(reader))?
-                    == match reader {
-                        Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
-                        Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
-                        _ => "attention_split_bf16",
-                    },
-                "MTP attention candidate requires BF16 V storage"
-            );
             plan.split_slots = crate::kernels::verify_attention_mma::slots(shape.capacity);
             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
             plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
