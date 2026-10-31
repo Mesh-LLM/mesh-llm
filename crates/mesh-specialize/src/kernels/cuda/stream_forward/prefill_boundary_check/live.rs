@@ -119,10 +119,14 @@ impl StreamForward<'_, '_, '_> {
         } else {
             Head::Discarded
         };
-        let (token, past) =
-            self.execute_checked(tokens, target, head, Some((check, index)), |forward| {
-                selected.then(|| forward.read_selection()).transpose()
-            })?;
+        let (token, past) = self.execute_checked(
+            tokens,
+            target,
+            head,
+            Some((check, index)),
+            None,
+            |forward| selected.then(|| forward.read_selection()).transpose(),
+        )?;
         let entries = trace.take();
         let dispatch = dispatch(entries)?;
         check.last_dispatch = Some(dispatch);

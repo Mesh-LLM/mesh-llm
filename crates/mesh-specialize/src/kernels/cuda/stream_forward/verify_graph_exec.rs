@@ -13,6 +13,7 @@ use super::{
     decode_graph_exec::install_executable,
     graph_position::Position,
     layers::Step,
+    verify_device::DeviceRows,
     verify_graph::{self, INGRESS_BYTES, KEYS, Key, PAST_OFFSET, ROW_COUNTS},
 };
 use crate::kernels::cuda::{
@@ -73,6 +74,7 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
         stream: &Stream<'ctx>,
         key: Key,
         ingress: &[u8; INGRESS_BYTES],
+        device: impl FnOnce(u64) -> Result<()>,
     ) -> Result<()> {
         let executable = self.executables[key.index()]
             .as_ref()
@@ -80,10 +82,12 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
         // SAFETY: `ingress` lives in the caller's frame through the stream synchronize;
         // the destination is this graph's own buffer, used by no other stream. The
         // executable's captured resources are retained as described in `install_executable`.
-        unsafe {
-            active.copy_from_host(self.ingress.pointer(), ingress)?;
-            executable.launch(stream)
-        }
+        unsafe { active.copy_from_host(self.ingress.pointer(), ingress)? };
+        // Device-produced rows overwrite their ingress words, stream-ordered after the
+        // upload and before the captured ingress copy.
+        device(self.ingress.pointer())?;
+        // SAFETY: As above.
+        unsafe { executable.launch(stream) }
     }
 
     fn record(&mut self, key: Key, action: Action) {
@@ -113,6 +117,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         tokens: &[u32],
         state: &ResidentState<'_>,
         step: &Step,
+        device: Option<&DeviceRows<'_, 'ctx>>,
     ) -> Result<()> {
         let mut graph = cell
             .try_borrow_mut()
@@ -130,7 +135,13 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         }
         let ingress = verify_graph::ingress_bytes(tokens, step.past)?;
         let active = self.stream.enter()?;
-        let launched = graph.launch(&active, &self.stream, key, &ingress);
+        let launched = graph
+            .launch(&active, &self.stream, key, &ingress, |destination| {
+                device.map_or(Ok(()), |device| {
+                    self.enqueue_device_rows(&active, destination, step.rows, device)
+                })
+            })
+            .and_then(|()| device.map_or(Ok(()), DeviceRows::resolve));
         let synchronized = active.synchronize();
         drop(active);
         super::complete(launched, synchronized)?;

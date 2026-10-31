@@ -218,7 +218,10 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         })
     }
 
-    fn read_decision(&self, tokens: &[u32]) -> Result<(Decision, Vec<u32>)> {
+    pub(in crate::kernels::cuda::stream_forward) fn read_decision(
+        &self,
+        tokens: &[u32],
+    ) -> Result<(Decision, Vec<u32>)> {
         let rows = tokens.len();
         let slot = self
             .kernels

@@ -1,4 +1,4 @@
-use super::{SuffixDraft, propose};
+use super::{SuffixDraft, enqueue_suffix, propose};
 use anyhow::{Result, bail};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -138,5 +138,28 @@ fn bulk_recursion_receives_the_entire_suffix_once() {
 
         assert_eq!(draft.steps, [count - 2]);
         assert_eq!(proposals, [vec![87], vec![5; count - 1]].concat());
+    }
+}
+
+#[test]
+fn deferred_suffix_enqueues_every_step_and_never_reads() {
+    for count in 2..=4 {
+        let mut draft = Draft::default();
+
+        enqueue_suffix(87, count, &mut draft).unwrap();
+
+        let mut events = vec![Event::Start(87)];
+        events.extend((2..count).map(|_| Event::Recurse));
+        assert_eq!(draft.events, events);
+    }
+}
+
+#[test]
+fn deferred_suffix_rejects_counts_without_a_device_suffix() {
+    for count in [0, 1, 5] {
+        let mut draft = Draft::default();
+
+        assert!(enqueue_suffix(87, count, &mut draft).is_err());
+        assert!(draft.events.is_empty());
     }
 }

@@ -29,8 +29,7 @@ fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<
     if count == 1 {
         return Ok(proposals);
     }
-    draft.start(seed)?;
-    draft.recurse_steps(count - 2)?;
+    enqueue_suffix(seed, count, draft)?;
     let suffix = draft.read(count - 1)?;
     ensure!(
         suffix.len() == count - 1,
@@ -38,6 +37,16 @@ fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<
     );
     proposals.extend(suffix);
     Ok(proposals)
+}
+
+/// Enqueue the `count - 1` suffix proposals without reading them.
+fn enqueue_suffix(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<()> {
+    ensure!(
+        (2..=4).contains(&count),
+        "device suffix proposal count must be 2..=4"
+    );
+    draft.start(seed)?;
+    draft.recurse_steps(count - 2)
 }
 
 struct NativeSuffix<'run, 'a, 'm, 'w, 'dw, 'ctx> {
@@ -135,6 +144,38 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         draft.session.cursor.rewind(base)?;
         completion.complete();
         Ok(proposals)
+    }
+
+    /// `propose_suffix` for `count >= 2` that leaves the suffix unread on the device.
+    /// Graph writes are published to the legacy stream. The returned hidden rows are
+    /// still read by enqueued draft work: keep them, under a whole-context drain
+    /// guard, until the chain read completes the draft.
+    pub(super) fn enqueue_suffix(
+        &self,
+        session: &mut resident_mtp::Session<'ctx>,
+        chain: &mut TokenChain<'ctx>,
+        cache: &HostCache<'ctx>,
+        count: usize,
+        graph: Option<&mut DraftGraph<'m, 'a, 'ctx>>,
+    ) -> Result<Vec<Buffer<'ctx>>> {
+        chain.validate_suffix_round(count)?;
+        let base = session.cursor.past();
+        let mut draft = NativeSuffix {
+            engines: self,
+            session,
+            chain,
+            cached: &cache.last_hidden,
+            scratch: Vec::with_capacity(count - 1),
+            graph,
+        };
+        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
+        enqueue_suffix(cache.token, count, &mut draft)?;
+        if let Some(graph) = &draft.graph {
+            graph.finish_round()?;
+        }
+        draft.session.cursor.rewind(base)?;
+        completion.complete();
+        Ok(std::mem::take(&mut draft.scratch))
     }
 }
 

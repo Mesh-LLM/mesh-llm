@@ -34,6 +34,8 @@ pub use device_probes::{
     device_probe, instruction_probe, nvfp4_probe, workload_check, workload_probe,
 };
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod device_proposal;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod fp8_attention_schedule;
 pub mod fp8_decode_schedule;
 pub mod fp8_gemm_tail;

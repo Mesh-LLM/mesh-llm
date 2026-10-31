@@ -24,6 +24,7 @@
 mod boundary_execution;
 #[path = "../prefill_boundary_check/interleaving.rs"]
 mod boundary_interleaving;
+mod device_proposal;
 mod draft_prefill;
 mod fused_prefill;
 mod suffix;
@@ -40,7 +41,7 @@ use crate::kernels::{
     DecoderConfig,
     committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
     cuda::{
-        driver::{Buffer, Context, Module},
+        driver::{Buffer, Context, Module, graph::ordering::LegacyOrdering},
         resident_model::Session,
         resident_mtp,
         resident_native_mtp_forward::{
@@ -52,7 +53,7 @@ use crate::kernels::{
 };
 use anyhow::{Context as _, Result, ensure};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     time::Instant,
 };
 
@@ -69,6 +70,9 @@ pub(in crate::kernels::cuda) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) reuse_enabled: bool,
     pub(super) request_clock: RefCell<Option<super::request_clock::RequestClock>>,
     pub(in crate::kernels::cuda) boundary_path: Option<Path>,
+    /// Draft-to-verify event ordering, created on the first device-proposal round.
+    pub(super) proposal_ordering: OnceCell<LegacyOrdering<'ctx>>,
+    pub(super) device_proposal_rounds: Cell<usize>,
 }
 
 /// Prefilled target: session at the prompt length, its greedy token, and the
@@ -214,6 +218,8 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
             reuse_enabled: false,
             request_clock: RefCell::new(None),
             boundary_path: None,
+            proposal_ordering: OnceCell::new(),
+            device_proposal_rounds: Cell::new(0),
         }
     }
 }
@@ -537,17 +543,27 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             "target and draft cursors differ before drafting"
         );
         let mut phase = PhaseSeconds::default();
-        let start = Instant::now();
-        let proposals = self.propose(state, count, graph)?;
-        phase.draft = seconds_since(start);
+        let diagnosed = check
+            .as_ref()
+            .is_some_and(|c| c.diagnoses_round(round_index));
+        let device = if diagnosed {
+            None
+        } else {
+            self.verify_device_proposals(state, count, graph, &mut phase)?
+        };
+        let proposals = if let Some(device) = &device {
+            device.proposals.clone()
+        } else {
+            let start = Instant::now();
+            let proposals = self.propose(state, count, graph)?;
+            phase.draft = seconds_since(start);
+            proposals
+        };
 
         let mut inputs = Vec::with_capacity(count + 1);
         inputs.push(state.pending);
         inputs.extend_from_slice(&proposals);
-        let checkpoint = if check
-            .as_ref()
-            .is_some_and(|c| c.diagnoses_round(round_index))
-        {
+        let checkpoint = if diagnosed {
             Some(state.target.fork(self.context)?)
         } else {
             None
@@ -568,8 +584,15 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             None
         };
         let start = Instant::now();
-        let (verify_past, verify_tokens, accepted, correction) =
-            if self.stream.device_round_enabled() {
+        let (verify_past, verify_tokens, accepted, correction) = if let Some(device) = device {
+            (
+                device.past,
+                device.chain,
+                device.accepted,
+                device.correction,
+            )
+        } else {
+            let verified = if self.stream.device_round_enabled() {
                 let decided = self
                     .stream
                     .forward_verify_decided(&inputs, &mut state.target)?;
@@ -588,7 +611,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                 let correction = verify.tokens[accepted];
                 (verify.past, verify.tokens, accepted, correction)
             };
-        phase.verify = seconds_since(start);
+            phase.verify = seconds_since(start);
+            verified
+        };
         if let Some(check) = check.as_deref_mut() {
             if check.diagnoses_round(round_index) {
                 let (serial_ids, serial_top_two, serial) =

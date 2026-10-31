@@ -166,6 +166,12 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
                 "error": error.to_string(),
             }),
         };
+        report["device_proposal"] = json!({
+            "env": crate::kernels::device_proposal::ENV,
+            "selected": crate::kernels::device_proposal::current().map_or("invalid", |m| m.name()),
+            "rounds": self.engines.device_proposal_rounds.get(),
+            "scope": "host-seed-device-suffix rounds with 2..=4 proposals; eager and graph verify",
+        });
         report["mtp_session_reuse"] = json!({
             "env": crate::kernels::mtp_session_reuse::ENV,
             "selected": if self.engines.reuse_enabled {

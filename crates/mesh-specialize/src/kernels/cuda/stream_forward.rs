@@ -86,6 +86,7 @@ mod staged_attention;
 pub(in crate::kernels::cuda) mod stochastic;
 mod verify;
 pub(in crate::kernels) mod verify_check;
+pub(in crate::kernels::cuda) mod verify_device;
 mod verify_graph;
 mod verify_graph_exec;
 mod verify_logits;
@@ -405,7 +406,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         head: Head,
         read: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(T, usize)> {
-        self.execute_checked(tokens, session, head, None, read)
+        self.execute_checked(tokens, session, head, None, None, read)
     }
 
     fn execute_checked<T>(
@@ -414,6 +415,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         session: &mut Session<'_>,
         head: Head,
         check: Option<(&mut prefill_boundary_check::CheckContext<'_>, usize)>,
+        device: Option<&verify_device::DeviceRows<'_, 'ctx>>,
         read: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(T, usize)> {
         let rows = tokens.len();
@@ -508,10 +510,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             .as_ref()
             .filter(|_| head == Head::EveryRow && verify_admitted && qcache_admitted)
         {
-            self.forward_verify_graph(graph, tokens, &session.state, &step)?;
+            self.forward_verify_graph(graph, tokens, &session.state, &step, device)?;
         } else {
             let active = self.stream.enter()?;
-            let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step, head);
+            let enqueued = self
+                .enqueue(&active, &token_bytes, &session.state, &step, head, device)
+                .and_then(|()| device.map_or(Ok(()), verify_device::DeviceRows::resolve));
             let synchronized = active.synchronize();
             drop(active);
             complete(enqueued, synchronized)?;
@@ -534,6 +538,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         state: &ResidentState<'_>,
         step: &Step,
         head: Head,
+        device: Option<&verify_device::DeviceRows<'_, 'ctx>>,
     ) -> Result<()> {
         ensure!(
             tokens.len() <= self.max_rows * 4,
@@ -542,6 +547,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // SAFETY: The token slot lies in the owned arena with max_rows*4 bytes; the
         // previous forward synchronized this stream and no other stream uses the arena.
         unsafe { active.copy_from_host(self.slots.tokens, tokens)? };
+        if let Some(device) = device {
+            self.enqueue_device_rows(active, self.slots.tokens, step.rows, device)?;
+        }
         self.enqueue_body(
             active,
             state,

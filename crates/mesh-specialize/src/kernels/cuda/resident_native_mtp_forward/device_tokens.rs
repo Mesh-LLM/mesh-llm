@@ -149,6 +149,15 @@ impl<'ctx> TokenChain<'ctx> {
         self.progress.validate_suffix_round(count)
     }
 
+    /// Target-id lane addresses of exactly the produced `count` slots, in slot order,
+    /// for a device consumer ordered after the producing launches.
+    pub(in crate::kernels::cuda) fn id_lanes(&self, count: usize) -> Result<Vec<u64>> {
+        self.progress.validate_read(count)?;
+        (0..count)
+            .map(|slot| Ok(slot_lanes(self.buffer.pointer(), slot)?.id))
+            .collect()
+    }
+
     /// One synchronous download of the first `count` slots. It is ordered after
     /// every draft launch on the legacy stream, so it also completes the chain.
     pub(super) fn read(&self, count: usize) -> Result<Vec<u8>> {

@@ -164,7 +164,7 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
             .context("verify export buffers are not allocated")
     }
 
-    fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {
+    pub(super) fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {
         let mut bytes = vec![0_u8; rows * SELECTION_BYTES];
         self.arena
             .download_at(self.slots.result_offset, &mut bytes)?;
