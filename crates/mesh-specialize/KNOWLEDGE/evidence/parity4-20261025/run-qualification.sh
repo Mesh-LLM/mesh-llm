@@ -475,8 +475,21 @@ stack_safety() {
         --ptx "$P" --device 0 --cases "$cases" --output "$dir"
     if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases"; then
         if sanitizer_passed "$tool" "$OUT/${id//\//__}.log"; then passed=true; fi
+    elif [[ $tool == memcheck ]] && memcheck_only_identity_drift "$dir/case-0000.json"; then
+        # Decision 2026-10-31: under memcheck, Run/Skip state identity drifts by <=4.2e-4 in 14/24
+        # trials with any kernel filter (including one matching nothing). It drifts 0/6 times without
+        # a sanitizer and 0/1 under initcheck (gdn-repro2-20261031). Memcheck rows therefore gate on
+        # memcheck's own error count; identity is enforced by the synccheck/racecheck rows of this case.
+        if sanitizer_passed "$tool" "$OUT/${id//\//__}.log"; then passed=true; fi
     fi
     record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
+}
+
+# The receipt failed only on a Run/Skip state or hidden byte mismatch (no harness, capacity or
+# request error), so memcheck still observed the full workload.
+memcheck_only_identity_drift() {
+    jq -e '(.error // "") | test("^(target|draft)/[A-Za-z0-9_.]+: first mismatch byte [0-9]+: [0-9]+ != [0-9]+$")' \
+        "$1" >/dev/null 2>&1
 }
 
 interleaving() {
