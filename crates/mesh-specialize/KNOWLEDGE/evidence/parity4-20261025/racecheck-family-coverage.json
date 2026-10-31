@@ -1,0 +1,334 @@
+{
+ "source": "reattr-head-e7f863fe14-20261030 ours/bf16.sqlite and ours/fp8.sqlite (default stack, MTP4, 8192 prompt)",
+ "families": {
+  "attention_gate": {
+   "bf16": [
+    "attention_gate_bf16",
+    "attention_gate_fused"
+   ],
+   "fp8": [
+    "attention_gate_bf16",
+    "attention_gate_fused"
+   ]
+  },
+  "attention_kv_append": {
+   "bf16": [
+    "attention_kv_append",
+    "attention_kv_append_position"
+   ],
+   "fp8": [
+    "attention_kv_append_fp8_hadamard",
+    "attention_kv_append_fp8_hadamard_position"
+   ]
+  },
+  "attention_prep": {
+   "bf16": [
+    "attention_prep_qk_fused"
+   ],
+   "fp8": [
+    "attention_prep_kv_encode",
+    "attention_prep_qk_fused"
+   ]
+  },
+  "attention_prompt_bf16": {
+   "bf16": [
+    "attention_prompt_bf16_tiled"
+   ],
+   "fp8": []
+  },
+  "attention_prompt_fp8": {
+   "bf16": [],
+   "fp8": [
+    "attention_prompt_fp8_mma_v3_k_rotated",
+    "attention_prompt_fp8_mma_v3_merge"
+   ]
+  },
+  "attention_qk_prepare": {
+   "bf16": [
+    "attention_qk_prepare",
+    "attention_qk_prepare_position"
+   ],
+   "fp8": [
+    "attention_qk_prepare",
+    "attention_qk_prepare_position"
+   ]
+  },
+  "attention_split": {
+   "bf16": [
+    "attention_split_decode_bf16",
+    "attention_split_fine_bf16_mma_position",
+    "attention_split_fine_bf16_v2",
+    "attention_split_reduce_bf16"
+   ],
+   "fp8": [
+    "attention_split_reduce_bf16"
+   ]
+  },
+  "causal_conv4": {
+   "bf16": [
+    "causal_conv4_ninfer_prefill"
+   ],
+   "fp8": [
+    "causal_conv4_ninfer_prefill"
+   ]
+  },
+  "embedding_norm": {
+   "bf16": [
+    "embedding_norm_bf16",
+    "embedding_norm_bf16_prefill",
+    "embedding_norm_bf16_v2"
+   ],
+   "fp8": [
+    "embedding_norm_bf16",
+    "embedding_norm_bf16_prefill",
+    "embedding_norm_bf16_v2"
+   ]
+  },
+  "fp8_a16_": {
+   "bf16": [
+    "fp8_a16_head_mma",
+    "fp8_a16_head_mma_rows",
+    "fp8_a16_simt_r1v16p_t4",
+    "fp8_a16_simt_r2v16s_t4",
+    "fp8_a16_small_t_w16s1",
+    "fp8_a16_small_t_w16s1_pair",
+    "fp8_a16_small_t_w8s2"
+   ],
+   "fp8": [
+    "fp8_a16_head_mma",
+    "fp8_a16_head_mma_rows",
+    "fp8_a16_simt_r1v16p_t4",
+    "fp8_a16_simt_r2v16s_t4",
+    "fp8_a16_small_t_w16s1",
+    "fp8_a16_small_t_w16s1_pair",
+    "fp8_a16_small_t_w8s2"
+   ]
+  },
+  "fp8_a8_": {
+   "bf16": [
+    "fp8_a8_prefill_tma_mxf8_t128r256",
+    "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+    "fp8_a8_swiglu_prefill_tma_t128r256"
+   ],
+   "fp8": [
+    "fp8_a8_prefill_tma_mxf8_t128r256",
+    "fp8_a8_prefill_tma_mxf8_t128r256_pair",
+    "fp8_a8_swiglu_prefill_tma_t128r256"
+   ]
+  },
+  "fp8_embedding": {
+   "bf16": [
+    "fp8_embedding_gather"
+   ],
+   "fp8": [
+    "fp8_embedding_gather"
+   ]
+  },
+  "fp8_gemm_tail": {
+   "bf16": [
+    "fp8_gemm_tail_partial",
+    "fp8_gemm_tail_reduce"
+   ],
+   "fp8": [
+    "fp8_gemm_tail_partial",
+    "fp8_gemm_tail_reduce"
+   ]
+  },
+  "fp8_kv_": {
+   "bf16": [
+    "fp8_kv_verify_v2_merge"
+   ],
+   "fp8": [
+    "fp8_kv_grouped_mma_decode",
+    "fp8_kv_grouped_mma_kernel",
+    "fp8_kv_verify_v2_kernel_position",
+    "fp8_kv_verify_v2_merge"
+   ]
+  },
+  "fp8_quantize": {
+   "bf16": [
+    "fp8_quantize_bf16_rows"
+   ],
+   "fp8": [
+    "fp8_quantize_bf16_rows"
+   ]
+  },
+  "fp8_verify": {
+   "bf16": [
+    "fp8_verify_swiglu_w4s1"
+   ],
+   "fp8": [
+    "fp8_verify_swiglu_w4s1"
+   ]
+  },
+  "gdn_chunk": {
+   "bf16": [
+    "gdn_chunk_ninfer_prepare_fused",
+    "gdn_chunk_ninfer_recurrence"
+   ],
+   "fp8": [
+    "gdn_chunk_ninfer_prepare_fused",
+    "gdn_chunk_ninfer_recurrence"
+   ]
+  },
+  "gdn_fold": {
+   "bf16": [
+    "gdn_fold_batched_fma"
+   ],
+   "fp8": [
+    "gdn_fold_batched_fma"
+   ]
+  },
+  "gdn_gat": {
+   "bf16": [
+    "gdn_gated_rms_norm_ninfer",
+    "gdn_gating_ninfer_finish",
+    "gdn_gating_ninfer_partial_split4"
+   ],
+   "fp8": [
+    "gdn_gated_rms_norm_ninfer",
+    "gdn_gating_ninfer_finish",
+    "gdn_gating_ninfer_partial_split4"
+   ]
+  },
+  "gdn_norm": {
+   "bf16": [
+    "gdn_norm_gating_ninfer"
+   ],
+   "fp8": [
+    "gdn_norm_gating_ninfer"
+   ]
+  },
+  "gdn_qk": {
+   "bf16": [
+    "gdn_qk_norm"
+   ],
+   "fp8": [
+    "gdn_qk_norm"
+   ]
+  },
+  "gdn_recurrent": {
+   "bf16": [
+    "gdn_recurrent_ninfer_record_v2"
+   ],
+   "fp8": [
+    "gdn_recurrent_ninfer_record_v2"
+   ]
+  },
+  "gdn_verify": {
+   "bf16": [
+    "gdn_verify_conv_v2"
+   ],
+   "fp8": [
+    "gdn_verify_conv_v2"
+   ]
+  },
+  "greedy_bf16": {
+   "bf16": [
+    "greedy_bf16_finish",
+    "greedy_bf16_tiles"
+   ],
+   "fp8": [
+    "greedy_bf16_finish",
+    "greedy_bf16_tiles"
+   ]
+  },
+  "kv_fp8_encode": {
+   "bf16": [],
+   "fp8": [
+    "kv_fp8_encode_bf16_width256_hadamard"
+   ]
+  },
+  "native_mtp_": {
+   "bf16": [
+    "native_mtp_attention_gate",
+    "native_mtp_concat_rows",
+    "native_mtp_gather_columns",
+    "native_mtp_proposal_token",
+    "native_mtp_q4_head_gemv",
+    "native_mtp_q8_fc_mma",
+    "native_mtp_q8_projection_attention_output_c4",
+    "native_mtp_q8_projection_attention_output_c8",
+    "native_mtp_q8_projection_kv_c8",
+    "native_mtp_q8_projection_mlp_c4",
+    "native_mtp_q8_projection_mlp_c8",
+    "native_mtp_q8_projection_mlp_down_c4",
+    "native_mtp_q8_projection_mlp_down_c8",
+    "native_mtp_q8_projection_qkv_c4",
+    "native_mtp_q8_projection_qkv_c8",
+    "native_mtp_q8_sliced_k_fc_c4",
+    "native_mtp_q8_sliced_k_fc_c8",
+    "native_mtp_silu_mul_paired"
+   ],
+   "fp8": [
+    "native_mtp_attention_gate",
+    "native_mtp_concat_rows",
+    "native_mtp_gather_columns",
+    "native_mtp_proposal_token",
+    "native_mtp_q4_head_gemv",
+    "native_mtp_q8_fc_mma",
+    "native_mtp_q8_projection_attention_output_c4",
+    "native_mtp_q8_projection_attention_output_c8",
+    "native_mtp_q8_projection_kv_c8",
+    "native_mtp_q8_projection_mlp_c4",
+    "native_mtp_q8_projection_mlp_c8",
+    "native_mtp_q8_projection_mlp_down_c4",
+    "native_mtp_q8_projection_mlp_down_c8",
+    "native_mtp_q8_projection_qkv_c4",
+    "native_mtp_q8_projection_qkv_c8",
+    "native_mtp_q8_sliced_k_fc_c4",
+    "native_mtp_q8_sliced_k_fc_c8",
+    "native_mtp_silu_mul_paired"
+   ]
+  },
+  "nvfp4_a4_": {
+   "bf16": [
+    "nvfp4_a4_linear_add_prefill_tma_ldm",
+    "nvfp4_a4_swiglu_prefill_tma_ldm"
+   ],
+   "fp8": [
+    "nvfp4_a4_linear_add_prefill_tma_ldm",
+    "nvfp4_a4_swiglu_prefill_tma_ldm"
+   ]
+  },
+  "nvfp4_quantize": {
+   "bf16": [
+    "nvfp4_quantize_ninfer"
+   ],
+   "fp8": [
+    "nvfp4_quantize_ninfer"
+   ]
+  },
+  "nvfp4_swiglu": {
+   "bf16": [
+    "nvfp4_swiglu_small_t_w8s2_ninfer_silu"
+   ],
+   "fp8": [
+    "nvfp4_swiglu_small_t_w8s2_ninfer_silu"
+   ]
+  },
+  "nvfp4_verify": {
+   "bf16": [
+    "nvfp4_verify_down_add_v2"
+   ],
+   "fp8": [
+    "nvfp4_verify_down_add_v2"
+   ]
+  },
+  "residual_": {
+   "bf16": [
+    "residual_add_bf16",
+    "residual_norm_bf16",
+    "residual_norm_bf16_prefill",
+    "residual_norm_bf16_v2"
+   ],
+   "fp8": [
+    "residual_add_bf16",
+    "residual_norm_bf16",
+    "residual_norm_bf16_prefill",
+    "residual_norm_bf16_v2"
+   ]
+  }
+ }
+}
+
