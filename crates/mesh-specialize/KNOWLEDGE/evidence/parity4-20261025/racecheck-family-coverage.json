@@ -1443,7 +1443,7 @@
       0,
       23
      ],
-     "skip": 9,
+     "skip": 8,
      "count": 437,
      "targets_in_window": 24
     },
@@ -1452,7 +1452,7 @@
       48,
       71
      ],
-     "skip": 15472,
+     "skip": 15471,
      "count": 437,
      "targets_in_window": 24
     }
@@ -1475,7 +1475,7 @@
       0,
       7
      ],
-     "skip": 3,
+     "skip": 2,
      "count": 55,
      "targets_in_window": 8
     },
@@ -1484,7 +1484,7 @@
       112,
       119
      ],
-     "skip": 815,
+     "skip": 814,
      "count": 58,
      "targets_in_window": 8
     },
@@ -1493,7 +1493,7 @@
       128,
       135
      ],
-     "skip": 15466,
+     "skip": 15465,
      "count": 55,
      "targets_in_window": 8
     },
@@ -1502,7 +1502,7 @@
       240,
       247
      ],
-     "skip": 16278,
+     "skip": 16277,
      "count": 58,
      "targets_in_window": 8
     }
@@ -1523,7 +1523,7 @@
       0,
       11
      ],
-     "skip": 4,
+     "skip": 3,
      "count": 74,
      "targets_in_window": 12
     },
@@ -1532,7 +1532,7 @@
       152,
       163
      ],
-     "skip": 15467,
+     "skip": 15466,
      "count": 74,
      "targets_in_window": 12
     }
@@ -1553,7 +1553,7 @@
       0,
       15
      ],
-     "skip": 11520,
+     "skip": 11519,
      "count": 159,
      "targets_in_window": 16
     },
@@ -1562,7 +1562,7 @@
       280,
       295
      ],
-     "skip": 26979,
+     "skip": 26978,
      "count": 159,
      "targets_in_window": 16
     }
@@ -1570,5 +1570,5 @@
    "total_launches": 560
   }
  },
- "launch_cap_semantics": "compute-sanitizer --launch-skip/--launch-count count ALL kernel launches in the process, not launches matching --kernel-name (probe 2026-10-31: kns=gdn_chunk_ninfer_prepare_fused with --launch-count 24 instrumented 2 launches; with --launch-skip 48 --launch-count 24, 1; uncapped, 96 of 30922 total). Windows are therefore global launch ranges [skip, skip+count) taken from an uncapped memcheck --dump-kernel-launches of the same case (capcov-probe/nocap.dump), sized so each window holds exactly the intended target launches."
+ "launch_cap_semantics": "compute-sanitizer --launch-skip/--launch-count count ALL kernel launches in the process, not launches matching --kernel-name (probe 2026-10-31: kns=gdn_chunk_ninfer_prepare_fused with --launch-count 24 instrumented 2 launches; with --launch-skip 48 --launch-count 24, 1; uncapped, 96 of 30922 total). Windows are therefore global launch ranges [skip, skip+count) taken from an uncapped memcheck --dump-kernel-launches of the same case (capcov-probe/nocap.dump), sized so each window holds exactly the intended target launches. The dump numbers launches from #1 while --launch-skip counts launches to skip, so skip = (first target launch number) - 1; the first correction used the launch number itself and instrumented 23 of 24 (capwin probe)."
 }
