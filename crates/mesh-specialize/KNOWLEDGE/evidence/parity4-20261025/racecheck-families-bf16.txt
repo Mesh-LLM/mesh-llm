@@ -28,4 +28,5 @@ fp8_a16_small_t_w4v16_segments
 fp8_gemm_tail_partial_producer:0:12
 fp8_gemm_tail_partial_producer:152:12
 gdn_gating_ninfer_partial_split4
-nvfp4_swiglu_small_t_w8s2_ninfer_silu
+nvfp4_swiglu_small_t_w8s2_ninfer_silu:0:16
+nvfp4_swiglu_small_t_w8s2_ninfer_silu:280:16

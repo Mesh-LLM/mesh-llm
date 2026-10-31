@@ -1457,6 +1457,15 @@
    "of": 304,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 524 s (304 launches, up to 1036 CTAs, 99 KB shared). It has four grid shapes (320 x144, 1036 x96, 768 x32, 128 x32), which differ only in the number of N tiles; every CTA runs the same tile/shared-memory code. The trace's per-layer order is [1036,320] x3 (GDN layers) then 768,128,320 (attention layer), so each 12-launch window holds every shape; the chunk boundary is after launch 151.",
    "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: grid histogram and launch order; chunk gap after index 151"
+  },
+  "nvfp4_swiglu_small_t_w8s2_ninfer_silu": {
+   "passes": [
+    "skip 0 count 16 (Run trial)",
+    "skip 280 count 16 (Skip trial)"
+   ],
+   "of": 560,
+   "why": "Racecheck of this kernel alone OOM-killed at the 46G cap after 350 s (560 launches x 2176 CTAs, 25 KB shared). All 560 launches have one shape (grid 2176, block 256). Shared offsets are fixed functions of stage, warp and row with compile-time W and S (a16_verify/nvfp4.rs:62-148), so every launch exercises the same shared access pattern. The trace's one phase boundary is after launch 279 (Run vs Skip trial); one pass per trial.",
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: one grid shape, one gap after index 279; a16_verify/nvfp4.rs"
   }
  }
 }
