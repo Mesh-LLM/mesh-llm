@@ -488,12 +488,12 @@ stack_safety() {
 
 # Whole-stack racecheck as the union of one run per kernel-name family. A single unfiltered racecheck
 # of this case exceeds host memory (48G cgroup OOM, 2026-10-31). One run per family stays under it, and
-# RACECHECK_FAMILIES lists prefixes that cover every kernel the BF16 and FP8 default stacks launch
-# (80 names, racecheck-families.txt). The row passes only if every family's process, receipt and summary pass.
+# racecheck-families-<kv>.txt lists kernel-name substrings that cover every kernel with shared-memory
+# access that this exact case launches in that KV mode (racecheck-family-coverage.json, from nsys). The row passes only if every family's process, receipt and summary pass.
 stack_racecheck_union() {
     local kv=$1 graph=$2 id="stack-sanitizer/$1/$2/racecheck" passed=true family rc=0
     local cases="$OUT/stack-$kv-$graph-racecheck-cases.json" base="$OUT/${id//\//__}"
-    local families=${RACECHECK_FAMILIES:-$here/racecheck-families.txt}
+    local families=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
     [[ -s $families ]] || { record "$id" 2 false "$families"; return 0; }
     jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
         capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
