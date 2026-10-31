@@ -23,7 +23,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
         prompt: &[u32],
         mut check: Option<&mut CheckContext<'_>>,
     ) -> Result<Prefilled<'ctx>> {
-        let chunk_rows = draft_prefill::fused_width()?;
+        let (chunk_rows, schedule) = draft_prefill::fused_plan()?;
         if let Some(check) = check.as_deref_mut() {
             check.draft_chunk_rows = chunk_rows;
         }
@@ -99,6 +99,7 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
                         raw: &hidden,
                         available: first + rows,
                         chunk_rows,
+                        schedule,
                     },
                 )?;
                 if let Some(check) = check.as_deref_mut() {

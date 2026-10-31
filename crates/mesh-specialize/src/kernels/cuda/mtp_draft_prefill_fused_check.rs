@@ -148,6 +148,7 @@ impl Engine<'_, '_> {
                     raw: &exported,
                     available: first + count,
                     chunk_rows: WIDTH,
+                    schedule: Choices::WINDOW,
                 },
             )?;
         }

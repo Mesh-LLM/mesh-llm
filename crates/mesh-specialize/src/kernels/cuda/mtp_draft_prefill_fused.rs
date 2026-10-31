@@ -12,6 +12,8 @@ pub(super) struct Input<'a, 'ctx> {
     pub raw: &'a Buffer<'ctx>,
     pub available: usize,
     pub chunk_rows: usize,
+    /// The separate pass's Q8 schedule (`draft_prefill::wide_q8::schedule`).
+    pub schedule: Choices,
 }
 
 pub(super) fn append_ready(
@@ -40,7 +42,7 @@ pub(super) fn append_ready(
             tokens,
             &normalized,
             session,
-            Choices::WINDOW,
+            input.schedule,
         )?;
         ensure!(
             past == first + count,
