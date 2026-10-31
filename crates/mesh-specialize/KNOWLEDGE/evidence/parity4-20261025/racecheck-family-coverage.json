@@ -1448,6 +1448,15 @@
    "of": 256,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 77 s (256 launches x 2048 CTAs). All launches share one shape (grid 2048, block 256, 11 KB static shared). The shared paths depend only on the nvfp4 flag: the FP8 epilogue uses the 16 reduction words, and the NVFP4 epilogue also stages the 2560-word row. Indexing is a fixed function of thread (prefill_fused_quant.rs). The trace shows chunk 0 as launches 0-127 and chunk 1 as 128-255. Consumers: 64 FP8 GEMM tail (input-norm edge), 56 NVFP4 swiglu, 8 FP8 swiglu (first at ordinal 113). The four passes cover both flags, both input/post edges and both chunks.",
    "evidence": "racecheck-case-nsys-20261031/bf16.sqlite launch order and consumers; prefill_fused_quant.rs:1-60,60-200; src/.../prefill_fused_quant.rs EDGES"
+  },
+  "fp8_gemm_tail_partial_producer": {
+   "passes": [
+    "skip 0 count 12 (chunk 0)",
+    "skip 152 count 12 (chunk 1)"
+   ],
+   "of": 304,
+   "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 524 s (304 launches, up to 1036 CTAs, 99 KB shared). It has four grid shapes (320 x144, 1036 x96, 768 x32, 128 x32), which differ only in the number of N tiles; every CTA runs the same tile/shared-memory code. The trace's per-layer order is [1036,320] x3 (GDN layers) then 768,128,320 (attention layer), so each 12-launch window holds every shape; the chunk boundary is after launch 151.",
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: grid histogram and launch order; chunk gap after index 151"
   }
  }
 }
