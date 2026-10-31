@@ -18,6 +18,12 @@ pub(super) const SWIGLU_T128: &str = "nvfp4_a4_swiglu_prefill_t128";
 pub(super) const SHARED_BYTES_T128: u32 = 55_296;
 const AUTO_T128_MAX_ROWS: usize = 1024;
 const SMALL_ENV: &str = "MESH_SPECIALIZE_NVFP4_A4_SMALL";
+/// Opt-in candidate (default `off`): route linear-add (MLP down) forwards of
+/// 65..`DOWN_T32_MAX_ROWS` rows to the 32-token tile, NInfer's `M32N128`
+/// token-tiled schedule (`n5120_k17408.cu:55-57`). At 106 rows the t128 tile
+/// runs 40 CTAs on 170 SMs; t32 runs `40 x ceil(rows/32)`.
+const DOWN_T32_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_T32";
+const DOWN_T32_MAX_ROWS: usize = 255;
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
 const SMALL_LINEAR_ADD: [&str; 2] = [
@@ -69,6 +75,28 @@ fn parse_small(value: Option<&str>) -> Result<bool> {
     }
 }
 
+fn down_t32_enabled() -> Result<bool> {
+    static DOWN_T32: OnceLock<Result<bool, String>> = OnceLock::new();
+    match DOWN_T32.get_or_init(|| match std::env::var(DOWN_T32_ENV) {
+        Ok(value) => parse_down_t32(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_down_t32(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_down_t32(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{DOWN_T32_ENV} must be on or off"),
+    }
+}
+
 fn small_enabled() -> Result<bool> {
     static SMALL: OnceLock<Result<bool, String>> = OnceLock::new();
     match SMALL.get_or_init(|| match std::env::var(SMALL_ENV) {
@@ -103,6 +131,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     /// M32/M64 linear-add and SwiGLU functions under the small-tile switch.
     pub(super) small_linear_add: [Option<Function<'m, 'ctx>>; 2],
     pub(super) small_swiglu: [Option<Function<'m, 'ctx>>; 2],
+    /// Candidate route of 65..=255-row linear-add forwards to the t32 tile.
+    pub(super) down_t32: bool,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -140,6 +170,7 @@ pub(super) fn resolve<'m, 'ctx>(
         swiglu: load(swiglu, SWIGLU_T128)?,
         small_linear_add: load_small(linear_add, SMALL_LINEAR_ADD)?,
         small_swiglu: load_small(swiglu, SMALL_SWIGLU)?,
+        down_t32: down_t32_enabled()?,
     })
 }
 
@@ -167,11 +198,32 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         let function = small[index].as_ref()?;
         Some((function, SMALL_TOKENS[index], SMALL_SHARED[index]))
     }
+
+    /// The t32 linear-add function for 65..=255 rows when the down-t32
+    /// candidate is on; the kernel's grid is `[n/128, ceil(rows/32), 1]`.
+    pub(super) fn select_down_t32<'a>(
+        &'a self,
+        rows: usize,
+    ) -> Option<(&'a Function<'m, 'ctx>, usize, u32)> {
+        if !self.down_t32 || !(SMALL_TOKENS[1] + 1..=DOWN_T32_MAX_ROWS).contains(&rows) {
+            return None;
+        }
+        let function = self.small_linear_add[0].as_ref()?;
+        Some((function, SMALL_TOKENS[0], SMALL_SHARED[0]))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Tile, parse, parse_small};
+
+    #[test]
+    fn down_t32_candidate_defaults_off() {
+        assert!(!super::parse_down_t32(None).unwrap());
+        assert!(!super::parse_down_t32(Some("off")).unwrap());
+        assert!(super::parse_down_t32(Some("on")).unwrap());
+        assert!(super::parse_down_t32(Some("1")).is_err());
+    }
 
     #[test]
     fn small_tiles_default_on() {
