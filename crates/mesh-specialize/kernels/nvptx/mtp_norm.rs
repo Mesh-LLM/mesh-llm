@@ -24,6 +24,7 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     if width != 5120 {
         return;
     }
@@ -92,6 +93,7 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
             unrounded.add(index).write(output);
         }
     });
+    crate::grid_dependency::launch_dependents();
 }
 
 #[inline(always)]
@@ -122,6 +124,7 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     if width != 5120 {
         return;
     }
@@ -201,4 +204,5 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
             }
         }
     });
+    crate::grid_dependency::launch_dependents();
 }

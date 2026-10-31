@@ -106,6 +106,10 @@ pub(super) unsafe fn issue<const K: u32, const K_WARPS: u32, const SHARED_SCALES
             item += K_WARPS * 32;
         }
     }
+    if iteration == 0 {
+        // Immutable weight/scale copies are issued before the dependent input.
+        crate::grid_dependency::wait();
+    }
     let activation_base = code_bytes;
     let mut item = lane;
     while item < 8 * 8 {

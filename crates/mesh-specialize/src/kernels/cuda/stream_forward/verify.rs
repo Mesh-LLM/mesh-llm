@@ -178,7 +178,11 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
 
     /// Copy final-residual rows `first_row..first_row + rows` of the last
     /// completed forward (eager or graph) into a new `[rows, hidden]` BF16 buffer.
-    pub(super) fn export_hidden(&self, first_row: usize, rows: usize) -> Result<Buffer<'ctx>> {
+    pub(in crate::kernels::cuda) fn export_hidden(
+        &self,
+        first_row: usize,
+        rows: usize,
+    ) -> Result<Buffer<'ctx>> {
         let (_, bytes) = self.hidden_export_range(first_row, rows)?;
         let exported = Buffer::new(self.context, bytes)?;
         self.export_hidden_into(first_row, rows, &exported, 0)?;

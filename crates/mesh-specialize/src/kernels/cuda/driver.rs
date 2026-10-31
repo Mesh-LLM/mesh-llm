@@ -14,6 +14,8 @@ mod function_resources;
 pub(super) mod graph;
 #[path = "driver_launch_limits.rs"]
 mod launch_limits;
+#[path = "driver_pdl.rs"]
+mod pdl;
 #[path = "driver_vmm.rs"]
 pub(super) mod vmm;
 
@@ -130,6 +132,7 @@ struct Api {
     cu_module_unload: CuModuleUnloadFn,
     cu_module_get_function: CuModuleGetFunctionFn,
     cu_launch_kernel: CuLaunchKernelFn,
+    cu_launch_kernel_ex: Option<pdl::Launch>,
     cu_func_get_attribute: CuFuncGetAttributeFn,
     cu_event_create: CuEventCreateFn,
     cu_event_record: CuEventRecordFn,
@@ -171,6 +174,7 @@ impl Api {
             cu_module_unload: load_symbol(&library, b"cuModuleUnload\0")?,
             cu_module_get_function: load_symbol(&library, b"cuModuleGetFunction\0")?,
             cu_launch_kernel: load_symbol(&library, b"cuLaunchKernel\0")?,
+            cu_launch_kernel_ex: pdl::load_launch(&library)?,
             cu_func_get_attribute: load_symbol(&library, b"cuFuncGetAttribute\0")?,
             cu_event_create: load_symbol(&library, b"cuEventCreate\0")?,
             cu_event_record: load_symbol(&library, b"cuEventRecord\0")?,
@@ -620,6 +624,8 @@ pub(super) struct Module<'ctx> {
     jit_log: String,
     functions: function_cache::FunctionCache,
     max_threads: launch_limits::MaxThreadsCache,
+    /// `MESH_SPECIALIZE_PDL` verify scope applies to this module's verify entries.
+    pdl_verify: bool,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl<'ctx> Module<'ctx> {
@@ -640,6 +646,7 @@ impl<'ctx> Module<'ctx> {
         register_limit: Option<u32>,
     ) -> Result<Self> {
         graph::ensure_driver_operation_allowed("load module")?;
+        let pdl_verify = pdl::module_verify(context, ptx)?;
         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
             bail!("register limit must be a multiple of eight from 24 through 256");
         }
@@ -694,8 +701,13 @@ impl<'ctx> Module<'ctx> {
             jit_log,
             functions: function_cache::FunctionCache::default(),
             max_threads: launch_limits::MaxThreadsCache::default(),
+            pdl_verify,
             _thread_bound: PhantomData,
         })
+    }
+    /// Whether verify-forward launches of this module's verify entries take PDL.
+    pub(super) fn pdl_verify_applied(&self) -> bool {
+        self.pdl_verify
     }
     /// Return the bounded, labeled JIT information and error logs.
     pub(super) fn jit_log(&self) -> &str {
@@ -722,6 +734,9 @@ impl<'ctx> Module<'ctx> {
         Ok(Function {
             module: self,
             raw,
+            pdl_wait: crate::kernels::pdl::ENTRIES.contains(&name.to_str()?),
+            pdl_verify: self.pdl_verify
+                && crate::kernels::pdl::VERIFY_ENTRIES.contains(&name.to_str()?),
             name,
             _thread_bound: PhantomData,
         })
@@ -753,6 +768,8 @@ pub(super) struct FunctionResources {
 pub(super) struct Function<'module, 'ctx> {
     module: &'module Module<'ctx>,
     raw: CuFunction,
+    pdl_wait: bool,
+    pdl_verify: bool,
     name: Rc<CStr>,
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -933,65 +950,5 @@ fn format_jit_logs(info_log: &str, error_log: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        check_transfer_range, checked_device_pointer_offset, decode_c_string_buffer,
-        format_jit_logs, format_uuid,
-    };
-    use std::ffi::c_char;
-    #[test]
-    fn transfer_range_accepts_exact_end_and_rejects_overrun() {
-        assert_eq!(check_transfer_range(8, 4, 4, "upload").unwrap(), 8);
-        assert!(
-            check_transfer_range(8, 7, 2, "upload")
-                .unwrap_err()
-                .to_string()
-                .contains("range offset 7 length 2 exceeds allocation size 8")
-        );
-    }
-    #[test]
-    fn transfer_range_rejects_usize_overflow() {
-        assert!(
-            check_transfer_range(usize::MAX, usize::MAX, 1, "download")
-                .unwrap_err()
-                .to_string()
-                .contains("overflows usize")
-        );
-    }
-    #[test]
-    fn empty_transfer_is_allowed_at_end_but_not_beyond_it() {
-        assert_eq!(check_transfer_range(8, 8, 0, "upload").unwrap(), 8);
-        assert!(check_transfer_range(8, 9, 0, "upload").is_err());
-        assert_eq!(check_transfer_range(8, 3, 0, "download").unwrap(), 3);
-    }
-    #[test]
-    fn device_pointer_offset_is_checked() {
-        assert_eq!(checked_device_pointer_offset(32, 7, "upload").unwrap(), 39);
-        assert!(checked_device_pointer_offset(u64::MAX, 1, "upload").is_err());
-    }
-    #[test]
-    fn jit_log_buffers_are_bounded_cleaned_and_labeled() {
-        let terminated = [b'o' as c_char, b'k' as c_char, 0, b'x' as c_char];
-        let full = [b'a' as c_char, b'b' as c_char];
-        assert_eq!(decode_c_string_buffer(&terminated), "ok");
-        assert_eq!(decode_c_string_buffer(&full), "ab");
-        assert_eq!(
-            format_jit_logs("compiled", "warning"),
-            "info: compiled\nerror: warning"
-        );
-        assert_eq!(format_jit_logs("", ""), "");
-    }
-
-    #[test]
-    fn cuda_uuid_uses_lowercase_gpu_uuid_format() {
-        let bytes = std::array::from_fn(|index| index as u8);
-        assert_eq!(
-            format_uuid(&bytes),
-            "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f"
-        );
-        assert_eq!(
-            format_uuid(&[0; 16]),
-            "GPU-00000000-0000-0000-0000-000000000000"
-        );
-    }
-}
+#[path = "driver_tests.rs"]
+mod tests;

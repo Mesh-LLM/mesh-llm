@@ -177,6 +177,7 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
         }
     }
     reduce_store::<ROWS, K_WARPS>(&tile, acc);
+    crate::grid_dependency::launch_dependents();
 }
 
 macro_rules! projection_entry {

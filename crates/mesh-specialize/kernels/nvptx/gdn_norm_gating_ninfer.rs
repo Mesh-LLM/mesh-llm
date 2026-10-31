@@ -317,6 +317,7 @@ pub unsafe extern "ptx-kernel" fn gdn_norm_gating_ninfer(
     epsilon: f32,
     f32_params: u32,
 ) {
+    crate::grid_dependency::wait();
     let shared = shared_base();
     let (thread, head, heads, row) = coordinates();
     let (width_usize, head_usize) = (width as usize, head as usize);
@@ -410,4 +411,5 @@ pub unsafe extern "ptx-kernel" fn gdn_norm_gating_ninfer(
                 .write(u32::from(low) | (u32::from(high) << 16));
         }
     }
+    crate::grid_dependency::launch_dependents();
 }

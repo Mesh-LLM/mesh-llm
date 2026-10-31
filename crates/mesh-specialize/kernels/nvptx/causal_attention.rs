@@ -217,12 +217,14 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append(
     past: u32,
     capacity: u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The entry's contract is exactly the shared body's contract.
     unsafe {
         append_body(
             k, v, cache_k, cache_v, rows, kv_heads, width, past, capacity,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Shared exact append body; callers uphold `attention_kv_append`'s contract.

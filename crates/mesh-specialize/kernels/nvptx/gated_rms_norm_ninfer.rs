@@ -127,6 +127,7 @@ pub unsafe extern "ptx-kernel" fn gdn_gated_rms_norm_ninfer(
     groups: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = coordinates();
     let lane = (thread & 31) as usize;
     let row = block * WARPS_PER_BLOCK + thread / 32;
@@ -161,4 +162,5 @@ pub unsafe extern "ptx-kernel" fn gdn_gated_rms_norm_ninfer(
             epilogue(d, inverse, high(w1), high(z1)),
         ));
     }
+    crate::grid_dependency::launch_dependents();
 }

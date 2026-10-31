@@ -1,5 +1,93 @@
 # Assembly inventory
 
+## Programmatic target verify dependencies, 2026-10-30 (default `auto` 2026-10-31)
+
+Same `grid_dependency.rs` wrappers as the draft section below (PTX 8.0, sm_90+, wait with
+memory clobber). Selected inside the target verify forward only, by unset
+`MESH_SPECIALIZE_PDL` (`auto`: applied when cc >= 9.0, driver >= 12.3, `cuLaunchKernelEx`
+resolves and every verify entry in the loaded PTX has both instructions; otherwise the
+launches stay ordinary) or by explicit `verify|all` (strict: load fails instead).
+`off` is the control. `auto` never selects the draft rows below. See [verify PDL finding](findings/pdl-verify-20261030.md). In every row the
+wait is the entry's first statement (before any global read, including device position and
+token reads) and the trigger is its last (after every global store). Bodies are unchanged.
+
+| Entry site | Wait boundary | Trigger boundary |
+| --- | --- | --- |
+| `embedding_norm_bf16_v2` (`norm_v2.rs`) | Before token/table/weight reads | After residual/normalized stores |
+| `fp8_embedding_gather` | Draft row (shared entry) | Draft row |
+| `residual_norm_bf16_v2` (`norm_v2.rs`) | Before residual/branch/weight reads | After sum/normalized stores |
+| `residual_add_bf16` | Draft row (shared entry) | Draft row |
+| `fp8_a16_small_t_w16s1`, `_w8s2`, `_w16s1_pair` (`a16_verify/fp8.rs`) | Before weight, scale and activation loads | After BF16/FP32 output stores |
+| `fp8_a16_simt_{r2v16s_t2,t3,t4, r2v16p_t2, r2v8p_t4, r1v16p_t2,t3,t4}` (`a16_verify/simt.rs` `entry!`) | Before weight, scale and activation loads | After output stores |
+| `nvfp4_verify_down_add_v2` | Before input/residual/code/scale reads | After residual-sum store |
+| `nvfp4_swiglu_small_t_w8s2_ninfer_silu` | Before code/scale/activation reads | After activation store |
+| `fp8_verify_swiglu_w4s1` | Before gate/up/activation staging | After activation store |
+| `gdn_qk_norm` | Before QKV reads | After Q/K stores |
+| `gdn_verify_conv_v2` | Before history/input/tap reads | After output, record and history stores |
+| `gdn_recurrent_ninfer_record_v2` | Before state/Q/K/V/gate reads | After state, output and record stores |
+| `gdn_norm_gating_ninfer` | Before activation/weight reads | After gate and normalized stores |
+| `gdn_gated_rms_norm_ninfer` | Before x/z/weight reads | After output stores |
+| `attention_qk_prepare`, `_position` | Before position/input reads | After prepared Q/K/gate stores |
+| `attention_kv_append`, `_position` | Before position/K/V reads | After cache append |
+| `attention_kv_append_fp8_hadamard`, `_position` | Before position/K/V reads | After code/scale/status stores |
+| `attention_split_fine_bf16_mma`, `_position` | Before position/Q/cache reads | After partial stores |
+| `fp8_kv_verify_v2_kernel`, `_position` | Before position/Q/cache reads | After partial stores |
+| `fp8_kv_verify_vector_kernel`, `_position` (`kv_fp8_verify_v2/vector.rs`, default since 040104b47b) | Before position/Q/cache reads | After partial stores |
+| `fp8_kv_verify_v2_merge` | Before partial reads | After BF16/FP32 stores |
+| `attention_gate_bf16` | Before attention/gate reads | After four output stores |
+| `fp8_a16_head_mma_rows` | Before weight/scale/activation loads | After logits stores |
+| `greedy_bf16_tiles`, `greedy_bf16_finish` | Draft rows (shared entries) | Draft rows |
+
+Early-return guards in these entries exit without the explicit trigger, and grid exit
+triggers implicitly. Eager-only entries share bodies with their `_position` forms. The
+PTX order audit and ptxas comparison versus HEAD are recorded in `.omo/notes/pdlv.md`.
+No execution test or speedup is claimed here.
+
+## Programmatic MTP dependencies, 2026-10-30 (opt-in `draft|all`; rejected as default)
+
+All sites use `griddepcontrol.wait` and `griddepcontrol.launch_dependents` through
+`grid_dependency.rs`, PTX 8.0, sm_90+. The wait has a compiler memory clobber;
+the trigger follows the final store. See [PDL finding](findings/pdl-draft-20261030.md).
+Reference: [NVIDIA PDL](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/programmatic-dependent-launch.html).
+
+| Entry site | Wait boundary | Trigger boundary |
+| --- | --- | --- |
+| `fp8_embedding_gather` | Before token and scale reads | After gathered BF16 stores |
+| `embedding_norm_bf16` | Before token and source reads | After raw/normalized stores |
+| `native_mtp_concat_rows` | Before left/right reads | After concat store |
+| `native_mtp_q8_sliced_k_fc_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
+| `native_mtp_q8_projection_qkv_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
+| `native_mtp_gather_columns` | Before QKV reads | After gathered store |
+| `attention_qk_prepare_position` | Before position/input reads | After prepare body |
+| `attention_kv_append_position` | Before position/K/V reads | After cache append |
+| `attention_split_decode_bf16_position` | Before position/query/cache reads | After partial stores |
+| `attention_kv_append_fp8_hadamard_position` | Before position/K/V reads | After code/scale/status stores |
+| `fp8_kv_grouped_mma_decode_position` | Before position/query/cache reads | After partial stores |
+| `attention_split_reduce_bf16` | Before partial reads | After BF16/raw stores |
+| `native_mtp_attention_gate` | Before attention/gate reads | After gated store |
+| `native_mtp_q8_projection_attention_output_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
+| `residual_norm_bf16` | Before residual/branch reads | After normalized/raw stores |
+| `native_mtp_q8_projection_mlp_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
+| `native_mtp_silu_mul_paired` | Before gate/up reads | After activation store |
+| `native_mtp_q8_projection_mlp_down_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
+| `residual_add_bf16` | Before residual/branch reads | After sum store |
+| `native_mtp_q4_head_gemv` | First code/scale issue, before activation reads | After raw/BF16 logits stores |
+| `greedy_bf16_tiles` | Before logits reads | After partial record stores |
+| `greedy_bf16_finish` | Before partial reads | After result record stores |
+| `native_mtp_proposal_token` | Before record reads | After ID/flag stores |
+| `mtp_embedding_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before token and table reads | After residual/normalized/raw stores |
+| `mtp_residual_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before residual/branch reads | After sum/normalized/raw stores |
+
+Shared Q8 bodies also emit these instructions in C8/KV entries, but those entries
+are not launch-attribute eligible; `native_mtp_q8_sliced_k_fc_c8_pipeline` has the
+shared wait but no trigger. Without the launch attribute the wait returns at once.
+Loaded-PTX order check on the gate build: every audited entry has one wait and one
+trigger; the trigger follows the last global store; only immutable weight `cp.async`
+(Q8) or row-map/code/scale reads (Q4) precede the wait. ptxas sm_120a versus HEAD:
+no new stack or spill in any of 306 entries; register changes only
+`attention_qk_prepare_position` 34->38 and `fp8_embedding_gather` 18->17.
+No execution test or speedup is claimed here.
+
 ## FP8 verify vector V staging (default where v2 runs), 2026-10-30
 
 | Entry | Sites and arithmetic ownership | Independent evidence |

@@ -160,6 +160,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_v2(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     let shared = residual_partials_base();
     let (thread, row) = thread_and_row();
     let pairs = width / 2;
@@ -220,6 +221,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_v2(
         }
         slot += 1;
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Single-pass `embedding_norm_bf16`: same `residual` and `normalized` contract, no
@@ -248,6 +250,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_v2(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     let shared = embedding_partials_base();
     let (thread, row) = thread_and_row();
     let pairs = width / 2;
@@ -299,4 +302,5 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_v2(
         }
         slot += 1;
     }
+    crate::grid_dependency::launch_dependents();
 }

@@ -182,6 +182,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     let shared = embedding_partials_base();
     let (thread, row) = thread_and_row();
     let width_usize = width as usize;
@@ -256,4 +257,5 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
         }
         column += BLOCK_THREADS;
     }
+    crate::grid_dependency::launch_dependents();
 }

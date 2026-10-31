@@ -166,7 +166,20 @@ pub(in super::super) struct Stream<'ctx> {
     api: GraphApi,
     raw: CuStream,
     capturing: Cell<bool>,
+    pdl_verify: Cell<bool>,
     _thread_bound: PhantomData<Rc<()>>,
+}
+
+/// Marks a target verify forward's launches; restores the previous value on drop.
+pub(in super::super) struct PdlVerifyScope<'s> {
+    flag: &'s Cell<bool>,
+    previous: bool,
+}
+
+impl Drop for PdlVerifyScope<'_> {
+    fn drop(&mut self) {
+        self.flag.set(self.previous);
+    }
 }
 
 impl<'ctx> Stream<'ctx> {
@@ -196,8 +209,19 @@ impl<'ctx> Stream<'ctx> {
             api,
             raw,
             capturing: Cell::new(false),
+            pdl_verify: Cell::new(false),
             _thread_bound: PhantomData,
         })
+    }
+
+    /// Admit `MESH_SPECIALIZE_PDL=auto|verify|all` for audited verify entries launched on
+    /// this stream, eager or captured, until the guard drops. `StreamForward::execute`
+    /// holds it around the target verify forward only; graph replay is unaffected.
+    pub(in super::super) fn pdl_verify_scope(&self) -> PdlVerifyScope<'_> {
+        PdlVerifyScope {
+            flag: &self.pdl_verify,
+            previous: self.pdl_verify.replace(true),
+        }
     }
 
     /// Return whether this stream currently owns an active capture guard.
@@ -558,19 +582,14 @@ impl Function<'_, '_> {
         // SAFETY: The caller upholds argument, buffer-retention and dimension contracts;
         // function, stream and context remain live for this driver call.
         let result = unsafe {
-            (context.api.cu_launch_kernel)(
-                self.raw,
-                grid[0],
-                grid[1],
-                grid[2],
-                block[0],
-                block[1],
-                block[2],
-                shared_bytes,
+            super::pdl::launch(
+                self,
+                (grid, block, shared_bytes),
                 stream.raw,
                 kernel_params,
-                ptr::null_mut(),
-            )
+                stream.capturing.get()
+                    && crate::kernels::pdl::current()?.permits(false, self.pdl_wait),
+            )?
         };
         if result == super::CUDA_SUCCESS {
             super::boundary_trace::launched(self.name.to_str()?);
@@ -627,6 +646,29 @@ impl ActiveStream<'_, '_> {
         shared_bytes: u32,
         args: &mut [*mut c_void],
     ) -> Result<()> {
+        // SAFETY: Forward the caller's launch contract; ordinary captured launches
+        // qualify only under `all`, and only with an audited kernel wait flag.
+        unsafe {
+            self.launch_shared_pdl(
+                function,
+                (grid, block, shared_bytes),
+                args,
+                crate::kernels::pdl::current()?,
+                false,
+            )
+        }
+    }
+
+    /// # Safety
+    /// Same retention, argument and dimension contract as `launch_shared`.
+    pub(in super::super) unsafe fn launch_shared_pdl(
+        &self,
+        function: &Function<'_, '_>,
+        (grid, block, shared_bytes): ([u32; 3], [u32; 3], u32),
+        args: &mut [*mut c_void],
+        mode: crate::kernels::pdl::Mode,
+        draft: bool,
+    ) -> Result<()> {
         validate_launch_dimensions(grid, block)?;
         let context = function.module.context;
         ensure!(
@@ -654,19 +696,14 @@ impl ActiveStream<'_, '_> {
         // SAFETY: The guard keeps this stream's context current; the caller upholds the
         // argument, retention and dimension contracts; function and stream are live.
         let result = unsafe {
-            (context.api.cu_launch_kernel)(
-                function.raw,
-                grid[0],
-                grid[1],
-                grid[2],
-                block[0],
-                block[1],
-                block[2],
-                shared_bytes,
+            super::pdl::launch(
+                function,
+                (grid, block, shared_bytes),
                 self.stream.raw,
                 kernel_params,
-                ptr::null_mut(),
-            )
+                (self.stream.capturing.get() && mode.permits(draft, function.pdl_wait))
+                    || (self.stream.pdl_verify.get() && mode.permits_verify(function.pdl_verify)),
+            )?
         };
         if result != super::CUDA_SUCCESS {
             return check_cuda(

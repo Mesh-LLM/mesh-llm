@@ -36,6 +36,7 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
     output: *mut u16,
     width: u32,
 ) {
+    crate::grid_dependency::wait();
     let (thread, row) = thread_and_row();
     // SAFETY: Each CTA has a validated token and its per-vocabulary-row scale.
     let token = unsafe { *tokens.add(row as usize) } as usize;
@@ -54,4 +55,5 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
         }
         column += 256;
     }
+    crate::grid_dependency::launch_dependents();
 }

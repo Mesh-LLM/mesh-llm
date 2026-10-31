@@ -332,6 +332,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2_ninfer_silu(
     gate_alpha: f32,
     up_alpha: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: Forward the entry contract.
     unsafe {
         swiglu_small_t::<true>(
@@ -339,6 +340,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2_ninfer_silu(
             gate_alpha, up_alpha,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Shared body of the small-token SwiGLU entries.

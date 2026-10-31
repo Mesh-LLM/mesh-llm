@@ -129,6 +129,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     let input = Inputs {
         q,
         k,
@@ -144,6 +145,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
     };
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Device-position form of `fp8_kv_verify_v2_kernel`.
@@ -168,6 +170,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
     let past = unsafe { position.read_volatile() };
     let input = Inputs {
@@ -185,4 +188,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
     };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+    crate::grid_dependency::launch_dependents();
 }

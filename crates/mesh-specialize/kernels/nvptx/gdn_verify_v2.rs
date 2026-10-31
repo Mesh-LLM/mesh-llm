@@ -83,6 +83,7 @@ pub unsafe extern "ptx-kernel" fn gdn_verify_conv_v2(
     rows: u32,
     channels: u32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = conv_coordinates();
     let (rows, channels) = (rows as usize, channels as usize);
     let channel = block as usize * CONV_BLOCK + thread as usize;
@@ -148,6 +149,7 @@ pub unsafe extern "ptx-kernel" fn gdn_verify_conv_v2(
         }
         slot += 1;
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// `gdn_recurrent_ninfer_record` that also stores the fold's `k` and `decay` records.
@@ -183,6 +185,7 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
     k_record: *mut f32,
     decay_record: *mut f32,
 ) {
+    crate::grid_dependency::wait();
     let (value_head, state_tile, lane, warp) = coordinates();
     let rows = rows as usize;
     if !(1..=RECORD_MAX_ROWS).contains(&rows)
@@ -259,4 +262,5 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
     }
     // SAFETY: This lane exclusively owns its keys for this warp's value columns.
     unsafe { store_state_tile(head, &at, &tile) };
+    crate::grid_dependency::launch_dependents();
 }

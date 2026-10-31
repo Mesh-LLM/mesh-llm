@@ -23,6 +23,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     let input = Inputs {
         q,
         k,
@@ -38,6 +39,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
     };
     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
     unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Device-position vector-staged verify partial.
@@ -62,6 +64,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The caller initializes this device scalar earlier on the same stream.
     let past = unsafe { position.read_volatile() };
     let input = Inputs {
@@ -79,4 +82,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
     };
     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
     unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
+    crate::grid_dependency::launch_dependents();
 }

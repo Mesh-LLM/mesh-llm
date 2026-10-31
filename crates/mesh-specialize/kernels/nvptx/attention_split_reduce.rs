@@ -17,6 +17,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
     rows: u32,
     split_slots: u32,
 ) {
+    crate::grid_dependency::wait();
     if !(1..=8).contains(&rows) || !(1..=super::attention_split::MAX_SLOTS as u32).contains(&split_slots) {
         return;
     }
@@ -58,4 +59,5 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
         output.add(index).write(math::round_bf16(value));
         unrounded.add(index).write(value);
     }
+    crate::grid_dependency::launch_dependents();
 }

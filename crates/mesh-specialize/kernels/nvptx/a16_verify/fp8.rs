@@ -216,6 +216,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1(
     k: u32,
     tokens: u32,
 ) {
+    crate::grid_dependency::wait();
     let operands = Operands {
         input: input as u64,
         weight: weight as u64,
@@ -228,6 +229,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1(
     };
     // SAFETY: Forward the entry contract.
     unsafe { run::<16, 1>(&operands, extra_ptx::fp8_w16s1_tile()) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// As `fp8_a16_small_t_w16s1` with 8 K warps and two stages
@@ -246,6 +248,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w8s2(
     k: u32,
     tokens: u32,
 ) {
+    crate::grid_dependency::wait();
     let operands = Operands {
         input: input as u64,
         weight: weight as u64,
@@ -258,6 +261,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w8s2(
     };
     // SAFETY: Forward the entry contract.
     unsafe { run::<8, 2>(&operands, extra_ptx::fp8_w8s2_tile()) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Two `fp8_a16_small_t_w16s1` projections of one input in a single launch (NInfer projects
@@ -285,6 +289,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1_pair(
     k: u32,
     tokens: u32,
 ) {
+    crate::grid_dependency::wait();
     let (_, block) = ptx::coordinates();
     let split = n0 / ROWS;
     let (weight, scales, out, unrounded, n, local) = if block < split {
@@ -304,4 +309,5 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1_pair(
     };
     // SAFETY: Forward the entry contract for the selected matrix and its local block.
     unsafe { run_block::<16, 1>(&operands, extra_ptx::fp8_w16s1_tile(), local) };
+    crate::grid_dependency::launch_dependents();
 }

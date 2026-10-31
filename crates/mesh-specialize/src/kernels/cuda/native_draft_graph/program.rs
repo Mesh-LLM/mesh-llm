@@ -30,15 +30,17 @@ pub(super) struct Program<'m, 'ctx> {
     pub(super) module: &'m Module<'ctx>,
     pub(super) buffers: BTreeMap<&'static str, Buffer<'ctx>>,
     launches: Vec<Launch<'m, 'ctx>>,
+    pub(super) pdl: crate::kernels::pdl::Mode,
 }
 
 impl<'m, 'ctx> Program<'m, 'ctx> {
-    pub(super) fn new(module: &'m Module<'ctx>) -> Self {
-        Self {
+    pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
+        Ok(Self {
             module,
             buffers: BTreeMap::new(),
             launches: Vec::new(),
-        }
+            pdl: crate::kernels::pdl::current()?,
+        })
     }
     pub(super) fn allocate(
         &mut self,
@@ -110,12 +112,12 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
             // SAFETY: FFI arguments are typed storage alive for this call. The checked
             // builder fixes every ABI and extent; the caller retains captured owners.
             unsafe {
-                active.launch_shared(
+                active.launch_shared_pdl(
                     &launch.function,
-                    launch.grid,
-                    launch.block,
-                    launch.shared,
+                    (launch.grid, launch.block, launch.shared),
                     &mut args[..launch.args.len()],
+                    self.pdl,
+                    true,
                 )?;
             }
         }

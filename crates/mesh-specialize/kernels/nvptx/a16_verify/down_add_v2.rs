@@ -94,6 +94,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_verify_down_add_v2(
     tokens: u32,
     alpha: f32,
 ) {
+    crate::grid_dependency::wait();
     match tokens {
         // SAFETY: The entry contract supplies the selected exact row count.
         2 => unsafe { run::<2>([input, residual], [codes, scales], out, n, alpha) },
@@ -102,6 +103,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_verify_down_add_v2(
         5 => unsafe { run::<5>([input, residual], [codes, scales], out, n, alpha) },
         _ => {}
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 #[inline(always)]

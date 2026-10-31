@@ -11,7 +11,9 @@ use crate::{
             resident_native_mtp::ResidentNativeMtp,
             resident_native_mtp_forward::{ChainCompletion, Model, drain_chain_context},
             resident_weights::ResidentWeights,
+            stream_forward::StreamForward,
         },
+        kv_dtype::{self, KvDtype},
     },
     packages::qwen3_8_27b::{decoder, inventory, schedule},
 };
@@ -22,6 +24,7 @@ use std::{path::Path, time::Instant};
 const PROMPT: [u32; 4] = [9707, 11, 358, 1079];
 const ROUNDS: usize = 8;
 
+mod pdl;
 mod single_launch;
 
 pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Value> {
@@ -37,26 +40,11 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
         ModelArtifact::Mspec(_) => anyhow::bail!("draft graph check requires native MTP artifact"),
     };
     let model = Model::new(&weights, &native, &config)?;
-    let target_model = TargetModel::new(&weights, &config)?;
-    let mut target = crate::kernels::cuda::resident_model::Session::new(&context, &config)?;
-    let target_output = target_model.forward_detailed(
-        &context,
-        &module,
-        &PROMPT,
-        &mut target,
-        LogitsSelection::All,
-        None,
-    )?;
-    let hidden = target_output.hidden;
+    let (hidden, next) = target_prefill(&context, &module, &weights, &config)?;
     let normalized = model.target_hidden(&context, &module, &hidden, PROMPT.len())?;
     let mut base = Session::new(&context, &config)?;
     let mut shifted = PROMPT[1..].to_vec();
-    shifted.push(
-        *target_output
-            .tokens
-            .last()
-            .ok_or_else(|| anyhow::anyhow!("target prefill produced no token"))?,
-    );
+    shifted.push(next);
     let mut cached = None;
     for (row, token) in shifted.into_iter().enumerate() {
         let input = Buffer::new(&context, HIDDEN * 2)?;
@@ -71,14 +59,55 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
         config: &config,
     };
     let single_launch = comparison.single_launch_rounds(&base, cached.token, &cached.hidden)?;
+    // The candidate forces `draft`, which explicit modes validate strictly at load;
+    // `auto` never selects or validates the draft chain, so it skips like `off`.
+    let pdl = if matches!(
+        crate::kernels::pdl::current()?,
+        crate::kernels::pdl::Mode::Off | crate::kernels::pdl::Mode::Auto
+    ) {
+        json!({"enabled":false,"all_passed":true})
+    } else {
+        comparison.pdl_rounds(&base, cached.token, &cached.hidden)?
+    };
     let result = comparison.rounds(&base, cached.token, cached.hidden)?;
     Ok(
         json!({"schema_version": 1, "kind": "mtp-draft-graph-exact", "class": "EXACT",
         "device": context.info(), "prompt_tokens": PROMPT, "rounds": ROUNDS,
-        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true,
+        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true && pdl["all_passed"] == true,
+        "pdl": pdl,
         "comparison": result, "single_launch": single_launch,
         "timing_claim": false, "qualification": "Carrack qualification pending until this check and sanitizers pass"}),
     )
+}
+
+/// Target prompt hidden rows and last-row token. The legacy resident forward accepts only
+/// BF16 KV (`kv_dtype::ensure_bf16`), so FP8 KV (and with it the FP8 draft cache) seeds
+/// through the stream forward; BF16 keeps the legacy seed of earlier evidence.
+fn target_prefill<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    weights: &ResidentWeights<'ctx>,
+    config: &DecoderConfig,
+) -> Result<(Buffer<'ctx>, u32)> {
+    let mut target = crate::kernels::cuda::resident_model::Session::new(context, config)?;
+    if kv_dtype::current()? == KvDtype::Fp8 {
+        let stream = StreamForward::new(weights, module, config, PROMPT.len())?;
+        let output = stream.forward(&PROMPT, &mut target, false)?;
+        return Ok((stream.export_hidden(0, PROMPT.len())?, output.token));
+    }
+    let output = TargetModel::new(weights, config)?.forward_detailed(
+        context,
+        module,
+        &PROMPT,
+        &mut target,
+        LogitsSelection::All,
+        None,
+    )?;
+    let next = *output
+        .tokens
+        .last()
+        .ok_or_else(|| anyhow::anyhow!("target prefill produced no token"))?;
+    Ok((output.hidden, next))
 }
 
 struct Comparison<'a, 'w, 'ctx> {

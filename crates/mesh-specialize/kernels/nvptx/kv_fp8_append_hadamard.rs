@@ -88,6 +88,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard(
     past: u32,
     capacity: u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The entry's contract is exactly the shared body's contract.
     unsafe {
         append_body(
@@ -111,6 +112,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard(
             past,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Graph form: `past` is a device u32 in place of the by-value argument.
@@ -133,6 +135,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
     position: *const u32,
     capacity: u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The position is a live initialized device scalar ordered before this launch.
     let past = unsafe { position.read_volatile() };
     // SAFETY: Same data and launch contract as the by-value entry.
@@ -158,6 +161,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
             past,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 #[inline(always)]

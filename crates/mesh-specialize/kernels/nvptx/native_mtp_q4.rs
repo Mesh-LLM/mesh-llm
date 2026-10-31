@@ -152,4 +152,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q4_head_gemv(
             output_bf16.add(selected_row).write(round_bf16(total));
         }
     }
+    crate::grid_dependency::launch_dependents();
 }

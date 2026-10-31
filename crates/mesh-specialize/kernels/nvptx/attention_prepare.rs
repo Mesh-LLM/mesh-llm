@@ -250,6 +250,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare(
     with_gate: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The entry's contract is exactly the shared body's contract.
     unsafe {
         prepare_body(
@@ -257,6 +258,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare(
             rotary_dim, with_gate, epsilon,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Shared exact body; callers uphold `attention_qk_prepare`'s contract.

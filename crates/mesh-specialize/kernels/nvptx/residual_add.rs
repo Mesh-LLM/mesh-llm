@@ -13,6 +13,7 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
     output: *mut u16,
     count: u32,
 ) {
+    crate::grid_dependency::wait();
     let block: u32;
     let thread: u32;
     // SAFETY: Reads device coordinates without memory effects.
@@ -41,4 +42,5 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
     unsafe {
         output.add(index).write(rounded);
     }
+    crate::grid_dependency::launch_dependents();
 }

@@ -75,6 +75,10 @@ pub(super) unsafe fn issue<const SHARED_SCALES: bool>(tile: &Tile<'_>, iteration
             )
         };
     }
+    if iteration == 0 {
+        // Independent code/scale prefetch precedes the first activation read.
+        crate::grid_dependency::wait();
+    }
     let mut item = lane;
     while item < tile.operands.tokens * 8 {
         let col = item / 8;

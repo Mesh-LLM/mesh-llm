@@ -113,6 +113,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
     output: *mut u16,
     count: u32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = block_and_thread();
     let index = block * BLOCK_THREADS + thread;
     if index >= count {
@@ -129,6 +130,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
     let product = multiply_rn(attention_value, source_sigmoid(gate_value));
     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
     unsafe { output.add(index).write(encode_bf16(product)) };
+    crate::grid_dependency::launch_dependents();
 }
 
 #[unsafe(no_mangle)]
@@ -161,6 +163,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
     count: u32,
     width: u32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = block_and_thread();
     let index = block * BLOCK_THREADS + thread;
     if index >= count || width == 0 {
@@ -180,6 +183,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
     let product = multiply_rn(source_silu(gate_value), up_value);
     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
     unsafe { output.add(index as usize).write(encode_bf16(product)) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Copies `rows` output rows of `width` BF16 values out of wider input rows.
@@ -196,6 +200,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
     second: u32,
     split: u32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = block_and_thread();
     let index = block * BLOCK_THREADS + thread;
     if index >= count || width == 0 {
@@ -212,6 +217,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
     // SAFETY: The host checks that every source column of every row lies inside
     // an input of `rows * input_stride` BF16 values; each lane owns one output.
     unsafe { output.add(index as usize).write(*input.add(source)) };
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Joins two `rows x width` BF16 matrices row by row into `rows x 2*width`:
@@ -224,6 +230,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
     count: u32,
     width: u32,
 ) {
+    crate::grid_dependency::wait();
     let (block, thread) = block_and_thread();
     let index = block * BLOCK_THREADS + thread;
     if index >= count || width == 0 {
@@ -248,4 +255,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
     };
     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
     unsafe { output.add(index as usize).write(value) };
+    crate::grid_dependency::launch_dependents();
 }

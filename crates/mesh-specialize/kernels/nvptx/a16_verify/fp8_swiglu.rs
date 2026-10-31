@@ -103,6 +103,7 @@ pub unsafe extern "ptx-kernel" fn fp8_verify_swiglu_w4s1(
     channels: u32,
     tokens: u32,
 ) {
+    crate::grid_dependency::wait();
     let (thread, block) = ptx::coordinates();
     let t = Tile {
         warp: Warp::new(thread, shared(), tokens),
@@ -148,4 +149,5 @@ pub unsafe extern "ptx-kernel" fn fp8_verify_swiglu_w4s1(
             }
         }
     }
+    crate::grid_dependency::launch_dependents();
 }

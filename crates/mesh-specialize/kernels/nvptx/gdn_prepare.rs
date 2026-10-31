@@ -267,6 +267,7 @@ pub unsafe extern "ptx-kernel" fn gdn_qk_norm(
     value_heads: u32,
     width: u32,
 ) {
+    crate::grid_dependency::wait();
     let (q_shared, k_shared) = qk_shared_bases();
     let (block, thread) = block_and_thread();
     let key_heads_usize = key_heads as usize;
@@ -327,6 +328,7 @@ pub unsafe extern "ptx-kernel" fn gdn_qk_norm(
             k.add(output_index).write(normalized_k);
         }
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Compute stable GDN beta, softplus gate, and exponential decay values.

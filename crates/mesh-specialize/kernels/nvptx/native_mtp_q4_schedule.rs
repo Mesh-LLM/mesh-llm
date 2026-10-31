@@ -40,6 +40,11 @@ pub(super) fn dot_row(row: &WarpRow, lane: usize) -> f32 {
         let active_groups = (row.groups_per_row - group_begin).min(16);
         let tile = tile::Tile { row, group_begin, active_groups };
         tile::issue(&tile, lane);
+        if group_begin == 0 {
+            // The row map and Q4 code/scale planes are immutable model weights.
+            // No activation is read until tile::consume after this wait.
+            crate::grid_dependency::wait();
+        }
         // SAFETY: Each warp waits for its own committed code/scale copies.
         unsafe { asm!("cp.async.wait_group 0;", options(nostack)) };
         warp_sync();

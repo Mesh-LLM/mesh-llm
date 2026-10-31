@@ -536,8 +536,10 @@ macro_rules! entry {
                 n,
                 k,
             };
+            crate::grid_dependency::wait();
             // SAFETY: Forward the entry contract.
             unsafe { run::<$schedule, $tokens>(&operands, tokens, $tile) };
+            crate::grid_dependency::launch_dependents();
         }
     };
 }

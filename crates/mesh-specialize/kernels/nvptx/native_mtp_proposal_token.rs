@@ -4,8 +4,8 @@
 //!
 //! One thread turns the proposal head's greedy record (written earlier on the same
 //! stream by `greedy_bf16_finish`) into the target token id the next draft step
-//! embeds. It contains no inline assembly and no floating-point arithmetic: only
-//! u32 loads, compares and stores.
+//! embeds. It uses grid dependency control around u32 loads, compares and stores;
+//! there is no floating-point arithmetic.
 
 /// Record words: selected row, status, lowest nonfinite position, selected BF16 bits.
 const RECORD_WORDS: usize = 4;
@@ -52,6 +52,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
     flag: *mut u32,
     rows: u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: Launch contract: `record` holds four readable u32 words.
     let words = unsafe { [*record, *record.add(1), *record.add(2), *record.add(3)] };
     let (token, status) = match accepted_row(words, rows) {
@@ -64,4 +65,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
         id.write(token);
         flag.write(status);
     }
+    crate::grid_dependency::launch_dependents();
 }

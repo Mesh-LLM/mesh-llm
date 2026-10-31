@@ -27,6 +27,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
     epsilon: f32,
     past: *const u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The host owns the position and tables through graph destruction;
     // stream-ordered uploads precede replay, and the validated offset is in range.
     unsafe {
@@ -48,6 +49,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
             epsilon,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Exact KV append with a device-resident position in place of the by-value u32.
@@ -68,12 +70,14 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_position(
     past: *const u32,
     capacity: u32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: The position and all original append contracts are upheld by the host.
     unsafe {
         super::causal_attention::append_body(
             k, v, cache_k, cache_v, rows, kv_heads, width, *past, capacity,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Exact FP64 attention with a device-resident position in place of the u32.

@@ -386,6 +386,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
@@ -407,6 +408,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
             width,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Verify-row variant with one 16-key tile per split instead of 64 keys, so a

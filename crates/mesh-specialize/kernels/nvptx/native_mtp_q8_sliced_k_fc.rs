@@ -165,6 +165,7 @@ unsafe fn contract<const SHARED_SCALES: bool>(operands: Operands) {
         }
     }
     reduce_store(&tile, acc);
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Unregistered C4 FC candidate, static K10240, capacity four, ExactTokens=false.

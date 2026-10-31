@@ -143,6 +143,7 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16(
     product_f32: *mut f32,
     count: u32,
 ) {
+    crate::grid_dependency::wait();
     if count == 0 || count > MAX_COUNT {
         return;
     }
@@ -172,4 +173,5 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16(
         product_f32.add(index).write(product);
         output.add(index).write(output_bits);
     }
+    crate::grid_dependency::launch_dependents();
 }

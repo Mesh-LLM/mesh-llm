@@ -298,7 +298,9 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_head_mma_rows(
     unrounded: *mut f32,
     tokens: u32,
 ) {
+    crate::grid_dependency::wait();
     let tokens = if tokens > MAX_TOKENS { MAX_TOKENS } else { tokens };
     // SAFETY: Forwards the multi-token launch contract with tokens clamped to 8.
     unsafe { run(input, weight, weight_scale, out, unrounded, tokens) };
+    crate::grid_dependency::launch_dependents();
 }

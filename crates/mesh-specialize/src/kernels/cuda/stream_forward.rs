@@ -499,6 +499,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 || verify_graph::current()? != decode_graph::Mode::On,
             "FP8 attention v2 requires nonzero past for forced verify graph replay"
         );
+        let _pdl_verify = (head == Head::EveryRow).then(|| self.stream.pdl_verify_scope());
         if let Some(graph) = self
             .decode_graph
             .as_ref()

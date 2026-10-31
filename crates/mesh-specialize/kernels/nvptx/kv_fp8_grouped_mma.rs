@@ -286,6 +286,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
     split_slots: u32,
     scale: f32,
 ) {
+    crate::grid_dependency::wait();
     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
@@ -309,6 +310,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
             width,
         );
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Lift independent queries without changing the ordinary decode partition or body.

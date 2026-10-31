@@ -63,7 +63,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
         );
         let stream = Stream::new(context)?;
         let ordering = LegacyOrdering::new(context)?;
-        let mut program = Program::new(module);
+        let mut program = Program::new(module)?;
         for (name, bytes) in [
             ("token", 4),
             ("past", 4),

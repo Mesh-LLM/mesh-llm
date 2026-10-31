@@ -93,11 +93,15 @@ impl<'ctx> Comparison<'_, '_, 'ctx> {
             };
             let hidden_equal = bytes(&previous)? == bytes(final_hidden)?;
             let mut cache_equal = true;
-            for name in ["mtp.attention.k", "mtp.attention.v"] {
-                let mut left = vec![0; eager.cursor.past() * 1024 * 2];
-                let mut right = vec![0; left.len()];
-                eager.state.read_region_at(name, 0, &mut left)?;
-                candidate.state.read_region_at(name, 0, &mut right)?;
+            for region in &eager.state.layout().regions {
+                let length =
+                    usize::try_from(region.length)? / eager.cursor.capacity() * eager.cursor.past();
+                let mut left = vec![0; length];
+                let mut right = vec![0; length];
+                eager.state.read_region_at(&region.name, 0, &mut left)?;
+                candidate
+                    .state
+                    .read_region_at(&region.name, 0, &mut right)?;
                 cache_equal &= left == right;
             }
             let launches = graph.replays - replays_before;

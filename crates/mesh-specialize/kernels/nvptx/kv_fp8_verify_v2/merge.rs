@@ -69,6 +69,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_merge(
     rows: u32,
     split_slots: u32,
 ) {
+    crate::grid_dependency::wait();
     if !(1..=8).contains(&rows) || !(1..=MAX_SPLITS as u32).contains(&split_slots) {
         return;
     }
@@ -105,4 +106,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_merge(
         output.add(index).write(math::round_bf16(value));
         unrounded.add(index).write(value);
     }
+    crate::grid_dependency::launch_dependents();
 }

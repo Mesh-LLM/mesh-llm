@@ -190,6 +190,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
     width: u32,
     epsilon: f32,
 ) {
+    crate::grid_dependency::wait();
     let shared = residual_norm_partials_base();
     let (row, thread) = block_and_thread();
     let width_usize = width as usize;
@@ -238,4 +239,5 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
         }
         column += BLOCK_THREADS;
     }
+    crate::grid_dependency::launch_dependents();
 }

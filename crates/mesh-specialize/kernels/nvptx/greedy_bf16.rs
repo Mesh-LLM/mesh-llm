@@ -219,6 +219,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
     partials: *mut u32,
     vocabulary: u32,
 ) {
+    crate::grid_dependency::wait();
     let (thread, tile) = thread_and_tile();
     let mut best_key = 0_u64;
     let mut first_nonfinite = INVALID_INDEX;
@@ -270,6 +271,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
             partials.add(partial_start + 3).write(0);
         }
     }
+    crate::grid_dependency::launch_dependents();
 }
 
 /// Finish the deterministic reduction over tile records and report nonfinites.
@@ -291,6 +293,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
     result: *mut u32,
     tile_count: u32,
 ) {
+    crate::grid_dependency::wait();
     let thread = thread_index();
     let mut best_key = 0_u64;
     let mut first_nonfinite = INVALID_INDEX;
@@ -342,4 +345,5 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
             result.add(3).write(candidate_bits(cta_best_key));
         }
     }
+    crate::grid_dependency::launch_dependents();
 }
