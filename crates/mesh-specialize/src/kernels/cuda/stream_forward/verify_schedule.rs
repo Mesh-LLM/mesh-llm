@@ -15,6 +15,7 @@
 
 mod attention_w4;
 mod epilogues;
+mod fiverow;
 mod fp8_pair;
 mod gdn_projection;
 mod round_control;
@@ -312,6 +313,7 @@ pub(super) struct Verify<'m, 'ctx> {
     attention_w4: attention_w4::AttentionW4<'m, 'ctx>,
     gdn_projection: gdn_projection::GdnProjection<'m, 'ctx>,
     epilogues: epilogues::Epilogues<'m, 'ctx>,
+    fiverow: fiverow::Fiverow<'m, 'ctx>,
     schedule: Schedule,
     handles: Option<Handles<'m, 'ctx>>,
     selected: [Cell<usize>; KERNELS.len()],
@@ -353,6 +355,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             attention_w4: attention_w4::AttentionW4::new(module, schedule)?,
             gdn_projection: gdn_projection::GdnProjection::new(module, schedule)?,
             epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
+            fiverow: fiverow::Fiverow::new(module, schedule)?,
             schedule,
             handles,
             selected: Default::default(),
@@ -396,6 +399,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
             "attention_w4": self.attention_w4.report(),
             "gdn_projection": self.gdn_projection.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
             "epilogues": self.epilogues.report(),
+            "fiverow_projection": self.fiverow.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
             "env": ENV,
             "kernels": KERNELS.map(Kernel::name),
             "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
@@ -584,6 +588,7 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
         super::nvfp4_swiglu_a16::extend_lifetimes(specs)?;
         extend_down_input(specs)?;
         epilogues::prepare_selected(specs)?;
+        fiverow::prepare_selected(specs)?;
     }
     Ok(())
 }

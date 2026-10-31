@@ -96,7 +96,8 @@ fn gdn_input_projections(
         let shared_fp8 =
             first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
         let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
-        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
+        if !e.verify_fiverow(&pair, g.norm.out, rows)?
+            && !e.verify_fp8_pair(pair, g.norm.out, rows)?
             && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
         {
             e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;

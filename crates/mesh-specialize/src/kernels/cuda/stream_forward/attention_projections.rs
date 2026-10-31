@@ -9,7 +9,9 @@ pub(super) fn enqueue(
     first: Option<[u64; 2]>,
 ) -> Result<()> {
     let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
-    if e.fp8_prefill_triple(triple, a.norm.out, rows, first)? {
+    if e.fp8_prefill_triple(triple, a.norm.out, rows, first)?
+        || e.verify_fiverow(&triple, a.norm.out, rows)?
+    {
         return Ok(());
     }
     if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {

@@ -279,6 +279,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "gdn-t5-projection-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::gdn_t5_projection_check::check)
         }
+        [command, rest @ ..] if command == "fiverow-projection-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::verify_fiverow_projection::check)
+        }
         [command, rest @ ..] if command == "canonical-fp8-rows-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_rows::check)
         }

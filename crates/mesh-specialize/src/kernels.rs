@@ -27,6 +27,7 @@ pub mod gdn_t5_projection_check;
 pub mod gdn_verify_fp32_window_check;
 pub mod verify_down_v2;
 pub mod verify_epilogues;
+pub mod verify_fiverow_projection;
 pub mod verify_gdn_conv_arithmetic;
 pub mod verify_gdn_projection;
 pub use device_probes::{

@@ -31,6 +31,7 @@ below retain their original scope; they do not qualify later changes.
 | [Fused prefill residual/norm/quantize](findings/prefill-fused-quant-20261030.md) | Default-off `MESH_SPECIALIZE_PREFILL_FUSED_QUANT`: v2 norm plus exact FP8/NVFP4 quantize in one prefill launch; EXACT by construction; CPU gates pass, GPU NOT RUN |
 | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
 | [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
+| [Five-row segmented FP8 projections](findings/fiverow-projection-20261030.md) | Default-off `MESH_SPECIALIZE_FIVEROW_PROJ`: W16 arithmetic on NInfer's 128-thread one-wave CTA, GDN and attention one launch each; EXACT; offline gates pass; GPU NOT RUN |
 | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
 | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
 | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |

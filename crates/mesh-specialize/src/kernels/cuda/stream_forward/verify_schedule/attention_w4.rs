@@ -30,7 +30,7 @@ fn admitted(enabled: bool, rows: usize, shape: [usize; 2], current: Option<Kerne
 }
 
 pub(super) struct AttentionW4<'m, 'ctx> {
-    requested: bool,
+    pub(super) requested: bool,
     function: Option<Function<'m, 'ctx>>,
     applied: Cell<usize>,
 }

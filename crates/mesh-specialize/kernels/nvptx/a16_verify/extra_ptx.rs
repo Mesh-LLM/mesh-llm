@@ -32,6 +32,13 @@ shared_tile!(
     "{{ .shared .align 16 .b8 a16_verify_fp8_w8s2_tile[32768];",
     "mov.u32 {base}, a16_verify_fp8_w8s2_tile; }}"
 );
+// `fp8_a16_small_t_w4v16_segments`: 16 * 256 codes + 4 * 8 * 64 * 2 activations, aliased
+// by the 16 W16 slice partials (16 * 32 * 16).
+shared_tile!(
+    fp8_w4v16_tile,
+    "{{ .shared .align 16 .b8 a16_verify_fp8_w4v16_tile[8192];",
+    "mov.u32 {base}, a16_verify_fp8_w4v16_tile; }}"
+);
 // `Nvfp4A16SlicedKMmaSchedule<4, 8, 2>`: 2 * (16 * (128 + 16) + 4 * 8 * 64 * 2) = 12,800.
 shared_tile!(
     nvfp4_w4s2_tile,

@@ -32,6 +32,7 @@ mod causal_conv4;
 mod device_view;
 mod driver;
 pub(super) mod embedding_norm;
+pub(super) mod fiverow_projection_trial;
 mod fp8_decode_trial;
 pub(super) mod fp8_exact_trial;
 pub(super) mod fp8_gemm_tail_trial;

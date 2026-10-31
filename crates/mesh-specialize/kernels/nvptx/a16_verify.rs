@@ -23,6 +23,7 @@ mod extra_ptx;
 mod fp8;
 mod fp8_swiglu;
 mod fp8_t16;
+mod fp8_w4v16;
 mod gap_attention;
 mod nvfp4;
 mod simt;
