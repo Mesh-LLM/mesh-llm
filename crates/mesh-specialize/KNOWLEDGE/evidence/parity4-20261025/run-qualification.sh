@@ -509,12 +509,14 @@ stack_racecheck_union() {
             --ptx "$P" --device 0 --cases "$cases" --output "$dir"
         if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases" &&
             sanitizer_passed racecheck "$OUT/${fid//\//__}.log"; then ok=true; fi
-        # Coverage receipt: a launch dump in a separate run (dumps count as displayed records there,
-        # so its verdict is ignored). The family must have instrumented at least one launch.
+        # Coverage receipt: a launch dump in a separate memcheck run with the same --kernel-name filter.
+        # The filter selects launches before any tool runs: on Carrack, kns=norm_wide instrumented the same
+        # 152+38 launches under memcheck as under racecheck. The dump's verdict is ignored. The family
+        # must have instrumented at least one launch.
         local cov="$base/$family.coverage"
         if [[ $ok == true ]]; then
             run_command "$fid/coverage" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
-                "$SANITIZER" --tool racecheck --kernel-name "kns=$family" --dump-kernel-launches \
+                "$SANITIZER" --tool memcheck --kernel-name "kns=$family" --dump-kernel-launches \
                 --print-limit 0 --show-backtrace no --log-file "$base/$family.dump" "$X" specialize \
                 qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
                 --ptx "$P" --device 0 --cases "$cases" --output "$dir-coverage"
