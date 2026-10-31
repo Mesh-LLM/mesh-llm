@@ -512,6 +512,20 @@ stack_racecheck_union() {
             lc=(--launch-count "${family##*:}"); tag="${family%%:*}-c${family##*:}"; family=${family%%:*}
         fi
         local fid="$id/$tag" dir="$base/$tag" ok=false
+        # Reuse (user decision 2026-10-31): a prior per-family run of this exact case on this exact
+        # bundle (racecheck-full.sh) counts when its verdict log, receipt, .done and coverage exist,
+        # and the bundle that produced it matches this run's xtask and PTX hashes.
+        local reuse_var="RACECHECK_REUSE_${kv^^}_${graph^^}" reuse=""
+        reuse=${!reuse_var:-}
+        if [[ -n $reuse ]] && reused_family_ok "$reuse" "$tag"; then
+            mkdir -p "$dir"; cp "$reuse/out-$tag/case-0000.json" "$dir/case-0000.json"
+            cp "$reuse/$tag.log" "$OUT/${fid//\//__}.log"; cp "$reuse/$tag.coverage" "$base/$tag.coverage"
+            jq -nc --arg f "$tag" --arg src "$reuse" --rawfile cov "$base/$tag.coverage" \
+                '{family:$f,exit_code:0,passed:true,reused_from:$src,
+                  instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
+                >> "$base/families.jsonl"
+            continue
+        fi
         run_command "$fid" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
             "$SANITIZER" --tool racecheck --kernel-name "kns=$family" "${lc[@]}" --error-exitcode 3 "$X" specialize \
             qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
@@ -542,6 +556,16 @@ stack_racecheck_union() {
             >> "$base/families.jsonl"
     done < "$families"
     record "$id" "$rc" "$passed" "$base/families.jsonl"
+}
+
+# A reused per-family racecheck result is valid only for this bundle: the directory carries
+# bundle.sha256 (xtask and probes.ptx hashes) that must equal this run's.
+reused_family_ok() {
+    local dir=$1 tag=$2
+    [[ -f $dir/$tag.done && -s $dir/$tag.coverage && -f $dir/out-$tag/case-0000.json ]] || return 1
+    grep -q 'RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)' "$dir/$tag.log" || return 1
+    [[ -f $dir/bundle.sha256 ]] || return 1
+    [[ $(cat "$dir/bundle.sha256") == "$(sha256sum "$X" "$P" | awk '{print $1}' | tr '\n' ' ')" ]]
 }
 
 # The receipt failed only on a Run/Skip state or hidden byte mismatch (no harness, capacity or
