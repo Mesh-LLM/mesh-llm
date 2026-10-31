@@ -2,7 +2,8 @@ native_mtp_
 norm_wide
 gdn_chunk_ninfer_prepare_fused
 gdn_chunk_ninfer_recurrence
-nvfp4_a4_
+nvfp4_a4_linear_add_prefill_tma_ldm
+nvfp4_a4_swiglu_prefill_tma_ldm
 greedy_bf16_
 fp8_kv_grouped_mma
 gdn_qk_norm
