@@ -269,6 +269,9 @@ No new shared declarations or module-wide register caps. GPU NOT RUN.
 | attention_prompt_fp8_mma_v3_k_rotated | Reused Q rotation, paired QK MMA, cp.async, barriers, PV and partial stores | New proportional-boundary tests and kv-fp8-prompt-mma-v3-check |
 | kv_fp8_prompt_mma_v3::launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 249` before JIT (v2's budget) | Host idempotence/isolation test; GPU check requires local bytes 0 |
 | attention_prompt_fp8_mma_v3_merge | Copied v2 warp merge: max/shuffle, exp2, serial sum/divide, BF16 stores | Unchanged v1/v2 merges on every channel, sampled FP64 oracle |
+| attention_prompt_fp8_mma_vio::load8 | ld.global.v4.u32 of eight Q BF16 (16-byte aligned lane slice) | Byte-exact v3 comparison in prefill-attn-vector-io-check |
+| attention_prompt_fp8_mma_vio::store2 | st.global.v2.f32 partial pair (NInfer causal/epilogue.cuh:8-10) | Byte-exact v3 work plane in prefill-attn-vector-io-check |
+| prompt_v3::vector_io_launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 255` for `attention_prompt_fp8_mma_v3_k_rotated_vio` | Host idempotence/isolation test; ptxas 0 spill/0 stack gate |
 
 The operation check reports CUDA registers/local bytes for every launched entry
 and rejects any nonzero local allocation. PTX virtual registers are not ptxas

@@ -15,6 +15,8 @@ const GUARD: usize = 64;
 pub(crate) mod v2;
 #[path = "kv_fp8_prompt_mma_v3_trial.rs"]
 pub(crate) mod v3;
+#[path = "prefill_attn_vector_io_trial.rs"]
+pub(crate) mod vector_io;
 
 fn words(data: &[u16]) -> Vec<u8> {
     data.iter().flat_map(|x| x.to_le_bytes()).collect()
