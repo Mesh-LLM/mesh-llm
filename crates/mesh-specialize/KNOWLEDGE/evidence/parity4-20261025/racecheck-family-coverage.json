@@ -1436,7 +1436,28 @@
    ],
    "of": 96,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 110 s (96 launches x 6144 CTAs). All 96 launches share one shape (grid 6144, block 256, 12 KB static shared) and one code path. Shared indexing is a fixed function of thread/block (vector_index(row,col) XOR swizzle; prepare.rs:128-175); only the in-range row count differs, which is the 2048-row chunk vs the 1-row tail. Launches 0-47 are chunk 0 (48 layers) and 48-95 chunk 1 (6.7 s gap in the trace), so the two passes cover both the full chunk and the partial-tail path.",
-   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: 96 launches, all grid 6144, one 6718 ms gap after index 47; cuobjdump -res-usage SHARED:13312, 78 shared ops, 4 BAR"
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: 96 launches, all grid 6144, one 6718 ms gap after index 47; cuobjdump -res-usage SHARED:13312, 78 shared ops, 4 BAR",
+   "global_windows": [
+    {
+     "ordinals": [
+      0,
+      23
+     ],
+     "skip": 9,
+     "count": 437,
+     "targets_in_window": 24
+    },
+    {
+     "ordinals": [
+      48,
+      71
+     ],
+     "skip": 15472,
+     "count": 437,
+     "targets_in_window": 24
+    }
+   ],
+   "total_launches": 96
   },
   "prefill_fused_quant": {
    "passes": [
@@ -1447,7 +1468,46 @@
    ],
    "of": 256,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 77 s (256 launches x 2048 CTAs). All launches share one shape (grid 2048, block 256, 11 KB static shared). The shared paths depend only on the nvfp4 flag: the FP8 epilogue uses the 16 reduction words, and the NVFP4 epilogue also stages the 2560-word row. Indexing is a fixed function of thread (prefill_fused_quant.rs). The trace shows chunk 0 as launches 0-127 and chunk 1 as 128-255. Consumers: 64 FP8 GEMM tail (input-norm edge), 56 NVFP4 swiglu, 8 FP8 swiglu (first at ordinal 113). The four passes cover both flags, both input/post edges and both chunks.",
-   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite launch order and consumers; prefill_fused_quant.rs:1-60,60-200; src/.../prefill_fused_quant.rs EDGES"
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite launch order and consumers; prefill_fused_quant.rs:1-60,60-200; src/.../prefill_fused_quant.rs EDGES",
+   "global_windows": [
+    {
+     "ordinals": [
+      0,
+      7
+     ],
+     "skip": 3,
+     "count": 55,
+     "targets_in_window": 8
+    },
+    {
+     "ordinals": [
+      112,
+      119
+     ],
+     "skip": 815,
+     "count": 58,
+     "targets_in_window": 8
+    },
+    {
+     "ordinals": [
+      128,
+      135
+     ],
+     "skip": 15466,
+     "count": 55,
+     "targets_in_window": 8
+    },
+    {
+     "ordinals": [
+      240,
+      247
+     ],
+     "skip": 16278,
+     "count": 58,
+     "targets_in_window": 8
+    }
+   ],
+   "total_launches": 256
   },
   "fp8_gemm_tail_partial_producer": {
    "passes": [
@@ -1456,7 +1516,28 @@
    ],
    "of": 304,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 524 s (304 launches, up to 1036 CTAs, 99 KB shared). It has four grid shapes (320 x144, 1036 x96, 768 x32, 128 x32), which differ only in the number of N tiles; every CTA runs the same tile/shared-memory code. The trace's per-layer order is [1036,320] x3 (GDN layers) then 768,128,320 (attention layer), so each 12-launch window holds every shape; the chunk boundary is after launch 151.",
-   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: grid histogram and launch order; chunk gap after index 151"
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: grid histogram and launch order; chunk gap after index 151",
+   "global_windows": [
+    {
+     "ordinals": [
+      0,
+      11
+     ],
+     "skip": 4,
+     "count": 74,
+     "targets_in_window": 12
+    },
+    {
+     "ordinals": [
+      152,
+      163
+     ],
+     "skip": 15467,
+     "count": 74,
+     "targets_in_window": 12
+    }
+   ],
+   "total_launches": 304
   },
   "nvfp4_swiglu_small_t_w8s2_ninfer_silu": {
    "passes": [
@@ -1465,7 +1546,29 @@
    ],
    "of": 560,
    "why": "Racecheck of this kernel alone OOM-killed at the 46G cap after 350 s (560 launches x 2176 CTAs, 25 KB shared). All 560 launches have one shape (grid 2176, block 256). Shared offsets are fixed functions of stage, warp and row with compile-time W and S (a16_verify/nvfp4.rs:62-148), so every launch exercises the same shared access pattern. The trace's one phase boundary is after launch 279 (Run vs Skip trial); one pass per trial.",
-   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: one grid shape, one gap after index 279; a16_verify/nvfp4.rs"
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: one grid shape, one gap after index 279; a16_verify/nvfp4.rs",
+   "global_windows": [
+    {
+     "ordinals": [
+      0,
+      15
+     ],
+     "skip": 11520,
+     "count": 159,
+     "targets_in_window": 16
+    },
+    {
+     "ordinals": [
+      280,
+      295
+     ],
+     "skip": 26979,
+     "count": 159,
+     "targets_in_window": 16
+    }
+   ],
+   "total_launches": 560
   }
- }
+ },
+ "launch_cap_semantics": "compute-sanitizer --launch-skip/--launch-count count ALL kernel launches in the process, not launches matching --kernel-name (probe 2026-10-31: kns=gdn_chunk_ninfer_prepare_fused with --launch-count 24 instrumented 2 launches; with --launch-skip 48 --launch-count 24, 1; uncapped, 96 of 30922 total). Windows are therefore global launch ranges [skip, skip+count) taken from an uncapped memcheck --dump-kernel-launches of the same case (capcov-probe/nocap.dump), sized so each window holds exactly the intended target launches."
 }

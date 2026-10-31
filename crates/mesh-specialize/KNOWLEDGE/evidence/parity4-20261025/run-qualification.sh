@@ -502,8 +502,9 @@ stack_racecheck_union() {
     : > "$base/families.jsonl"
     while read -r family; do
         [[ -n $family ]] || continue
-        # "family:N" caps racecheck at the first N matching launches (racecheck-family-coverage.json
-        # launch_caps records why each cap is safe).
+        # "family:skip:count" restricts racecheck to global process launches [skip, skip+count). Sanitizer
+        # launch counters count every kernel launch, not only kernel-name matches, so the windows come from
+        # an uncapped launch dump of this case (racecheck-family-coverage.json launch_caps).
         local lc=() tag=$family
         if [[ $family == *:*:* ]]; then
             local skip count; IFS=: read -r family skip count <<< "$family"
