@@ -4,7 +4,8 @@ attention_split
 fp8_a8_
 native_mtp_
 norm_wide
-gdn_chunk_ninfer_prepare_fused
+gdn_chunk_ninfer_prepare_fused:0:24
+gdn_chunk_ninfer_prepare_fused:48:24
 gdn_chunk_ninfer_recurrence
 nvfp4_a4_linear_add_prefill_tma_ldm
 nvfp4_a4_swiglu_prefill_tma_ldm

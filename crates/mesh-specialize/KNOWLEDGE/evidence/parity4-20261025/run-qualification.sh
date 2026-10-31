@@ -502,9 +502,18 @@ stack_racecheck_union() {
     : > "$base/families.jsonl"
     while read -r family; do
         [[ -n $family ]] || continue
-        local fid="$id/$family" dir="$base/$family" ok=false
+        # "family:N" caps racecheck at the first N matching launches (racecheck-family-coverage.json
+        # launch_caps records why each cap is safe).
+        local lc=() tag=$family
+        if [[ $family == *:*:* ]]; then
+            local skip count; IFS=: read -r family skip count <<< "$family"
+            lc=(--launch-skip "$skip" --launch-count "$count"); tag="$family-s$skip-c$count"
+        elif [[ $family == *:* ]]; then
+            lc=(--launch-count "${family##*:}"); tag="${family%%:*}-c${family##*:}"; family=${family%%:*}
+        fi
+        local fid="$id/$tag" dir="$base/$tag" ok=false
         run_command "$fid" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
-            "$SANITIZER" --tool racecheck --kernel-name "kns=$family" --error-exitcode 3 "$X" specialize \
+            "$SANITIZER" --tool racecheck --kernel-name "kns=$family" "${lc[@]}" --error-exitcode 3 "$X" specialize \
             qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
             --ptx "$P" --device 0 --cases "$cases" --output "$dir"
         if [[ $COMMAND_RC == 0 ]] && case_passed "$dir/case-0000.json" boundary "$cases" &&
@@ -513,21 +522,21 @@ stack_racecheck_union() {
         # The filter selects launches before any tool runs: on Carrack, kns=norm_wide instrumented the same
         # 152+38 launches under memcheck as under racecheck. The dump's verdict is ignored. The family
         # must have instrumented at least one launch.
-        local cov="$base/$family.coverage"
+        local cov="$base/$tag.coverage"
         if [[ $ok == true ]]; then
             run_command "$fid/coverage" env MESH_SPECIALIZE_CANONICAL_TARGET="${BOUNDARY_TARGET_ARITHMETIC:-off}" \
-                "$SANITIZER" --tool memcheck --kernel-name "kns=$family" --dump-kernel-launches \
-                --print-limit 0 --show-backtrace no --log-file "$base/$family.dump" "$X" specialize \
+                "$SANITIZER" --tool memcheck --kernel-name "kns=$family" "${lc[@]}" --dump-kernel-launches \
+                --print-limit 0 --show-backtrace no --log-file "$base/$tag.dump" "$X" specialize \
                 qwen-prefill-boundary-check --artifact "$ARTIFACT" --tokens "@$ROOT/inputs/wiki-32k.txt" \
                 --ptx "$P" --device 0 --cases "$cases" --output "$dir-coverage"
             awk '/^========= Launch #/{inst=($0 !~ /filtered/)} /^=========   Kernel:/{if(inst) n[$3]++}
-                END{for(k in n) print k, n[k]}' "$base/$family.dump" 2>/dev/null | sort > "$cov"
-            rm -f "$base/$family.dump"
+                END{for(k in n) print k, n[k]}' "$base/$tag.dump" 2>/dev/null | sort > "$cov"
+            rm -f "$base/$tag.dump"
             [[ -s $cov ]] || ok=false
         fi
         [[ -f $cov ]] || : > "$cov"
         [[ $ok == true ]] || { passed=false; [[ $COMMAND_RC == 0 ]] && rc=1 || rc=$COMMAND_RC; }
-        jq -nc --arg f "$family" --argjson rc "$COMMAND_RC" --argjson ok "$ok" \
+        jq -nc --arg f "$tag" --argjson rc "$COMMAND_RC" --argjson ok "$ok" \
             --rawfile cov "$cov" '{family:$f,exit_code:$rc,passed:$ok,
                 instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
             >> "$base/families.jsonl"

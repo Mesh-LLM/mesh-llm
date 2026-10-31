@@ -1427,5 +1427,16 @@
  "splits": {
   "gdn_chunk_ninfer": "One racecheck run over gdn_chunk_ninfer_prepare_fused (96 launches, 6144 blocks) and gdn_chunk_ninfer_recurrence (96 launches, 62 KB shared) OOM-killed at the 46G cap after 494 s; split into one entry per kernel.",
   "nvfp4_a4_": "Racecheck of both NVFP4 TMA prefill GEMMs together (112 launches each, 91 KB shared) grew to 43 GB of the 46G cap in 24 min; split into one entry per kernel."
+ },
+ "launch_caps": {
+  "gdn_chunk_ninfer_prepare_fused": {
+   "passes": [
+    "skip 0, count 24 (first 24 launches of the full 2048-row chunk)",
+    "skip 48, count 24 (first 24 launches of the 1-row tail chunk)"
+   ],
+   "of": 96,
+   "why": "Racecheck of this kernel alone OOM-killed at the 46G cap in 110 s (96 launches x 6144 CTAs). All 96 launches share one shape (grid 6144, block 256, 12 KB static shared) and one code path. Shared indexing is a fixed function of thread/block (vector_index(row,col) XOR swizzle; prepare.rs:128-175); only the in-range row count differs, which is the 2048-row chunk vs the 1-row tail. Launches 0-47 are chunk 0 (48 layers) and 48-95 chunk 1 (6.7 s gap in the trace), so the two passes cover both the full chunk and the partial-tail path.",
+   "evidence": "racecheck-case-nsys-20261031/bf16.sqlite: 96 launches, all grid 6144, one 6718 ms gap after index 47; cuobjdump -res-usage SHARED:13312, 78 shared ops, 4 BAR"
+  }
  }
 }
