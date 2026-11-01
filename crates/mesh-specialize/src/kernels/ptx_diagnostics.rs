@@ -3,7 +3,8 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop-v1";
+pub const TRANSFORM_VERSION: &str =
+    "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop-nvfp4ws2-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -16,6 +17,7 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
     let ptx = super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&ptx)?;
     Ok(ptx.into_owned())
 }
 
@@ -24,7 +26,7 @@ mod tests {
     use super::*;
     use std::ffi::CString;
 
-    const ENTRIES: [&str; 9] = [
+    const ENTRIES: [&str; 10] = [
         "fp8_kv_grouped_mma_kernel",
         "fp8_kv_grouped_mma_kernel_position",
         "fp8_kv_grouped_mma_decode",
@@ -34,6 +36,7 @@ mod tests {
         "attention_prompt_fp8_mma_v3_k_rotated_vio",
         "fp8_kv_verify_v2_kernel",
         "fp8_kv_verify_v2_kernel_position",
+        "nvfp4_a4_linear_add_prefill_tma_ws2",
     ];
 
     // Independent call sequence retained from Module::load_with_register_limit.
@@ -42,7 +45,9 @@ mod tests {
         let prompt_v2 = super::super::kv_fp8_prompt_mma_v2::launch_bounds(&grouped)?;
         let prompt_v3 = super::super::kv_fp8_prompt_mma_v3::launch_bounds(&prompt_v2)?;
         let vio = super::super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&prompt_v3)?;
-        Ok(super::super::kv_fp8_verify_v2::launch_bounds(&vio)?.into_owned())
+        let verify = super::super::kv_fp8_verify_v2::launch_bounds(&vio)?;
+        let fp8 = super::super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&verify)?;
+        Ok(super::super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&fp8)?.into_owned())
     }
 
     fn combined() -> String {
@@ -82,6 +87,7 @@ mod tests {
             ".maxntid 256, 1, 1\n.maxnreg 255",
             ".maxntid 256, 1, 1\n.maxnreg 232",
             ".maxntid 256, 1, 1\n.maxnreg 232",
+            ".maxntid 384, 1, 1\n.maxnreg 168",
         ]) {
             let raw = format!(".entry {entry}() {{ ret; }}");
             let actual = prepare_ptx(&raw).unwrap();

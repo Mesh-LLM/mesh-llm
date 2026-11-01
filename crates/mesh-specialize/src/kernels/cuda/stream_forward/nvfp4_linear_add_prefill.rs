@@ -105,14 +105,19 @@ impl Enqueue<'_, '_, '_, '_> {
             && let Some(function) = &tma.linear_add
             && let Some(maps) = tma.linear_add_maps(w.weight, rows)?
         {
-            use super::nvfp4_swiglu_tma::{SHARED_BYTES, TILE_TOKENS as TMA_TOKENS};
+            use super::nvfp4_swiglu_tma::TILE_TOKENS as TMA_TOKENS;
             let grid = [
                 to_u32(w.channels / TILE_CHANNELS)?,
                 to_u32(rows.div_ceil(TMA_TOKENS))?,
                 1,
             ];
             let args = args.ptrs(&maps);
-            self.launch_shared(function, [grid, [tma.threads, 1, 1]], SHARED_BYTES, args)?;
+            self.launch_shared(
+                function,
+                [grid, [tma.linear_add_threads, 1, 1]],
+                tma.linear_add_shared,
+                args,
+            )?;
             return Ok(true);
         }
         if let Some(tma) = self.tma

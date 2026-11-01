@@ -24,6 +24,7 @@ use super::{
     program::MlpSlots,
     weights::{Arithmetic, ModelWeights, ProjectionWeights},
 };
+use crate::kernels::ptx_launch_bounds::nvfp4_down_ws2 as ws2_bounds;
 use anyhow::{Result, bail, ensure};
 use std::sync::OnceLock;
 
@@ -42,6 +43,9 @@ const LINEAR_ADD_128_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma128";
 const WS_ENV: &str = "MESH_SPECIALIZE_NVFP4_TMA_WS";
 const WS_THREADS: u32 = 384;
 const WS_MAX_REGISTERS: i32 = 168;
+/// Down-only experiment: eleven consumers and one producer, no setmaxnreg.
+/// Takes precedence over LDM for the 256-token down tile, never for SwiGLU.
+const WS2_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2";
 pub(super) const SHARED_BYTES_128: u32 = 83_008;
 pub(super) const TILE_TOKENS_128: usize = 128;
 pub(super) const THREADS: u32 = 256;
@@ -139,6 +143,24 @@ fn ws() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
+fn parse_ws2(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{WS2_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+fn ws2() -> Result<bool> {
+    static VALUE: OnceLock<std::result::Result<bool, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_ws2(std::env::var(WS2_ENV).ok().as_deref()).map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
+
 /// `MESH_SPECIALIZE_NVFP4_TMA_LDM`: `off` keeps the `ld.shared.b32` kernels;
 /// `on` (default) swaps in the 256-thread `_ldm` kernels (hoisted offsets, `ldmatrix`, no register
 /// cap); `split` also runs the SwiGLU gate and up fragment groups one after the other.
@@ -186,8 +208,11 @@ pub(super) struct Tma<'m, 'ctx> {
     pub(super) swiglu: Option<Function<'m, 'ctx>>,
     pub(super) linear_add: Option<Function<'m, 'ctx>>,
     pub(super) linear_add_128: Option<Function<'m, 'ctx>>,
-    /// Block size of `swiglu` and `linear_add`.
+    /// Block size of `swiglu`.
     pub(super) threads: u32,
+    /// Down-only launch geometry can differ from SwiGLU with ws2 enabled.
+    pub(super) linear_add_threads: u32,
+    pub(super) linear_add_shared: u32,
     maps: Buffer<'ctx>,
     /// Gate and down weight addresses of each mapped layer, in map order.
     layers: Vec<[u64; 2]>,
@@ -301,7 +326,12 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 Ok(Some(function))
             };
         let ws = ws()?;
+        let ws2 = ws2()?;
         let ldm = ldm()?;
+        ensure!(
+            !(ws && ws2),
+            "{WS_ENV}=on and {WS2_ENV}=on are mutually exclusive"
+        );
         ensure!(
             !(ws && ldm != Ldm::Off && std::env::var_os(LDM_ENV).is_some()),
             "{WS_ENV}=on and {LDM_ENV} are mutually exclusive"
@@ -314,11 +344,29 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         };
         let ldm_active = !ws && ldm != Ldm::Off;
         let swiglu = resolve(swiglu, &format!("{KERNEL}{swiglu_suffix}"), SHARED_BYTES)?;
-        let linear_add = resolve(
-            linear_add,
-            &format!("{LINEAR_ADD_KERNEL}{suffix}"),
-            SHARED_BYTES,
-        )?;
+        let (linear_add_name, linear_add_threads, linear_add_shared) = if ws2 {
+            (
+                ws2_bounds::KERNEL.to_owned(),
+                ws2_bounds::THREADS,
+                ws2_bounds::SHARED_BYTES,
+            )
+        } else {
+            (
+                format!("{LINEAR_ADD_KERNEL}{suffix}"),
+                threads,
+                SHARED_BYTES,
+            )
+        };
+        let linear_add = resolve(linear_add, &linear_add_name, linear_add_shared)?;
+        if ws2 && let Some(function) = &linear_add {
+            let resources = function.resources()?;
+            ensure!(
+                resources.registers <= i32::try_from(ws2_bounds::MAX_REGISTERS)?
+                    && resources.local_bytes == 0
+                    && resources.max_threads_per_block >= i32::try_from(ws2_bounds::THREADS)?,
+                "{WS2_ENV}=on requires <=168 registers, zero local bytes and 384 threads, got {resources:?}"
+            );
+        }
         if ws {
             for function in swiglu.iter().chain(&linear_add) {
                 let registers = function.resources()?.registers;
@@ -340,6 +388,8 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 SHARED_BYTES_128,
             )?,
             threads,
+            linear_add_threads,
+            linear_add_shared,
             maps,
             layers,
             max_rows,
@@ -419,7 +469,19 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 mod tests {
     use super::{
         Ldm, Schedule, parse, parse_ldm, parse_linear_add, parse_linear_add_128, parse_ws,
+        parse_ws2,
     };
+
+    #[test]
+    fn down_ws2_is_default_off_and_rejects_unknown_values() {
+        // Given selector values, when parsed, then only explicit on enables ws2.
+        assert!(!parse_ws2(None).unwrap());
+        assert!(!parse_ws2(Some("off")).unwrap());
+        assert!(parse_ws2(Some("on")).unwrap());
+        for value in ["", "1", "ON", "ws2", "auto"] {
+            assert!(parse_ws2(Some(value)).is_err());
+        }
+    }
 
     #[test]
     fn ldm_kernels_are_opt_in() {

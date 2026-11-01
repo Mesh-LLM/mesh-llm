@@ -16,12 +16,14 @@
 // `setmaxnreg` value is uniform per warpgroup (consumers are warpgroups 0 and 1).
 use crate::nvfp4_a4_prefill::ZERO;
 use crate::nvfp4_a4_swiglu_tma::fragment::{
-    accumulate, accumulate_loaded, activation, activation_ldmatrix, weight_ldmatrix, Lanes,
-    Origin, Tile, Who, WEIGHT_REGION_BYTES,
+    accumulate, accumulate_loaded, activation, activation_ldmatrix, weight_ldmatrix, Lanes, Origin,
+    Tile, Who, WEIGHT_REGION_BYTES,
 };
 use crate::nvfp4_a4_swiglu_tma::ptx;
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
 mod epilogue;
+#[path = "nvfp4_a4_linear_add_tma_ws2.rs"]
+mod ws2;
 
 const STAGES: u32 = 3;
 const STAGE_A: u32 = 256 * 64;
@@ -87,7 +89,14 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
     let [row, column] = [work.row as i32, work.column as i32];
     let barrier = full(work.base, k_tile % STAGES);
     let scales = k_tile & 1 == 0;
-    ptx::expect_tx(barrier, if scales { STAGE_BYTES + SLOT_BYTES } else { STAGE_BYTES });
+    ptx::expect_tx(
+        barrier,
+        if scales {
+            STAGE_BYTES + SLOT_BYTES
+        } else {
+            STAGE_BYTES
+        },
+    );
     let tile = tile_at(work.base, k_tile);
     let k = (k_tile * 64) as i32;
     // SAFETY: The empty wait retired every reader of this stage; destinations are
@@ -127,8 +136,12 @@ macro_rules! columns {
 // Weight row `warp_n * 64 + c * 8 + lane / 4`: the cooperative kernel's column map.
 macro_rules! update {
     ($acc:ident, $tile:ident, $who:ident, $half:ident, $a:ident, $r:literal, $c:literal) => {
-        $acc[$r][$c] = accumulate($tile, $a,
-            [$who.warp_n * 64 + $c * 8 + $who.lane / 4, $who.lane, $half], $acc[$r][$c]);
+        $acc[$r][$c] = accumulate(
+            $tile,
+            $a,
+            [$who.warp_n * 64 + $c * 8 + $who.lane / 4, $who.lane, $half],
+            $acc[$r][$c],
+        );
     };
 }
 macro_rules! row {
@@ -154,7 +167,11 @@ macro_rules! stage {
 unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
     let lane = thread & 31;
     let warp = thread / 32;
-    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
+    let who = Who {
+        lane,
+        warp_n: warp % 2,
+        token: (warp / 2) * 64 + lane / 4,
+    };
     let mut acc = [[ZERO; 8]; 4];
     let tiles = work.k / 128;
     if thread == 0 {
@@ -208,10 +225,14 @@ macro_rules! weight_at {
 macro_rules! weights {
     ($tile:ident, $who:ident, $half:ident) => {
         [
-            weight_at!($tile, $who, $half, 0), weight_at!($tile, $who, $half, 1),
-            weight_at!($tile, $who, $half, 2), weight_at!($tile, $who, $half, 3),
-            weight_at!($tile, $who, $half, 4), weight_at!($tile, $who, $half, 5),
-            weight_at!($tile, $who, $half, 6), weight_at!($tile, $who, $half, 7),
+            weight_at!($tile, $who, $half, 0),
+            weight_at!($tile, $who, $half, 1),
+            weight_at!($tile, $who, $half, 2),
+            weight_at!($tile, $who, $half, 3),
+            weight_at!($tile, $who, $half, 4),
+            weight_at!($tile, $who, $half, 5),
+            weight_at!($tile, $who, $half, 6),
+            weight_at!($tile, $who, $half, 7),
         ]
     };
 }
@@ -222,13 +243,15 @@ macro_rules! update_loaded {
 }
 macro_rules! row_loaded {
     ($acc:ident, $tile:ident, $who:ident, $half:ident, $w:ident, $r:literal) => {
-        let a = activation_ldmatrix($tile,
-            [$who.token - $who.lane / 4 + $r * 16, $who.lane, $half]);
+        let a = activation_ldmatrix(
+            $tile,
+            [$who.token - $who.lane / 4 + $r * 16, $who.lane, $half],
+        );
         columns!(update_loaded, $acc, $w, a, $r);
     };
 }
 
-/// Producer loop of the `_ws` entry (lane 0 of warp 8).
+/// Producer loop shared by `_ws` (thread 256) and `_ws2` (thread 352).
 ///
 /// # Safety
 /// Called by exactly one thread after the CTA barrier that published the mbarrier
@@ -237,7 +260,7 @@ macro_rules! row_loaded {
 unsafe fn produce(maps: Maps, work: Work) {
     for k_tile in 0..work.k / 128 {
         if k_tile >= STAGES {
-            // Phase `k_tile / STAGES - 1` of this stage's empty barrier: all eight
+            // Phase `k_tile / STAGES - 1` of this stage's empty barrier: all
             // consumer warps released tile `k_tile - STAGES`, and (arriving in tile
             // order) every older tile sharing its scale slot.
             ptx::wait_barrier(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
@@ -257,7 +280,11 @@ unsafe fn produce(maps: Maps, work: Work) {
 unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
     let lane = thread & 31;
     let warp = thread / 32;
-    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
+    let who = Who {
+        lane,
+        warp_n: warp % 2,
+        token: (warp / 2) * 64 + lane / 4,
+    };
     let mut acc = [[ZERO; 8]; 4];
     for k_tile in 0..work.k / 128 {
         let stage = k_tile % STAGES;
@@ -307,20 +334,34 @@ unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
 /// All allocations live until completion. Factor is positive finite.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma(
-    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
-    residual: *const u16, out: *mut u16,
-    m: u32, n: u32, k: u32, global_factor: f32,
-    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+    _a: *const u8,
+    _w: *const u8,
+    _sa: *const u8,
+    _sw: *const u8,
+    residual: *const u16,
+    out: *mut u16,
+    m: u32,
+    n: u32,
+    k: u32,
+    global_factor: f32,
+    map_a: *const u8,
+    map_sa: *const u8,
+    map_w: *const u8,
+    map_sw: *const u8,
 ) {
     let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
     let linear = block_y * grid_x + block_x;
     let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
-    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384
-        || tile_n * 128 >= n || tile_m * 256 >= m {
+    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384 || tile_n * 128 >= n || tile_m * 256 >= m {
         return;
     }
     let base = (ptx::shared_base() + 1023) & !1023;
-    let work = Work { base, row: tile_m * 256, column: tile_n * 128, k };
+    let work = Work {
+        base,
+        row: tile_m * 256,
+        column: tile_n * 128,
+        k,
+    };
     if thread == 0 {
         for stage in 0..STAGES {
             ptx::init_barrier(full(base, stage), 1);
@@ -329,9 +370,20 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma(
         ptx::fence_barrier_init();
     }
     ptx::sync_all();
-    let maps = Maps { a: map_a, sa: map_sa, w: map_w, sw: map_sw };
-    let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, residual, out,
-        shape: [m, n], origin: [work.row, work.column] };
+    let maps = Maps {
+        a: map_a,
+        sa: map_sa,
+        w: map_w,
+        sw: map_sw,
+    };
+    let epilogue = epilogue::Epilogue {
+        shared: base,
+        factor: global_factor,
+        residual,
+        out,
+        shape: [m, n],
+        origin: [work.row, work.column],
+    };
     // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
     unsafe { consume(maps, work, epilogue, thread) };
 }
@@ -353,10 +405,14 @@ macro_rules! lane_row {
 macro_rules! ldm_half {
     ($acc:ident, $lanes:ident, $tile:ident, $half:literal) => {
         let w = [
-            lane_weight!($lanes, $tile, $half, 0), lane_weight!($lanes, $tile, $half, 1),
-            lane_weight!($lanes, $tile, $half, 2), lane_weight!($lanes, $tile, $half, 3),
-            lane_weight!($lanes, $tile, $half, 4), lane_weight!($lanes, $tile, $half, 5),
-            lane_weight!($lanes, $tile, $half, 6), lane_weight!($lanes, $tile, $half, 7),
+            lane_weight!($lanes, $tile, $half, 0),
+            lane_weight!($lanes, $tile, $half, 1),
+            lane_weight!($lanes, $tile, $half, 2),
+            lane_weight!($lanes, $tile, $half, 3),
+            lane_weight!($lanes, $tile, $half, 4),
+            lane_weight!($lanes, $tile, $half, 5),
+            lane_weight!($lanes, $tile, $half, 6),
+            lane_weight!($lanes, $tile, $half, 7),
         ];
         lane_row!($acc, $lanes, $tile, $half, w, 0);
         lane_row!($acc, $lanes, $tile, $half, w, 1);
@@ -375,9 +431,16 @@ macro_rules! ldm_half {
 unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
     let lane = thread & 31;
     let warp = thread / 32;
-    let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
-    let origin = Origin { token_row: (warp / 2) * 64, weight_row: who.warp_n * 64,
-        scale_block: who.warp_n * 2 };
+    let who = Who {
+        lane,
+        warp_n: warp % 2,
+        token: (warp / 2) * 64 + lane / 4,
+    };
+    let origin = Origin {
+        token_row: (warp / 2) * 64,
+        weight_row: who.warp_n * 64,
+        scale_block: who.warp_n * 2,
+    };
     let lanes = Lanes::new(lane, origin);
     let mut acc = [[ZERO; 8]; 4];
     let tiles = work.k / 128;
@@ -426,20 +489,34 @@ unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thre
 /// limit raised, same maps and aliasing rule); there is no register cap.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
-    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
-    residual: *const u16, out: *mut u16,
-    m: u32, n: u32, k: u32, global_factor: f32,
-    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+    _a: *const u8,
+    _w: *const u8,
+    _sa: *const u8,
+    _sw: *const u8,
+    residual: *const u16,
+    out: *mut u16,
+    m: u32,
+    n: u32,
+    k: u32,
+    global_factor: f32,
+    map_a: *const u8,
+    map_sa: *const u8,
+    map_w: *const u8,
+    map_sw: *const u8,
 ) {
     let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
     let linear = block_y * grid_x + block_x;
     let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
-    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384
-        || tile_n * 128 >= n || tile_m * 256 >= m {
+    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384 || tile_n * 128 >= n || tile_m * 256 >= m {
         return;
     }
     let base = (ptx::shared_base() + 1023) & !1023;
-    let work = Work { base, row: tile_m * 256, column: tile_n * 128, k };
+    let work = Work {
+        base,
+        row: tile_m * 256,
+        column: tile_n * 128,
+        k,
+    };
     if thread == 0 {
         for stage in 0..STAGES {
             ptx::init_barrier(full(base, stage), 1);
@@ -448,9 +525,20 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
         ptx::fence_barrier_init();
     }
     ptx::sync_all();
-    let maps = Maps { a: map_a, sa: map_sa, w: map_w, sw: map_sw };
-    let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, residual, out,
-        shape: [m, n], origin: [work.row, work.column] };
+    let maps = Maps {
+        a: map_a,
+        sa: map_sa,
+        w: map_w,
+        sw: map_sw,
+    };
+    let epilogue = epilogue::Epilogue {
+        shared: base,
+        factor: global_factor,
+        residual,
+        out,
+        shape: [m, n],
+        origin: [work.row, work.column],
+    };
     // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
     unsafe { consume_ldm(maps, work, epilogue, thread) };
 }
@@ -467,20 +555,34 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
 /// registers and the consumers at 232 (`128 * 40 + 256 * 232 = 64,512`).
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
-    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
-    residual: *const u16, out: *mut u16,
-    m: u32, n: u32, k: u32, global_factor: f32,
-    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+    _a: *const u8,
+    _w: *const u8,
+    _sa: *const u8,
+    _sw: *const u8,
+    residual: *const u16,
+    out: *mut u16,
+    m: u32,
+    n: u32,
+    k: u32,
+    global_factor: f32,
+    map_a: *const u8,
+    map_sa: *const u8,
+    map_w: *const u8,
+    map_sw: *const u8,
 ) {
     let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
     let linear = block_y * grid_x + block_x;
     let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
-    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384
-        || tile_n * 128 >= n || tile_m * 256 >= m {
+    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 384 || tile_n * 128 >= n || tile_m * 256 >= m {
         return;
     }
     let base = (ptx::shared_base() + 1023) & !1023;
-    let work = Work { base, row: tile_m * 256, column: tile_n * 128, k };
+    let work = Work {
+        base,
+        row: tile_m * 256,
+        column: tile_n * 128,
+        k,
+    };
     if thread == 0 {
         for stage in 0..STAGES {
             ptx::init_barrier(full(base, stage), 1);
@@ -494,7 +596,12 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
         // allocation is 168 >= 40 registers.
         unsafe { ptx::release_registers() };
         if thread == 256 {
-            let maps = Maps { a: map_a, sa: map_sa, w: map_w, sw: map_sw };
+            let maps = Maps {
+                a: map_a,
+                sa: map_sa,
+                w: map_w,
+                sw: map_sw,
+            };
             // SAFETY: One thread after the init barrier; the contract covers the maps.
             unsafe { produce(maps, work) };
         }
@@ -503,8 +610,14 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
     // SAFETY: All eight consumer warps (warpgroups 0 and 1) are converged after the
     // CTA barrier; the allocation is 168 <= 232 registers.
     unsafe { ptx::acquire_registers() };
-    let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, residual, out,
-        shape: [m, n], origin: [work.row, work.column] };
+    let epilogue = epilogue::Epilogue {
+        shared: base,
+        factor: global_factor,
+        residual,
+        out,
+        shape: [m, n],
+        origin: [work.row, work.column],
+    };
     // SAFETY: Uniform call by the 256 consumer threads; the contract covers outputs.
     unsafe { consume_ws(work, epilogue, thread) };
 }

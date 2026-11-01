@@ -1,5 +1,24 @@
 # Assembly inventory
 
+## NVFP4 down ws2, 2026-11-01
+
+Default-off `MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2=on`, entry
+`nvfp4_a4_linear_add_prefill_tma_ws2`, Rust device file
+`kernels/nvptx/nvfp4_a4_linear_add_tma_ws2.rs`. **GPU NOT RUN**. No setmaxnreg.
+Reference: [design and register budget](findings/nvfp4-down-ws2-20261101.md),
+[existing A4 source port](findings/nvfp4-a4-prefill-port.md), NInfer quotations in
+[operation dispatch](findings/ninfer-op-dispatch-e31bc99.md), and the
+[PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/).
+
+| Site | Instructions and contract |
+| --- | --- |
+| New `ws2::sync_consumers` | `bar.sync 1, 352`; all eleven complete consumer warps rejoin at the same two epilogue sites; warp 11 never participates. Count is a multiple of 32. |
+| Reused `nvfp4_a4_swiglu_tma/ptx.rs` | Coordinates/shared address reads, CTA init `bar.sync 0`, `mbarrier.init`, init fence, expect-tx, parity wait, arrive, warp sync and `cp.async.bulk.tensor.2d.shared::cta...`; same three stages and paired scale slots, eleven empty-barrier arrivals instead of eight, thread 352 is the sole producer. |
+| Reused `fragment.rs::Lanes` / `ptx.rs` | `ldmatrix.x4`, `ldmatrix.x2`, `ld.shared.b32`; hoisted 16x64 stripe origins, all lanes reconverged after the full wait, one B fragment at a time. No out-of-tile third stripe on warp 10. |
+| Reused `nvfp4_linear.rs::mma_nvfp4` | Unchanged SM120a block-scaled m16n8k64 OMMA, E2M1/E2M1/UE4M3, scale selectors `{0,0}`, ascending tile/half order for each accumulator. |
+| Reused `nvfp4_a4_linear_add/epilogue.rs` | Unchanged `mul.rn.f32`, `add.rn.f32`, BF16 RNE, shared pair stores and vector shared/global copy; only the first 256 consumers call the stride-256 copier after all 352 finish staging. |
+| `src/kernels/ptx_launch_bounds/nvfp4_down_ws2.rs` | Entry-local `.maxntid 384,1,1` and `.maxnreg 168`, applied by prepared export and loader. Static budget, not per-role redistribution. Selection requires zero reported local bytes; parent ptxas/SASS gates remain open. |
+
 ## Programmatic target verify dependencies, 2026-10-30 (default `auto` 2026-10-31)
 
 Same `grid_dependency.rs` wrappers as the draft section below (PTX 8.0, sm_90+, wait with
