@@ -61,3 +61,8 @@ words once per tile (before the epilogue barrier); `stage`/`pair` take them. Sam
 bit-identical. Applies to `fp8_a8_prefill_ninfer`, the t64r128 TMA single/pair/triple and their producer forms.
 ptxas 13.4: 78-80 registers, 0 spill (unchanged). Gates: fmt, clippy -D warnings, 1885 tests. A/B: cross-bundle
 against 35dd277ecc.
+
+Delta 2 A/B (ff7738d81e vs 35dd277ecc, cross-bundle, `inputs/fp8ep-ab.sh`, `fp8ep-ab-ff7738d81e`, BF16 KV with FP8
+projections, 3 pairs, last of 3 repetitions): prefill 0.9886 (0.9883-0.9889) at 106 rows, 0.9899 (0.9886-0.9913) at
+192 rows, 0.9994 (0.9990-0.9995) at 512 rows; IDs 9/9, every pair faster. At 106 rows 20.63 -> 20.39 ms. The 512-row
+cell is mostly the 128x256 large tile, whose epilogue (`tiles.rs`) is not changed yet.
