@@ -68,6 +68,8 @@ struct Entry {
     accumulation: Accumulation,
     /// Admitted `(K, N, token counts)` exercised by this check.
     shapes: Shapes,
+    /// Dynamic shared bytes (0: the entry declares static shared).
+    shared: u32,
 }
 
 type Shapes = &'static [(usize, usize, &'static [usize])];
@@ -83,10 +85,54 @@ const fn simt(name: &'static str, rows: usize, shapes: Shapes) -> Entry {
         rows_per_cta: rows,
         accumulation: Accumulation::Simt,
         shapes,
+        shared: 0,
     }
 }
 
-const ENTRIES: [Entry; 12] = [
+/// FP8 prefill sliced-K instance (`fp8_sliced.rs`): `warps * 32` threads, 16 rows per CTA.
+const fn sliced(name: &'static str, warps: usize, shared: u32, shapes: Shapes) -> Entry {
+    Entry {
+        name,
+        family: Family::Fp8,
+        threads: warps as u32 * 32,
+        rows_per_cta: 16,
+        accumulation: Accumulation::SlicedK { warps },
+        shapes,
+        shared,
+    }
+}
+
+const ENTRIES: [Entry; 17] = [
+    sliced(
+        "fp8_a16_sliced_t8_w4s1",
+        4,
+        8_192,
+        &[(5120, 48, &[1, 6, 8])],
+    ),
+    sliced(
+        "fp8_a16_sliced_t16_w4s1",
+        4,
+        12_288,
+        &[(5120, 48, &[6, 9, 11, 16])],
+    ),
+    sliced(
+        "fp8_a16_sliced_t16_w8s2",
+        8,
+        49_152,
+        &[(6144, 48, &[6, 13, 16]), (17_408, 48, &[9, 16])],
+    ),
+    sliced(
+        "fp8_a16_sliced_t16_w4s2",
+        4,
+        24_576,
+        &[(6144, 48, &[1, 16])],
+    ),
+    sliced(
+        "fp8_a16_sliced_t32_w8s1",
+        8,
+        40_960,
+        &[(17_408, 48, &[17, 24, 32])],
+    ),
     Entry {
         name: "fp8_a16_small_t_w16s1",
         family: Family::Fp8,
@@ -94,6 +140,7 @@ const ENTRIES: [Entry; 12] = [
         rows_per_cta: 16,
         accumulation: Accumulation::SlicedK { warps: 16 },
         shapes: &[(5120, 48, SLICED_TOKENS)],
+        shared: 0,
     },
     Entry {
         name: "fp8_a16_small_t_w8s2",
@@ -102,6 +149,7 @@ const ENTRIES: [Entry; 12] = [
         rows_per_cta: 16,
         accumulation: Accumulation::SlicedK { warps: 8 },
         shapes: &[(6144, 48, SLICED_TOKENS), (17_408, 48, SLICED_TOKENS)],
+        shared: 0,
     },
     Entry {
         name: "nvfp4_a16_small_t_w4s2",
@@ -110,6 +158,7 @@ const ENTRIES: [Entry; 12] = [
         rows_per_cta: 16,
         accumulation: Accumulation::SlicedK { warps: 4 },
         shapes: &[(17_408, 48, SLICED_TOKENS)],
+        shared: 0,
     },
     Entry {
         name: "nvfp4_swiglu_small_t_w8s2",
@@ -118,6 +167,7 @@ const ENTRIES: [Entry; 12] = [
         rows_per_cta: 8,
         accumulation: Accumulation::SlicedK { warps: 8 },
         shapes: &[(5120, 24, SLICED_TOKENS)],
+        shared: 0,
     },
     simt("fp8_a16_simt_r2v16s_t2", 16, &[(5120, 48, &[2])]),
     simt("fp8_a16_simt_r2v16s_t3", 16, &[(5120, 48, &[3])]),
@@ -225,6 +275,7 @@ fn check(context: &Context, module: &Module<'_>, case: &Case) -> Result<Value> {
             outputs: tokens * n,
             raw,
             scalars,
+            shared: case.entry.shared,
         };
         Ok([
             launch::run(context, module, &launch)?,

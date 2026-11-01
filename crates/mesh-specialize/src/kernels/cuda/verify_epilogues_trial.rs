@@ -72,6 +72,7 @@ fn down(context: &Context, module: &Module<'_>, shape: Shape) -> Result<Value> {
         outputs: tokens * n,
         raw: false,
         scalars: &scalars,
+        shared: 0,
     };
     let rel = relative(k, 32)?;
     let bounds = expected
@@ -113,6 +114,7 @@ fn swiglu(context: &Context, module: &Module<'_>, shape: Shape) -> Result<Value>
         outputs: tokens * n,
         raw: false,
         scalars: &scalars,
+        shared: 0,
     };
     let rel = relative(k, 4)?;
     let bounds = gate

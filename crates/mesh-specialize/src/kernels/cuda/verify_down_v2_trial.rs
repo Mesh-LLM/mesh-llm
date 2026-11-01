@@ -81,6 +81,7 @@ fn case(context: &Context, module: &Module<'_>, shape: Shape) -> Result<Value> {
         outputs: tokens * n,
         raw: false,
         scalars: &scalars,
+        shared: 0,
     };
     let grid = u32::try_from(candidate::grid(n).unwrap_or(0))?;
     ensure!(grid != 0, "check shape n={n} is not a complete scale tile");

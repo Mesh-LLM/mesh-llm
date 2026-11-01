@@ -24,6 +24,8 @@ pub(in crate::kernels::cuda) struct Launch<'a> {
     pub(in crate::kernels::cuda) raw: bool,
     /// Trailing 32-bit parameters: `u32` dimensions, then `f32` bits.
     pub(in crate::kernels::cuda) scalars: &'a [u32],
+    /// Dynamic shared bytes (0 for the static-shared verify entries).
+    pub(in crate::kernels::cuda) shared: u32,
 }
 
 pub(in crate::kernels::cuda) struct Planes {
@@ -80,14 +82,22 @@ pub(in crate::kernels::cuda) fn run(
         )
         .collect::<Vec<_>>();
     let function = module.function(launch.kernel)?;
+    if launch.shared > 0 {
+        function.set_max_dynamic_shared(launch.shared)?;
+    }
     // SAFETY: `args` point at live host values in kernel parameter order: one u64 device
     // pointer per input, the BF16 plane, the FP32 plane when the kernel has one, then the
     // u32/f32 scalars (both four bytes). The caller sizes every input for the kernel's
-    // `n`, `k`, `tokens`; the output planes cover `tokens * n` plus guard words. Grid and
-    // block are the entry's documented launch shape with no dynamic shared memory, and
-    // every buffer outlives the synchronize below.
+    // `n`, `k`, `tokens`; the output planes cover `tokens * n` plus guard words. Grid,
+    // block and dynamic shared bytes are the entry's documented launch shape, and every
+    // buffer outlives the synchronize below.
     unsafe {
-        function.launch([launch.grid, 1, 1], [launch.threads, 1, 1], 0, &mut args)?;
+        function.launch(
+            [launch.grid, 1, 1],
+            [launch.threads, 1, 1],
+            launch.shared,
+            &mut args,
+        )?;
     }
     context.synchronize()?;
     let mut all_values = words(&values, extent)?;

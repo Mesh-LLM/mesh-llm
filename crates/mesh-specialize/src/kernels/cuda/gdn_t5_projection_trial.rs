@@ -101,6 +101,7 @@ fn case(context: &Context, module: &Module<'_>, shape: Shape) -> Result<Value> {
                 outputs: tokens * n,
                 raw: true,
                 scalars: &scalars,
+                shared: 0,
             },
         )?;
         Some(

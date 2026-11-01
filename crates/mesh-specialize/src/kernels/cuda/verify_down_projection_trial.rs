@@ -74,6 +74,7 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
                 outputs: tokens * N,
                 raw: true,
                 scalars: &dims,
+                shared: 0,
             };
             let first = launch::run(&context, &module, &launch)?;
             let second = launch::run(&context, &module, &launch)?;
