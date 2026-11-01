@@ -41,12 +41,13 @@ const SWIGLU_W16_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_W16";
 const SWIGLU_T128_W16: &str = "nvfp4_a4_swiglu_prefill_t128w16";
 /// Threads of the 16-warp SwiGLU tile.
 pub(super) const SWIGLU_W16_THREADS: u32 = 512;
-/// Opt-in candidate (`off` default): run the 128-token SwiGLU tile as
-/// `nvfp4_a4_swiglu_prefill_t128ldm`, which loads code operands with one
-/// `ldmatrix.x4`/`x2` per fragment instead of scalar `ld.shared.b32` words. ncu at 106
-/// rows: the scalar t128 tile executes 49.2 M instructions per launch against NInfer's
-/// 20.2 M (findings/nvfp4-swiglu-t128-w16-20261101.md). Same grid, block, shared window
-/// and per-element arithmetic.
+/// Default `on` (`off` is the control): run the 128-token SwiGLU tile (65..255 rows) as
+/// `nvfp4_a4_swiglu_prefill_t128ldm`: column-outer `ldmatrix.x4`/`x2` code operands,
+/// branch-free scales and 64B-swizzled staging instead of scalar `ld.shared.b32` words.
+/// ncu at 106 rows: 152.5 -> 123.9 us per launch, bank conflicts 5.03 M -> 0.82 M.
+/// Token-identical, sanitizer-clean, prefill 0.945..0.983 across 65..255 rows
+/// (findings/nvfp4-swiglu-t128-w16-20261101.md). Same grid, block, shared window and
+/// per-element arithmetic.
 const SWIGLU_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_LDM";
 const SWIGLU_T128_LDM: &str = "nvfp4_a4_swiglu_prefill_t128ldm";
 const SMALL_TOKENS: [usize; 2] = [32, 64];
@@ -168,8 +169,8 @@ fn swiglu_ldm_enabled() -> Result<bool> {
 
 fn parse_swiglu_ldm(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         _ => bail!("{SWIGLU_LDM_ENV} must be on or off"),
     }
 }
@@ -342,8 +343,8 @@ mod tests {
     }
 
     #[test]
-    fn swiglu_ldm_defaults_off() {
-        assert!(!super::parse_swiglu_ldm(None).unwrap());
+    fn swiglu_ldm_defaults_on() {
+        assert!(super::parse_swiglu_ldm(None).unwrap());
         assert!(!super::parse_swiglu_ldm(Some("off")).unwrap());
         assert!(super::parse_swiglu_ldm(Some("on")).unwrap());
         assert!(super::parse_swiglu_ldm(Some("1")).is_err());
