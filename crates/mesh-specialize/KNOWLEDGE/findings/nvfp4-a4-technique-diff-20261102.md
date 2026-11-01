@@ -28,3 +28,9 @@ Ordered deltas to implement (each EXACT: placement and load form only):
 
 Status (2026-11-02): delta 2 committed as dc05fc93fa (bit-identical; cross-bundle A/B against 2e31bfc05b neutral so
 far: 32 rows 1.0001..1.0013, 106 rows 0.9992); delta 1 committed as 8879bf63d6, A/B against dc05fc93fa pending.
+
+Delta 1 result (8879bf63d6 vs dc05fc93fa, cross-bundle, `inputs/qscale-ab.sh`, `qscale-ab-8879bf63d6`, 3 pairs, last
+of 3 repetitions): prefill 0.9936 / 0.9907 / 0.9915 at 32 / 106 / 192 rows, IDs 9/9, every new run faster than its
+pair. One control run at 106 rows read 36.49 ms on its last repetition (the others 22.53), so the first-request
+explanation does not cover every outlier; median and the other pairs are unaffected. Delta 2 final: 1.0006 / 1.0004
+/ 0.9994, IDs 9/9 (neutral). Sanitizers for 8879bf63d6: `inputs/qscale-san.sh`.
