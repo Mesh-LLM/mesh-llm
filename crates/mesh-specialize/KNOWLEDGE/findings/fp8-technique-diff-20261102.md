@@ -57,6 +57,11 @@ MMA instruction is identical in both families (A8: `kind::mxf8f6f4.block_scale.s
    tail-only plan matching NInfer's `tail <= wave/2` rule (not all-CTA) remains untested, with a ceiling near 0.2 ms.
 6. Native `cvt.rn.bf16x2.e4m3x2` in `widen_pair` (needs PTX 9.2 target; unverified on our toolchain). EXACT.
 7. Skip the FP32 plane in sliced-K when the host has no reader (null-pointer guard as in the A8 epilogue). EXACT.
+   Status 2026-11-02: the sliced kernel writes both planes unconditionally (`common.rs::Planes::store`). The raw plane of
+   the GDN QKV projection has a reader on the canonical path (`layers.rs:176-185`, `canonical_conv(g.qkv.raw, ..)`), so
+   the skip needs the A8 path's host-side null pointer (`fp8_a8_prefill/epilogue.rs:83`, `MESH_SPECIALIZE_FP8_PREFILL_RAW`)
+   rather than a blanket removal. Size: at 9-24 rows the raw plane is 4 B x rows x channels per projection (about 0.2-0.6
+   MB per GDN QKV), small against the weight stream; deferred behind the 9-token pathology.
 8. Suspend-time hint on `try_wait.parity`. EXACT; small.
 
 ## Delta 2 implemented (2026-11-02)
