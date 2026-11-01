@@ -9,7 +9,8 @@
 // tile, changing only the CTA/warp partition and not the per-element arithmetic.
 // Gate/up weight scales are read in NInfer's native M128x4 swizzled layout.
 use crate::nvfp4_a4_prefill::{
-    accumulate_for, accumulate_ldm_for, activation_for, activation_ldm_for, staging as base, token_row,
+    accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for, staging as base, token_row,
+    weight_ldm_for,
     SHARED_BYTES_T128 as PREFILL_T128, ZERO,
 };
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
@@ -61,17 +62,31 @@ macro_rules! row {
         columns!(update, $acc, a, $base, $cn, $lane, $half, $r);
     };
 }
-// `ldmatrix` forms: `$rb`/`$cb` are the warp's first token row and W row without the
-// `lane / 4` term, so each lane's operands equal the scalar macros' for `rm`/`cn`.
-macro_rules! update_ldm {
-    ($acc:ident, $a:ident, $base:ident, $cb:ident, $lane:ident, $half:ident, $r:literal, $c:literal) => {
-        $acc[$r][$c] = accumulate_ldm_for::<TOKENS>($a, [$base, $cb + $c * 8, $lane, $half], $acc[$r][$c]);
+// `ldmatrix` form, column-outer: per K64 half the warp loads its token-row activation
+// fragments once, then each W group once (codes and scale) for all of its rows, as in
+// NInfer's MMA schedule. `$rb`/`$cb` are the warp's first token row and W row without
+// the `lane / 4` term. Every accumulator still sees tile, then half, in order.
+macro_rules! column_ldm {
+    ($acc:ident, $a:ident, $base:ident, $cb:ident, $lane:ident, $half:ident, $c:literal) => {
+        let w = weight_ldm_for::<TOKENS>($base, [$cb + $c * 8, $lane, $half]);
+        $acc[0][$c] = accumulate_loaded_for($a[0], w, $acc[0][$c]);
+        $acc[1][$c] = accumulate_loaded_for($a[1], w, $acc[1][$c]);
+        if ROWS > 2 {
+            $acc[2][$c] = accumulate_loaded_for($a[2], w, $acc[2][$c]);
+            $acc[3][$c] = accumulate_loaded_for($a[3], w, $acc[3][$c]);
+        }
     };
 }
-macro_rules! row_ldm {
-    ($acc:ident, $base:ident, $rb:ident, $cb:ident, $lane:ident, $half:ident, $r:literal) => {
-        let a = activation_ldm_for::<TOKENS>($base, [$rb + $r * 16, $lane, $half]);
-        columns!(update_ldm, $acc, a, $base, $cb, $lane, $half, $r);
+macro_rules! half_ldm {
+    ($acc:ident, $base:ident, $rb:ident, $cb:ident, $lane:ident, $half:ident) => {
+        let a0 = activation_ldm_for::<TOKENS>($base, [$rb, $lane, $half]);
+        let a1 = activation_ldm_for::<TOKENS>($base, [$rb + 16, $lane, $half]);
+        let (a2, a3) = if ROWS > 2 {
+            (activation_ldm_for::<TOKENS>($base, [$rb + 32, $lane, $half]),
+                activation_ldm_for::<TOKENS>($base, [$rb + 48, $lane, $half]))
+        } else { (a0, a1) };
+        let a = [a0, a1, a2, a3];
+        columns!(column_ldm, $acc, a, $base, $cb, $lane, $half);
     };
 }
 // Fragment c (columns 0..4) is gate, fragment c + 4 the up rows of the same channels.
@@ -128,12 +143,7 @@ unsafe fn run_with<const TOKENS: u32, const ROWS: usize, const LDM: bool>(
         let stage_base = shared + (tile % 3) * stage_bytes;
         for half in 0..2 {
             if LDM {
-                row_ldm!(acc, stage_base, rb, cb, lane, half, 0);
-                row_ldm!(acc, stage_base, rb, cb, lane, half, 1);
-                if ROWS > 2 {
-                    row_ldm!(acc, stage_base, rb, cb, lane, half, 2);
-                    row_ldm!(acc, stage_base, rb, cb, lane, half, 3);
-                }
+                half_ldm!(acc, stage_base, rb, cb, lane, half);
             } else {
                 row!(acc, stage_base, rm, cn, lane, half, 0);
                 row!(acc, stage_base, rm, cn, lane, half, 1);

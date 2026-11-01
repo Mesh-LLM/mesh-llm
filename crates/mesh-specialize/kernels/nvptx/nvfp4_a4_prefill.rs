@@ -83,52 +83,56 @@ pub(crate) fn accumulate_for<const TOKENS: u32>(
 /// lane `l` receives word `l & 3` of row `row_base + l / 4` (+8) at those bytes:
 /// exactly `codes[i]` of `activation_for` for `row = row_base + lane / 4`. The cp.async
 /// XOR keeps each 16-byte chunk contiguous, so every row address is 16-byte aligned.
-/// Scales are the same `ld.shared.b32` words. Call with the warp converged.
+/// Both scale words are loaded by every lane (in-tile addresses) and selected without
+/// a branch; lanes 2 and 3 pass 0 as in `activation_for`. Call with the warp converged.
 #[inline(always)]
 pub(crate) fn activation_ldm_for<const TOKENS: u32>(
-    base: u32,
-    [row_base, lane, half]: [u32; 3],
+    base: u32, [row_base, lane, half]: [u32; 3],
 ) -> Fragment {
     let matrix = lane >> 3;
     let source = row_base + (lane & 7) + ((matrix & 1) << 3);
     let codes = ldmatrix_x4(code_address(base, source, half * 32 + (matrix >> 1) * 16));
     let row = row_base + lane / 4;
     let scales = base + staging::activation_scale_offset(TOKENS);
-    let scale = match lane & 3 {
-        0 => word(scales + row * 8 + half * 4),
-        1 => word(scales + (row + 8) * 8 + half * 4),
-        _ => 0,
-    };
+    let low = word(scales + row * 8 + half * 4);
+    let high = word(scales + (row + 8) * 8 + half * 4);
+    let quad = lane & 3;
+    let scale = if quad == 0 { low } else if quad == 1 { high } else { 0 };
     Fragment { codes, scale }
 }
 
-/// `accumulate_for` with the weight words from one `ldmatrix.x2`: matrix
+/// Weight words and block scale of one 8-row W group for K64 `half`.
+#[derive(Clone, Copy)]
+pub(crate) struct WeightFragment {
+    codes: [u32; 2],
+    scale: u32,
+}
+
+/// `accumulate_for`'s weight operands through one `ldmatrix.x2`: matrix
 /// `i = (lane >> 3) & 1` holds rows `column_base + (lane & 7)` at byte
 /// `half * 32 + 16 * i`, so lane `l` receives the two words `accumulate_for` reads for
 /// `column = column_base + l / 4`. Lanes 16..32 pass valid ignored addresses. The scale
-/// word and the MMA are unchanged. Call with the warp converged.
+/// word is loaded by every lane and kept only on lanes with `lane & 3 == 0`, as in
+/// `accumulate_for`. Call with the warp converged.
 #[inline(always)]
-pub(crate) fn accumulate_ldm_for<const TOKENS: u32>(
-    a: Fragment,
-    [address, column_base, lane, half]: [u32; 4],
-    acc: Acc,
-) -> Acc {
+pub(crate) fn weight_ldm_for<const TOKENS: u32>(
+    address: u32, [column_base, lane, half]: [u32; 3],
+) -> WeightFragment {
     let weights = address + staging::weight_code_offset(TOKENS);
     let matrix = (lane >> 3) & 1;
-    let [b0, b1] = ldmatrix_x2(code_address(
-        weights,
-        column_base + (lane & 7),
-        half * 32 + matrix * 16,
-    ));
+    let codes = ldmatrix_x2(code_address(weights, column_base + (lane & 7),
+        half * 32 + matrix * 16));
     let column = column_base + lane / 4;
-    let scale = if lane & 3 == 0 {
-        word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4)
-    } else {
-        0
-    };
-    mma_nvfp4(
-        a.codes[0], a.codes[1], a.codes[2], a.codes[3], b0, b1, a.scale, scale, acc,
-    )
+    let loaded = word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4);
+    let scale = if lane & 3 == 0 { loaded } else { 0 };
+    WeightFragment { codes, scale }
+}
+
+/// The block-scaled MMA `accumulate_for` issues, with both operands already loaded.
+#[inline(always)]
+pub(crate) fn accumulate_loaded_for(a: Fragment, w: WeightFragment, acc: Acc) -> Acc {
+    mma_nvfp4(a.codes[0], a.codes[1], a.codes[2], a.codes[3], w.codes[0], w.codes[1],
+        a.scale, w.scale, acc)
 }
 
 /// CTA-local token row of this lane's first fragment row (four warps along tokens).
