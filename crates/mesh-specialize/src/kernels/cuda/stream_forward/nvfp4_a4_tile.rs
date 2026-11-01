@@ -50,7 +50,8 @@ pub(super) const SWIGLU_W16_THREADS: u32 = 512;
 /// per-element arithmetic.
 const SWIGLU_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_LDM";
 const SWIGLU_T128_LDM: &str = "nvfp4_a4_swiglu_prefill_t128ldm";
-/// Opt-in candidate (`off` default, requires `SWIGLU_LDM_ENV`): load the t128 gate/up slot as
+/// `on` (default since 2026-11-02, bit-identical, prefill 0.975 / 0.984 at 106 / 192 rows; `off`
+/// is the explicit control; requires `SWIGLU_LDM_ENV`): load the t128 gate/up slot as
 /// `nvfp4_a4_swiglu_prefill_t128ldm_r128`, NInfer's `nvfp4_a4_mma` K256 layout for a paired
 /// `RowPolicy` (two stages, 73,728 B). Same grid, operands and per-element arithmetic.
 const SWIGLU_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128";
@@ -290,8 +291,8 @@ fn swiglu_r128_enabled() -> Result<bool> {
 
 fn parse_swiglu_r128(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         _ => bail!("{SWIGLU_R128_ENV} must be on or off"),
     }
 }
@@ -539,8 +540,8 @@ mod tests {
     }
 
     #[test]
-    fn swiglu_r128_defaults_off() {
-        assert!(!super::parse_swiglu_r128(None).unwrap());
+    fn swiglu_r128_defaults_on() {
+        assert!(super::parse_swiglu_r128(None).unwrap());
         assert!(!super::parse_swiglu_r128(Some("off")).unwrap());
         assert!(super::parse_swiglu_r128(Some("on")).unwrap());
         assert!(super::parse_swiglu_r128(Some("1")).is_err());

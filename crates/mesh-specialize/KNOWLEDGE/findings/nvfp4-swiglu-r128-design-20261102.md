@@ -159,3 +159,11 @@ IDs 6/6, every pair faster. Smaller than the down-tile gain; the 184-register bo
 suspect. Sanitizers: `inputs/swiglu-r128-san.sh` (106 rows, `kns=swiglu_prefill_t128ldm_r128`).
 Sanitizers (`inputs/swiglu-r128-san.sh`, `swiglu-r128-san-e0919db8a6`, `kns=swiglu_prefill_t128ldm_r128`, 106 rows):
 memcheck 0, synccheck 0, racecheck 0 hazards, 112 launches. FP8 KV A/B: `inputs/swiglu-r128-fp8.sh`.
+FP8 KV A/B (`inputs/swiglu-r128-fp8.sh`, `swiglu-r128-fp8-e0919db8a6`, 5 alternating pairs, 256 outputs, last of 3
+repetitions): prefill 0.9787 (0.9782-0.9790) at 106 rows and 0.9865 (0.9856-0.9874) at 192 rows, IDs 10/10, every
+pair faster.
+
+## Promotion
+
+`MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128` defaults to `on` (`off` is the explicit control). Gates: fmt, clippy
+-D warnings, 1885 tests.
