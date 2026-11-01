@@ -290,3 +290,17 @@ memcheck, synccheck and racecheck 0 errors / 0 hazards at 32, 64 and 106 rows. C
 t32 down 112 (32 rows), t64 down 112 (64 rows), t32 down 112 + w16 gate/up 112 (106 rows). The 32 / 64-row gate/up uses
 the small t32/t64 tiles (no r128 staging), so the w16 kernel first appears at 106 rows as routed. The change is fully
 qualified: EXACT (IDs 9/9), every pair faster, gates, sanitizers.
+
+## w16 gate/up under ncu (765998ddf4, `inputs/gateup106-ncu-w16.sh`, `gateup106-ncu-w16-765998ddf4`, 106 rows)
+
+Isolating NInfer's gate/up instance by grid/block (272 x 512; the CSV also holds its 160 x 256 down launches):
+
+| Kernel | ncu us | DRAM read | Registers | Instructions | Tensor pipe | L2 hit |
+|---|---|---|---|---|---|---|
+| ours w16 | 114.5 | 100.6 MB | 128 | 22.0 M | 41.0 % | 49.9 % |
+| NInfer M128N128 | 105.8 | 100.6 MB | 124 | 20.15 M | 44.6 % | 47.9 % |
+
+The 8-warp tile measured 121.4 us here, so w16 closed 7 of the 15.6 us; 8.7 us (8 %) remains at equal bytes and
+nearly equal registers and threads. This bundle predates cp.async.cg (a124d96902), which moved 106-token prefill a
+further 4.2 %, so the current gap is smaller still; re-measure on the final bundle. (The script's SASS summary failed on
+a header parse; the raw SASS export is saved.)
