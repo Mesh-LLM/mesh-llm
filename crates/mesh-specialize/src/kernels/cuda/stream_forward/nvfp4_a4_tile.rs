@@ -100,6 +100,13 @@ const LINEAR_ADD_T32_R128: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
 const SHARED_T32_R128: u32 = 46_080;
 /// The t64 linear-add slot under the same switch (33..64-row prefill).
 const LINEAR_ADD_T64_R128: &str = "nvfp4_a4_linear_add_prefill_t64ldm_r128";
+/// Opt-in (`off` default, applies with `SMALL_R128_ENV` on): the r128 down entries with each K64
+/// step's A and W fragments loaded before its MMAs (NInfer's order). Same shared bytes.
+const SMALL_R128_HOIST_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_R128_HOIST";
+const LINEAR_ADD_R128_HOIST: [&str; 2] = [
+    "nvfp4_a4_linear_add_prefill_t32ldm_r128h",
+    "nvfp4_a4_linear_add_prefill_t64ldm_r128h",
+];
 const SHARED_T64_R128: u32 = 55_296;
 const SMALL_SWIGLU_LDM: [&str; 2] = [
     "nvfp4_a4_swiglu_prefill_t32ldm",
@@ -220,6 +227,28 @@ fn parse_small_r128(value: Option<&str>) -> Result<bool> {
         Some("off") => Ok(false),
         None | Some("on") => Ok(true),
         _ => bail!("{SMALL_R128_ENV} must be on or off"),
+    }
+}
+
+fn small_r128_hoist_enabled() -> Result<bool> {
+    static HOIST: OnceLock<Result<bool, String>> = OnceLock::new();
+    match HOIST.get_or_init(|| match std::env::var(SMALL_R128_HOIST_ENV) {
+        Ok(value) => parse_small_r128_hoist(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_small_r128_hoist(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_small_r128_hoist(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SMALL_R128_HOIST_ENV} must be on or off"),
     }
 }
 
@@ -436,7 +465,11 @@ pub(super) fn resolve<'m, 'ctx>(
     };
     let (linear_add_names, linear_add_shared) = if small_ldm && small_r128_enabled()? {
         (
-            [LINEAR_ADD_T32_R128, LINEAR_ADD_T64_R128],
+            if small_r128_hoist_enabled()? {
+                LINEAR_ADD_R128_HOIST
+            } else {
+                [LINEAR_ADD_T32_R128, LINEAR_ADD_T64_R128]
+            },
             [SHARED_T32_R128, SHARED_T64_R128],
         )
     } else if small_ldm && small_k256_enabled()? {
@@ -551,6 +584,13 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn small_r128_hoist_defaults_off() {
+        assert!(!super::parse_small_r128_hoist(None).unwrap());
+        assert!(super::parse_small_r128_hoist(Some("on")).unwrap());
+        assert!(super::parse_small_r128_hoist(Some("1")).is_err());
     }
 
     #[test]

@@ -221,7 +221,7 @@ unsafe fn mainloop<
 /// As `mainloop` with `k % 256 == 0 && k >= 512`, a window of two `r128_stage_bytes(TOKENS)`
 /// stages, and `issue([tile, thread, base])` publishing K256 tile `tile` via `issue_r128`.
 #[inline(always)]
-unsafe fn mainloop_r128<const TOKENS: u32, const ROWS: usize>(
+unsafe fn mainloop_r128_with<const TOKENS: u32, const ROWS: usize, const HOIST: bool>(
     issue: impl Fn([u32; 3]), [k, thread, shared]: [u32; 3],
 ) -> [[Acc; 4]; ROWS] {
     const { assert!(ROWS as u32 * 32 == TOKENS) };
@@ -241,7 +241,18 @@ unsafe fn mainloop_r128<const TOKENS: u32, const ROWS: usize>(
             let a1 = if ROWS > 1 { activation_ldm_r128_for::<TOKENS>(base, [rb + 16, lane, k64]) } else { a0 };
             let a2 = if ROWS > 2 { activation_ldm_r128_for::<TOKENS>(base, [rb + 32, lane, k64]) } else { a0 };
             let a = [a0, a1, a2];
-            groups!(group_r128, acc, a, base, lane, k64, wc);
+            if HOIST {
+                let w: [_; 4] = core::array::from_fn(|g| {
+                    weight_ldm_r128_for::<TOKENS>(base, [weight_row::<false>([wc, 0], g as u32), lane, k64])
+                });
+                for g in 0..4 {
+                    for r in 0..ROWS {
+                        acc[r][g] = accumulate_loaded_for(a[r], w[g], acc[r][g]);
+                    }
+                }
+            } else {
+                groups!(group_r128, acc, a, base, lane, k64, wc);
+            }
         }
         staging::barrier();
         if tile + 2 < tiles {
@@ -277,7 +288,7 @@ struct LinearAdd {
 #[inline(always)]
 unsafe fn linear_add<
     const TOKENS: u32, const ROWS: usize, const LDM: bool, const STAGES: u32, const K_TILES: u32,
-    const R128: bool,
+    const R128: bool, const HOIST: bool,
 >(p: LinearAdd) {
     let (thread, tile_n, tile_m, shared) = staging::coordinates();
     let [m, n, k] = p.shape;
@@ -309,7 +320,7 @@ unsafe fn linear_add<
     // SAFETY: The guards above and the entry contract cover every mainloop requirement.
     let acc = unsafe {
         if R128 {
-            mainloop_r128::<TOKENS, ROWS>(issue, [k, thread, shared])
+            mainloop_r128_with::<TOKENS, ROWS, HOIST>(issue, [k, thread, shared])
         } else {
             mainloop::<TOKENS, ROWS, false, LDM, STAGES, K_TILES>(issue, [k, thread, shared])
         }
@@ -342,7 +353,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, false, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, false, 3, 1, false, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -360,7 +371,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<64, 2, false, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<64, 2, false, 3, 1, false, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -474,7 +485,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, true, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, true, 3, 1, false, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -489,7 +500,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64ldm(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<64, 2, true, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<64, 2, true, 3, 1, false, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -538,7 +549,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_k256(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, true, 2, 2, false>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, true, 2, 2, false, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -557,7 +568,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_r128(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, true, 2, 2, true>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, true, 2, 2, true, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -574,6 +585,38 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64ldm_r128(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<64, 2, true, 2, 2, true>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<64, 2, true, 2, 2, true, false>(LinearAdd { a, w, sa, sw, residual, out,
+        shape: [m, n, k], factor: global_factor }) };
+}
+
+/// `nvfp4_a4_linear_add_prefill_t32ldm_r128` with each K64 step's A and W fragments all loaded
+/// before its MMAs (NInfer's order); identical operands and per-accumulator order.
+///
+/// # Safety
+/// As `nvfp4_a4_linear_add_prefill_t32ldm_r128` (`SHARED_BYTES_T32_R128`).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_r128h(
+    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+    residual: *const u16, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    // SAFETY: The entry contract above is `linear_add`'s contract.
+    unsafe { linear_add::<32, 1, true, 2, 2, true, true>(LinearAdd { a, w, sa, sw, residual, out,
+        shape: [m, n, k], factor: global_factor }) };
+}
+
+/// `nvfp4_a4_linear_add_prefill_t64ldm_r128` with each K64 step's A and W fragments all loaded
+/// before its MMAs (NInfer's order); identical operands and per-accumulator order.
+///
+/// # Safety
+/// As `nvfp4_a4_linear_add_prefill_t64ldm_r128` (`SHARED_BYTES_T64_R128`).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64ldm_r128h(
+    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+    residual: *const u16, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    // SAFETY: The entry contract above is `linear_add`'s contract.
+    unsafe { linear_add::<64, 2, true, 2, 2, true, true>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
