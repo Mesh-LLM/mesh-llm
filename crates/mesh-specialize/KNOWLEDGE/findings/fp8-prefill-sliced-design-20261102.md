@@ -149,3 +149,12 @@ BF16, so it consumed stale activations; the operator oracle could not see this (
 route sliced-K only when no codes were handed in (`quantized.is_none()`). Consequence: the gated projections reachable
 are those quantized locally (GDN QKV/Z keep BF16 and the down projection); NInfer's sliced kernels read BF16 because
 NInfer does not pre-quantize there. A full match needs fused quant to keep BF16 rows on the sliced shapes.
+
+## NLL gate 2 (guarded, d88ee568db, `inputs/sliced-nll3.sh`): 9-row early comparison PASS
+
+`sliced-nll3-d88ee568db/r9-comparison-early.json` (control vs sliced; repeat arm pending, so determinism not yet
+judged): NLL +0.0099 % overall (gate 0.5 %; project gate 0.1 %), per suite +0.012..+0.020 % and -0.033 % on
+ninfer_code, no target losing more than 2 nats, and NLL vs NInfer -0.40 % (better). Max coarse KL 9.57 is reported
+only (compare_scores.py: "Top-1 agreement and KL are reported, never gated"); the failed run had 12.47 with +51.9 %
+NLL, so the KL figure is a single-position outlier, not a systematic shift. Remaining: repeat arm (determinism) and
+the 16 / 24-row chunk sizes.
