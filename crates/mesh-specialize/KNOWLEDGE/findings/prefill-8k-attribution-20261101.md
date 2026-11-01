@@ -41,3 +41,14 @@ staging fix, [prompt-q-bank-conflicts-20261031](prompt-q-bank-conflicts-20261031
 The attention side kernels are within ~0.5 ms: NInfer runs q/k RMSNorm, RoPE, `sigmoid_mul` and the KV write as
 separate launches (`src/models/qwen3_5/execution/text.cpp:168-179`). An earlier +3.3 ms reading compared our
 fused kernel against only part of NInfer's set.
+
+## GDN prefill (+4.8 ms)
+
+Per launch at 8K (192 launches each): recurrence 182.3 vs 179.8 us (parity), causal conv 57.0 vs 65.5 us (ours
+faster), gating 27.8 vs 28.7 us (parity). Two gaps remain. Chunk prepare costs 40.4 vs 32.9 us (+1.4 ms). The gated
+RMSNorm costs 25.1 vs 18.0 us (+1.4 ms): ours is `gdn_gated_rms_norm_ninfer` (24,576 CTAs x 4 warps), NInfer
+`rmsnorm_d128_bf16x2_kernel<SiluGated, 256>` (12,288 CTAs x 8 warps, `ops/normalization/rmsnorm/kernel/warp.cuh:79`,
+dispatched by `silu_gated_rmsnorm`, `rmsnorm.cpp:21`). Load, reduce and store structure is the same. The 8-warp
+geometry was already tried as `gdn_gated_rms_norm_ninfer_rows` and measured slower at 32K (19.0 vs 16.0 ms,
+[prefill-small-kernels-20261023](prefill-small-kernels-20261023.md) R1), so block size is not the lever. Our SiLU
+uses IEEE `div.rn.f32`; a cheaper division would be a CHANGED candidate worth at most ~0.2% of prefill.
