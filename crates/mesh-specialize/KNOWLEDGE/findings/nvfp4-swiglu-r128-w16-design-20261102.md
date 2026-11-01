@@ -199,3 +199,11 @@ IADD/LEA excess at address arithmetic outside the MMA loop. Stalls (grid 272): o
 long scoreboard 2.03 at 256 threads / 184 registers; NInfer mio 4.59, math 4.51, barrier 3.88 at 512 threads / 124
 registers; tensor pipe 38.2 % vs 44.6 %. Next: profile the 16-warp default (d8cabd381f+) the same way before
 changing the epilogue, since its register and thread shape now match NInfer's.
+
+SiLU epilogue detail (same SASS): both kernels issue one MUFU.EX2, one MUFU.RCP and one FCHK per element (69.6 K
+each), so the division is the same IEEE `div.rn` path. NInfer's `expf` (src/ops/common/numeric/math.cuh:35, no fast
+math) compiles to FFMA.SAT + FFMA.RM range reduction then EX2; ours (`epilogue.rs::silu`) is `mul.rn` +
+non-FTZ `ex2.approx`, which adds a denormal guard (FSETP.GEU + two predicated FMULs) and NaN/compare predicates
+(FSETP.NAN/NEU/GTU, 135 K). Together that is ~0.35 M of the 20.25 M instructions (~1.7 %), not the main excess; the
++2.2 M IADD and +0.6 M LEA (address arithmetic) remain the larger lead. The two `expf` forms are not the same
+arithmetic, so matching NInfer's here would be a CHANGED candidate (NLL gate), not an EXACT one.
