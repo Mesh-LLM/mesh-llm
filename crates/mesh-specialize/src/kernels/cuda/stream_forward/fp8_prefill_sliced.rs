@@ -168,6 +168,29 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     }
 }
 
+/// Shared admission for producers deciding whether BF16 must be retained and for the launcher.
+pub(super) fn admitted(
+    resolved: bool,
+    w: &ProjectionWeights,
+    input: u64,
+    s: &ProjectionSlots,
+    rows: usize,
+) -> Option<Kernel> {
+    let aligned = input.is_multiple_of(16)
+        && w.weight.is_multiple_of(16)
+        && w.scale.is_multiple_of(2)
+        && s.values.is_multiple_of(2)
+        && s.raw.is_multiple_of(4);
+    if !resolved
+        || !matches!(w.arithmetic, Arithmetic::Fp8)
+        || !w.channels.is_multiple_of(16)
+        || !aligned
+    {
+        return None;
+    }
+    select(rows, [w.width, w.channels])
+}
+
 impl Enqueue<'_, '_, '_, '_> {
     /// Launch NInfer's sliced-K instance for this shape and row count: `(input, codes, scales,
     /// out, raw, n, k, tokens)`, grid `n / 16`. Reads the BF16 input directly (no quantization).
@@ -181,15 +204,7 @@ impl Enqueue<'_, '_, '_, '_> {
         let Some(kernels) = self.kernels.fp8_prefill_sliced.as_ref() else {
             return Ok(false);
         };
-        let aligned = input.is_multiple_of(16)
-            && w.weight.is_multiple_of(16)
-            && w.scale.is_multiple_of(2)
-            && s.values.is_multiple_of(2)
-            && s.raw.is_multiple_of(4);
-        if !matches!(w.arithmetic, Arithmetic::Fp8) || !w.channels.is_multiple_of(16) || !aligned {
-            return Ok(false);
-        }
-        let Some(kernel) = select(rows, [w.width, w.channels]) else {
+        let Some(kernel) = admitted(true, w, input, s, rows) else {
             return Ok(false);
         };
         // Rows beyond one launch's capacity (NInfer's 17..32-row `<16,4,2>` case) run as
@@ -224,7 +239,107 @@ impl Enqueue<'_, '_, '_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kernel, parse, select};
+    use super::*;
+
+    #[test]
+    fn admission_requires_resolved_aligned_fp8_operands() {
+        let weight = ProjectionWeights {
+            weight: 16,
+            scale: 32,
+            width: 5120,
+            channels: 12288,
+            arithmetic: Arithmetic::Fp8,
+        };
+        let slots = ProjectionSlots {
+            codes: 64,
+            scales: 80,
+            effective: 0,
+            values: 96,
+            raw: 112,
+        };
+        for channels in [12288, 1024] {
+            let weight = ProjectionWeights { channels, ..weight };
+            for rows in 9..=11 {
+                assert_eq!(
+                    admitted(true, &weight, 128, &slots, rows),
+                    Some(Kernel::T16W4S1)
+                );
+                assert_eq!(admitted(false, &weight, 128, &slots, rows), None);
+                for input in [129, 130, 132, 136] {
+                    assert_eq!(admitted(true, &weight, input, &slots, rows), None);
+                }
+                for invalid in [
+                    ProjectionWeights {
+                        weight: 17,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        weight: 24,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        scale: 33,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        width: 5121,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        channels: channels + 1,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        channels: channels + 16,
+                        ..weight
+                    },
+                    ProjectionWeights {
+                        arithmetic: Arithmetic::Nvfp4 {
+                            input_scale: 1.0,
+                            factor: 1.0,
+                            inverse_weight_divisor: 1.0,
+                        },
+                        ..weight
+                    },
+                ] {
+                    assert_eq!(admitted(true, &invalid, 128, &slots, rows), None);
+                }
+                for invalid in [
+                    ProjectionSlots {
+                        values: 97,
+                        ..slots
+                    },
+                    ProjectionSlots { raw: 113, ..slots },
+                    ProjectionSlots { raw: 114, ..slots },
+                ] {
+                    assert_eq!(admitted(true, &weight, 128, &invalid, rows), None);
+                }
+            }
+            assert_eq!(admitted(true, &weight, 128, &slots, 12), None);
+        }
+    }
+
+    #[test]
+    fn sliced_admission_does_not_require_quantized_input_slots() {
+        let weight = ProjectionWeights {
+            weight: 16,
+            scale: 32,
+            width: 5120,
+            channels: 1024,
+            arithmetic: Arithmetic::Fp8,
+        };
+        let slots = ProjectionSlots {
+            codes: 1,
+            scales: 1,
+            effective: 1,
+            values: 2,
+            raw: 4,
+        };
+        assert_eq!(
+            admitted(true, &weight, 128, &slots, 9),
+            Some(Kernel::T16W4S1)
+        );
+    }
 
     #[test]
     fn defaults_on_and_rejects_junk() {

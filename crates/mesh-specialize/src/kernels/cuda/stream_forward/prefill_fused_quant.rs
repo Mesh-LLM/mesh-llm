@@ -4,7 +4,7 @@
 //! `prefill_fused_quant` replaces a v2 norm launch and the quantize launch that reads
 //! its output, writing bitwise the same codes and scales. Three edges take it:
 //! GDN input norm -> FP8 QKV/Z (normalized BF16 kept for A/B and gating), attention
-//! input norm -> FP8 Q/K/V (BF16 omitted when all three are FP8), and post-block
+//! input norm -> FP8 Q/K/V (BF16 omitted only without a BF16 consumer), and post-block
 //! residual norm -> admitted FP8/NVFP4 fused SwiGLU (`post.x` omitted). Every other
 //! schedule, row count or width keeps the separate launches.
 use super::super::driver::Function;
@@ -87,7 +87,7 @@ pub(super) fn report(k: Option<&Kernels<'_, '_>>) -> serde_json::Value {
         "selected_nvfp4": k.map_or(0, |k| k.nvfp4.get()),
         "kept_bf16": k.map_or(0, |k| k.kept.get()),
         "counts_are": "host enqueue decisions, not GPU timings",
-        "scope": "explicit prefill, 9..=2048 rows, width 5120, v2 exact norm, exact quantizers; GDN keeps BF16; attention (all-FP8 Q/K/V) and admitted fused SwiGLU omit BF16"})
+        "scope": "explicit prefill, 9..=2048 rows, width 5120, v2 exact norm, exact quantizers; GDN keeps BF16; attention omits BF16 only without BF16 consumers; admitted fused SwiGLU omits BF16"})
 }
 
 pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn extended_plans_keep_shared_codes_apart_from_live_buffers() {
-        for rows in [9, 16, 512, 2048] {
+        for rows in [9, 10, 11, 12, 16, 512, 2048] {
             for reuse in [false, true] {
                 let mut specs = forward_program(&qwen(), rows, reuse).unwrap();
                 nvfp4_swiglu_prefill::extend_lifetimes(&mut specs).unwrap();
@@ -325,6 +325,8 @@ mod tests {
                     ("gdn.qkv.codes", "gdn.qkv.values"),
                     ("gdn.qkv.codes", "gdn.z.values"),
                     ("gdn.qkv.scales", "gdn.z.values"),
+                    ("attn.q.codes", "attn.norm.out"),
+                    ("attn.q.scales", "attn.norm.out"),
                     ("attn.q.codes", "attn.q.values"),
                     ("attn.q.codes", "attn.k.values"),
                     ("attn.q.codes", "attn.v.values"),
@@ -338,6 +340,18 @@ mod tests {
                     ("mlp4.gate.scales", "post.sum"),
                 ] {
                     assert!(disjoint(&plan, codes, live), "{codes}/{live} rows={rows}");
+                }
+                let norm = specs.iter().find(|s| s.name == "attn.norm.out").unwrap();
+                for projection in ["attn.q", "attn.k", "attn.v"] {
+                    for suffix in ["values", "raw"] {
+                        let name = format!("{projection}.{suffix}");
+                        let output = specs.iter().find(|s| s.name == name).unwrap();
+                        assert!(norm.last >= output.first, "{name} rows={rows}");
+                        assert!(
+                            disjoint(&plan, "attn.norm.out", &name),
+                            "{name} rows={rows}"
+                        );
+                    }
                 }
             }
         }

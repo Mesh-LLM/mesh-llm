@@ -419,11 +419,13 @@ pub(super) fn attention(
     let norm = [s.hidden, s.row_ids, w.norm];
     // Only the fused norm/quantize path may omit the BF16 plane, and only when every
     // consumer reads the shared FP8 codes instead (all-FP8 Q/K/V at prefill rows).
-    let keep = ![&w.q, &w.k, &w.v]
-        .iter()
-        .all(|p| matches!(p.arithmetic, super::weights::Arithmetic::Fp8));
+    let retained_for_sliced = super::attention_projections::retain_for_sliced(e, w, a, rows)?;
+    let keep = retained_for_sliced
+        || ![&w.q, &w.k, &w.v]
+            .iter()
+            .all(|p| matches!(p.arithmetic, super::weights::Arithmetic::Fp8));
     let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q), keep)?;
-    super::attention_projections::enqueue(e, w, a, rows, first)?;
+    super::attention_projections::enqueue(e, w, a, rows, first, retained_for_sliced)?;
     prepare_qk(e, (w, a), (shapes, step))?;
     let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
     let append = Args::new()
