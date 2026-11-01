@@ -44,9 +44,14 @@ relying on the comparator's default overall threshold of 0.005. The NInfer
 comparison report explicitly leaves logical weight and tokenizer-ID equivalence
 unverified; its NLL result does not establish the final parity semantic gate.
 
+The six-row result (`r6-comparison.json`) also passes: control mean NLL
+1.614469734896055, candidate 1.6146502303906654, relative increase 0.0111799%,
+and independent full-logit repeatability true. Eight- and ten-row results remain
+pending.
+
 ## Pending checks
 
-- Quality at forward rows 6, 8, and 10, each with an independent repeat.
+- Quality at forward rows 8 and 10, each with an independent repeat.
 - Full-width operator oracle: K=5120, N=10240 and 6144, rows 6 through 10.
   The expanded harness passes formatting, Cargo check, warning-denying Clippy,
   library tests, and the tool build. GPU execution is queued; tolerances are
