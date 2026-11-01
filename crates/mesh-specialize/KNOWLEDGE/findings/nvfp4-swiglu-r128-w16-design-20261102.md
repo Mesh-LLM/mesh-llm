@@ -234,3 +234,14 @@ lane term's chunk is `(2 * k64 + m) ^ (lane & 7)`, a different XOR per K64 step,
 precomputed per-thread registers (its loop has 5 address ops). A further step would precompute the four per-k64 lane
 terms once per thread outside the K256 loop (4 registers; the w16 tile is at its 128 cap, so this needs a register
 check first). A/B pending (`inputs/regroup-ab.sh`).
+
+Regroup A/B (e432507c87 vs 765998ddf4, `inputs/regroup-ab.sh`, `regroup-ab-e432507c87`, 3 pairs, last of 3
+repetitions): 1.0003 (1.0002-1.0167) at 32 rows, 0.9992 (0.9839-0.9993) at 64, 0.9987 (0.9985-0.9989) at 106; IDs
+9/9. Neutral within noise, and every 32-row pair is >= 1.0, so it was **reverted** under the stated rule (faster in
+every pair to keep). Cutting 20 of 36 main-loop address instructions in the w16 tile moved prefill by about 0.1 %.
+
+Observation from the same receipts: settled prefill is about 19.0 ms at 32 rows, 19.7 ms at 64 and 19.5 ms at 106
+(last two repetitions). The 106-token prefill costs about the same as a 32-token one, so at these sizes the forward is
+bound by per-launch fixed cost and weight streaming, not by per-tile instruction count. Instruction-level tile
+tuning is therefore unlikely to close the short-prompt gap; the levers are bytes moved per launch, launch count and
+tail effects. (First repetitions of 29-32 ms are the usual cold run and are excluded by last-of-3.)
