@@ -212,3 +212,10 @@ count over the same work; per CTA it is equal. The excess is integer address ari
 loop, so `issue_r128` reloads its kernel parameters on every task iteration. Next levers, independent of the 16-warp
 question: hoist the `Inputs` pointers and per-thread task constants out of the staging loops (copy them to locals the
 compiler keeps in registers), and strength-reduce the per-task `/ 8`, `% 8`, `weight_row` arithmetic.
+
+## Staging restructure (2026-11-02)
+
+`staging_r128::issue_r128`: each of the 256 threads keeps one chunk column (`thread % 8`) and walks rows
+`thread / 8 + 32 i`, so segment, chunk XOR and K-tile byte column are per-thread constants; weight scales walk rows
+`thread / 4 + 64 i` with a per-thread K64 index. Same chunks and destinations, so bit-identical. ptxas 184 registers,
+0 spill; NVPTX warnings unchanged; gates fmt, clippy -D warnings, 1885 tests. A/B and ncu pending.
