@@ -137,3 +137,15 @@ multiple of 128 rows.
 
 Oracle rerun after the fixture fix (9f3741a9e0, `inputs/sliced-oracle2.sh`, `sliced-oracle-9f3741a9e0`): rc 0, 49/49
 cases pass, including the eight NVFP4 verify cases. NLL gate: `inputs/sliced-nll.sh` (forward rows 9/16/24).
+
+## NLL gate 1 (9f3741a9e0): FAIL, cause found
+
+`inputs/sliced-nll.sh` (decode score mode; prefill mode is not admitted under stream execution, the first launch
+failed on that), forward rows 9: control NLL 1.6142, sliced 2.4517 (+51.9 %, max KL 12.5;
+`sliced-nll2-9f3741a9e0/r9-comparison-early.json`). Gate stopped. Cause: `MESH_SPECIALIZE_PREFILL_FUSED_QUANT`
+(default on, 9..=2048 rows) publishes FP8 codes for attention Q/K/V and the fused SwiGLU without writing their BF16
+rows ("attention (all-FP8 Q/K/V) and admitted fused SwiGLU omit BF16", prefill_fused_quant.rs:90). Sliced-K reads
+BF16, so it consumed stale activations; the operator oracle could not see this (it supplies BF16 directly). Fix:
+route sliced-K only when no codes were handed in (`quantized.is_none()`). Consequence: the gated projections reachable
+are those quantized locally (GDN QKV/Z keep BF16 and the down projection); NInfer's sliced kernels read BF16 because
+NInfer does not pre-quantize there. A full match needs fused quant to keep BF16 rows on the sliced shapes.

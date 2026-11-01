@@ -468,7 +468,10 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         if self.verify_fp8(w, input, s, rows)? {
             return Ok(());
         }
-        if self.fp8_prefill_sliced(w, input, s, rows)? {
+        // Sliced-K reads the BF16 input. Fused prefill quantization may publish codes without
+        // writing BF16 rows (attention Q/K/V, fused SwiGLU), so only route when the codes
+        // were not handed in.
+        if quantized.is_none() && self.fp8_prefill_sliced(w, input, s, rows)? {
             return Ok(());
         }
         if self.fp8_a16_projection(w, input, s, rows)? {
