@@ -26,6 +26,12 @@ const SMALL_ENV: &str = "MESH_SPECIALIZE_NVFP4_A4_SMALL";
 /// faster at every swept size 65..=255 (findings/nvfp4-down-t32-20261031.md).
 const DOWN_T32_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_T32";
 const DOWN_T32_MAX_ROWS: usize = 255;
+/// Opt-in candidate (`off` default, `t32` or `t64`): route SwiGLU (MLP gate/up)
+/// forwards of 65..=255 rows to the small token tile with grid
+/// `[channels/8, ceil(rows/tile)]`, as the down route does. At 106 rows the t128
+/// SwiGLU tile runs 272 CTAs at 107.8 us per launch; NInfer's gate/up runs 272
+/// CTAs of 512 threads at 73.6 us (prefill106-nsys-5e82392666).
+const SWIGLU_SMALL_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_SMALL_TILE";
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
 const SMALL_LINEAR_ADD: [&str; 2] = [
@@ -91,6 +97,30 @@ fn down_t32_enabled() -> Result<bool> {
     }
 }
 
+fn swiglu_small_tile() -> Result<Option<usize>> {
+    static TILE: OnceLock<Result<Option<usize>, String>> = OnceLock::new();
+    match TILE.get_or_init(|| match std::env::var(SWIGLU_SMALL_ENV) {
+        Ok(value) => parse_swiglu_small(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_swiglu_small(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(index) => Ok(*index),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+/// Index into `SMALL_TOKENS` of the selected SwiGLU small tile, if any.
+fn parse_swiglu_small(value: Option<&str>) -> Result<Option<usize>> {
+    match value {
+        None | Some("off") => Ok(None),
+        Some("t32") => Ok(Some(0)),
+        Some("t64") => Ok(Some(1)),
+        _ => bail!("{SWIGLU_SMALL_ENV} must be off, t32 or t64"),
+    }
+}
+
 fn parse_down_t32(value: Option<&str>) -> Result<bool> {
     match value {
         Some("off") => Ok(false),
@@ -135,6 +165,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) small_swiglu: [Option<Function<'m, 'ctx>>; 2],
     /// Route of 65..=255-row linear-add forwards to the t32 tile (default on).
     pub(super) down_t32: bool,
+    /// `SMALL_TOKENS` index for 65..=255-row SwiGLU forwards (default none).
+    pub(super) swiglu_small: Option<usize>,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -173,6 +205,7 @@ pub(super) fn resolve<'m, 'ctx>(
         small_linear_add: load_small(linear_add, SMALL_LINEAR_ADD)?,
         small_swiglu: load_small(swiglu, SMALL_SWIGLU)?,
         down_t32: down_t32_enabled()?,
+        swiglu_small: swiglu_small_tile()?,
     })
 }
 
@@ -213,6 +246,20 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         let function = self.small_linear_add[0].as_ref()?;
         Some((function, SMALL_TOKENS[0], SMALL_SHARED[0]))
     }
+
+    /// The selected small SwiGLU function for 65..=255 rows under the opt-in
+    /// route; the kernel's grid is `[channels/8, ceil(rows/tile), 1]`.
+    pub(super) fn select_swiglu_small_tile<'a>(
+        &'a self,
+        rows: usize,
+    ) -> Option<(&'a Function<'m, 'ctx>, usize, u32)> {
+        let index = self.swiglu_small?;
+        if !(SMALL_TOKENS[1] + 1..=DOWN_T32_MAX_ROWS).contains(&rows) {
+            return None;
+        }
+        let function = self.small_swiglu[index].as_ref()?;
+        Some((function, SMALL_TOKENS[index], SMALL_SHARED[index]))
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +272,15 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn swiglu_small_tile_defaults_off() {
+        assert_eq!(super::parse_swiglu_small(None).unwrap(), None);
+        assert_eq!(super::parse_swiglu_small(Some("off")).unwrap(), None);
+        assert_eq!(super::parse_swiglu_small(Some("t32")).unwrap(), Some(0));
+        assert_eq!(super::parse_swiglu_small(Some("t64")).unwrap(), Some(1));
+        assert!(super::parse_swiglu_small(Some("on")).is_err());
     }
 
     #[test]
