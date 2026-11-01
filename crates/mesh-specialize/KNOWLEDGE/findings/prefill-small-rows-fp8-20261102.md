@@ -41,3 +41,5 @@ Plan, queued behind the matrix work (no matrix cell is this short): extend the s
 32-token instances and route 6..32-row FP8 prefill projections to it per shape, as NInfer does. The sliced-K kernels
 sum in a different order than the exact path (the verify-schedule module doc says so), so this is a CHANGED candidate
 needing the NLL <= +0.1% gate and determinism checks, not only token identity.
+
+Implementation design: [fp8-prefill-sliced-design-20261102](fp8-prefill-sliced-design-20261102.md).

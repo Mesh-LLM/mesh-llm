@@ -1,0 +1,110 @@
+# FP8 sliced-K T16/T32 prefill instances: design (2026-11-02)
+
+Design by read-only worker st_01a196ad (claude-fable-5-1) for delta 4 of
+[fp8-technique-diff-20261102](fp8-technique-diff-20261102.md) and the gap in
+[prefill-small-rows-fp8-20261102](prefill-small-rows-fp8-20261102.md). NInfer shape `.cu` and `fp8_instances.cuh` line
+numbers are exact; `~`-prefixed `.cuh` kernel lines came from raw pinned text and must be re-anchored on Carrack
+before code cites them. CHANGED candidate (BF16 activations and MMA summation order): NLL gate with
+`MESH_SPECIALIZE_SCORE_FORWARD_ROWS` at 9/16/24. Not implemented yet.
+
+## 1. NInfer instance table (pin 2c94555b)
+
+`Fp8SlicedInstance<T,W,S> = Fp8A16SlicedKMmaSchedule<W, T, (S*(16*W*64 + W*T*128) > 48K ? 1 : 2), ca, cg, PaddedZero, S>` - `src/ops/linear/kernels/fp8/fp8_instances.cuh:30-33`. Schedule: `kBlockRows=16`, `kTileKPerWarp=64`, `kBlockK=W*64`, `kStagingBytes = S*(16*BlockK + W*T*128)`, `kPartialBytes = W*(T/8)*512`, `kSharedBytes = max` (`fp8_schedule.cuh` ~`struct Fp8A16SlicedKMmaSchedule`, last template in the file). Dispatch: `fp8_dispatch.cpp:38-40` runs `shape.a16` unless `allows_a8(policy) && uses_a8(T,T)`.
+
+| Shape (N,K) | Our split matrices | tokens | `<T,W,S>` | threads | shared B | file:line | A8 from (`uses_a8`) |
+|---|---|---|---|---|---|---|---|
+| 14336,5120 | 12288 / 1024 (attn q+gate, k, v) | 2..16 | `<16,4,1>` | 128 | 12288 | `shapes/n14336_k5120.cu:16-18` | 17 (`:51`) |
+| | | 17..24 | `<32,4,2>` | 128 | 40960 | `:19-21` | |
+| | | 25..32 | `<32,4,1>` | 128 | 20480 | `:22-24` | |
+| 16384,5120 | 10240 / 6144 (GDN qkv, z) | 2..16 | `Sliced16 = <4,16,7,ca,cg,PaddedZero,1>` (= our `fp8_a16_gdn_t16_w4s7`) | 128 | 86016 | `shapes/n16384_k5120.cu:10-11, 20` | 17 (`:53`); GDN path `input_conv/plan.cpp:8` `columns >= 17` |
+| | | 17..24 | `<32,8,2>` | 256 | 81920 (dynamic) | `:21-23` | |
+| | | 25..32 | `<32,4,1>` | 128 | 20480 | `:24-26` | |
+| 34816,5120 | 17408 (gate, up) | <=4 SIMT; 5..8 | `<8,4,1>` | 128 | 8192 | `shapes/n34816_k5120.cu:16-19` | **5** (`:52`) |
+| | | 9..16 | `<16,2,2>` | 64 | 12288 | `:20-22` | |
+| | | 17..24 | `<32,4,2>` | 128 | 40960 | `:23-25` | |
+| | | 25..32 | `<32,4,1>` | 128 | 20480 | `:26-28` | |
+| 5120,6144 | GDN out, attn out | 2..16 | `<16,8,2>` | 256 | 49152 | `shapes/n5120_k6144.cu:16-18` | 17 (`:46`) |
+| | | 17..32 | `<16,4,2>` (two token slices at T>16: `for_each_token_slice`, `fp8_template_launch.cuh` ~`launch_fp8_a16_sliced_k_mma`) | 128 | 24576 | `:19-21` | |
+| | | 33..64 | `<32,4,1>` | 128 | 20480 | `:22-24` | |
+| 5120,17408 | MLP down | 2..8 | `<8,8,2>` (= our `fp8_a16_small_t_w8s2`) | 256 | 32768 | `shapes/n5120_k17408.cu:17-19` | 17 (`:51`) |
+| | | 9..16 | `<16,8,2>` | 256 | 49152 | `:20-22` | |
+| | | 17..32 | `<32,8,1>` | 256 | 40960 | `:23-25` | |
+| | | 33..64 | `<64,2,2>` | 64 | 2*(2048+16384)=36864 | `:26-28` | |
+| 248320,5120 | head | <42 `launch_ksplit` tiles 8/16/24/32/40/48 | `<W=16|8|4, T, S=1|2>` | | | `shapes/n248320_k5120.cu:9-30` | never (`:96`) |
+
+Same-K instances the GDN input matrix uses for 17..32: `launch_small_mma<24>` = `<8 warps, 24, 2>` and `<32>` = `<4 warps, 32, 2>` (`input_conv/fp8/projection_a16.cu:16-25, 66-68`) - i.e. a T=24 instance exists in NInfer there.
+
+Our A8 thresholds differ from NInfer's 17: 12 / 11 / 9 / 25 / 25 (`src/kernels/cuda/stream_forward/fp8_prefill_schedule.rs:31, 41-44`; rationale `KNOWLEDGE/findings/fp8-a8-prefill-port.md:37-44`). So the rows this task must cover under *our* thresholds are: 12288/1024: 6..11; 10240/6144: 6..10; 17408: 6..8; 5120xK6144: 6..24; 5120xK17408: 6..24.
+
+## 2. What is fixed to T=8 in our port, and how each generalizes
+
+NInfer's kernel derives everything from `kBlockTokens` and `kTokenMmas = kBlockTokens/8` (`fp8_a16_sliced_k_mma.cuh` ~41-42).
+
+| Item | Ours (T=8) | NInfer form | T=16 / T=32 |
+|---|---|---|---|
+| Activation slot bytes | `ACTIVATION_WARP_BYTES = 8 * TILE_K * 2` `kernels/nvptx/a16_verify/common.rs:12`; used by `activation_slot` `fp8.rs:26-28` | `activations[S][W][kBlockTokens*kTileK]` BF16 (~50) | `T*64*2`: 2048 / 4096 per warp slot. Make it `const fn activation_warp_bytes(T)`; keep the T=8 const for `nvfp4.rs`/`fp8_swiglu.rs`/`fp8_w4v16.rs` callers |
+| Activation staging | `stage_activation` `common.rs:47-64`: `for pass in 0..2` (8 tokens x 8 K8 chunks / 32 lanes), `token = item / 8` | `kItems = kStageTokens*(kTileK/8)`, `for (item = lane; item < kItems; item += 32)` (~76-77) | passes = `T/4`: 4 / 8. `fp8_t16.rs:52-62` already does `0..4` for T=16. Zero-fill of `token >= live` unchanged (~87-92) |
+| Live range | `Warp.live` doc "1..=8" `common.rs:19`; entry contract `1 <= tokens <= 8` `fp8.rs:202` | `live_columns = min(ActiveTokens, tokens - token_begin)` (~69-70) | doc/contract to `1..=T` |
+| kTokenMmas / accumulators | one `[f32; 4]`, one `ptx::mma` per k_step: `consume` `fp8.rs:72-95` (`:92`), `acc = [0.0; 4]` `:100` | `float accumulators[kTokenMmas][4]` (~117), inner `for token_mma` ldmatrix+mma (~152-163) | `[[f32;4]; F]`, F = 2 / 4 (use a const `F` = fragments, not `T/8`, since stable Rust can't do generic const expressions). `fp8_t16.rs:67-94` is the F=2 form |
+| B operand | `b_operand(w, slot, k_step)`: `b_row = lane & 7` `common.rs:70-75` | `row = token_mma*8 + b_row` (~155) | add `token_mma` parameter: `row = token_mma*8 + (lane&7)`; `shared_col(row, ..)` uses `row & 7` so the swizzle is unchanged (`fp8_t16.rs:89-91`) |
+| Reduce | `reduce<W>` `common.rs:82-108`: slot `(warp*32+lane)*16`; `store_odd_partial_barrier` single fragment (`fp8_a16_head_mma/ptx.rs:146-158`) | slot `((warp*kTokenMmas + token_mma)*32 + lane)*4` floats (~181, ~192, ~200, ~229) | `reduce_fragments<W, F>`: slot `((warp*F + f)*32 + lane)*16`, loop `f` inside each phase; `fp8_t16.rs:124-152` is the F=2 version. Partial plane = `W*F*512` B, always <= staging for every instance in the table |
+| Token columns | `token_pair` `common.rs:111-114`: `2*lid` | `local_token = token_mma*8 + 2*lid` (~236) | `token_pair(w, f)` |
+| Epilogue | `run_block` `fp8.rs:159-190`: scale shuffle (`:164-172`, matches NInfer ~211-221), one pair of stores (`:180-189`) | `for token_mma` { sum partials, store 2 tokens } (~224-262) | loop over F fragments as `fp8_t16.rs:155-181`; scale shuffle hoisted once |
+| Shared tiles | static `a16_verify_fp8_w16s1_tile[32768]`, `w8s2[32768]` `extra_ptx.rs:24-33` | `kSharedBytes`, `prepare_shared` sets the >48K attribute | one static tile per instance (sizes in table above); `<32,8,2>` (81920) needs the dynamic `.extern .shared` form of `fp8_t16.rs:17-28` plus `set_max_dynamic_shared` (`verify_schedule/gdn_projection.rs:32-33`) and `launch_shared` (`ops.rs:160-166`). `<16,8,2>` is exactly 49152 - still static-legal |
+| Pipeline | `mainloop` `fp8.rs:98-121`: runtime-K `while`, `wait_one` only for S=2 (`extra_ptx.rs:57-62`) | `cp_wait<S-1>` (~130-131) | S<=2 for every generic instance; S=7 only for Sliced16 (already `cp.async.wait_group 6`, `fp8_t16.rs:104`) |
+| K constraint | `k % (W*64) == 0` (`fp8.rs:202`) | `p.k % kBlockK` (`fp8_template_launch.cuh` ~`launch_fp8_a16_sliced_k_mma`) | W=2:128, W=4:256, W=8:512, W=16:1024; 5120/6144/17408 all divide for W<=8; W=16 only K=5120 |
+
+Note for reviewers: our A-operand widen is 4 cvts through FP16 (`fp8_a16_head_mma/ptx.rs:98-112`) vs NInfer's single `cvt.rn.bf16x2.e4m3x2` - delta 6 of the technique diff, orthogonal to this task.
+
+## 3. Host routing
+
+Decision chain for an FP8 projection: `Enqueue::fp8_projection_with_input` `src/kernels/cuda/stream_forward/ops.rs:457-475`:
+1. `canonical_projection` (`canonical_target.rs:191`)
+2. `verify_fp8` (`verify_schedule.rs:437-470`) - admits only `MIN_ROWS..=MAX_ROWS` = 2..=5 via `rows_admitted` (`verify_schedule.rs:40-41, 219-221`); `admit_fp8` picks `Fp8W16S1` for width 5120, `Fp8W8S2` for 6144/17408 (`:228-250`); `verify_gdn_projection` only at `rows == 5` (`src/kernels/verify_gdn_projection.rs:36-42`)
+3. `fp8_a16_projection` (`fp8_a16.rs:120`) - decode A16 select
+4. quantize (`ops.rs:476-487`) then `fp8_a8_prefill` (`functions.rs:470-480` -> `fp8_prefill_schedule::admits` `:29-46`, rows `9..=2048` and the per-shape thresholds `:41-44`)
+5. else `fp8_schedule(rows, channels)` `ops.rs:83-93`: `rows >= 4 && channels < 16384` -> `Exact4` -> `fp8_linear_exact4` (`:497`). This is the 55 ms path.
+
+Insert the new admission at `ops.rs:471`, after `verify_fp8` and before `fp8_a16_projection`, as `if self.fp8_prefill_sliced(w, input, s, rows)? { return Ok(()); }`. It must run before the quantize launch (it reads BF16 `input` directly, like `verify_fp8`). Per-shape selection (rows 6..threshold-1, NInfer's instance for that token count):
+
+| `(width K, channels N)` | rows | entry | NInfer source |
+|---|---|---|---|
+| (5120, 12288 \| 1024) | 6..=11 | new `fp8_a16_small_t16_w4s1` `<16,4,1>` | `n14336_k5120.cu:16-18` |
+| (5120, 10240 \| 6144) | 6..=10 | existing `fp8_a16_gdn_t16_w4s7` (`fp8_t16.rs:197`, 128 threads, 86016 dynamic) | `n16384_k5120.cu:20`; `projection_a16.cu:52-60` |
+| (5120, 17408) | 6..=8 | new `fp8_a16_small_t_w4s1` `<8,4,1>` (T=8: existing code, just `run::<4,1>`) | `n34816_k5120.cu:17-19`; NInfer itself goes A8 at 5, so lowering our A8 floor (`fp8_prefill_schedule.rs:31`, kernel lower bound per `fp8-a8-prefill-port.md:43`) is the closer match |
+| (6144, 5120) | 6..=16 / 17..=24 | new `fp8_a16_small_t16_w8s2` `<16,8,2>` / new `fp8_a16_small_t16_w4s2` `<16,4,2>` (two 16-token slices, grid.y=2 or a `token_offset` arg) | `n5120_k6144.cu:16-21` |
+| (17408, 5120) | 6..=8 / 9..=16 / 17..=24 | existing `fp8_a16_small_t_w8s2` / new `t16_w8s2` / new `fp8_a16_small_t32_w8s1` `<32,8,1>` | `n5120_k17408.cu:17-25` |
+
+If the A8 thresholds are later raised to NInfer's 17 for the K=5120 shapes, the remaining instances become live: `<16,2,2>` (17408, 9..16), `<32,4,2>` (12288/1024 and 17408, 17..24), `<32,8,2>` (10240/6144, 17..24, dynamic shared), `<32,4,1>` (25..32). Build them in the same generic module but do not route them in this change.
+
+Rows-only gating (as `verify_fp8` does) is sufficient; verify forwards never exceed 5 rows (`verify_schedule.rs:40-41`), so 6..24 is prefill by construction. Keep it env-gated (`MESH_SPECIALIZE_FP8_PREFILL_SLICED=on|off`, default off until the gate passes), with a report block like `fp8_prefill_report` (`functions.rs:483-495`) exposing per-kernel selection counters - the gate requires the counters to be non-zero (`quality-gates.md:44-47`).
+
+## 4. EXACT vs CHANGED, and the harness
+
+**CHANGED.** `fp8_linear_exact4` is the integer-expanded control path, bit-reproduced by the CPU oracle (`KNOWLEDGE/findings/quality-gates.md:12-14`), fed by FP8-quantized activations (`ops.rs:476-487`). Sliced-K reads BF16 activations directly (no quantize), accumulates m16n8k16 BF16 MMA into FP32, then does a pairwise split-K reduce (`verify_schedule.rs:10-13` says so for the 2..5 path; `prefill-small-rows-fp8-20261102.md:38-41` already classifies this as CHANGED). Two sources of difference: activation precision and summation order. So the bit-identity gate does not apply; the gate is `quality-gates.md:50-60`: NLL <= +0.5% vs control overall, <= +1.0% per domain, <= +0.1% vs NInfer same KV dtype, identical full-logit hashes on repeat, no degeneration.
+
+Harness: there is no `fp8-quality.sh` anywhere in the repo (find returned nothing). The existing pieces are:
+- Scorer: `xtask specialize qwen-model-score` (`tools/xtask/src/specialize.rs:90`, usage `tools/xtask/src/specialize/model_score.rs:15`).
+- Comparator: `crates/mesh-specialize/validation/scripts/compare_scores.py` (`--control/--candidate/--repeat/--ninfer`).
+- Template run script: `KNOWLEDGE/evidence/parity4-20261025/run-verify-fusion-quality.sh` (three arms off/on/repeat, `MESH_SPECIALIZE_SCORE_LOGITS_HASH=on`, compare against `KNOWLEDGE/evidence/stage3-20261024/ninfer-ppl/ppl-fp8-c512-s256/report.json`, `jq` asserts `nll_relative_increase <= 0.001`). The NInfer reference generator is `run-reference-quality.sh` (same dir) and the BF16-KV reference is `ppl-bf16-c512-s256`.
+- Critical knob: scoring forwards default to 512-row chunks (`src/kernels/cuda/resident_model_score.rs:34`), which never reaches 6..24-row projections. Set `MESH_SPECIALIZE_SCORE_FORWARD_ROWS` (`:32, 97-111`) to 9, 16 and 24 for candidate and control arms so the window is forwarded in chunks of those sizes; the control arm then exercises `fp8_linear_exact4` at the same chunking. Use `MESH_SPECIALIZE_SCORE_MODE=prefill` (`:652`).
+- Performance evidence: the 9-token nsys recipe referenced at `prefill-small-rows-fp8-20261102.md:5-6` (`inputs/prefill9-nsys.sh`, evidence `/data/parity4-evidence-20261025/prefill9-nsys-*` on Carrack).
+
+## 5. Ordered edit list with anchors and register expectations
+
+Measured today: `fp8_a16_small_t_w16s1` 40 regs, `w8s2` 48 regs, 0 spill (`KNOWLEDGE/evidence/batched-flags-20261021/ptxas.txt:816-829`); T=16 `fp8_a16_gdn_t16_w4s7` 64 regs (`asm-inventory.md:1576`). Expect: T=8 W4 ~40; T=16 instances 56-72 (8 acc + 4 B regs + addresses); T=32 instances 88-110 (16 acc, 4 ldmatrix pairs). NInfer's `kMinBlocksPerSm` is 2 for every instance here except `<32,8,2>` (1), so at 256 threads the cap is 128 regs - no pressure; a `.maxntid` directive via the `ptx_launch_bounds` transform (`src/kernels/ptx_launch_bounds/fp8_mainloop.rs:42`) is optional.
+
+1. `kernels/nvptx/a16_verify/common.rs:12` - `const fn activation_warp_bytes(tokens) = tokens*TILE_K*2`; keep `ACTIVATION_WARP_BYTES` for the NVFP4/SwiGLU callers. `:19` doc.
+2. `common.rs:47-64` - `stage_activation<const T: u32>`: `for pass in 0..T/4`.
+3. `common.rs:70-75` - `b_operand(w, slot, k_step, token_mma)`.
+4. `common.rs:82-108` - add `reduce_fragments<const W, const F>` modeled on `fp8_t16.rs:124-152`; keep `reduce<W>` as the F=1 wrapper (used by `fp8_w4v16.rs`, `nvfp4.rs`).
+5. `common.rs:111-114` - `token_pair(w, token_mma)`.
+6. `fp8.rs:11-17, 26-28, 59-67, 72-95, 98-121, 147-190` - add const `F` (fragments) to `Tile` helpers, `consume` returns `[[f32;4];F]`, epilogue loops F as `fp8_t16.rs:155-181`. `fp8.rs` is ~320 lines; put the new entries in a new `a16_verify/fp8_t16_t32.rs` (register in `a16_verify.rs:21-30`) to stay under the 1,000-line rule.
+7. `extra_ptx.rs:24-33` - static tiles: `fp8_w4s1_t8[8192]`, `fp8_w4s1_t16[12288]`, `fp8_w8s2_t16[49152]`, `fp8_w4s2_t16[24576]`, `fp8_w8s1_t32[40960]`; (optional, unrouted) `fp8_w2s2_t16[12288]`, `fp8_w4s2_t32[40960]`, `fp8_w4s1_t32[20480]`, and a dynamic `.extern .shared` for `<32,8,2>` 81920.
+8. New entries (names, block, grid `[n/16]`, args unchanged `(input, weight, scale, out, unrounded, n, k, tokens)`): `fp8_a16_small_t_w4s1` (128), `fp8_a16_small_t16_w4s1` (128), `fp8_a16_small_t16_w8s2` (256), `fp8_a16_small_t16_w4s2` (128, plus a `token_offset`/grid.y for the 17..24 second slice or a T=24-capable F=3 variant as NInfer's GDN `launch_small_mma<24>` `projection_a16.cu:16-25`), `fp8_a16_small_t32_w8s1` (256). Each wrapped in `grid_dependency::wait/launch_dependents` like `fp8.rs:222, 232`.
+9. `src/kernels/pdl.rs:136-138` - add the names to the PDL entry list that covers prefill forwards (the verify list is `VERIFY_ENTRIES`; confirm which list the prefill scope uses at `pdl.rs:120-135`).
+10. `src/kernels/cuda/verify_small_t_trial.rs:88-100` - add `Entry` rows with per-entry token lists up to 16/32 (replace the shared `SLICED_TOKENS` `:75`), reusing `relative_bound(k, warps)` (`src/kernels/verify_gdn_projection.rs:13-18`) for the FP64 oracle tolerance.
+11. New `src/kernels/cuda/stream_forward/fp8_prefill_sliced.rs`: env parse (pattern `fp8_prefill_schedule.rs:109-121`), `Kernel` enum with `name/threads/rows_per_cta/shared`, `admit(rows, [width, channels], &Pointers)` implementing the section-3 table, `Pointers::aligned(2)` reuse (`verify_schedule.rs:191-208`), handle resolution in `Functions::new` (`functions.rs:579` area) incl. `set_max_dynamic_shared(86016)` for the T16 W4S7 handle, `Enqueue::fp8_prefill_sliced` launching via `launch`/`launch_shared` (`ops.rs:149-166`), report JSON.
+12. `ops.rs:471` - insert the call. Leave `fp8_schedule` (`:83-93`) untouched.
+13. `verify_gdn_projection.rs:36-42` - either leave (rows==5 verify override) or let the new module own the 6..10 GDN rows; do not widen the verify override.
+14. KNOWLEDGE: `asm-inventory.md:1281-1286` rows for each entry; new finding under `KNOWLEDGE/findings/` with ptxas counts, oracle trial, score runs at forward rows 9/16/24, nsys 9-token comparison; update `prefill-small-rows-fp8-20261102.md` status and `fp8-technique-diff-20261102.md` delta 4.
