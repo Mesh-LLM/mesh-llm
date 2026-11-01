@@ -32,6 +32,15 @@ const DOWN_T32_MAX_ROWS: usize = 255;
 /// SwiGLU tile runs 272 CTAs at 107.8 us per launch; NInfer's gate/up runs 272
 /// CTAs of 512 threads at 73.6 us (prefill106-nsys-5e82392666).
 const SWIGLU_SMALL_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_SMALL_TILE";
+/// Opt-in candidate (`off` default): run the 128-token SwiGLU tile as
+/// `nvfp4_a4_swiglu_prefill_t128w16`, 512 threads (16 warps of one 16-token fragment
+/// row) instead of 256 (8 warps of two), NInfer's `M128N128` gate/up warp count
+/// (`swiglu/nvfp4/shapes/n34816_k5120/a4.cu`). Same grid, shared window and
+/// per-element arithmetic.
+const SWIGLU_W16_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_W16";
+const SWIGLU_T128_W16: &str = "nvfp4_a4_swiglu_prefill_t128w16";
+/// Threads of the 16-warp SwiGLU tile.
+pub(super) const SWIGLU_W16_THREADS: u32 = 512;
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
 const SMALL_LINEAR_ADD: [&str; 2] = [
@@ -121,6 +130,28 @@ fn parse_swiglu_small(value: Option<&str>) -> Result<Option<usize>> {
     }
 }
 
+fn swiglu_w16_enabled() -> Result<bool> {
+    static W16: OnceLock<Result<bool, String>> = OnceLock::new();
+    match W16.get_or_init(|| match std::env::var(SWIGLU_W16_ENV) {
+        Ok(value) => parse_swiglu_w16(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_swiglu_w16(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_swiglu_w16(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SWIGLU_W16_ENV} must be on or off"),
+    }
+}
+
 fn parse_down_t32(value: Option<&str>) -> Result<bool> {
     match value {
         Some("off") => Ok(false),
@@ -167,6 +198,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) down_t32: bool,
     /// `SMALL_TOKENS` index for 65..=255-row SwiGLU forwards (default none).
     pub(super) swiglu_small: Option<usize>,
+    /// 512-thread form of the 128-token SwiGLU tile, when its switch is on.
+    pub(super) swiglu_w16: Option<Function<'m, 'ctx>>,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -206,6 +239,7 @@ pub(super) fn resolve<'m, 'ctx>(
         small_swiglu: load_small(swiglu, SMALL_SWIGLU)?,
         down_t32: down_t32_enabled()?,
         swiglu_small: swiglu_small_tile()?,
+        swiglu_w16: load(swiglu && swiglu_w16_enabled()?, SWIGLU_T128_W16)?,
     })
 }
 
@@ -272,6 +306,14 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn swiglu_w16_defaults_off() {
+        assert!(!super::parse_swiglu_w16(None).unwrap());
+        assert!(!super::parse_swiglu_w16(Some("off")).unwrap());
+        assert!(super::parse_swiglu_w16(Some("on")).unwrap());
+        assert!(super::parse_swiglu_w16(Some("1")).is_err());
     }
 
     #[test]

@@ -42,7 +42,18 @@ fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
 /// Same contract as `nvfp4_a4_prefill`'s staging: full K128 tile, aligned sources,
 /// `channel + 64 <= channels` for both weight tensors, M guarded by `p.m`.
 #[inline(always)]
-pub(super) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+pub(super) unsafe fn issue(p: Inputs, tokens: u32, args: [u32; 3]) {
+    // SAFETY: Forwarded contract; a 256-thread CTA covers every chunk at stride 256.
+    unsafe { issue_by::<256>(p, tokens, args) }
+}
+
+/// `issue` for a `THREADS`-thread CTA: the same chunks, destinations and group commit,
+/// distributed at stride `THREADS`.
+///
+/// # Safety
+/// As `issue`, called uniformly by all `THREADS` threads (`thread < THREADS`).
+#[inline(always)]
+pub(super) unsafe fn issue_by<const THREADS: u32>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
     // `tokens * 4` A chunks, then 512 W chunks (1536 distinct chunks for 256 tokens).
     let activation_chunks = tokens * 4;
     let mut task = thread;
@@ -63,7 +74,7 @@ pub(super) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3
             + row * 64 + (segment ^ (row & 3)) * 16;
         // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
         unsafe { copy::<16>(destination, source, valid) };
-        task += 256;
+        task += THREADS;
     }
     // Eight consecutive K16 scales per row. Activation scales are row-major (one
     // 8-byte copy); gate/up weight scales are M128x4 swizzled (two 4-byte copies),
@@ -90,7 +101,7 @@ pub(super) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3
             // producer owns one disjoint aligned shared scale slot.
             unsafe { copy_weight_scales(destination, scales, channel, p.k, tile) };
         }
-        task += 256;
+        task += THREADS;
     }
     commit();
 }

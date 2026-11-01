@@ -194,3 +194,77 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128(
     // SAFETY: The guards above and the contract cover every `run` requirement.
     unsafe { run::<128, 2>(inputs, epilogue, [thread, shared]) };
 }
+
+/// 16-warp mainloop of the 128x128 tile (NInfer's 512-thread gate/up schedule shape):
+/// eight warps along tokens times two along columns, each owning 16 tokens x 64 W rows
+/// (one fragment row, eight MMA columns, 32 accumulator registers). Staging, K order
+/// (tile, then half), MMAs and the SwiGLU epilogue are those of `run::<128, 2>`, so
+/// every output element is bit-identical; only the warp partition and thread strides
+/// differ.
+///
+/// # Safety
+/// As `run::<128, 2>`, called uniformly by all 512 threads of the CTA.
+#[inline(always)]
+unsafe fn run_w16(
+    inputs: staging::Inputs, epilogue: epilogue::Epilogue, [thread, shared]: [u32; 2],
+) {
+    const TOKENS: u32 = 128;
+    let stage_bytes = base::stage_bytes(TOKENS);
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let rm = (warp / 2) * 16 + lane / 4;
+    let cn = (warp % 2) * 64 + lane / 4;
+    let mut acc = [[ZERO; 8]; 1];
+    // SAFETY: k >= 384 gives at least three K128 tiles; slots have no readers.
+    unsafe {
+        staging::issue_by::<512>(inputs, TOKENS, [0, thread, shared]);
+        staging::issue_by::<512>(inputs, TOKENS, [1, thread, shared + stage_bytes]);
+        staging::issue_by::<512>(inputs, TOKENS, [2, thread, shared + 2 * stage_bytes]);
+    }
+    for tile in 0..inputs.k / 128 {
+        base::wait();
+        let stage_base = shared + (tile % 3) * stage_bytes;
+        for half in 0..2 {
+            row!(acc, stage_base, rm, cn, lane, half, 0);
+        }
+        base::barrier();
+        if tile + 3 < inputs.k / 128 {
+            // SAFETY: All readers retired; refill only the just-consumed slot.
+            unsafe { staging::issue_by::<512>(inputs, TOKENS, [tile + 3, thread, stage_base]) };
+        } else {
+            // Keep three groups in flight, including empty tail groups.
+            base::commit();
+        }
+    }
+    base::drain();
+    let channel = (warp % 2) * 32 + (lane & 3) * 2;
+    channels!(stage, acc, epilogue, rm, channel, 0);
+    base::barrier();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish_by::<TOKENS, 512>(thread) };
+}
+
+/// `nvfp4_a4_swiglu_prefill_t128` with 512 threads (16 warps, one 16-token fragment row
+/// each): identical arguments, grid, shared window and per-element results.
+///
+/// # Safety
+/// As `nvfp4_a4_swiglu_prefill_t128`, but block `[512,1,1]`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128w16(
+    a: *const u8, sa: *const u8, gate_w: *const u8, gate_sw: *const u8,
+    up_w: *const u8, up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    let (thread, tile_n, tile_m, shared) = base::coordinates();
+    // Uniform across the CTA, so no thread skips a later barrier.
+    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 64 >= n || tile_m * 128 >= m {
+        return;
+    }
+    let inputs = staging::Inputs { a, sa, w: [gate_w, up_w], sw: [gate_sw, up_sw], m, k,
+        row: tile_m * 128, channel: tile_n * 64 };
+    let epilogue = epilogue::Epilogue { shared, factor: global_factor, out,
+        shape: [m, n], origin: [inputs.row, inputs.channel] };
+    // SAFETY: The guards above and the contract cover every `run_w16` requirement.
+    unsafe { run_w16(inputs, epilogue, [thread, shared]) };
+}

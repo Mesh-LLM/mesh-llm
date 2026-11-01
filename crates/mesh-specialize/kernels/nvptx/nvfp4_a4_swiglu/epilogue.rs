@@ -105,6 +105,16 @@ impl Epilogue {
     /// `m * n` BF16 values, is 16-byte aligned, and `n % 64 == 0`.
     #[inline(always)]
     pub(super) unsafe fn finish<const TOKENS: u32>(&self, thread: u32) {
+        // SAFETY: Forwarded contract; 256 threads cover the tile at stride 256.
+        unsafe { self.finish_by::<TOKENS, 256>(thread) }
+    }
+
+    /// `finish` for a `THREADS`-thread CTA (same vectors, stride `THREADS`).
+    ///
+    /// # Safety
+    /// As `finish`, called by all `THREADS` threads.
+    #[inline(always)]
+    pub(super) unsafe fn finish_by<const TOKENS: u32, const THREADS: u32>(&self, thread: u32) {
         let mut task = thread;
         while task < TOKENS * 8 {
             let token = task / 8;
@@ -126,7 +136,7 @@ impl Epilogue {
                         options(nostack));
                 }
             }
-            task += 256;
+            task += THREADS;
         }
     }
 }

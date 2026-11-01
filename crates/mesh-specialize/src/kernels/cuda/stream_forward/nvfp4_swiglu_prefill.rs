@@ -150,9 +150,19 @@ impl Enqueue<'_, '_, '_, '_> {
         let small = tile
             .select_small(&tile.small_swiglu, rows)
             .or_else(|| tile.select_swiglu_small_tile(rows));
+        let mut threads = THREADS;
         let (function, tile_tokens, shared_bytes) = match (small, tile.select(&tile.swiglu, rows)) {
             (Some(small), _) => small,
-            (None, Some(t128)) => (t128, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128),
+            (None, Some(t128)) => {
+                let function = match &tile.swiglu_w16 {
+                    Some(w16) => {
+                        threads = super::nvfp4_a4_tile::SWIGLU_W16_THREADS;
+                        w16
+                    }
+                    None => t128,
+                };
+                (function, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128)
+            }
             (None, None) => (
                 function,
                 TILE_TOKENS,
@@ -164,7 +174,7 @@ impl Enqueue<'_, '_, '_, '_> {
             to_u32(rows.div_ceil(tile_tokens))?,
             1,
         ];
-        self.launch_shared(function, [grid, [THREADS, 1, 1]], shared_bytes, args)?;
+        self.launch_shared(function, [grid, [threads, 1, 1]], shared_bytes, args)?;
         Ok(true)
     }
 }
