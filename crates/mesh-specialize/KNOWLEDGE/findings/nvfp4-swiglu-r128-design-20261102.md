@@ -219,3 +219,10 @@ compiler keeps in registers), and strength-reduce the per-task `/ 8`, `% 8`, `we
 `thread / 8 + 32 i`, so segment, chunk XOR and K-tile byte column are per-thread constants; weight scales walk rows
 `thread / 4 + 64 i` with a per-thread K64 index. Same chunks and destinations, so bit-identical. ptxas 184 registers,
 0 spill; NVPTX warnings unchanged; gates fmt, clippy -D warnings, 1885 tests. A/B and ncu pending.
+
+Staging restructure result (2b88f11a87 vs f93374cf2b, `inputs/stg-ab.sh`, `stg-ab-2b88f11a87`, 3 pairs, last of 3
+repetitions): prefill 0.9987 (0.9822-0.9999) at 106 rows, 0.9957 (0.9945-0.9960) at 192 rows, IDs 6/6, no pair slower.
+ncu at 106 rows (`inputs/gateup106-ncu-r128b.sh`, `gateup106-ncu-r128-2b88f11a87`): 121.4 us (was 122.5),
+**20.25 M instructions (was 28.84 M; NInfer 20.15 M)**, 184 registers, 16.7 % warps active. The instruction excess is
+gone but the duration barely moved: the remaining 15 % is occupancy (8 warps vs 16), which the w16 candidate
+(1cfb6ab621) addresses. The restructure is kept as the default (it is the default code path; not slower anywhere).
