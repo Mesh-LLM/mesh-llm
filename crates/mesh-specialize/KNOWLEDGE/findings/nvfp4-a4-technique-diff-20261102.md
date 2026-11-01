@@ -34,3 +34,7 @@ of 3 repetitions): prefill 0.9936 / 0.9907 / 0.9915 at 32 / 106 / 192 rows, IDs 
 pair. One control run at 106 rows read 36.49 ms on its last repetition (the others 22.53), so the first-request
 explanation does not cover every outlier; median and the other pairs are unaffected. Delta 2 final: 1.0006 / 1.0004
 / 0.9994, IDs 9/9 (neutral). Sanitizers for 8879bf63d6: `inputs/qscale-san.sh`.
+Delta 1 sanitizers (8879bf63d6 defaults, `inputs/qscale-san.sh`, `qscale-san-8879bf63d6`): memcheck 0, synccheck 0,
+racecheck 0 hazards at 32 / 64 / 106 rows; 112 launches each of t32ldm (32 and 106 rows) and t64ldm (64 rows) under
+`kns=` filters. Delta 1 is complete: bit-identical, ~0.8% faster, sanitizer-clean, and on by default (it changes the
+default ldm linear-add staging).
