@@ -259,3 +259,11 @@ instruction count, occupancy, traffic and wave count equal and instruction trimm
 regrouped addressing), the remaining lever is bytes in flight per SM while the weights stream: stage depth, copy issue
 timing relative to the barrier, and how early each stage's copies are issued. The gate/up row predates the w16 tile;
 `inputs/gateup106-ncu-w16.sh` (queued) re-measures the default.
+
+## Copy cache policy audit (2026-11-02)
+
+NInfer's A4 and A8 schedules default both operand copies to `Cache::cg` (`nvfp4_schedule.cuh` template defaults;
+`fp8_schedule.cuh:177`), compiled to `cp.async.cg` (L2 only) for 16-byte copies (`pipeline.cuh:13-40`); scale copies are
+4/16-byte `.ca`. Ours: the FP8 A8 prefill staging already uses `.cg` (`fp8_a8_prefill/staging.rs:41`); the NVFP4 r128
+staging used `.ca` for every code chunk. a124d96902 switches the r128 activation and weight code chunks to `.cg`
+(SASS `LDGSTS.E.BYPASS.128`), scales unchanged. Cross-bundle A/B: `inputs/cg-ab.sh`.
