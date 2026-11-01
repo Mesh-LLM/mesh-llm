@@ -105,3 +105,20 @@ plan when admitted, otherwise a forced two-part tail) and unsplit. Pass requires
 
 GPU operator check, A/B timing and identity (`fp8ml-run.sh`), `ncu` attribution, and the
 N=5120 effect, which is unknown.
+
+## Result (recovered 2026-11-02 from Carrack; the A/B ran on 2026-10-30 but was never recorded here)
+
+`inputs/fp8ml-run.sh`, evidence `/data/parity4-evidence-20261025/fp8ml-20261030`, 7 alternating pairs per cell,
+`MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on` vs `off` (tail on in both):
+
+| KV / prompt | Prefill on/off median | Range | IDs |
+|---|---|---|---|
+| BF16 2048 | 0.9944 | 0.9887-1.0040 | 7/7 |
+| BF16 8192 | 0.9934 | 0.9912-0.9942 | 7/7 |
+| FP8 2048 | 0.9940 | 0.9896-1.0043 | 7/7 |
+| FP8 8192 | 0.9937 | 0.9910-0.9942 | 7/7 |
+
+Sanitizers (`fp8ml-san-20261030`): memcheck, synccheck, racecheck all pass. Bit-identical and ~0.6% faster; every
+8192 pair is faster, one 2048 pair per KV mode is slower (1.004), so it misses the every-pair bar at 2048. The
+producer form covers only the 128x256 tile (>= 512 rows); the t64r128 tiles that serve 106-row prefill still lack
+it ([fp8-technique-diff-20261102](fp8-technique-diff-20261102.md) delta 1).
