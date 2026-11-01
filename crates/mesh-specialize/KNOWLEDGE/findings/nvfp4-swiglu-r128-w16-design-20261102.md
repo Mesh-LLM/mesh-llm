@@ -207,3 +207,14 @@ non-FTZ `ex2.approx`, which adds a denormal guard (FSETP.GEU + two predicated FM
 (FSETP.NAN/NEU/GTU, 135 K). Together that is ~0.35 M of the 20.25 M instructions (~1.7 %), not the main excess; the
 +2.2 M IADD and +0.6 M LEA (address arithmetic) remain the larger lead. The two `expf` forms are not the same
 arithmetic, so matching NInfer's here would be a CHANGED candidate (NLL gate), not an EXACT one.
+
+## Lane-keyed ldmatrix swizzle (b56e2dc5db): SASS-identical, reverted
+
+Taking the r128 chunk-XOR key from `lane & 7` instead of `row & 7` (equal for every caller) produced the same
+main-loop SASS as its parent 765998ddf4, compiled the same way (`inputs/ptx-regs.sh`, ptxas 13.4, then
+`cuobjdump -sass`): w16 gate/up 32 OMMA / 24 LDSM / 27 IADD / 9 LEA, 130 registers; t32 down 16 / 20 / 14 / 3, 64
+registers. ptxas already canonicalises the key. Reverted; its A/B was cancelled before measuring anything. The w16
+main loop's 27 IADD + 9 LEA (NInfer 0 + 1) therefore come from something other than the swizzle key, most likely the
+per-fragment row offsets (`rb + 16`, `cb + 8c + 32k`) materialised as separate address registers instead of being
+folded into `ldmatrix` immediates. Correction: the earlier "t32 72 -> 64 registers" for this change compared against an
+older tree; the parent is already 64.
