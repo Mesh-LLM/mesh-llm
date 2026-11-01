@@ -187,3 +187,15 @@ rows): memcheck 0, synccheck 0, racecheck 0 hazards, 112 launches. FP8 KV A/B (`
 
 `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16` defaults to `on` (`off` is the explicit control, which keeps the 8-warp
 r128 entry). Gates: fmt, clippy -D warnings, 1887 tests.
+
+## Gate/up opcode mix vs NInfer M128N128 (saved SASS, 2026-11-02)
+
+From `gateup106-ncu-r128-2b88f11a87` (the 8-warp r128 tile, before the 16-warp default) against the NInfer gate/up
+instance (equal OMMA 2.79 M): totals 20.25 M vs 19.77 M, but ours has +2.23 M IADD, +0.61 M LEA, +0.41 M LDC,
++0.21 M FMUL, +0.20 M FSETP, +0.09 M SEL, +0.07 M SGXT, while NInfer has +0.64 M IMAD, +0.35 M FFMA, +0.35 M UIADD3,
++0.35 M LDSM (NInfer issues 2.09 M ldmatrix vs our 1.74 M at equal MMAs) and +0.27 M LOP3. FSETP/FMUL/LDC with no
+NInfer counterpart point at the SwiGLU epilogue (per-element compares, multiplies and constant-bank loads), and the
+IADD/LEA excess at address arithmetic outside the MMA loop. Stalls (grid 272): ours wait 2.63, math throttle 2.27,
+long scoreboard 2.03 at 256 threads / 184 registers; NInfer mio 4.59, math 4.51, barrier 3.88 at 512 threads / 124
+registers; tensor pipe 38.2 % vs 44.6 %. Next: profile the 16-warp default (d8cabd381f+) the same way before
+changing the epilogue, since its register and thread shape now match NInfer's.
