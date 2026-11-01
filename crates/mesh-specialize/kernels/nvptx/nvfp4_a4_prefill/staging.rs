@@ -283,10 +283,11 @@ pub(crate) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
     while row < tokens {
         let global_row = p.row + row;
         let valid = global_row < p.m;
-        let source = if valid {
-            // SAFETY: Admitted full K tile and the M guard bound this 16B chunk.
-            unsafe { p.a.add(global_row as usize * row_bytes + column) }
-        } else { p.a };
+        // Rows past M read (size 0) the last valid row's chunk: an in-bounds address with no
+        // select between two pointers.
+        // SAFETY: `min(global_row, m - 1)` is a valid row and the admitted full K tile bounds
+        // this 16B chunk.
+        let source = unsafe { p.a.add(global_row.min(p.m - 1) as usize * row_bytes + column) };
         // SAFETY: The XOR permutes each row's eight aligned, uniquely owned chunks.
         unsafe { copy::<16>(base + row * 128 + swizzle, source, valid) };
         row += 32;
@@ -305,10 +306,9 @@ pub(crate) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
     if thread < tokens {
         let global_row = p.row + thread;
         let valid = global_row < p.m;
-        let source = if valid {
-            // SAFETY: A 16-byte-aligned row stride (k % 256 == 0) and tile give an aligned span.
-            unsafe { p.sa.add((global_row * (p.k / 16) + tile * 16) as usize) }
-        } else { p.sa };
+        // SAFETY: A 16-byte-aligned row stride (k % 256 == 0) and tile give an aligned span of
+        // the clamped (valid) row; rows past M copy size 0.
+        let source = unsafe { p.sa.add((global_row.min(p.m - 1) * (p.k / 16) + tile * 16) as usize) };
         // SAFETY: Each producer owns one disjoint aligned 16-byte slot.
         unsafe { copy::<16>(base + r128_activation_scale_offset(tokens) + thread * 16, source, valid) };
     }
