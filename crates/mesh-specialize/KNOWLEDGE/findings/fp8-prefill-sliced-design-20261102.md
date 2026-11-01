@@ -134,3 +134,6 @@ read weight scales in NInfer's M128x4 swizzled layout, but the oracle fixture (`
 `nvfp4_matrix`) still uploads row-major scales, at n = 48 (not a whole 128-row scale tile). The reference consumes the
 row-major scales; the kernel reads them swizzled. Fix: swizzle the uploaded scales (`swizzled_scale_offset`) and use a
 multiple of 128 rows.
+
+Oracle rerun after the fixture fix (9f3741a9e0, `inputs/sliced-oracle2.sh`, `sliced-oracle-9f3741a9e0`): rc 0, 49/49
+cases pass, including the eight NVFP4 verify cases. NLL gate: `inputs/sliced-nll.sh` (forward rows 9/16/24).
