@@ -217,3 +217,10 @@ undefined behaviour and blocked promotion.
 
 Fix 8a5fe4dc3f: `reduce`'s four barriers use non-aligned `barrier.sync 0` (`barrier_any_pc`); main-loop barriers stay
 aligned. Registers unchanged (48 / 64 / 56 / 56 / 84), 0 spill. Rerun: `inputs/sliced-san2.sh` (`sliced-san2-8a5fe4dc3f`).
+
+Cross-kernel audit for the same bug (static SASS, 8a5fe4dc3f build): flag an aligned `BAR.SYNC` that sits inside a
+predicated forward branch's range. Validated on the known-bad parent (765998ddf4 `fp8_a16_sliced_t16_w8s2`: flags
+0x1770 and 0x1960, the synccheck site). Every other a16 verify entry is clean: `fp8_a16_small_t_w16s1`,
+`fp8_a16_small_t_w8s2`, `nvfp4_a16_small_t_w4s2`, `nvfp4_swiglu_small_t_w8s2` (5 barriers each) and the eight
+`fp8_a16_simt_*` entries (0 or 2). Their shared `common::reduce` uses `store_odd_partial_barrier`, which keeps one
+barrier PC; only the sliced kernel's hand-written `reduce` let LLVM duplicate it.
