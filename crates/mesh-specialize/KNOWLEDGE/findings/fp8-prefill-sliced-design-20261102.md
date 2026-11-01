@@ -120,3 +120,17 @@ called in `fp8_projection_with_input` after `verify_fp8` (reads BF16 input; no q
 counters in the execution report. Deviation: the 17..24-row 5120 x 6144 case (NInfer `<16,4,2>` over two 16-token
 slices) is not routed; `_t16_w4s2` is built but unused until a token-offset argument exists. Gates: fmt, clippy
 -D warnings, 1890 tests. Pending: operator oracle check, NLL gate at forward rows 9/16/24, 9-token timing.
+
+## Operator oracle (51e2c7e123, `inputs/sliced-oracle.sh`, `sliced-oracle-51e2c7e123/check.json`)
+
+`xtask specialize verify-small-t-check`: all 17 FP8 sliced-K cases pass (FP64 bound, poisoned outputs, guard words,
+BF16 == RNE(raw), two bitwise-identical launches): `t8_w4s1` at 1/6/8 tokens, `t16_w4s1` at 6/9/11/16, `t16_w8s2` at
+6/13/16 (K 6144) and 9/16 (K 17408), `t16_w4s2` at 1/16, `t32_w8s1` at 17/24/32. The existing FP8 verify and SIMT
+cases also pass.
+
+Pre-existing, unrelated failure found by the same run: the eight NVFP4 verify cases (`nvfp4_a16_small_t_w4s2`,
+`nvfp4_swiglu_small_t_w8s2`, 2..5 tokens) fail the bound by ~115x. Cause: since b4736da12a (2026-10-10) those kernels
+read weight scales in NInfer's M128x4 swizzled layout, but the oracle fixture (`verify_small_t_trial/fixture.rs`
+`nvfp4_matrix`) still uploads row-major scales, at n = 48 (not a whole 128-row scale tile). The reference consumes the
+row-major scales; the kernel reads them swizzled. Fix: swizzle the uploaded scales (`swizzled_scale_offset`) and use a
+multiple of 128 rows.
