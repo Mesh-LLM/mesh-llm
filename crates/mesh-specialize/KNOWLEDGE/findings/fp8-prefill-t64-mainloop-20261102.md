@@ -102,3 +102,20 @@ a slice walk, because the slice form put a 3-entry array in local memory (triple
 ptxas 13.4 (`inputs/ptx-regs.sh`): single 79, pair 79, triple 79 registers uncapped (96 at the 168 cap), 0 stack,
 0 spill; the 256-thread entries are 78-80. NVPTX warnings unchanged (7). Gates on Carrack: clippy -D warnings,
 1884 tests; fmt fixed per its diff (one assert line). Operator check, sanitizers and A/B pending.
+
+## A/B (9f7b712d60)
+
+`inputs/fp8-t64p-ab.sh` (REV=9f7b712d60), evidence `/data/parity4-evidence-20261025/fp8-t64p-9f7b712d60`; BF16 KV,
+FP8 projections in both arms; 3 alternating pairs, 3 repetitions per run, last compared.
+
+| Rows | Prefill on/off median | Range | IDs |
+|---|---|---|---|
+| 106 | 0.9930 | 0.9916-1.0080 | 3/3 |
+| 192 | 0.9942 | 0.9939-0.9945 | 3/3 |
+| 512 (large tile, control) | 1.0006 | 1.0003-1.0010 | 3/3 |
+
+Bit-identical; ~0.6% faster at 192 rows (every pair), but one of three 106-row pairs is 0.8% slower, so it misses
+the every-pair bar at the matrix's short-prompt cell. Kept opt-in, not promoted, with sanitizers not run. The refill
+stall is therefore not where most of the t64r128 FP8 gap (63.1 vs 58.1 us paired, 60.1 vs 52.0 us) goes; the next
+FP8 deltas are the epilogue scale reloads and the sub-512-row split-K for N=5120
+([fp8-technique-diff-20261102](fp8-technique-diff-20261102.md) deltas 2 and 5).
