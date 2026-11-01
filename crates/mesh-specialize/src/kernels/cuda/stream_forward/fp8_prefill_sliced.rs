@@ -63,6 +63,15 @@ impl Kernel {
         }
     }
 
+    /// Token capacity of one launch (NInfer's `T`).
+    const fn tokens(self) -> usize {
+        match self {
+            Self::T8W4S1 => 8,
+            Self::T16W4S1 | Self::T16W8S2 | Self::T16W4S2 => 16,
+            Self::T32W8S1 => 32,
+        }
+    }
+
     const fn index(self) -> usize {
         self as usize
     }
@@ -82,6 +91,8 @@ pub(super) fn select(rows: usize, [width, channels]: [usize; 2]) -> Option<Kerne
         (5120, 17408) if rows <= 8 => Some(Kernel::T8W4S1),
         // n5120_k6144.cu:16-21 `<16,8,2>` <= 16, `<16,4,2>` 17..32 (two 16-token slices).
         (6144, 5120) if rows <= 16 => Some(Kernel::T16W8S2),
+        // Launched as two slices of at most 16 tokens (`Enqueue::fp8_prefill_sliced`).
+        (6144, 5120) if rows <= 24 => Some(Kernel::T16W4S2),
         // n5120_k17408.cu:20-25 `<16,8,2>` 9..16, `<32,8,1>` 17..32; `<8,8,2>` <= 8 is
         // `fp8_a16_small_t_w8s2`, which this module does not own.
         (17408, 5120) if (9..=16).contains(&rows) => Some(Kernel::T16W8S2),
@@ -178,18 +189,32 @@ impl Enqueue<'_, '_, '_, '_> {
         let Some(kernel) = select(rows, [w.width, w.channels]) else {
             return Ok(false);
         };
-        let args = Args::new()
-            .ptrs(&[input, w.weight, w.scale, s.values, s.raw])
-            .u32(to_u32(w.channels)?)
-            .u32(to_u32(w.width)?)
-            .u32(to_u32(rows)?);
-        let grid = [to_u32(w.channels / 16)?, 1, 1];
-        self.launch_shared(
-            kernels.function(kernel),
-            [grid, [kernel.threads(), 1, 1]],
-            kernel.shared(),
-            args,
-        )?;
+        // Rows beyond one launch's capacity (NInfer's 17..32-row `<16,4,2>` case) run as
+        // consecutive token slices: every operand is row-major `[tokens, ..]`, so a slice is the
+        // same launch with its row-offset input and output planes. Offsets are multiples of
+        // 16 rows of `width` BF16 / `channels` BF16 and FP32 values (`channels % 16 == 0`), so
+        // the alignment checked above holds for every slice.
+        for first in (0..rows).step_by(kernel.tokens()) {
+            let count = kernel.tokens().min(rows - first);
+            let args = Args::new()
+                .ptrs(&[
+                    input + u64::try_from(first * w.width * 2)?,
+                    w.weight,
+                    w.scale,
+                    s.values + u64::try_from(first * w.channels * 2)?,
+                    s.raw + u64::try_from(first * w.channels * 4)?,
+                ])
+                .u32(to_u32(w.channels)?)
+                .u32(to_u32(w.width)?)
+                .u32(to_u32(count)?);
+            let grid = [to_u32(w.channels / 16)?, 1, 1];
+            self.launch_shared(
+                kernels.function(kernel),
+                [grid, [kernel.threads(), 1, 1]],
+                kernel.shared(),
+                args,
+            )?;
+        }
         Ok(true)
     }
 }
@@ -213,7 +238,9 @@ mod tests {
         assert_eq!(select(8, [5120, 17408]), Some(Kernel::T8W4S1));
         assert_eq!(select(9, [5120, 17408]), None);
         assert_eq!(select(16, [6144, 5120]), Some(Kernel::T16W8S2));
-        assert_eq!(select(17, [6144, 5120]), None);
+        assert_eq!(select(17, [6144, 5120]), Some(Kernel::T16W4S2));
+        assert_eq!(select(24, [6144, 5120]), Some(Kernel::T16W4S2));
+        assert_eq!(select(25, [6144, 5120]), None);
         assert_eq!(select(8, [17408, 5120]), None);
         assert_eq!(select(16, [17408, 5120]), Some(Kernel::T16W8S2));
         assert_eq!(select(24, [17408, 5120]), Some(Kernel::T32W8S1));
@@ -233,6 +260,7 @@ mod tests {
             };
             assert_eq!(kernel.shared(), s * (16 * w * 64 + w * t * 128));
             assert_eq!(kernel.threads(), w * 32);
+            assert_eq!(kernel.tokens(), t as usize);
         }
     }
 }
