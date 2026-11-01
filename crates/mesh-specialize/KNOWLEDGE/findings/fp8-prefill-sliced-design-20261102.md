@@ -177,3 +177,21 @@ stride 256, 49 148 scored tokens): PASS at every chunk size.
 Quality and determinism are qualified for the d88ee568db routes. Still owed before promotion: the 24-row NLL on the
 two-slice route (765998ddf4, `inputs/sliced-nll4.sh`), timing (`inputs/sliced-time-ab.sh`) and sanitizers
 (`inputs/sliced-san.sh`).
+
+## Timing (765998ddf4, `inputs/sliced-time-ab.sh`, `sliced-time-765998ddf4`, BF16 KV, same bundle on/off, 3 pairs)
+
+| Prompt | off (settled) | on (settled) | on/off | Outputs identical |
+|---|---|---|---|---|
+| 9 tokens | 69.5-69.9 ms | 51.1-51.9 ms | 0.738 | diverge at output 3 of 32 |
+| 16 tokens | 25.97 ms | 18.02 ms | 0.694 | 32/32 |
+| 24 tokens | 26.21 ms | 19.27 ms | 0.735 | diverge at output 24 of 32 |
+
+Every pair faster. The divergences are expected for CHANGED arithmetic (BF16 activations instead of FP8 codes); the NLL
+gate is the quality criterion and passed at 9/16/24-row forwards. Sliced-K brings 16- and 24-token prefill to the
+~18-19 ms floor seen at 32-106 tokens.
+
+Anomaly: a 9-token prompt costs 69.5 ms without sliced-K and still 51.1 ms with it, 2.7x the 16-token time. Something
+else on the 9-row path is pathological (9 is also the A8 prefill admission threshold and the
+`MESH_SPECIALIZE_FUSED_NORM_FP8` PREFILL_MIN_ROWS). Next: nsys the 9-token prefill (`prefill9-nsys.sh` plan) to name
+the slow launches. Remaining before promotion: two-slice 24-row NLL (`inputs/sliced-nll4.sh`), sanitizers
+(`inputs/sliced-san.sh`).
