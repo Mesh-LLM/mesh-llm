@@ -235,3 +235,26 @@ synccheck and racecheck 0 errors / 0 hazards at 9, 16 and 24 tokens. Coverage: 9
 `fp8_a16_sliced_t16_w8s2`=144; 24 tokens `fp8_a16_sliced_t16_w4s2`=256 (the two-slice 6144 route) and
 `fp8_a16_sliced_t32_w8s1`=16. All promotion gates passed: oracle, NLL at 9/16/24 rows plus the two-slice route,
 determinism, timing, sanitizers.
+
+## 9-token prefill diagnosis (`inputs/prefill9-nsys.sh`, `prefill9-nsys-765998ddf4`)
+
+Forward span 69.67 ms (sliced off) / 51.30 ms (on), GPU busy 69.38 / 51.03 ms: no host gaps. `fp8_linear_exact4` (4 x 4
+tiles, 128 threads, the pre-A8 fallback) dominates. With sliced on it still costs 37.5 ms of 51:
+
+| exact4 grid | channels (grid x 4) | projection | n | median | total |
+|---|---|---|---|---|---|
+| 2560 | 10240 | GDN qkv | 48 | 358.5 us | 17.31 ms |
+| 1536 | 6144 | GDN z | 48 | 226.0 us | 10.93 ms |
+| 3072 | 12288 | attention q | 16 | 425.5 us | 6.81 ms |
+| 256 | 1024 | attention k/v | 32 | 77.2 us | 2.47 ms |
+
+(sliced replaced the grid-1280 / 5120-channel group: 72 x 233 us = 20.0 ms -> `fp8_a16_sliced_t16_w8s2` 72 x 21.1 us =
+1.8 ms.) exact4 reaches ~146 GB/s on the 52 MB GDN qkv weight, under 10 % of peak. Cause: at 9-10 rows these shapes sit
+below the A8 crossovers (`fp8_prefill_schedule.rs:41-42`: m >= 11 for 10240/6144, m >= 12 for 12288/1024), and
+sliced-K does not take them: `select` has no (5120, 10240 | 6144) entries, and attention Q/K/V arrive with fused-quant
+codes and no BF16 rows (guard d88ee568db).
+
+Candidates, in NInfer order: (1) sliced-K for the GDN qkv/z shapes (NInfer n16384_k5120.cu A16 instances below its
+crossover); GDN keeps BF16 under fused quant (`prefill_fused_quant.rs:90`), so the guard must distinguish "codes handed in
+but BF16 written" from "codes only". (2) attention q/k/v at 9..11 rows: either write their BF16 rows when sliced will
+read them, or lower the A8 crossover. Both are CHANGED (NLL gate). Expected: ~35 ms off a 9-10-token prefill.
