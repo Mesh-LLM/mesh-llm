@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from the Rust NInfer d44ab584 TMA port in nvfp4_a4_linear_add_tma.rs.
 // Modification: eleven consumer warps partition the same 256x128 output tile into
-// 32 stripes of 16x64. Warp w owns stripes 3*w, 3*w+1, 3*w+2; warp 10 owns only
-// stripes 30 and 31. Warp 11 produces. No setmaxnreg or cross-warp reductions.
-use super::{Maps, SHARED_BYTES, STAGES, Work, empty, epilogue, full, produce, tile_at};
+// 32 stripes of 16x64. Warps 0..10 own three token-adjacent stripes of one 64-column
+// half (warps 0..4 columns 0..63, warps 5..9 columns 64..127, tokens 48*(w%5)..+48);
+// warp 10 owns tokens 240..255 of both halves. Warp 11 produces. No setmaxnreg or
+// cross-warp reductions.
+use super::{empty, epilogue, full, produce, tile_at, Maps, Work, SHARED_BYTES, STAGES};
 use crate::nvfp4_a4_prefill::{Acc, ZERO};
 use crate::nvfp4_a4_swiglu_tma::{
-    fragment::{Lanes, Origin, accumulate_loaded},
+    fragment::{accumulate_loaded, Lanes, Origin},
     ptx,
 };
 use core::arch::asm;
@@ -15,17 +17,31 @@ const CONSUMERS: u32 = 352;
 const CONSUMER_WARPS: u32 = CONSUMERS / 32;
 const THREADS: u32 = CONSUMERS + 32;
 type StripeAcc = [[Acc; 8]; 3];
-// Source budget, not ptxas evidence: 96 accumulators + 15 A words/scales + 3 B
-// words/scales + 13 hoisted Lanes offsets + 4 tile bases + 29 loop/epilogue/address
-// temporaries = 160 registers/thread predicted. The two Lanes share `quad`.
-// The final consumer needs only 64 accumulators. Producer maps are not live in
-// consumer code. Both roles use the SAME static allocation; no inc can undo spills.
+// Register evidence (ptxas 13.4, sm_120a): the first layout (stripes 3w..3w+2, mixed
+// column halves, two Lanes) needed 190 registers unconstrained and spilled 36 B at the
+// 168 cap. Column-uniform ownership needs one Lanes and one weight fragment per column
+// for all three stripes. The tail warp keeps two Lanes but only 64 accumulators.
+// Producer maps are not live in consumer code. Both roles use the SAME static
+// allocation (setmaxnreg needs whole warpgroups; warp 11 shares one with consumers).
 // Cap 168: 12 warps / 4 SM sub-partitions = 3 warps each, 3*32*168 = 16,128
 // of 16,384 registers; CTA 384*168 = 64,512 of 65,536. A fourth warp on a
 // sub-partition would lower the cap to 128, so adding a twelfth consumer is worse.
 // The host rejects any local storage; parent ptxas/SASS must confirm zero spills.
 const _: () = assert!(THREADS == 384 && 3 * 32 * 168 <= 16_384);
 const _: () = assert!(THREADS * 168 <= 65_536 && SHARED_BYTES == 87_104);
+
+/// First token row and column half of consumer `thread`'s stripes: warps 0..4 and
+/// 5..9 cover tokens 0..239 of columns 0..63 and 64..127 in 48-row blocks; warp 10
+/// covers tokens 240..255 starting at column 0 (its second stripe is column 64).
+#[inline(always)]
+fn owner(thread: u32) -> (u32, u32) {
+    let warp = thread / 32;
+    if warp == CONSUMER_WARPS - 1 {
+        (240, 0)
+    } else {
+        ((warp % 5) * 48, (warp / 5) * 64)
+    }
+}
 
 /// Consumer-only epilogue barrier; producer warp 11 never joins barrier 1.
 #[inline(always)]
@@ -35,29 +51,33 @@ fn sync_consumers() {
     unsafe { asm!("bar.sync 1, 352;", options(nostack)) };
 }
 
-// Column-outer loads keep three A fragments and just one B fragment live. Each
+// Column-outer loads: one B fragment per column feeds every stripe. Each
 // accumulator still sees K128 tiles ascending, then K64 half 0 followed by half 1.
-// Literal indices scalarize all accumulators. TAIL eliminates the absent stripe
-// at compile time, including its A loads and MMAs, rather than reading row 256.
+// Literal indices scalarize all accumulators. The tail warp's two stripes share a
+// token row, so one activation fragment feeds both column halves.
 macro_rules! half {
     ($acc:ident, $first:ident, $second:ident, $tile:ident, $half:literal, $tail:ident) => {{
         let a0 = $first.activation::<$half>($tile, 0);
-        let a1 = $second.activation::<$half>($tile, 0);
-        let a2 = if $tail {
-            a0
+        let (a1, a2) = if $tail {
+            (a0, a0)
         } else {
-            $first.activation::<$half>($tile, 16)
+            (
+                $first.activation::<$half>($tile, 16),
+                $first.activation::<$half>($tile, 32),
+            )
         };
         macro_rules! column {
             ($c:literal) => {{
                 let offset = [$c * 8, ($c % 4) * 128 + ($c / 4) * 4];
                 let w = $first.weight::<$half>($tile, offset);
                 $acc[0][$c] = accumulate_loaded(a0, w, $acc[0][$c]);
-                if !$tail {
+                if $tail {
+                    let w = $second.weight::<$half>($tile, offset);
+                    $acc[1][$c] = accumulate_loaded(a1, w, $acc[1][$c]);
+                } else {
+                    $acc[1][$c] = accumulate_loaded(a1, w, $acc[1][$c]);
                     $acc[2][$c] = accumulate_loaded(a2, w, $acc[2][$c]);
                 }
-                let w = $second.weight::<$half>($tile, offset);
-                $acc[1][$c] = accumulate_loaded(a1, w, $acc[1][$c]);
             }};
         }
         column!(0);
@@ -79,25 +99,22 @@ macro_rules! half {
 #[inline(always)]
 unsafe fn consume<const TAIL: bool>(work: Work, thread: u32) -> StripeAcc {
     let lane = thread & 31;
-    let stripe = (thread / 32) * 3;
-    let token0 = (stripe / 2) * 16;
-    let token1 = ((stripe + 1) / 2) * 16;
-    let column0 = (stripe & 1) * 64;
-    let column1 = ((stripe + 1) & 1) * 64;
+    let (token, column) = owner(thread);
     let first = Lanes::new(
         lane,
         Origin {
-            token_row: token0,
-            weight_row: column0,
-            scale_block: column0 / 32,
+            token_row: token,
+            weight_row: column,
+            scale_block: column / 32,
         },
     );
+    // Only the tail warp reads `second` (the 64..127 half of its token rows).
     let second = Lanes::new(
         lane,
         Origin {
-            token_row: token1,
-            weight_row: column1,
-            scale_block: column1 / 32,
+            token_row: token,
+            weight_row: 64,
+            scale_block: 2,
         },
     );
     let mut acc = [[ZERO; 8]; 3];
@@ -124,11 +141,7 @@ unsafe fn consume<const TAIL: bool>(work: Work, thread: u32) -> StripeAcc {
 #[inline(always)]
 unsafe fn finish(output: epilogue::Epilogue, thread: u32, acc: StripeAcc) {
     let lane = thread & 31;
-    let stripe = (thread / 32) * 3;
-    let token0 = (stripe / 2) * 16;
-    let token1 = ((stripe + 1) / 2) * 16;
-    let column0 = (stripe & 1) * 64;
-    let column1 = ((stripe + 1) & 1) * 64;
+    let (token0, column0) = owner(thread);
     // The epilogue aliases the code stages. No writer may start until every warp
     // has finished its final MMA read, including the shorter final consumer warp.
     sync_consumers();
@@ -153,9 +166,11 @@ unsafe fn finish(output: epilogue::Epilogue, thread: u32, acc: StripeAcc) {
         }};
     }
     stripe!(0, token0, column0);
-    stripe!(1, token1, column1);
     if thread < 320 {
-        stripe!(2, token0 + 16, column0);
+        stripe!(1, token0 + 16, column0);
+        stripe!(2, token0 + 32, column0);
+    } else {
+        stripe!(1, token0, 64);
     }
     // All residual reads precede any output write, preserving residual == out.
     sync_consumers();
