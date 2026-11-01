@@ -50,6 +50,11 @@ MMA instruction is identical in both families (A8: `kind::mxf8f6f4.block_scale.s
 3. Precomputed swizzled A/B base per lane, K32 step as `base ^ (step*32)`, MMA tiles as `ldmatrix` immediates (as the 128x256 producer already does). EXACT.
 4. Sliced-K A16 instances T16 (`<16,2,2>`, `<16,8,2>`, `<16,4,1>` generic K) and T32 (`<32,4,1>`, `<32,4,2>`, `<32,8,1>`, `<32,8,2>`), with `ACTIVATION_WARP_BYTES` and `kTokenMmas` parameterized by T; route 6..A8-threshold rows per shape as `launch_a16`. CHANGED vs current `fp8_linear_exact4` (summation order; NLL gate).
 5. Split-K for the N=5120 projections at the T<512 tail wave (NInfer `Small`/`Mid` plans), i.e. lift `fp8_gemm_tail` off the 128x256-only gate. CHANGED (reduce sums partials, then scales).
+   Status 2026-11-02: already measured, do not retry as-is. All-CTA split-K (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK`,
+   `stream-prefill-fp8-splitk-20261010.md`) was 5.6-12 % slower with changed tokens; the fused Q|K|V split-K tail
+   (`fp8-prefill-splitk-qkv-20261030.md`) gained 0.1-0.2 % and was REJECTED as not worth CHANGED arithmetic. The 106-token
+   re-attribution puts the N=5120 grid difference at ~0.21 ms (`prefill106-reattr-f93374cf2b-20261102.md`). Only a
+   tail-only plan matching NInfer's `tail <= wave/2` rule (not all-CTA) remains untested, with a ceiling near 0.2 ms.
 6. Native `cvt.rn.bf16x2.e4m3x2` in `widen_pair` (needs PTX 9.2 target; unverified on our toolchain). EXACT.
 7. Skip the FP32 plane in sliced-K when the host has no reader (null-pointer guard as in the A8 epilogue). EXACT.
 8. Suspend-time hint on `try_wait.parity`. EXACT; small.
