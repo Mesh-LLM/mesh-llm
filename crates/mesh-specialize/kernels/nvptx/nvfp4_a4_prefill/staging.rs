@@ -29,6 +29,12 @@ pub(crate) const fn weight_scale_offset(tokens: u32) -> u32 {
     tokens * 72 + 8192
 }
 
+/// Offset, inside the weight-scale region of an SW64 stage, of the K64-half `half` scale word
+/// of CTA-local weight row `column` (0..128): NInfer's M128x4 quartile layout.
+pub(crate) const fn weight_scale_quartile_offset(column: u32, half: u32) -> u32 {
+    (half * 32 + column % 32) * 16 + (column / 32) * 4
+}
+
 /// Bytes of one pipeline stage (27,648 for 256 tokens, 18,432 for 128).
 pub(crate) const fn stage_bytes(tokens: u32) -> u32 {
     tokens * 72 + 9216
@@ -198,7 +204,11 @@ unsafe fn stage_k128<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, ba
     // 8-byte copy); weight scales are M128x4 swizzled (two 4-byte copies), landing
     // in the same row-major eight-byte shared slot.
     let mut task = thread;
-    while task < tokens + 128 {
+    // SW64 (ldm linear-add) stages weight scales as NInfer does: per K64 half, 32 sixteen-byte
+    // copies of the persistent M128x4 tile, keeping its quartile order (64 tasks per K128
+    // instead of 128 rows x two 4-byte copies); readers use `weight_scale_quartile_offset`.
+    let weight_tasks = if SW64 { 64 } else { 128 };
+    while task < tokens + weight_tasks {
         let activation = task < tokens;
         let row = if activation { task } else { task - tokens };
         if activation {
@@ -211,6 +221,14 @@ unsafe fn stage_k128<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, ba
             let destination = base + activation_scale_offset(tokens) + row * 8;
             // SAFETY: Each producer owns one disjoint aligned scale word pair.
             unsafe { copy::<8>(destination, source, valid) };
+        } else if SW64 {
+            // `row` is the task index 0..64: K64 half `row / 32`, row-mod-32 `row % 32`.
+            let half = row / 32;
+            let source = ((p.column / 128) * (p.k / 64) + tile * 2 + half) * 512 + (row % 32) * 16;
+            let destination = base + weight_scale_offset(tokens) + row * 16;
+            // SAFETY: `p.column` is a multiple of 128 inside admitted N, so the 16 bytes are
+            // the four quartiles of one row-mod-32 in this K64 block; each task owns its slot.
+            unsafe { copy::<16>(destination, p.sw.add(source as usize), true) };
         } else {
             let destination = base + weight_scale_offset(tokens) + row * 8;
             // SAFETY: Admitted full N/K tiles bound both swizzled words; each

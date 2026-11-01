@@ -13,7 +13,7 @@
 // matching up rows so the existing gate/up epilogue pairing is unchanged.
 use crate::nvfp4_a4_prefill::{
     accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for, staging,
-    weight_ldm_for, Acc, ZERO,
+    weight_ldm_layout_for, Acc, ZERO,
 };
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
 mod linear_add_epilogue;
@@ -75,7 +75,13 @@ macro_rules! fuse {
 // scale) for all of its rows. Each accumulator still sees tile, then half, in order.
 macro_rules! group_ldm {
     ($acc:ident, $a:ident, $base:ident, $lane:ident, $half:ident, $wc:ident, $g:literal) => {
-        let w = weight_ldm_for::<TOKENS>($base, [weight_row::<PAIRED>([$wc, 0], $g), $lane, $half]);
+        // Linear-add stages weight scales in NInfer's quartile order; SwiGLU stays row-major.
+        let args = [weight_row::<PAIRED>([$wc, 0], $g), $lane, $half];
+        let w = if PAIRED {
+            weight_ldm_layout_for::<TOKENS, false>($base, args)
+        } else {
+            weight_ldm_layout_for::<TOKENS, true>($base, args)
+        };
         $acc[0][$g] = accumulate_loaded_for($a[0], w, $acc[0][$g]);
         if ROWS > 1 {
             $acc[1][$g] = accumulate_loaded_for($a[1], w, $acc[1][$g]);

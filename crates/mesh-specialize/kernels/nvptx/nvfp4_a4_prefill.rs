@@ -122,6 +122,15 @@ pub(crate) struct WeightFragment {
 /// `accumulate_for`. Call with the warp converged.
 #[inline(always)]
 pub(crate) fn weight_ldm_for<const TOKENS: u32>(
+    address: u32, args: [u32; 3],
+) -> WeightFragment {
+    weight_ldm_layout_for::<TOKENS, false>(address, args)
+}
+
+/// `weight_ldm_for` with the scale word read from the layout staged for this tile: row-major
+/// (`QUARTILES == false`) or NInfer's M128x4 quartile order (`staging::issue_sw64_tiles`).
+#[inline(always)]
+pub(crate) fn weight_ldm_layout_for<const TOKENS: u32, const QUARTILES: bool>(
     address: u32, [column_base, lane, half]: [u32; 3],
 ) -> WeightFragment {
     let weights = address + staging::weight_code_offset(TOKENS);
@@ -130,7 +139,12 @@ pub(crate) fn weight_ldm_for<const TOKENS: u32>(
         half * 32 + matrix * 16));
     // Unconditional load (NInfer `sfb_row = lane >> 2`); only quad 0's value is read by the MMA.
     let column = column_base + lane / 4;
-    let scale = word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4);
+    let slot = if QUARTILES {
+        staging::weight_scale_quartile_offset(column, half)
+    } else {
+        column * 8 + half * 4
+    };
+    let scale = word(address + staging::weight_scale_offset(TOKENS) + slot);
     WeightFragment { codes, scale }
 }
 
