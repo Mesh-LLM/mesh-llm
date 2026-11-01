@@ -37,6 +37,13 @@ pub(crate) fn code_address(base: u32, row: u32, byte: u32) -> u32 {
     base + row * 64 + (((byte / 16) ^ (row & 3)) * 16) + byte % 16
 }
 
+/// `code_address` for code rows staged with `(row >> 1) & 3` (SwiGLU `issue_by::<_, true>`):
+/// the eight consecutive rows of one `ldmatrix` matrix land in distinct bank slots.
+#[inline(always)]
+pub(crate) fn code_address_sw64(base: u32, row: u32, byte: u32) -> u32 {
+    base + row * 64 + (((byte / 16) ^ ((row >> 1) & 3)) * 16) + byte % 16
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Fragment {
     codes: [u32; 4],
@@ -81,8 +88,8 @@ pub(crate) fn accumulate_for<const TOKENS: u32>(
 /// row without the `lane / 4` term (a multiple of 8). Matrix `i = lane >> 3` supplies
 /// rows `row_base + (lane & 7) + 8 * (i & 1)` at byte `half * 32 + 16 * (i >> 1)`, so
 /// lane `l` receives word `l & 3` of row `row_base + l / 4` (+8) at those bytes:
-/// exactly `codes[i]` of `activation_for` for `row = row_base + lane / 4`. The cp.async
-/// XOR keeps each 16-byte chunk contiguous, so every row address is 16-byte aligned.
+/// exactly `codes[i]` of `activation_for` for `row = row_base + lane / 4`, read from the
+/// 64B-swizzled staging (`code_address_sw64`); every chunk stays contiguous and aligned.
 /// Both scale words are loaded by every lane (in-tile addresses) and selected without
 /// a branch; lanes 2 and 3 pass 0 as in `activation_for`. Call with the warp converged.
 #[inline(always)]
@@ -91,7 +98,7 @@ pub(crate) fn activation_ldm_for<const TOKENS: u32>(
 ) -> Fragment {
     let matrix = lane >> 3;
     let source = row_base + (lane & 7) + ((matrix & 1) << 3);
-    let codes = ldmatrix_x4(code_address(base, source, half * 32 + (matrix >> 1) * 16));
+    let codes = ldmatrix_x4(code_address_sw64(base, source, half * 32 + (matrix >> 1) * 16));
     let row = row_base + lane / 4;
     let scales = base + staging::activation_scale_offset(TOKENS);
     let low = word(scales + row * 8 + half * 4);
@@ -120,7 +127,7 @@ pub(crate) fn weight_ldm_for<const TOKENS: u32>(
 ) -> WeightFragment {
     let weights = address + staging::weight_code_offset(TOKENS);
     let matrix = (lane >> 3) & 1;
-    let codes = ldmatrix_x2(code_address(weights, column_base + (lane & 7),
+    let codes = ldmatrix_x2(code_address_sw64(weights, column_base + (lane & 7),
         half * 32 + matrix * 16));
     let column = column_base + lane / 4;
     let loaded = word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4);

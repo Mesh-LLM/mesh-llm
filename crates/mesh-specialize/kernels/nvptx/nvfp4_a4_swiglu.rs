@@ -99,6 +99,23 @@ macro_rules! stage {
     };
 }
 
+/// One 256-thread stage publish: the 64B-swizzled layout for the `ldmatrix` readers when
+/// `SW64`, otherwise the existing `staging::issue` layout.
+///
+/// # Safety
+/// As `staging::issue`.
+#[inline(always)]
+unsafe fn issue_stage<const SW64: bool>(inputs: staging::Inputs, tokens: u32, args: [u32; 3]) {
+    // SAFETY: Forwarded contract.
+    unsafe {
+        if SW64 {
+            staging::issue_by::<256, true>(inputs, tokens, args)
+        } else {
+            staging::issue(inputs, tokens, args)
+        }
+    }
+}
+
 /// Three-stage K128 gate/up mainloop, SwiGLU staging and tile store for one
 /// `TOKENS` x 128 CTA tile: four warps along tokens times two along columns, each
 /// owning `TOKENS / 4` tokens x 64 W rows as `ROWS` (= `TOKENS / 64`) fragment rows.
@@ -115,7 +132,8 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
     unsafe { run_with::<TOKENS, ROWS, false>(inputs, epilogue, args) };
 }
 
-/// `run` with `ldmatrix` code operands when `LDM` (same words, scales, MMAs and K order).
+/// `run` with `ldmatrix` code operands when `LDM` (same words, scales, MMAs and K order);
+/// `LDM` also stages code rows in the 64B swizzle the `ldmatrix` readers address.
 ///
 /// # Safety
 /// As `run`.
@@ -134,9 +152,9 @@ unsafe fn run_with<const TOKENS: u32, const ROWS: usize, const LDM: bool>(
     let mut acc = [[ZERO; 8]; ROWS];
     // SAFETY: k >= 384 gives at least three K128 tiles; slots have no readers.
     unsafe {
-        staging::issue(inputs, TOKENS, [0, thread, shared]);
-        staging::issue(inputs, TOKENS, [1, thread, shared + stage_bytes]);
-        staging::issue(inputs, TOKENS, [2, thread, shared + 2 * stage_bytes]);
+        issue_stage::<LDM>(inputs, TOKENS, [0, thread, shared]);
+        issue_stage::<LDM>(inputs, TOKENS, [1, thread, shared + stage_bytes]);
+        issue_stage::<LDM>(inputs, TOKENS, [2, thread, shared + 2 * stage_bytes]);
     }
     for tile in 0..inputs.k / 128 {
         base::wait();
@@ -156,7 +174,7 @@ unsafe fn run_with<const TOKENS: u32, const ROWS: usize, const LDM: bool>(
         base::barrier();
         if tile + 3 < inputs.k / 128 {
             // SAFETY: All readers retired; refill only the just-consumed slot.
-            unsafe { staging::issue(inputs, TOKENS, [tile + 3, thread, stage_base]) };
+            unsafe { issue_stage::<LDM>(inputs, TOKENS, [tile + 3, thread, stage_base]) };
         } else {
             // Keep three groups in flight, including empty tail groups.
             base::commit();
@@ -263,9 +281,9 @@ unsafe fn run_w16(
     let mut acc = [[ZERO; 8]; 1];
     // SAFETY: k >= 384 gives at least three K128 tiles; slots have no readers.
     unsafe {
-        staging::issue_by::<512>(inputs, TOKENS, [0, thread, shared]);
-        staging::issue_by::<512>(inputs, TOKENS, [1, thread, shared + stage_bytes]);
-        staging::issue_by::<512>(inputs, TOKENS, [2, thread, shared + 2 * stage_bytes]);
+        staging::issue_by::<512, false>(inputs, TOKENS, [0, thread, shared]);
+        staging::issue_by::<512, false>(inputs, TOKENS, [1, thread, shared + stage_bytes]);
+        staging::issue_by::<512, false>(inputs, TOKENS, [2, thread, shared + 2 * stage_bytes]);
     }
     for tile in 0..inputs.k / 128 {
         base::wait();
@@ -276,7 +294,7 @@ unsafe fn run_w16(
         base::barrier();
         if tile + 3 < inputs.k / 128 {
             // SAFETY: All readers retired; refill only the just-consumed slot.
-            unsafe { staging::issue_by::<512>(inputs, TOKENS, [tile + 3, thread, stage_base]) };
+            unsafe { staging::issue_by::<512, false>(inputs, TOKENS, [tile + 3, thread, stage_base]) };
         } else {
             // Keep three groups in flight, including empty tail groups.
             base::commit();

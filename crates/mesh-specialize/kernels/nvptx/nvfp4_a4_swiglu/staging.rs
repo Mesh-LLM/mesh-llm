@@ -44,16 +44,22 @@ fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
 #[inline(always)]
 pub(super) unsafe fn issue(p: Inputs, tokens: u32, args: [u32; 3]) {
     // SAFETY: Forwarded contract; a 256-thread CTA covers every chunk at stride 256.
-    unsafe { issue_by::<256>(p, tokens, args) }
+    unsafe { issue_by::<256, false>(p, tokens, args) }
 }
 
-/// `issue` for a `THREADS`-thread CTA: the same chunks, destinations and group commit,
-/// distributed at stride `THREADS`.
+/// Publish one stage of a `tokens`-row activation tile (256 or 128) from a
+/// `THREADS`-thread CTA, chunks distributed at stride `THREADS`. Caller proves slot
+/// retirement and tile < K/128; `tokens` is a multiple of 64 and at most 256. With `SW64` each code row's four 16-byte chunks are XORed with
+/// `(row >> 1) & 3` (NInfer's 64B swizzle) instead of `row & 3`, so the eight rows one
+/// `ldmatrix` matrix reads occupy eight distinct 16-byte bank slots; readers must use
+/// `nvfp4_a4_prefill::code_address_sw64`.
 ///
 /// # Safety
-/// As `issue`, called uniformly by all `THREADS` threads (`thread < THREADS`).
+/// Same contract as `nvfp4_a4_prefill`'s staging: full K128 tile, aligned sources,
+/// `channel + 64 <= channels` for both weight tensors, M guarded by `p.m`; called
+/// uniformly by all `THREADS` threads (`thread < THREADS`).
 #[inline(always)]
-pub(super) unsafe fn issue_by<const THREADS: u32>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+pub(super) unsafe fn issue_by<const THREADS: u32, const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
     // `tokens * 4` A chunks, then 512 W chunks (1536 distinct chunks for 256 tokens).
     let activation_chunks = tokens * 4;
     let mut task = thread;
@@ -71,7 +77,7 @@ pub(super) unsafe fn issue_by<const THREADS: u32>(p: Inputs, tokens: u32, [tile,
             unsafe { source_base.add((global_row * (p.k / 2) + tile * 64 + segment * 16) as usize) }
         } else { source_base };
         let destination = base + if activation { 0 } else { weight_code_offset(tokens) }
-            + row * 64 + (segment ^ (row & 3)) * 16;
+            + row * 64 + (segment ^ if SW64 { (row >> 1) & 3 } else { row & 3 }) * 16;
         // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
         unsafe { copy::<16>(destination, source, valid) };
         task += THREADS;
