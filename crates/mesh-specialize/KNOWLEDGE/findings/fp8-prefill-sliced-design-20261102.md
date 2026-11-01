@@ -229,3 +229,9 @@ Two-slice route NLL (765998ddf4, `inputs/sliced-nll4.sh`, `sliced-nll4-765998ddf
 forwards): PASS, NLL -0.012 % vs control, -0.40 % vs NInfer, no target losing >2 nats, repeat scores bit-identical. The
 barrier fix (8a5fe4dc3f) changes only synchronisation, so this and the d88ee568db NLL results carry over. Last gate:
 sanitizers on 8a5fe4dc3f (`inputs/sliced-san2.sh`).
+
+Sanitizers on the fix (8a5fe4dc3f, `inputs/sliced-san2.sh`, `sliced-san2-8a5fe4dc3f`, FP8 KV, sliced on): memcheck,
+synccheck and racecheck 0 errors / 0 hazards at 9, 16 and 24 tokens. Coverage: 9 and 16 tokens
+`fp8_a16_sliced_t16_w8s2`=144; 24 tokens `fp8_a16_sliced_t16_w4s2`=256 (the two-slice 6144 route) and
+`fp8_a16_sliced_t32_w8s1`=16. All promotion gates passed: oracle, NLL at 9/16/24 rows plus the two-slice route,
+determinism, timing, sanitizers.
