@@ -267,3 +267,10 @@ NInfer's A4 and A8 schedules default both operand copies to `Cache::cg` (`nvfp4_
 4/16-byte `.ca`. Ours: the FP8 A8 prefill staging already uses `.cg` (`fp8_a8_prefill/staging.rs:41`); the NVFP4 r128
 staging used `.ca` for every code chunk. a124d96902 switches the r128 activation and weight code chunks to `.cg`
 (SASS `LDGSTS.E.BYPASS.128`), scales unchanged. Cross-bundle A/B: `inputs/cg-ab.sh`.
+
+cp.async.cg A/B (a124d96902 vs 765998ddf4, `inputs/cg-ab.sh`, `cg-ab-a124d96902`, 3 pairs, last of 3 repetitions):
+**0.9684 (0.9668-0.9689) at 32 rows, 0.9984 (0.9980-0.9985) at 64, 0.9581 (0.9580-0.9590) at 106**; IDs 9/9; every
+pair faster. Settled prefill 19.00 -> 18.40 ms (32), 19.69 -> 19.65 (64), 19.49 -> 18.67 ms (106). Kept (default path,
+EXACT). The 64-row case uses the t64 down tile and t64/w16 routes differently, hence the smaller gain. This confirms
+the bandwidth framing: the first change aimed at bytes in flight rather than instructions moved prefill 4 %. Sanitizers
+pending.
