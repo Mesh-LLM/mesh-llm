@@ -42,6 +42,7 @@ below retain their original scope; they do not qualify later changes.
 | [Token-tiled NVFP4 down projection](findings/nvfp4-down-t32-20261031.md) | 65..255-row MLP down runs the 32-token tile (NInfer M32N128); EXACT, prefill -9.3% at 106 rows; default on |
 | [8K prefill attribution](findings/prefill-8k-attribution-20261101.md) | 8K prefill 1.049x NInfer, spread over NVFP4 MLP, FP8, attention, GDN; down-kernel limiter is MMA issue density (not bank conflicts) |
 | [NVFP4 down ws2](findings/nvfp4-down-ws2-20261101.md) | Default-off `MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2`: one producer + eleven consumers, 168 regs 0 spill, bit-identical; measured not faster (2K 1.000, 8K 1.007) — rejected as default |
+| [NVFP4 SwiGLU small tile](findings/nvfp4-swiglu-small-tile-20261101.md) | Default-off t32/t64 gate/up route for 65..255 rows: bit-identical but slower at 106 (1.21x, 1.08x); gate/up already fills the GPU at t128 |
 | [FP8 draft KV vs BF16 draft attention](findings/fp8-draft-kv-vs-bf16-attention-20261031.md) | REJECTED config change: BF16 draft KV + MTP attention under FP8 target wins 8K (0.9972) but loses 32K (1.0011), +78 MiB; FP8 draft KV stays default |
 | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
 | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
