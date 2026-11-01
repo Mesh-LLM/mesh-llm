@@ -22,4 +22,9 @@ Ordered deltas to implement (each EXACT: placement and load form only):
    `((row_tile*K64 + k64)*32 + row_mod32)*16 + quartile*4`.
 2. Unconditional scale loads (drop the `lane & 3` selects).
 3. 128-byte code rows with `row & 7` XOR for K256 stages (replaces the two-sub-stage K256 and the `(row>>1)&3` swizzle).
-4. 16-byte activation-scale copies per row per stage.
+4. ~~16-byte activation-scale copies per row per stage~~: not separable. A K128 stage holds exactly 8 bytes of
+   activation scale per row (two K64 words) and we already copy them with one 8-byte `cp.async`; NInfer's 16-byte
+   copy is per K256 stage (four K64 words), so it comes with delta 3.
+
+Status (2026-11-02): delta 2 committed as dc05fc93fa (bit-identical; cross-bundle A/B against 2e31bfc05b neutral so
+far: 32 rows 1.0001..1.0013, 106 rows 0.9992); delta 1 committed as 8879bf63d6, A/B against dc05fc93fa pending.
