@@ -18,6 +18,7 @@ specialize-ptx:
     perl -0pi -e 's/(\.entry nvfp4_a4_(?:swiglu|linear_add)_prefill_tma_ws\([^)]*\))/$1\n.maxnreg 168/g' target/specialize/probes.ptx
     # The narrow-width shared FP8 verify entry trades registers for occupancy.
     perl -0pi -e 's/(\.entry fp8_a16_shared_tokens_r80\([^)]*\))/$1\n.maxnreg 80/g' target/specialize/probes.ptx
+    perl -0pi -e 's/(\.entry nvfp4_a4_swiglu_prefill_t128ldm_r128_w16\([^)]*\))/$1\n.maxntid 512, 1, 1\n.maxnreg 128/g' target/specialize/probes.ptx
 
 # Offline inspection of Rust-emitted PTX; no CUDA C/C++ compilation.
 specialize-sass ptx="target/specialize/probes.ptx":

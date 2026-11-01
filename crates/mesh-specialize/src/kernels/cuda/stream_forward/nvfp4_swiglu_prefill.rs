@@ -156,7 +156,10 @@ impl Enqueue<'_, '_, '_, '_> {
             (None, Some(t128)) => {
                 let shared = super::nvfp4_a4_tile::SHARED_BYTES_T128;
                 let (function, shared) = match (&tile.swiglu_ldm, &tile.swiglu_w16) {
-                    (Some(ldm), _) => (ldm, tile.swiglu_ldm_shared),
+                    (Some(ldm), _) => {
+                        threads = tile.swiglu_ldm_threads;
+                        (ldm, tile.swiglu_ldm_shared)
+                    }
                     (None, Some(w16)) => {
                         threads = super::nvfp4_a4_tile::SWIGLU_W16_THREADS;
                         (w16, shared)

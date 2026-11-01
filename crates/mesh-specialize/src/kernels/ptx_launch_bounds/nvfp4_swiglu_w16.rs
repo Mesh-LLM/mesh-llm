@@ -1,0 +1,57 @@
+//! Static entry budget for the 16-warp r128 gate/up SwiGLU candidate.
+
+use anyhow::{Result, anyhow, ensure};
+
+pub(crate) const KERNEL: &str = "nvfp4_a4_swiglu_prefill_t128ldm_r128_w16";
+pub(crate) const THREADS: u32 = 512;
+/// One 512-thread CTA per SM: 512 * 128 = 65,536 registers (NInfer's M128N128 entry uses 124).
+pub(crate) const MAX_REGISTERS: u32 = 128;
+
+pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+    let Some(start) = ptx.find(&format!(".entry {KERNEL}(")) else {
+        return Ok(ptx.into());
+    };
+    let end = start
+        + ptx[start..]
+            .find(')')
+            .ok_or_else(|| anyhow!("unterminated {KERNEL} PTX entry"))?
+        + 1;
+    let body = end
+        + ptx[end..]
+            .find('{')
+            .ok_or_else(|| anyhow!("missing {KERNEL} PTX body"))?;
+    let directives = format!("\n.maxntid {THREADS}, 1, 1\n.maxnreg {MAX_REGISTERS}\n");
+    let header = ptx[end..body]
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !header.is_empty() {
+        ensure!(
+            header == directives.trim(),
+            "unexpected launch bounds for {KERNEL}"
+        );
+        return Ok(ptx.into());
+    }
+    let mut result = ptx.to_owned();
+    result.insert_str(end, &directives);
+    Ok(result.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn w16_bounds_leave_the_r128_entry_unchanged() {
+        // Given the w16 entry beside the 256-thread r128 entry, when prepared,
+        let control = ".entry nvfp4_a4_swiglu_prefill_t128ldm_r128() { ret; }";
+        let raw = format!(".entry {KERNEL}(\n.param .u64 a\n)\n{{ ret; }}\n{control}");
+        let prepared = launch_bounds(&raw).unwrap().into_owned();
+        // then only w16 gains bounds and preparing again is inert.
+        assert!(prepared.contains(")\n.maxntid 512, 1, 1\n.maxnreg 128\n\n{ ret; }"));
+        assert!(prepared.ends_with(control));
+        assert_eq!(launch_bounds(&prepared).unwrap(), prepared);
+    }
+}

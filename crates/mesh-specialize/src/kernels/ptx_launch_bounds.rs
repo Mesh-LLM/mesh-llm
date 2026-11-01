@@ -3,6 +3,7 @@
 pub(crate) mod fp8_mainloop;
 pub(crate) mod grouped;
 pub(crate) mod nvfp4_down_ws2;
+pub(crate) mod nvfp4_swiglu_w16;
 pub(crate) mod prompt_v2;
 pub(crate) mod prompt_v3;
 pub(crate) mod verify_v2;

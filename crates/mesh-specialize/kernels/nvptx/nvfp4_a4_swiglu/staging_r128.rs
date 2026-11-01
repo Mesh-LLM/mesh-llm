@@ -19,10 +19,23 @@ use crate::nvfp4_linear::swizzled_scale_offset;
 /// with `tokens <= 256`, `sa` and its row stride 16-byte aligned and an `r128_stage_bytes(tokens)`
 /// window at `base`.
 #[inline(always)]
-pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
-    // 256 threads, a multiple of 8 chunks per row: each thread keeps one chunk column and visits
-    // rows `first + 32 * i`, so the segment, the chunk XOR (`row & 7 == first & 7`) and the byte
-    // column within the K tile are loop invariants instead of per-task divisions.
+pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, args: [u32; 3]) {
+    // SAFETY: Forwarded contract; a 256-thread CTA.
+    unsafe { issue_r128_by::<256>(p, tokens, args) }
+}
+
+/// `issue_r128` for a `THREADS`-thread CTA (256 or 512): same chunks, slots and commit group.
+///
+/// # Safety
+/// As `issue_r128`, called uniformly by all `THREADS` threads.
+#[inline(always)]
+pub(super) unsafe fn issue_r128_by<const THREADS: u32>(
+    p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3],
+) {
+    const { assert!(THREADS == 256 || THREADS == 512) };
+    // Eight chunks per row: each thread keeps one chunk column and visits rows
+    // `first + THREADS / 8 * i` (a multiple of 8), so the segment, the chunk XOR
+    // (`row & 7 == first & 7`) and the byte column within the K tile are loop invariants.
     let segment = thread % 8;
     let first = thread / 8;
     let swizzle = (segment ^ (first & 7)) * 16;
@@ -40,7 +53,7 @@ pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
         };
         // SAFETY: The XOR permutes each row's eight aligned, uniquely owned chunks.
         unsafe { copy::<16>(base + row * 128 + swizzle, source, valid) };
-        row += 32;
+        row += THREADS / 8;
     }
     let weights = base + r128_weight_code_offset(tokens);
     let mut row = first;
@@ -51,7 +64,7 @@ pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
         let source = unsafe { codes.add(channel as usize * row_bytes + column) };
         // SAFETY: As above; weight rows own disjoint chunks.
         unsafe { copy::<16>(weights + row * 128 + swizzle, source, true) };
-        row += 32;
+        row += THREADS / 8;
     }
     if thread < tokens {
         let global_row = p.row + thread;
@@ -65,8 +78,8 @@ pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
         // SAFETY: Each producer owns one disjoint aligned 16-byte slot.
         unsafe { copy::<16>(base + r128_activation_scale_offset(tokens) + thread * 16, source, valid) };
     }
-    // Weight scales: tasks `thread` and `thread + 256` of NInfer's row-outer, K64-inner order.
-    // Rows step by 64, so the K64 index and the gate/up side are per-thread constants.
+    // Weight scales: tasks `thread + THREADS * i` of NInfer's row-outer, K64-inner order. Rows
+    // step by `THREADS / 4`, so the K64 index is a per-thread constant.
     let k64 = thread % 4;
     let group = ((tile * 4 + k64) * 4) as usize;
     let scales_base = base + r128_weight_scale_offset(tokens) + k64 * 4;
@@ -77,7 +90,7 @@ pub(super) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
         let source = swizzled_scale_offset(channel as usize, group, p.k as usize);
         // SAFETY: `channel + 64 <= channels` bounds the swizzled word; each task owns its slot.
         unsafe { copy::<4>(scales_base + row * 16, scales.add(source), true) };
-        row += 64;
+        row += THREADS / 4;
     }
     commit();
 }

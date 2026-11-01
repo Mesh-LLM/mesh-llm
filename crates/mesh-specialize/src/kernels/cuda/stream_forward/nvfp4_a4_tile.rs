@@ -56,6 +56,11 @@ const SWIGLU_T128_LDM: &str = "nvfp4_a4_swiglu_prefill_t128ldm";
 /// `RowPolicy` (two stages, 73,728 B). Same grid, operands and per-element arithmetic.
 const SWIGLU_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128";
 const SWIGLU_T128_LDM_R128: &str = "nvfp4_a4_swiglu_prefill_t128ldm_r128";
+/// Opt-in candidate (`off` default, requires `SWIGLU_R128_ENV`): load the t128 gate/up slot as
+/// `nvfp4_a4_swiglu_prefill_t128ldm_r128_w16`, the r128 layout on NInfer's 4 x 4 warp grid
+/// (512 threads, 73,728 B, `.maxnreg 128`). Same grid and per-element arithmetic.
+const SWIGLU_R128_W16_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16";
+const SWIGLU_T128_LDM_R128_W16: &str = "nvfp4_a4_swiglu_prefill_t128ldm_r128_w16";
 const SHARED_T128_R128: u32 = 73_728;
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
@@ -289,6 +294,28 @@ fn swiglu_r128_enabled() -> Result<bool> {
     }
 }
 
+fn swiglu_r128_w16_enabled() -> Result<bool> {
+    static SWIGLU_R128_W16: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SWIGLU_R128_W16.get_or_init(|| match std::env::var(SWIGLU_R128_W16_ENV) {
+        Ok(value) => parse_swiglu_r128_w16(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_swiglu_r128_w16(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_swiglu_r128_w16(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SWIGLU_R128_W16_ENV} must be on or off"),
+    }
+}
+
 fn parse_swiglu_r128(value: Option<&str>) -> Result<bool> {
     match value {
         Some("off") => Ok(false),
@@ -365,8 +392,10 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) swiglu_w16: Option<Function<'m, 'ctx>>,
     /// `ldmatrix`-operand form of the 128-token SwiGLU tile, when its switch is on.
     pub(super) swiglu_ldm: Option<Function<'m, 'ctx>>,
-    /// Dynamic shared bytes of `swiglu_ldm` (73,728 for the r128 form, else 55,296).
+    /// Dynamic shared bytes of `swiglu_ldm` (73,728 for the r128 forms, else 55,296).
     pub(super) swiglu_ldm_shared: u32,
+    /// Block threads of `swiglu_ldm` (512 for the r128 w16 form, else 256).
+    pub(super) swiglu_ldm_threads: u32,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -385,11 +414,18 @@ pub(super) fn resolve<'m, 'ctx>(
         };
     let load = |enabled: bool, name: &str| load_with(enabled, name, SHARED_BYTES_T128);
     let swiglu_r128 = swiglu && swiglu_ldm_enabled()? && swiglu_r128_enabled()?;
-    let (swiglu_ldm_name, swiglu_ldm_shared) = if swiglu_r128 {
-        (SWIGLU_T128_LDM_R128, SHARED_T128_R128)
-    } else {
-        (SWIGLU_T128_LDM, SHARED_BYTES_T128)
-    };
+    let (swiglu_ldm_name, swiglu_ldm_shared, swiglu_ldm_threads) =
+        if swiglu_r128 && swiglu_r128_w16_enabled()? {
+            (
+                SWIGLU_T128_LDM_R128_W16,
+                SHARED_T128_R128,
+                SWIGLU_W16_THREADS,
+            )
+        } else if swiglu_r128 {
+            (SWIGLU_T128_LDM_R128, SHARED_T128_R128, 256)
+        } else {
+            (SWIGLU_T128_LDM, SHARED_BYTES_T128, 256)
+        };
     let small = small_enabled()?;
     let small_ldm = small_ldm_enabled()?;
     let small_names = if small_ldm {
@@ -441,6 +477,7 @@ pub(super) fn resolve<'m, 'ctx>(
             swiglu_ldm_shared,
         )?,
         swiglu_ldm_shared,
+        swiglu_ldm_threads,
     })
 }
 
@@ -537,6 +574,14 @@ mod tests {
         assert!(!super::parse_small_ldm(Some("off")).unwrap());
         assert!(super::parse_small_ldm(Some("on")).unwrap());
         assert!(super::parse_small_ldm(Some("1")).is_err());
+    }
+
+    #[test]
+    fn swiglu_r128_w16_defaults_off() {
+        assert!(!super::parse_swiglu_r128_w16(None).unwrap());
+        assert!(!super::parse_swiglu_r128_w16(Some("off")).unwrap());
+        assert!(super::parse_swiglu_r128_w16(Some("on")).unwrap());
+        assert!(super::parse_swiglu_r128_w16(Some("1")).is_err());
     }
 
     #[test]

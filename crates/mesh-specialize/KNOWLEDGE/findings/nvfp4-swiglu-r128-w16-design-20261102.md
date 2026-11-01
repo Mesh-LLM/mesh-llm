@@ -162,3 +162,11 @@ and `swiglu_ldm_threads,` in the `Kernels { .. }` literal after `:443`. `SWIGLU_
 **E8. Knowledge.** `KNOWLEDGE/asm-inventory.md:482` area: new row (no new PTX opcodes; `.maxntid 512, 1, 1` / `.maxnreg 128` entry bounds via `prepare_ptx`; reference NInfer `nvfp4_a4_mma.cuh:191-257` warp indexing and `nvfp4_schedule.cuh:110-123` `<128,128,256,4,4,2,1>`). Append a section to `nvfp4-swiglu-r128-design-20261102.md` (or a new `nvfp4-swiglu-r128-w16-<date>.md`): ptxas registers/spill at the 128 cap, 106-row ncu vs the saved NInfer report (`gateup106-ncu-1f82282559/ninfer-raw.csv`), A/B at 106/192 rows, sanitizers (`inputs/swiglu-r128-san.sh` pattern, `kns=swiglu_prefill_t128ldm_r128_w16`).
 
 Validation order for the parent: `just specialize-ptx` + `ptxas -v` (regs <= 128, 0 spill, 0 local bytes) before any GPU run; then IDs-identical A/B; then ncu to confirm warps active ~33 % and instructions nearer 20 M.
+
+## Implementation (2026-11-02)
+
+Implemented as E1-E7 on top of the staging restructure (2b88f11a87): `issue_r128_by::<THREADS>` with row steps
+`THREADS / 8` and `THREADS / 4`; `run_r128_w16` and entry `nvfp4_a4_swiglu_prefill_t128ldm_r128_w16`;
+`ptx_launch_bounds/nvfp4_swiglu_w16.rs` (`.maxntid 512`, `.maxnreg 128`, transform `swigluw16`); host switch
+`MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16` (default off) and `Kernels::swiglu_ldm_threads`. ptxas 13.4: 128
+registers uncapped and capped, 0 spill, 0 stack (NInfer M128N128: 124); NVPTX warnings unchanged.
