@@ -83,6 +83,9 @@ const SHARED_T32_K256: u32 = 46_080;
 const SMALL_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_R128";
 const LINEAR_ADD_T32_R128: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
 const SHARED_T32_R128: u32 = 46_080;
+/// The t64 linear-add slot under the same switch (33..64-row prefill).
+const LINEAR_ADD_T64_R128: &str = "nvfp4_a4_linear_add_prefill_t64ldm_r128";
+const SHARED_T64_R128: u32 = 55_296;
 const SMALL_SWIGLU_LDM: [&str; 2] = [
     "nvfp4_a4_swiglu_prefill_t32ldm",
     "nvfp4_a4_swiglu_prefill_t64ldm",
@@ -355,8 +358,8 @@ pub(super) fn resolve<'m, 'ctx>(
     };
     let (linear_add_names, linear_add_shared) = if small_ldm && small_r128_enabled()? {
         (
-            [LINEAR_ADD_T32_R128, SMALL_LINEAR_ADD_LDM[1]],
-            [SHARED_T32_R128, SMALL_SHARED[1]],
+            [LINEAR_ADD_T32_R128, LINEAR_ADD_T64_R128],
+            [SHARED_T32_R128, SHARED_T64_R128],
         )
     } else if small_ldm && small_k256_enabled()? {
         (

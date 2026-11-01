@@ -34,6 +34,9 @@ const _: () = assert!(SHARED_BYTES_T32_K256 == 46_080 && 32 * 136 * 2 <= SHARED_
 /// Dynamic shared bytes of the 32-token r128 entry: two NInfer-layout K256 stages.
 pub const SHARED_BYTES_T32_R128: u32 = 2 * staging::r128_stage_bytes(32);
 const _: () = assert!(SHARED_BYTES_T32_R128 == 46_080 && 32 * 136 * 2 <= SHARED_BYTES_T32_R128);
+/// Dynamic shared bytes of the 64-token r128 entry: two NInfer-layout K256 stages.
+pub const SHARED_BYTES_T64_R128: u32 = 2 * staging::r128_stage_bytes(64);
+const _: () = assert!(SHARED_BYTES_T64_R128 == 55_296 && 64 * 136 * 2 <= SHARED_BYTES_T64_R128);
 // The epilogue tile (TOKENS x 136 BF16 for linear+add, TOKENS x 72 for SwiGLU)
 // aliases the stages after the last MMA read.
 const _: () = assert!(32 * 136 * 2 <= SHARED_BYTES_T32 && 64 * 136 * 2 <= SHARED_BYTES_T64);
@@ -555,5 +558,22 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_r128(
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
     unsafe { linear_add::<32, 1, true, 2, 2, true>(LinearAdd { a, w, sa, sw, residual, out,
+        shape: [m, n, k], factor: global_factor }) };
+}
+
+/// `nvfp4_a4_linear_add_prefill_t64ldm` in NInfer's `nvfp4_a4_mma` shared layout
+/// (`Nvfp4A4MmaSchedule<64, 128, 256, ..>`, two stages): as `_t32ldm_r128` with 64-token tiles.
+///
+/// # Safety
+/// As `nvfp4_a4_linear_add_prefill_t64ldm`, with dynamic shared 55,296 bytes
+/// (`SHARED_BYTES_T64_R128`), `k % 256 == 0 && k >= 512`, and `sa` 16-byte aligned.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64ldm_r128(
+    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+    residual: *const u16, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    // SAFETY: The entry contract above is `linear_add`'s contract.
+    unsafe { linear_add::<64, 2, true, 2, 2, true>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
