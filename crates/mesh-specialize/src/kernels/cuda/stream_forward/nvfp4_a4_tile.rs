@@ -82,10 +82,12 @@ const SMALL_LINEAR_ADD_LDM: [&str; 2] = [
 const SMALL_K256_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_K256";
 const LINEAR_ADD_T32_K256: &str = "nvfp4_a4_linear_add_prefill_t32ldm_k256";
 const SHARED_T32_K256: u32 = 46_080;
-/// Opt-in candidate (`off` default, requires the ldm small tiles, takes precedence over
-/// `SMALL_K256_ENV`): load the t32 linear-add slot as `nvfp4_a4_linear_add_prefill_t32ldm_r128`,
-/// NInfer's `nvfp4_a4_mma` K256 layout (128-byte code rows, chunk XOR `row & 7`, 16-byte scale
-/// copies, two stages). Same grid and per-element arithmetic; 46,080 B dynamic shared.
+/// `on` (default since 2026-11-02, bit-identical, prefill 0.88-0.955 at 32..192 rows; `off` is
+/// the explicit control; requires the ldm small tiles; takes precedence over `SMALL_K256_ENV`,
+/// which therefore applies only with `off`): load the t32 and t64 linear-add slots as
+/// `nvfp4_a4_linear_add_prefill_t32ldm_r128` / `_t64ldm_r128`, NInfer's `nvfp4_a4_mma` K256 layout
+/// (128-byte code rows, chunk XOR `row & 7`, 16-byte scale copies, two stages). Same grid and
+/// per-element arithmetic; 46,080 / 55,296 B dynamic shared.
 const SMALL_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_R128";
 const LINEAR_ADD_T32_R128: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
 const SHARED_T32_R128: u32 = 46_080;
@@ -208,8 +210,8 @@ fn small_r128_enabled() -> Result<bool> {
 
 fn parse_small_r128(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         _ => bail!("{SMALL_R128_ENV} must be on or off"),
     }
 }
@@ -513,8 +515,8 @@ mod tests {
     }
 
     #[test]
-    fn small_r128_defaults_off() {
-        assert!(!super::parse_small_r128(None).unwrap());
+    fn small_r128_defaults_on() {
+        assert!(super::parse_small_r128(None).unwrap());
         assert!(!super::parse_small_r128(Some("off")).unwrap());
         assert!(super::parse_small_r128(Some("on")).unwrap());
         assert!(super::parse_small_r128(Some("1")).is_err());
