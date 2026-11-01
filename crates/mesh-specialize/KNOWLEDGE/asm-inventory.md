@@ -1520,7 +1520,7 @@ Check: `fp8-prefill-mainloop-check`. Finding: [fp8-prefill-mainloop-20261030](fi
 (`kBlockTokens = 8F`); one dynamic shared window `fp8_sliced_shared` (new `.extern .shared` symbol). No new inline asm:
 `cp.async` 16 B (`ptx::copy_cg`, `copy_ca_fill`), `cp.async.wait_group 1/0`, `ldmatrix.x2`, `mma.sync m16n8k16 bf16`,
 FP8->BF16 widen, `shfl`, BF16/FP32 stores reuse `fp8_a16_head_mma/ptx.rs` and `a16_verify/extra_ptx.rs`. Host
-`stream_forward/fp8_prefill_sliced.rs`, opt-in `MESH_SPECIALIZE_FP8_PREFILL_SLICED=on`. ptxas 13.4: 48 / 64 / 56 / 56 /
+`stream_forward/fp8_prefill_sliced.rs`, default on since the promotion (`MESH_SPECIALIZE_FP8_PREFILL_SLICED=off` restores `fp8_linear_exact4`). ptxas 13.4: 48 / 64 / 56 / 56 /
 84 registers, 0 spill. Reference: NInfer 2c94555b `fp8_a16_sliced_k_mma.cuh`, `shapes/n14336_k5120.cu:16-18`,
 `n34816_k5120.cu:17-19`, `n5120_k6144.cu:16-21`, `n5120_k17408.cu:20-25`; oracle `fp8_linear_exact4` / FP64 (CHANGED:
 NLL gate). Design: [fp8-prefill-sliced-design-20261102](findings/fp8-prefill-sliced-design-20261102.md).

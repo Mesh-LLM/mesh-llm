@@ -1,5 +1,5 @@
-//! Opt-in small-row FP8 prefill projections on NInfer's A16 sliced-K instances
-//! (`MESH_SPECIALIZE_FP8_PREFILL_SLICED=on`, default off). NInfer 2c94555b
+//! Small-row FP8 prefill projections on NInfer's A16 sliced-K instances
+//! (`MESH_SPECIALIZE_FP8_PREFILL_SLICED`, default on; `off` keeps `fp8_linear_exact4`). NInfer 2c94555b
 //! `src/ops/linear/projection/fp8/shapes/*.cu` `launch_a16` runs 2..32-token FP8 projections on
 //! `Fp8SlicedInstance<T,W,S>`; we route the rows our A8 thresholds
 //! (`fp8_prefill_schedule::admits`) leave to `fp8_linear_exact4`, 6..threshold-1 per shape.
@@ -103,8 +103,8 @@ pub(super) fn select(rows: usize, [width, channels]: [usize; 2]) -> Option<Kerne
 
 fn parse(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         Some(other) => bail!("{ENV} must be on or off, got {other:?}"),
     }
 }
@@ -224,8 +224,9 @@ mod tests {
     use super::{Kernel, parse, select};
 
     #[test]
-    fn defaults_off_and_rejects_junk() {
-        assert!(!parse(None).unwrap());
+    fn defaults_on_and_rejects_junk() {
+        assert!(parse(None).unwrap());
+        assert!(!parse(Some("off")).unwrap());
         assert!(parse(Some("on")).unwrap());
         assert!(parse(Some("1")).is_err());
     }
