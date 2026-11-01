@@ -28,3 +28,21 @@ route does (gate/up is t128ldm in both arms).
 Negative evidence kept: the first sanitizer run (`small-ldm-san-b9c5643ffb`, `INVALID-FILTER.txt`) checked nothing:
 compute-sanitizer rejects ncu's `regex:` kernel filter ("Filter ill-formed", rc=1 before launch). Use additive
 `--kernel-name kns=<substring>` filters.
+
+## 106-token prefill after both promotions (bundle 2e31bfc05b)
+
+`inputs/prefill106-reattr2.sh`, evidence `prefill106-nsys-2e31bfc05b`, prefill kernels only (decode steps excluded),
+against the direct NInfer trace `prefill106-nsys-ninfer-direct-5e82392666`. Our prefill: 22.61/22.65/22.65 ms
+(NInfer ~17.8 ms by its own report).
+
+| Kernel | Ours per launch | NInfer per launch | Gap per prefill |
+|---|---|---|---|
+| Down: `linear_add_prefill_t32ldm` vs M32N128 (grid 40) | 84.4 us x 56 | 42.7 us x 56 | +2.5 ms |
+| Gate/up: `swiglu_prefill_t128ldm` vs M128N128 (grid 272) | 99.7 us x 56 | 73.6 us x 56 | +1.7 ms |
+| FP8 projections (all) | 8.89 ms | 7.81 ms | +1.1 ms |
+| GDN | 1.59 ms | 1.46 ms | +0.1 ms |
+
+Lead for the down kernel: NInfer's M32N128 is `Nvfp4A4MmaSchedule<32, 128, 256, 2, 4, 2, 1>` (BlockK 256, 2 stages,
+8 warps; `src/ops/linear/kernels/nvfp4/nvfp4_schedule.cuh:94`). Ours stages K128 x 3. At K = 17,408 that is 68
+mainloop iterations and block barriers per launch for NInfer against 136 for ours; on a 32-token tile each iteration
+carries little MMA work, so per-iteration overhead dominates.
