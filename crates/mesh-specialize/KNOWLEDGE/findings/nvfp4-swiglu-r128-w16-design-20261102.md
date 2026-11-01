@@ -284,3 +284,9 @@ Remaining `cp.async.ca` sites (audit after a124d96902): none stream a weight ope
   4-byte scale copies; `cp.async.cg` requires 16-byte copies, and NInfer keeps these `.ca` too.
 - `memory.rs`: probe kernel selecting `.ca` / `.cg` by mode.
 So the cache-policy lever is used up; a124d96902 was the only operand-streaming site on `.ca`.
+
+cp.async.cg sanitizers (04661dc7a7 = a124d96902 with the staging revert, `inputs/cg-san.sh`, `cg-san-04661dc7a7`):
+memcheck, synccheck and racecheck 0 errors / 0 hazards at 32, 64 and 106 rows. Coverage (instrumented launches):
+t32 down 112 (32 rows), t64 down 112 (64 rows), t32 down 112 + w16 gate/up 112 (106 rows). The 32 / 64-row gate/up uses
+the small t32/t64 tiles (no r128 staging), so the w16 kernel first appears at 106 rows as routed. The change is fully
+qualified: EXACT (IDs 9/9), every pair faster, gates, sanitizers.
