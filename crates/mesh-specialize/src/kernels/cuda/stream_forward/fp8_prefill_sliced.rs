@@ -89,6 +89,9 @@ pub(super) fn select(rows: usize, [width, channels]: [usize; 2]) -> Option<Kerne
         // n34816_k5120.cu:17-19 `<8,4,1>` 5..8; A8 is admitted for every row count (prefill
         // admission starts at 9), so 6..8 fall back today.
         (5120, 17408) if rows <= 8 => Some(Kernel::T8W4S1),
+        // GDN qkv / z, split from n16384_k5120.cu:10-20 (`Sliced16` = 4 K-warps, 16 tokens, one
+        // stage, <= 16 tokens); A8 admits them from 11 rows here.
+        (5120, 10240 | 6144) if rows <= 10 => Some(Kernel::T16W4S1),
         // n5120_k6144.cu:16-21 `<16,8,2>` <= 16, `<16,4,2>` 17..32 (two 16-token slices).
         (6144, 5120) if rows <= 16 => Some(Kernel::T16W8S2),
         // Launched as two slices of at most 16 tokens (`Enqueue::fp8_prefill_sliced`).
@@ -246,7 +249,9 @@ mod tests {
         assert_eq!(select(16, [17408, 5120]), Some(Kernel::T16W8S2));
         assert_eq!(select(24, [17408, 5120]), Some(Kernel::T32W8S1));
         assert_eq!(select(25, [17408, 5120]), None);
-        assert_eq!(select(9, [5120, 10240]), None);
+        assert_eq!(select(9, [5120, 10240]), Some(Kernel::T16W4S1));
+        assert_eq!(select(10, [5120, 6144]), Some(Kernel::T16W4S1));
+        assert_eq!(select(11, [5120, 10240]), None);
     }
 
     #[test]

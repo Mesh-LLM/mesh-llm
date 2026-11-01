@@ -100,8 +100,14 @@ fn gdn_input_projections(
             && !e.verify_fp8_pair(pair, g.norm.out, rows)?
             && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
         {
-            e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
-            e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+            // The GDN norm always keeps its BF16 rows (`keep_bf16`), so sliced-K may read them
+            // even when fused quantization also handed in codes.
+            if !e.fp8_prefill_sliced(&w.qkv, g.norm.out, &g.qkv, rows)? {
+                e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
+            }
+            if !e.fp8_prefill_sliced(&w.z, g.norm.out, &g.z, rows)? {
+                e.projection_with_input(&w.z, g.norm.out, &g.z, rows, shared_fp8)?;
+            }
         }
     }
     Ok(fused_conv)
