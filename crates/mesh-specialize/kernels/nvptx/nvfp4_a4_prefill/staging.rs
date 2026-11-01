@@ -123,7 +123,28 @@ pub(crate) unsafe fn copy_weight_scales(destination: u32, scales: *const u8, row
 /// Publish one stage of a `tokens`-row activation tile (256 or 128). Caller proves
 /// slot retirement and tile < K/128; `tokens` is a multiple of 64 and at most 256.
 #[inline(always)]
-pub(crate) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+pub(crate) unsafe fn issue(p: Inputs, tokens: u32, args: [u32; 3]) {
+    // SAFETY: Forwarded contract.
+    unsafe { issue_with::<false>(p, tokens, args) }
+}
+
+/// `issue` with code rows in NInfer's 64B swizzle (`(row >> 1) & 3`), for the
+/// `ldmatrix` readers (`nvfp4_a4_prefill::code_address_sw64`).
+///
+/// # Safety
+/// As `issue`.
+#[inline(always)]
+pub(crate) unsafe fn issue_sw64(p: Inputs, tokens: u32, args: [u32; 3]) {
+    // SAFETY: Forwarded contract.
+    unsafe { issue_with::<true>(p, tokens, args) }
+}
+
+/// Shared body of `issue` and `issue_sw64`: only the code-row chunk XOR differs.
+///
+/// # Safety
+/// As `issue`.
+#[inline(always)]
+unsafe fn issue_with<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
     // `tokens * 4` A chunks, then 512 W chunks (1536 total for 256 tokens).
     let activation_chunks = tokens * 4;
     let mut task = thread;
@@ -140,7 +161,7 @@ pub(crate) unsafe fn issue(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3
             unsafe { source_base.add((global_row * (p.k / 2) + tile * 64 + segment * 16) as usize) }
         } else { source_base };
         let destination = base + if activation { 0 } else { weight_code_offset(tokens) }
-            + row * 64 + (segment ^ (row & 3)) * 16;
+            + row * 64 + (segment ^ if SW64 { (row >> 1) & 3 } else { row & 3 }) * 16;
         // SAFETY: XOR permutes each row's four aligned, uniquely owned chunks.
         unsafe { copy::<16>(destination, source, valid) };
         task += 256;

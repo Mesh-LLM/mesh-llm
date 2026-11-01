@@ -57,6 +57,19 @@ const SMALL_LINEAR_ADD: [&str; 2] = [
     "nvfp4_a4_linear_add_prefill_t64",
 ];
 const SMALL_SWIGLU: [&str; 2] = ["nvfp4_a4_swiglu_prefill_t32", "nvfp4_a4_swiglu_prefill_t64"];
+/// Opt-in candidate (`off` default): load the `ldmatrix` forms of the four M32/M64 entries
+/// (column-outer operands, branch-free scales, 64B-swizzled staging), as the promoted
+/// t128ldm SwiGLU tile. Covers every small-tile route, including the 65..255-row down
+/// route. Same grids, shared windows and per-token arithmetic.
+const SMALL_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_LDM";
+const SMALL_LINEAR_ADD_LDM: [&str; 2] = [
+    "nvfp4_a4_linear_add_prefill_t32ldm",
+    "nvfp4_a4_linear_add_prefill_t64ldm",
+];
+const SMALL_SWIGLU_LDM: [&str; 2] = [
+    "nvfp4_a4_swiglu_prefill_t32ldm",
+    "nvfp4_a4_swiglu_prefill_t64ldm",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tile {
@@ -150,6 +163,28 @@ fn swiglu_w16_enabled() -> Result<bool> {
     }) {
         Ok(enabled) => Ok(*enabled),
         Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn small_ldm_enabled() -> Result<bool> {
+    static SMALL_LDM: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SMALL_LDM.get_or_init(|| match std::env::var(SMALL_LDM_ENV) {
+        Ok(value) => parse_small_ldm(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_small_ldm(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_small_ldm(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SMALL_LDM_ENV} must be on or off"),
     }
 }
 
@@ -249,6 +284,11 @@ pub(super) fn resolve<'m, 'ctx>(
         Ok(Some(function))
     };
     let small = small_enabled()?;
+    let small_names = if small_ldm_enabled()? {
+        (SMALL_LINEAR_ADD_LDM, SMALL_SWIGLU_LDM)
+    } else {
+        (SMALL_LINEAR_ADD, SMALL_SWIGLU)
+    };
     let load_small = |enabled: bool, names: [&str; 2]| -> Result<[Option<Function<'m, 'ctx>>; 2]> {
         let mut functions = [None, None];
         if enabled && small {
@@ -268,8 +308,8 @@ pub(super) fn resolve<'m, 'ctx>(
         prefill: load(prefill, PREFILL_T128)?,
         linear_add: load(linear_add, LINEAR_ADD_T128)?,
         swiglu: load(swiglu, SWIGLU_T128)?,
-        small_linear_add: load_small(linear_add, SMALL_LINEAR_ADD)?,
-        small_swiglu: load_small(swiglu, SMALL_SWIGLU)?,
+        small_linear_add: load_small(linear_add, small_names.0)?,
+        small_swiglu: load_small(swiglu, small_names.1)?,
         down_t32: down_t32_enabled()?,
         swiglu_small: swiglu_small_tile()?,
         swiglu_w16: load(swiglu && swiglu_w16_enabled()?, SWIGLU_T128_W16)?,
@@ -340,6 +380,14 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn small_ldm_defaults_off() {
+        assert!(!super::parse_small_ldm(None).unwrap());
+        assert!(!super::parse_small_ldm(Some("off")).unwrap());
+        assert!(super::parse_small_ldm(Some("on")).unwrap());
+        assert!(super::parse_small_ldm(Some("1")).is_err());
     }
 
     #[test]
