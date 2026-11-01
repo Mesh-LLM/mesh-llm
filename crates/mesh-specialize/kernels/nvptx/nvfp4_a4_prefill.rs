@@ -44,16 +44,13 @@ pub(crate) fn code_address_sw64(base: u32, row: u32, byte: u32) -> u32 {
     base + row * 64 + (((byte / 16) ^ ((row >> 1) & 3)) * 16) + byte % 16
 }
 
-/// Shared address of `byte` in code row `row` of an r128 stage: 128-byte rows with chunk XOR
-/// `row & 7` (NInfer `nvfp4_a4_swizzled_byte`). Every reader's row is `base + (lane & 7) + 8 * j`
-/// with `base` a multiple of 8, so `row & 7 == lane & 7`: the XOR is lane-constant, shared by
-/// every fragment of the warp, and the eight rows of one `ldmatrix` matrix still land in eight
-/// distinct 16-byte bank slots.
+/// `code_address` for r128 stages: 128-byte code rows, chunk XOR `row & 7` (NInfer
+/// `nvfp4_a4_swizzled_byte`, nvfp4_a4_mma.cuh); the eight rows of one `ldmatrix` matrix land in
+/// eight distinct 16-byte bank slots.
 #[inline(always)]
-fn code_address_r128_lane(base: u32, row: u32, byte: u32, lane: u32) -> u32 {
-    base + row * 128 + (((byte / 16) ^ (lane & 7)) * 16) + byte % 16
+pub(crate) fn code_address_r128(base: u32, row: u32, byte: u32) -> u32 {
+    base + row * 128 + (((byte / 16) ^ (row & 7)) * 16) + byte % 16
 }
-
 
 #[derive(Clone, Copy)]
 pub(crate) struct Fragment {
@@ -167,8 +164,7 @@ pub(crate) fn activation_ldm_r128_for<const TOKENS: u32>(
 ) -> Fragment {
     let matrix = lane >> 3;
     let source = row_base + (lane & 7) + ((matrix & 1) << 3);
-    // `row_base` is a multiple of 8 for every caller, so `source & 7 == lane & 7`.
-    let codes = ldmatrix_x4(code_address_r128_lane(base, source, k64 * 32 + (matrix >> 1) * 16, lane));
+    let codes = ldmatrix_x4(code_address_r128(base, source, k64 * 32 + (matrix >> 1) * 16));
     let scale_row = row_base + lane / 4 + ((lane & 1) << 3);
     let scale = word(base + staging::r128_activation_scale_offset(TOKENS) + scale_row * 16 + k64 * 4);
     Fragment { codes, scale }
@@ -192,8 +188,7 @@ pub(crate) fn weight_ldm_r128_layout_for<const TOKENS: u32, const QUARTILES: boo
 ) -> WeightFragment {
     let weights = address + staging::r128_weight_code_offset(TOKENS);
     let matrix = (lane >> 3) & 1;
-    // `column_base` is a multiple of 8 for every caller, so the row's low bits are `lane & 7`.
-    let codes = ldmatrix_x2(code_address_r128_lane(weights, column_base + (lane & 7), k64 * 32 + matrix * 16, lane));
+    let codes = ldmatrix_x2(code_address_r128(weights, column_base + (lane & 7), k64 * 32 + matrix * 16));
     let column = column_base + lane / 4;
     let slot = if QUARTILES {
         staging::weight_scale_quartile_offset(column, k64)
