@@ -170,3 +170,11 @@ Implemented as E1-E7 on top of the staging restructure (2b88f11a87): `issue_r128
 `ptx_launch_bounds/nvfp4_swiglu_w16.rs` (`.maxntid 512`, `.maxnreg 128`, transform `swigluw16`); host switch
 `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16` (default off) and `Kernels::swiglu_ldm_threads`. ptxas 13.4: 128
 registers uncapped and capped, 0 spill, 0 stack (NInfer M128N128: 124); NVPTX warnings unchanged.
+
+## A/B (1cfb6ab621)
+
+`inputs/swiglu-r128w16-ab.sh` (REV=1cfb6ab621), evidence `/data/parity4-evidence-20261025/swiglu-r128w16-1cfb6ab621`,
+BF16 KV, 3 alternating pairs, last of 3 repetitions, `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16=on` vs `off` (off =
+promoted r128 with restructured staging): prefill 0.9873 (0.9869-0.9877) at 106 rows, 0.9814 (0.9812-0.9815) at 192
+rows, IDs 6/6, every pair faster. 106-token prefill 19.80 -> 19.55 ms. Pending: sanitizers
+(`inputs/swiglu-r128w16-san.sh`), FP8 KV (`inputs/swiglu-r128w16-fp8.sh`).
