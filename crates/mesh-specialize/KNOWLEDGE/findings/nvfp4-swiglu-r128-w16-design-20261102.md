@@ -245,3 +245,17 @@ Observation from the same receipts: settled prefill is about 19.0 ms at 32 rows,
 bound by per-launch fixed cost and weight streaming, not by per-tile instruction count. Instruction-level tile
 tuning is therefore unlikely to close the short-prompt gap; the levers are bytes moved per launch, launch count and
 tail effects. (First repetitions of 29-32 ms are the usual cold run and are excluded by last-of-3.)
+
+## The per-kernel gap is bandwidth utilisation at equal traffic (saved ncu, 106 rows)
+
+| Kernel | DRAM read | L2 hit | Waves | Ours | NInfer |
+|---|---|---|---|---|---|
+| gate/up (8-warp r128 vs M128N128) | 100.6 MB both | 49.9 / 47.9 % | 1.6 both | 121.4 us | 105.8 us |
+| down (t32 r128 vs M32N128) | 52.3 MB both | 78.5 / 78.6 % | 0.47 both | 75.9 us | 62.1 us |
+
+Against the nsys per-launch times (84.4 / 73.6 us gate/up, 51.2 / 42.7 us down) and the 1.79 TB/s peak, ours
+reaches 66 % / 55 % of peak bandwidth and NInfer 76 % / 66 %, moving identical bytes over identical grids. With
+instruction count, occupancy, traffic and wave count equal and instruction trimming neutral (operand hoist, lane XOR,
+regrouped addressing), the remaining lever is bytes in flight per SM while the weights stream: stage depth, copy issue
+timing relative to the barrier, and how early each stage's copies are issued. The gate/up row predates the w16 tile;
+`inputs/gateup106-ncu-w16.sh` (queued) re-measures the default.
