@@ -153,6 +153,18 @@ unsafe fn mainloop<const W: u32, const S: u32, const F: usize>(t: &Tile) -> [[f3
     acc
 }
 
+/// CTA barrier that stays correct when the compiler duplicates it into divergent branches.
+/// `ptx::barrier` is `bar.sync 0` (= `barrier.sync.aligned`), which requires every thread to
+/// execute the same instruction; LLVM tail-duplicated the barrier after `reduce`'s odd/even
+/// branch, giving two `BAR.SYNC` PCs (compute-sanitizer synccheck: "Divergent thread(s) in
+/// block"). The non-aligned `barrier.sync 0` permits different PCs for the same barrier.
+#[inline(always)]
+fn barrier_any_pc() {
+    // SAFETY: Every thread of the CTA reaches each call (see `reduce`); no memory effects
+    // beyond the barrier's own ordering.
+    unsafe { asm!("barrier.sync 0;", options(nostack)) };
+}
+
 /// Pairwise split-K reduction of `F` fragments: odd warp -> even warp, then warp zero adds
 /// the even slots 2, 4, ... in order. The partial plane aliases the staging window.
 #[inline(always)]
@@ -161,13 +173,13 @@ fn reduce<const W: u32, const F: usize>(
     mut acc: [[f32; 4]; F],
 ) -> Option<[[f32; 4]; F]> {
     let slot = |warp: u32, fragment: u32| w.shared + ((warp * F as u32 + fragment) * 32 + w.lane) * 16;
-    ptx::barrier();
+    barrier_any_pc();
     if w.warp & 1 != 0 {
         for fragment in 0..F as u32 {
             ptx::store_partial(slot(w.warp, fragment), acc[fragment as usize]);
         }
     }
-    ptx::barrier();
+    barrier_any_pc();
     if w.warp & 1 == 0 {
         for fragment in 0..F as u32 {
             let sum = ptx::add4(
@@ -180,7 +192,7 @@ fn reduce<const W: u32, const F: usize>(
             }
         }
     }
-    ptx::barrier();
+    barrier_any_pc();
     if w.warp != 0 {
         // Warp-uniform exit after the final CTA barrier.
         return None;
