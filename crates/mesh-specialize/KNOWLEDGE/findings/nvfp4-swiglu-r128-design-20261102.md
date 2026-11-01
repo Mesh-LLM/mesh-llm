@@ -167,3 +167,22 @@ pair faster.
 
 `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128` defaults to `on` (`off` is the explicit control). Gates: fmt, clippy
 -D warnings, 1885 tests.
+
+## ncu at 106 rows (f93374cf2b, `inputs/gateup106-ncu-r128.sh`, `gateup106-ncu-r128-f93374cf2b`)
+
+Matched against the saved NInfer M128N128 report (`gateup106-ncu-1f82282559/ninfer-raw.csv`), 8 launches each, ncu clocks:
+
+| Metric | Ours t128ldm_r128 | NInfer M128N128 |
+|---|---|---|
+| Duration | 122.5 us | 105.8 us |
+| Instructions | 28.84 M | 20.15 M |
+| Shared bank conflicts | 0.55 M | 0.72 M |
+| Registers / threads | 184 / 256 | 124 / 512 |
+| Warps active | 16.7 % | 33.4 % |
+| Issue active | 24.5 % | 20.1 % |
+| DRAM read | 100.6 MB | 100.6 MB |
+
+Bank conflicts are now below NInfer's. The remaining differences are 1.43x the instructions and half the resident warps
+(8 warps of 32 tokens x 64 W rows, 64 accumulators each, against NInfer's 16 warps of 32 x 32). The earlier 16-warp
+experiment (nvfp4-swiglu-t128-w16-20261101) was on the pre-r128 layout and was neutral; the r128 layout plus NInfer's
+4 x 4 warp grid is untested. The SASS opcode export failed (column name), so the instruction excess is not yet split.
