@@ -186,3 +186,29 @@ Bank conflicts are now below NInfer's. The remaining differences are 1.43x the i
 (8 warps of 32 tokens x 64 W rows, 64 accumulators each, against NInfer's 16 warps of 32 x 32). The earlier 16-warp
 experiment (nvfp4-swiglu-t128-w16-20261101) was on the pre-r128 layout and was neutral; the r128 layout plus NInfer's
 4 x 4 warp grid is untested. The SASS opcode export failed (column name), so the instruction excess is not yet split.
+
+SASS opcode mix per launch (same reports; ours 16 kernel blocks / 2, NInfer 32 / 2; NInfer's SASS exported from the
+saved `ninfer.ncu-rep`):
+
+| Opcode | Ours | NInfer |
+|---|---|---|
+| total | 28.84 M | 18.05 M |
+| IADD | 4.36 M | 2.24 M |
+| OMMA | 2.79 M | 2.09 M |
+| IMAD | 2.77 M | 1.28 M |
+| LOP3 | 2.76 M | 1.01 M |
+| LDS | 1.81 M | 2.42 M |
+| LDSM | 1.74 M | 1.91 M |
+| MOV | 1.71 M | 0.82 M |
+| LDC | 1.58 M | (not in top 14) |
+| ISETP | 1.43 M | 0.67 M |
+| SHF | 1.29 M | - |
+| BRA | 1.03 M | 0.69 M |
+
+OMMA differs (2.79 vs 2.09 M) only because ncu counts warp-level MMAs: our 8 warps each issue twice NInfer's per-warp
+count over the same work; per CTA it is equal. The excess is integer address arithmetic (IADD/IMAD/LOP3/SHF/ISETP/SEL,
+~+6 M) and constant-bank parameter reloads: 68 LDC sites execute 1.75 M per launch, the hottest four (313,344 each:
+`c[0x0][0x380]`, `0x390`, `0x3a0`, `0x3b8`, i.e. the weight/scale pointer and K parameters) sit inside the staging
+loop, so `issue_r128` reloads its kernel parameters on every task iteration. Next levers, independent of the 16-warp
+question: hoist the `Inputs` pointers and per-thread task constants out of the staging loops (copy them to locals the
+compiler keeps in registers), and strength-reduce the per-task `/ 8`, `% 8`, `weight_row` arithmetic.
