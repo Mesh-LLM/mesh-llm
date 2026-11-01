@@ -195,3 +195,12 @@ else on the 9-row path is pathological (9 is also the A8 prefill admission thres
 `MESH_SPECIALIZE_FUSED_NORM_FP8` PREFILL_MIN_ROWS). Next: nsys the 9-token prefill (`prefill9-nsys.sh` plan) to name
 the slow launches. Remaining before promotion: two-slice 24-row NLL (`inputs/sliced-nll4.sh`), sanitizers
 (`inputs/sliced-san.sh`).
+
+9-row admission map (host routing, for reading `inputs/prefill9-nsys.sh`): at exactly 9 rows every prefill-specialised
+path switches on together: FP8 A8 prefill (`fp8_prefill_schedule.rs:31`, `fp8_prefill_pair.rs:19`,
+`fp8_prefill_triple.rs:50`), prompt attention (`prompt_attention_schedule.rs:9`, `kv_fp8_prompt_direct.rs:54`), GDN gating
+MMA and causal conv (`gdn_gating_ninfer.rs:31`, `conv_prefill.rs:15`), fused quant and fused norm/FP8
+(`prefill_fused_quant.rs:23`, `fused_norm_fp8.rs:21`), gated norm (`gated_norm_prefill.rs:26`), NVFP4 SwiGLU and
+linear-add prefill (`nvfp4_swiglu_prefill.rs:27`, `nvfp4_linear_add_prefill.rs:21`). Below 9 the verify/decode
+kernels run. A 9-token prompt is the smallest size each prefill kernel admits, so a kernel with a large fixed cost or
+a tile sized for many rows is the likely culprit.
