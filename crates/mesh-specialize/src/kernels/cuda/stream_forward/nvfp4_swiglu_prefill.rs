@@ -148,7 +148,7 @@ impl Enqueue<'_, '_, '_, '_> {
         }
         let tile = &self.kernels.nvfp4_a4_tile;
         let small = tile
-            .select_small(&tile.small_swiglu, rows)
+            .select_small(&tile.small_swiglu, tile.small_swiglu_shared(), rows)
             .or_else(|| tile.select_swiglu_small_tile(rows));
         let mut threads = THREADS;
         let (function, tile_tokens, shared_bytes) = match (small, tile.select(&tile.swiglu, rows)) {

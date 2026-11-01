@@ -75,8 +75,15 @@ pub(crate) fn commit() {
 
 #[inline(always)]
 pub(crate) fn wait() {
-    // SAFETY: Exactly three committed groups precede each wait. Complete oldest.
-    unsafe { asm!("cp.async.wait_group 2;", options(nostack)) };
+    wait_by::<2>();
+}
+
+/// Complete all but the newest `PENDING` cp.async groups, then publish CTA-wide. With
+/// `STAGES` stages in flight the caller passes `STAGES - 1` to complete the oldest.
+#[inline(always)]
+pub(crate) fn wait_by<const PENDING: u32>() {
+    // SAFETY: Exactly `PENDING + 1` committed groups precede each wait. Complete oldest.
+    unsafe { asm!("cp.async.wait_group {pending};", pending = const PENDING, options(nostack)) };
     barrier();
 }
 
@@ -125,26 +132,47 @@ pub(crate) unsafe fn copy_weight_scales(destination: u32, scales: *const u8, row
 #[inline(always)]
 pub(crate) unsafe fn issue(p: Inputs, tokens: u32, args: [u32; 3]) {
     // SAFETY: Forwarded contract.
-    unsafe { issue_with::<false>(p, tokens, args) }
+    unsafe { issue_with::<false, 1>(p, tokens, args) }
 }
 
-/// `issue` with code rows in NInfer's 64B swizzle (`(row >> 1) & 3`), for the
-/// `ldmatrix` readers (`nvfp4_a4_prefill::code_address_sw64`).
+/// `issue` with code rows in NInfer's 64B swizzle (`(row >> 1) & 3`), for the `ldmatrix`
+/// readers (`nvfp4_a4_prefill::code_address_sw64`), in K-stages of `K_TILES` consecutive
+/// K128 tiles: `args[0]` is the stage index, and stage `s` holds K128 tiles
+/// `s * K_TILES ..`, each in its own `stage_bytes(tokens)` sub-stage, under one commit group.
 ///
 /// # Safety
-/// As `issue`.
+/// As `issue`, for all `K_TILES` K128 tiles of the stage, with a window of
+/// `K_TILES * stage_bytes(tokens)` bytes at `args[2]`.
 #[inline(always)]
-pub(crate) unsafe fn issue_sw64(p: Inputs, tokens: u32, args: [u32; 3]) {
+pub(crate) unsafe fn issue_sw64_tiles<const K_TILES: u32>(p: Inputs, tokens: u32, args: [u32; 3]) {
     // SAFETY: Forwarded contract.
-    unsafe { issue_with::<true>(p, tokens, args) }
+    unsafe { issue_with::<true, K_TILES>(p, tokens, args) }
 }
 
-/// Shared body of `issue` and `issue_sw64`: only the code-row chunk XOR differs.
+/// Shared body of `issue` and `issue_sw64_tiles`: `K_TILES` K128 sub-tiles
+/// per stage (consecutive `stage_bytes(tokens)` windows), then one commit group.
 ///
 /// # Safety
-/// As `issue`.
+/// As `issue_sw64_tiles`.
 #[inline(always)]
-unsafe fn issue_with<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+unsafe fn issue_with<const SW64: bool, const K_TILES: u32>(
+    p: Inputs, tokens: u32, [stage, thread, base]: [u32; 3],
+) {
+    for sub in 0..K_TILES {
+        // SAFETY: Forwarded contract; sub-stage `sub` holds K128 tile `stage * K_TILES + sub`.
+        unsafe {
+            stage_k128::<SW64>(p, tokens, [stage * K_TILES + sub, thread, base + sub * stage_bytes(tokens)]);
+        }
+    }
+    commit();
+}
+
+/// Copy K128 tile `tile` into the `stage_bytes(tokens)` window at `base`; no commit.
+///
+/// # Safety
+/// As `issue`, for one K128 tile.
+#[inline(always)]
+unsafe fn stage_k128<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
     // `tokens * 4` A chunks, then 512 W chunks (1536 total for 256 tokens).
     let activation_chunks = tokens * 4;
     let mut task = thread;
@@ -191,5 +219,4 @@ unsafe fn issue_with<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, ba
         }
         task += 256;
     }
-    commit();
 }

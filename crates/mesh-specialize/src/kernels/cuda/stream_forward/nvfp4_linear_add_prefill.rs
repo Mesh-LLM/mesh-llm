@@ -143,7 +143,7 @@ impl Enqueue<'_, '_, '_, '_> {
         }
         let tile = &self.kernels.nvfp4_a4_tile;
         let small = tile
-            .select_small(&tile.small_linear_add, rows)
+            .select_small(&tile.small_linear_add, tile.small_linear_add_shared, rows)
             .or_else(|| tile.select_down_t32(rows));
         let (function, tile_tokens, shared_bytes) =
             match (small, tile.select(&tile.linear_add, rows)) {

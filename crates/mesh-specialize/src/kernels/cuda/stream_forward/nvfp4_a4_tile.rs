@@ -68,6 +68,14 @@ const SMALL_LINEAR_ADD_LDM: [&str; 2] = [
     "nvfp4_a4_linear_add_prefill_t32ldm",
     "nvfp4_a4_linear_add_prefill_t64ldm",
 ];
+/// Opt-in candidate (`off` default, requires the ldm small tiles): load the t32 linear-add
+/// slot as `nvfp4_a4_linear_add_prefill_t32ldm_k256`, which stages K256 in two stages
+/// (NInfer M32N128 `BlockK 256, Stages 2`) instead of K128 in three: half the mainloop
+/// iterations and barriers per launch. Same grid and per-element arithmetic; 46,080 B
+/// dynamic shared.
+const SMALL_K256_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_K256";
+const LINEAR_ADD_T32_K256: &str = "nvfp4_a4_linear_add_prefill_t32ldm_k256";
+const SHARED_T32_K256: u32 = 46_080;
 const SMALL_SWIGLU_LDM: [&str; 2] = [
     "nvfp4_a4_swiglu_prefill_t32ldm",
     "nvfp4_a4_swiglu_prefill_t64ldm",
@@ -168,6 +176,28 @@ fn swiglu_w16_enabled() -> Result<bool> {
     }
 }
 
+fn small_k256_enabled() -> Result<bool> {
+    static SMALL_K256: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SMALL_K256.get_or_init(|| match std::env::var(SMALL_K256_ENV) {
+        Ok(value) => parse_small_k256(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_small_k256(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_small_k256(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SMALL_K256_ENV} must be on or off"),
+    }
+}
+
 fn small_ldm_enabled() -> Result<bool> {
     static SMALL_LDM: OnceLock<Result<bool, String>> = OnceLock::new();
     match SMALL_LDM.get_or_init(|| match std::env::var(SMALL_LDM_ENV) {
@@ -261,6 +291,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) swiglu: Option<Function<'m, 'ctx>>,
     /// M32/M64 linear-add and SwiGLU functions under the small-tile switch.
     pub(super) small_linear_add: [Option<Function<'m, 'ctx>>; 2],
+    /// Dynamic shared bytes of each `small_linear_add` slot (the K256 t32 entry differs).
+    pub(super) small_linear_add_shared: [u32; 2],
     pub(super) small_swiglu: [Option<Function<'m, 'ctx>>; 2],
     /// Route of 65..=255-row linear-add forwards to the t32 tile (default on).
     pub(super) down_t32: bool,
@@ -286,18 +318,27 @@ pub(super) fn resolve<'m, 'ctx>(
         Ok(Some(function))
     };
     let small = small_enabled()?;
-    let small_names = if small_ldm_enabled()? {
+    let small_ldm = small_ldm_enabled()?;
+    let small_names = if small_ldm {
         (SMALL_LINEAR_ADD_LDM, SMALL_SWIGLU_LDM)
     } else {
         (SMALL_LINEAR_ADD, SMALL_SWIGLU)
     };
-    let load_small = |enabled: bool, names: [&str; 2]| -> Result<[Option<Function<'m, 'ctx>>; 2]> {
+    let (linear_add_names, linear_add_shared) = if small_ldm && small_k256_enabled()? {
+        (
+            [LINEAR_ADD_T32_K256, SMALL_LINEAR_ADD_LDM[1]],
+            [SHARED_T32_K256, SMALL_SHARED[1]],
+        )
+    } else {
+        (small_names.0, SMALL_SHARED)
+    };
+    let load_small = |enabled: bool,
+                      names: [&str; 2],
+                      shared: [u32; 2]|
+     -> Result<[Option<Function<'m, 'ctx>>; 2]> {
         let mut functions = [None, None];
         if enabled && small {
-            for (slot, (name, bytes)) in functions
-                .iter_mut()
-                .zip(names.into_iter().zip(SMALL_SHARED))
-            {
+            for (slot, (name, bytes)) in functions.iter_mut().zip(names.into_iter().zip(shared)) {
                 let function = get(name)?;
                 function.set_max_dynamic_shared(bytes)?;
                 *slot = Some(function);
@@ -310,8 +351,9 @@ pub(super) fn resolve<'m, 'ctx>(
         prefill: load(prefill, PREFILL_T128)?,
         linear_add: load(linear_add, LINEAR_ADD_T128)?,
         swiglu: load(swiglu, SWIGLU_T128)?,
-        small_linear_add: load_small(linear_add, small_names.0)?,
-        small_swiglu: load_small(swiglu, small_names.1)?,
+        small_linear_add: load_small(linear_add, linear_add_names, linear_add_shared)?,
+        small_linear_add_shared: linear_add_shared,
+        small_swiglu: load_small(swiglu, small_names.1, SMALL_SHARED)?,
         down_t32: down_t32_enabled()?,
         swiglu_small: swiglu_small_tile()?,
         swiglu_w16: load(swiglu && swiglu_w16_enabled()?, SWIGLU_T128_W16)?,
@@ -332,16 +374,22 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
             .flatten()
     }
 
-    /// The smallest resolved M32/M64 function covering `rows`, with its
-    /// token tile and dynamic shared bytes.
+    /// The smallest resolved M32/M64 function covering `rows` from `small` (whose slots
+    /// need `shared` dynamic bytes), with its token tile and dynamic shared bytes.
     pub(super) fn select_small<'a>(
         &'a self,
         small: &'a [Option<Function<'m, 'ctx>>; 2],
+        shared: [u32; 2],
         rows: usize,
     ) -> Option<(&'a Function<'m, 'ctx>, usize, u32)> {
         let index = SMALL_TOKENS.iter().position(|&tokens| rows <= tokens)?;
         let function = small[index].as_ref()?;
-        Some((function, SMALL_TOKENS[index], SMALL_SHARED[index]))
+        Some((function, SMALL_TOKENS[index], shared[index]))
+    }
+
+    /// Dynamic shared bytes of the M32/M64 SwiGLU slots.
+    pub(super) const fn small_swiglu_shared(&self) -> [u32; 2] {
+        SMALL_SHARED
     }
 
     /// The t32 linear-add function for 65..=255 rows when the down-t32
@@ -354,7 +402,7 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
             return None;
         }
         let function = self.small_linear_add[0].as_ref()?;
-        Some((function, SMALL_TOKENS[0], SMALL_SHARED[0]))
+        Some((function, SMALL_TOKENS[0], self.small_linear_add_shared[0]))
     }
 
     /// The selected small SwiGLU function for 65..=255 rows under the opt-in
@@ -382,6 +430,14 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn small_k256_defaults_off() {
+        assert!(!super::parse_small_k256(None).unwrap());
+        assert!(!super::parse_small_k256(Some("off")).unwrap());
+        assert!(super::parse_small_k256(Some("on")).unwrap());
+        assert!(super::parse_small_k256(Some("1")).is_err());
     }
 
     #[test]
