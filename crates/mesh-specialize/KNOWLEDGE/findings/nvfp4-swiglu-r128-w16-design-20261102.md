@@ -176,5 +176,14 @@ registers uncapped and capped, 0 spill, 0 stack (NInfer M128N128: 124); NVPTX wa
 `inputs/swiglu-r128w16-ab.sh` (REV=1cfb6ab621), evidence `/data/parity4-evidence-20261025/swiglu-r128w16-1cfb6ab621`,
 BF16 KV, 3 alternating pairs, last of 3 repetitions, `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16=on` vs `off` (off =
 promoted r128 with restructured staging): prefill 0.9873 (0.9869-0.9877) at 106 rows, 0.9814 (0.9812-0.9815) at 192
-rows, IDs 6/6, every pair faster. 106-token prefill 19.80 -> 19.55 ms. Pending: sanitizers
-(`inputs/swiglu-r128w16-san.sh`), FP8 KV (`inputs/swiglu-r128w16-fp8.sh`).
+rows, IDs 6/6, every pair faster. 106-token prefill 19.80 -> 19.55 ms.
+
+Sanitizers (`inputs/swiglu-r128w16-san.sh`, `swiglu-r128w16-san-1cfb6ab621`, `kns=swiglu_prefill_t128ldm_r128_w16`, 106
+rows): memcheck 0, synccheck 0, racecheck 0 hazards, 112 launches. FP8 KV A/B (`inputs/swiglu-r128w16-fp8.sh`,
+`swiglu-r128w16-fp8-1cfb6ab621`, 5 alternating pairs, 256 outputs, last of 3 repetitions): prefill 0.9854
+(0.9843-0.9859) at 106 rows and 0.9814 (0.9807-0.9919) at 192 rows, IDs 10/10, every pair faster.
+
+## Promotion
+
+`MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128_W16` defaults to `on` (`off` is the explicit control, which keeps the 8-warp
+r128 entry). Gates: fmt, clippy -D warnings, 1887 tests.
