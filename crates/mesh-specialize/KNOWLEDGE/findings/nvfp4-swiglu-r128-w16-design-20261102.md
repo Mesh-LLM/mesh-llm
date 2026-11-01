@@ -222,3 +222,15 @@ older tree; the parent is already 64.
 This duplicated an idea already tested and rejected: 1709df81c2 "take the r128 chunk XOR from the lane" (A/B neutral,
 reverted 5bdc8052da). The SASS comparison explains that earlier neutral result too. Check the negative-evidence list
 (`nvfp4-small-r128-20261102.md`, c548707835 / 34649bdc1c) before proposing an addressing change.
+
+## Regrouped ldmatrix addressing (e432507c87): static SASS
+
+Main-loop IADD+LEA per K256 tile against the parent (765998ddf4), same build method: w16 gate/up 36 -> 16, 8-warp
+gate/up 53 -> 12, t32 down 17 -> 15, t64 down 16; registers w16 130 -> 128 (fits `.maxnreg 128`, 0 spill), 8-warp 184 ->
+162, t64 96 -> 94. In the w16 loop every fragment row offset now rides in the ldmatrix immediate (`[R61+0x400]`,
+`[R50+0x800]`, `+0x1000`, `+0x1400`). What remains is one IADD per (K64 step, fragment group) to form the base: the
+lane term's chunk is `(2 * k64 + m) ^ (lane & 7)`, a different XOR per K64 step, so it cannot be an immediate. NInfer's
+`[R+UR+imm]` form puts the stage base in a uniform register and keeps the per-step chunk XOR in a small set of
+precomputed per-thread registers (its loop has 5 address ops). A further step would precompute the four per-k64 lane
+terms once per thread outside the K256 loop (4 registers; the w16 tile is at its 128 cap, so this needs a register
+check first). A/B pending (`inputs/regroup-ab.sh`).
