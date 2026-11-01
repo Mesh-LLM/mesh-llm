@@ -99,12 +99,11 @@ pub(crate) fn activation_ldm_for<const TOKENS: u32>(
     let matrix = lane >> 3;
     let source = row_base + (lane & 7) + ((matrix & 1) << 3);
     let codes = ldmatrix_x4(code_address_sw64(base, source, half * 32 + (matrix >> 1) * 16));
-    let row = row_base + lane / 4;
-    let scales = base + staging::activation_scale_offset(TOKENS);
-    let low = word(scales + row * 8 + half * 4);
-    let high = word(scales + (row + 8) * 8 + half * 4);
-    let quad = lane & 3;
-    let scale = if quad == 0 { low } else if quad == 1 { high } else { 0 };
+    // One unconditional scale word per lane, NInfer's `sfa_row = ((lane & 1) << 3) | (lane >> 2)`
+    // (nvfp4_a4_mma.cuh): quad 0 gets row `lane / 4`, quad 1 row `lane / 4 + 8`, as before;
+    // the block-scaled MMA reads no scale from quads 2 and 3, so their value is unused.
+    let row = row_base + lane / 4 + ((lane & 1) << 3);
+    let scale = word(base + staging::activation_scale_offset(TOKENS) + row * 8 + half * 4);
     Fragment { codes, scale }
 }
 
@@ -129,9 +128,9 @@ pub(crate) fn weight_ldm_for<const TOKENS: u32>(
     let matrix = (lane >> 3) & 1;
     let codes = ldmatrix_x2(code_address_sw64(weights, column_base + (lane & 7),
         half * 32 + matrix * 16));
+    // Unconditional load (NInfer `sfb_row = lane >> 2`); only quad 0's value is read by the MMA.
     let column = column_base + lane / 4;
-    let loaded = word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4);
-    let scale = if lane & 3 == 0 { loaded } else { 0 };
+    let scale = word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4);
     WeightFragment { codes, scale }
 }
 
