@@ -164,3 +164,16 @@ planes, NInfer's n5120_k6144.cu:16-21 schedule. Timing (`inputs/sliced-time-ab.s
 (`inputs/sliced-san.sh`) retargeted to this bundle before either started (their d88ee568db directories held only
 prompt files and were removed). The NLL gate in flight (d88ee568db) does not exercise the new route; it needs a 24-row
 NLL check on 765998ddf4 before promotion.
+
+NLL gate 2 complete (`sliced-nll3-d88ee568db/r{9,16,24}-comparison.json`, decode score mode, FP8 KV, context 512 /
+stride 256, 49 148 scored tokens): PASS at every chunk size.
+
+| Forward rows | NLL vs control | NLL vs NInfer | Repeat bit-identical |
+|---|---|---|---|
+| 9 | +0.0099 % | -0.40 % | yes |
+| 16 | -0.049 % | -0.42 % | yes |
+| 24 | -0.028 % | -0.41 % | yes |
+
+Quality and determinism are qualified for the d88ee568db routes. Still owed before promotion: the 24-row NLL on the
+two-slice route (765998ddf4, `inputs/sliced-nll4.sh`), timing (`inputs/sliced-time-ab.sh`) and sanitizers
+(`inputs/sliced-san.sh`).
