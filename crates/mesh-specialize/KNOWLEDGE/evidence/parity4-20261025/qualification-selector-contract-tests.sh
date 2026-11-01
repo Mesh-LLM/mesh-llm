@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Local process/environment fixtures only; never launch CUDA or probe services.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$here/run-qualification.sh"
+base=${SELECTOR_TEST_EVIDENCE_ROOT:-${TMPDIR:-/tmp}}
+mkdir -p "$base"
+suite=$(mktemp -d "$base/qualification-selectors.XXXXXX")
+selector=MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED
+
+# Exercise the actual timeout/command logger with ordinary env processes.
+for choice in absent empty on off; do
+    (
+        OUT="$suite/$choice"; mkdir "$OUT"
+        case $choice in
+            absent) unset CANDIDATE_SELECTORS;;
+            empty) CANDIDATE_SELECTORS="$OUT/source.json"; printf '{}\n' > "$CANDIDATE_SELECTORS";;
+            *) CANDIDATE_SELECTORS="$OUT/source.json"; jq -n --arg v "$choice" --arg k "$selector" '{($k):$v}' > "$CANDIDATE_SELECTORS";;
+        esac
+        freeze_candidate_selectors
+        export MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED=external MESH_SPECIALIZE_UNREVIEWED=on
+        clear_specialize_environment
+        [[ ${MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED+set} != set && ${MESH_SPECIALIZE_UNREVIEWED+set} != set ]]
+        if [[ $choice == on || $choice == off ]]; then
+            digest=$(sha256sum "$OUT/source.json"); digest=${digest%% *}
+            jq -e --arg d "$digest" --arg k "$selector" --arg v "$choice" \
+                '.input_sha256==$d and .selectors=={($k):$v}' "$OUT/candidate-selector-provenance.json" >/dev/null
+            # Editing the original input cannot change the frozen process selection.
+            printf '{}\n' > "$OUT/source.json"
+            if (CANDIDATE_ENV=("$selector=external")) 2>/dev/null; then exit 1; fi
+        else
+            jq -e '.selectors=={}' "$OUT/candidate-selector-provenance.json" >/dev/null
+        fi
+        for id in operator/check sanitizer/memcheck/check interleaving/bf16/off \
+            boundary/bf16/off eos/bf16/off/midround failure/bf16/off/forward \
+            stack-sanitizer/bf16/off/memcheck stack-sanitizer/fp8/auto/racecheck/family/coverage \
+            quality/bf16/512/on quality/bf16/512/repeat quality/fp8/512/on-decode \
+            quality/fp8/512/repeat-decode generation/bf16/story-128/on \
+            quality/bf16/512/off quality/bf16/512/compare quality/bf16/512/compare-decode \
+            generation/fp8/story-128/off; do
+            run_command "$id" env
+            [[ $COMMAND_RC == 0 ]]
+            log="$OUT/${id//\//__}.log"
+            if candidate_launch "$id" && [[ $choice == on || $choice == off ]]; then
+                grep -Fxq "$selector=$choice" "$log"
+            elif grep -q '^MESH_SPECIALIZE_' "$log"; then exit 1; fi
+        done
+        # A named candidate must never consume legacy bundle-only reuse receipts.
+        if [[ $choice == on || $choice == off ]]; then
+            mkdir -p "$OUT/reuse/out-family"
+            touch "$OUT/reuse/family.done" "$OUT/reuse/out-family/case-0000.json"
+            printf 'kernel 1\n' > "$OUT/reuse/family.coverage"
+            printf 'RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)\n' > "$OUT/reuse/family.log"
+            X="$OUT/candidate-selectors.json" P="$OUT/candidate-selector-provenance.json"
+            sha256sum "$X" "$P" | awk '{print $1}' | tr '\n' ' ' > "$OUT/reuse/bundle.sha256"
+            if reused_family_ok "$OUT/reuse" family; then exit 1; fi
+        fi
+        printf 'PASS selection=%s environment isolation, frozen input, launch routing\n' "$choice"
+    )
+done
+
+# Every invalid input fails before any launch. JSON is data, never shell code.
+for config in '{"MESH_SPECIALIZE_UNKNOWN":"on"}' \
+    '{"MESH_SPECIALIZE_KV_DTYPE":"fp8"}' '{"MESH_SPECIALIZE_EXECUTION":"stream"}' \
+    '{"MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED":"auto"}' \
+    '{"MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED":true}' \
+    '{"MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED":"on\\nMESH_SPECIALIZE_KV_DTYPE=fp8"}' \
+    '[]' 'null' '"on"' '{} {}' '{' ''; do
+    OUT=$(mktemp -d "$suite/invalid.XXXXXX")
+    CANDIDATE_SELECTORS="$OUT/source.json"
+    printf '%s\n' "$config" > "$CANDIDATE_SELECTORS"
+    rc=0
+    (freeze_candidate_selectors) > "$OUT/precheck.log" 2>&1 || rc=$?
+    [[ $rc == 2 && ! -e $OUT/candidate-selector-provenance.json ]]
+    printf 'PASS invalid configuration rejected: %q\n' "$config"
+done
+
+# Exercise actual quality/generation command builders with a CPU env fixture.
+(
+    OUT="$suite/arms"; mkdir "$OUT"
+    CANDIDATE_SELECTORS="$OUT/source.json"
+    jq -n --arg k "$selector" '{($k):"on"}' > "$CANDIDATE_SELECTORS"
+    freeze_candidate_selectors
+    clear_specialize_environment
+    export MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_KV_DTYPE=bf16
+    printf '#!/usr/bin/env bash\nenv\n' > "$OUT/fixture-xtask"
+    chmod +x "$OUT/fixture-xtask"
+    X="$OUT/fixture-xtask" P=/unused ARTIFACT=/unused STREAMS=/unused ROOT=/unused
+    CONTROL="$here/exact-control-env.json" COMPARATOR=/unused REFS=/unused
+    precheck_control
+    ROW_IDS=quality/bf16/512/off,quality/bf16/512/on,quality/bf16/512/repeat,quality/bf16/512/on-decode,quality/bf16/512/repeat-decode,generation/bf16/story-128/off,generation/bf16/story-128/on
+    quality bf16 512
+    generation bf16 story-128
+    for prefix in quality__bf16__512 generation__bf16__story-128; do
+        log="$OUT/${prefix}__off.log"
+        if grep -q "^$selector=" "$log"; then exit 1; fi
+        while IFS= read -r pair; do grep -Fxq "$pair" "$log"; done < <(
+            jq -r '.bf16|to_entries[]|"\(.key)=\(.value)"' "$CONTROL")
+        grep -Fxq "$selector=on" "$OUT/${prefix}__on.log"
+    done
+    for arm in repeat on-decode repeat-decode; do
+        grep -Fxq "$selector=on" "$OUT/quality__bf16__512__$arm.log"
+    done
+    printf 'PASS actual quality and generation builders preserve exact controls\n'
+)
+
+inventory > "$suite/required-rows.txt"
+jq -Rn '[inputs]|length==406 and (unique|length)==406' < "$suite/required-rows.txt" | jq -e . >/dev/null
+printf 'QUALIFICATION_SELECTOR_CONTRACT_TESTS_PASS evidence=%s\n' "$suite"

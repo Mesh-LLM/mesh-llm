@@ -32,8 +32,102 @@ jq -e '.complete == false and .all_passed == false and (.failed_ids|length)==406
 printf '{"fixture":true}\n' > "$OUT/reducer-evidence.json"
 while read -r id; do record "$id" 0 true "$OUT/reducer-evidence.json"; done < "$OUT/required-rows.txt"
 aggregate 0
-jq -e '.complete == true and .all_passed == true and .failed_ids == []' "$OUT/qualification.json" >/dev/null
+jq -e '.complete == false and .all_passed == false and .failed_ids == [] and
+    .observed_rejection == false and .rejection_witnesses == []' "$OUT/qualification.json" >/dev/null
+cp "$OUT/rows.jsonl" "$OUT/no-witness-rows.jsonl"
+
+# Synthetic round/cursor admission fixtures, never native execution evidence.
+witness_id=boundary/bf16/off/fresh/1/4
+jq -n '[{prompt_tokens:1,chunk_rows:2048,capacity:40960,output_tokens:16,
+    path:"fresh",depth:4,graph:"off",kv:"bf16",stop_tokens:[],failure:"none"}]' > "$OUT/witness-case.json"
+jq -n --slurpfile e "$OUT/witness-case.json" '
+    {ordinary_ids:[range(0;16)],speculative_ids:[range(0;16)],stopped:false,
+     discarded_after_stop:0,accepted:[2,4,4,1],rounds:[
+       {base:1,proposals:4,accepted:2}, {base:4,proposals:4,accepted:4},
+       {base:9,proposals:4,accepted:4}, {base:14,proposals:1,accepted:1}]} |
+    .rounds |= (to_entries|map(.key as $i | .value | .observed=[
+        {round:$i,phase:"Verify",target:(.base+.proposals+1),draft:.base},
+        {round:$i,phase:"Fold",target:(.base+.accepted+1),draft:.base},
+        {round:$i,phase:"Teacher",target:(.base+.accepted+1),draft:(.base+.accepted+1)}])) |
+    . as $c | {schema:"prefill-boundary-v2",claim:"phase-b-evidence-only",all_passed:true,error:null,
+        request:($e[0][0]|del(.prompt_tokens)+{tokens:[8]}),
+        run:{failure:null,continuation:$c},skip:{failure:null,continuation:$c}}' > "$OUT/witness-report.json"
+# Full acceptance is a valid ordinary continuation, but supplies no rejection.
+jq '.run.continuation |= (.accepted=[4,4,4] | .rounds=[range(0;3)|
+    {base:(1+5*.),proposals:4,accepted:4}] | .rounds |= (to_entries|map(.key as $i | .value |
+    .observed=[{round:$i,phase:"Verify",target:(.base+5),draft:.base},
+               {round:$i,phase:"Fold",target:(.base+5),draft:.base},
+               {round:$i,phase:"Teacher",target:(.base+5),draft:(.base+5)}]))) |
+    .skip.continuation=.run.continuation' "$OUT/witness-report.json" > "$OUT/allaccepted.json"
+# Reject only a shortened tail: the first two full-depth rounds accept all.
+jq '.run.continuation |= (.accepted=[4,4,1,1] | .rounds=[
+    {base:1,proposals:4,accepted:4},{base:6,proposals:4,accepted:4},
+    {base:11,proposals:4,accepted:1},{base:13,proposals:2,accepted:1}])' "$OUT/witness-report.json" > "$OUT/tail-work.json"
+# Use depth 4, budget 16: two full accepts leave five outputs, so the next
+# round has four proposals only if six outputs remain. Correct tail budget is 5.
+jq '.run.continuation |= (.accepted=[4,4,1,1] | .rounds=[
+    {base:1,proposals:4,accepted:4},{base:6,proposals:4,accepted:4},
+    {base:11,proposals:3,accepted:1},{base:13,proposals:1,accepted:1}] |
+    .rounds |= (to_entries|map(.key as $i | .value | .observed=[
+        {round:$i,phase:"Verify",target:(.base+.proposals+1),draft:.base},
+        {round:$i,phase:"Fold",target:(.base+.accepted+1),draft:.base},
+        {round:$i,phase:"Teacher",target:(.base+.accepted+1),draft:(.base+.accepted+1)}]))) |
+    .request.output_tokens=15 | .run.continuation.ordinary_ids=[range(0;15)] |
+    .run.continuation.speculative_ids=[range(0;15)] | .skip.continuation=.run.continuation' \
+    "$OUT/tail-work.json" > "$OUT/tailonly.json"
+jq '.[0].output_tokens=15' "$OUT/witness-case.json" > "$OUT/tail-case.json"
+
+witness_rows() {
+    jq -c --arg id "$witness_id" 'select(.id != $id)' "$OUT/no-witness-rows.jsonl" > "$OUT/rows.jsonl"
+    record "$witness_id" "${3:-0}" "${4:-true}" "$1" "$2"
+}
+for variant in allaccepted tailonly; do
+    expected_case="$OUT/witness-case.json"
+    [[ $variant != tailonly ]] || expected_case="$OUT/tail-case.json"
+    case_passed "$OUT/$variant.json" boundary "$expected_case"
+    witness_rows "$OUT/$variant.json" "$expected_case"
+    aggregate 0
+    jq -e '.complete==false and .all_passed==false and .observed_rejection==false' "$OUT/qualification.json" >/dev/null
+done
+witness_rows "$OUT/witness-report.json" "$OUT/witness-case.json"
+aggregate 0
+jq -e '.complete == true and .all_passed == true and .failed_ids == [] and
+    .observed_rejection == true and (.rejection_witnesses|length)==1 and
+    (.rejection_witnesses[0].expected_case_sha256|length)==64' "$OUT/qualification.json" >/dev/null
 cp "$OUT/rows.jsonl" "$OUT/valid-rows.jsonl"
+cp "$OUT/qualification.json" "$OUT/valid-witness-qualification.json"
+for state in failed nonzero; do
+    if [[ $state == failed ]]; then
+        witness_rows "$OUT/witness-report.json" "$OUT/witness-case.json" 0 false
+    else
+        witness_rows "$OUT/witness-report.json" "$OUT/witness-case.json" 7 true
+    fi
+    aggregate 0
+    jq -e '.complete==false and .all_passed==false and .observed_rejection==false' "$OUT/qualification.json" >/dev/null
+done
+cp "$OUT/valid-rows.jsonl" "$OUT/rows.jsonl"
+for file in witness-report witness-case; do
+    cp "$OUT/$file.json" "$OUT/$file.original.json"
+    printf '\n' >> "$OUT/$file.json"
+    aggregate 0
+    jq -e '.complete==false and .all_passed==false and .observed_rejection==false' "$OUT/qualification.json" >/dev/null
+    cp "$OUT/$file.original.json" "$OUT/$file.json"
+done
+# Matching hashes alone cannot bypass the checker on each aggregation.
+witness_rows "$OUT/allaccepted.json" "$OUT/witness-case.json"
+aggregate 0
+jq -e '.observed_rejection==false' "$OUT/qualification.json" >/dev/null
+cp "$OUT/valid-rows.jsonl" "$OUT/rows.jsonl"
+ROW_IDS=$witness_id
+aggregate 0
+jq -e '.observed_rejection==true and .partial_selection==true and
+    .complete==false and .all_passed==false and (.rejection_limitation|length)>0' "$OUT/qualification.json" >/dev/null
+cp "$OUT/qualification.json" "$OUT/partial-witness-qualification.json"
+ROW_IDS=boundary/fp8/auto/fresh/2049/4
+aggregate 0
+jq -e '.observed_rejection==false and .partial_selection==true and .complete==false' "$OUT/qualification.json" >/dev/null
+unset ROW_IDS
+
 record unknown/extra-scenario 0 true "$OUT/reducer-evidence.json"
 aggregate 0
 jq -e '.complete==false and .evidence_and_inventory_valid==false' "$OUT/qualification.json" >/dev/null

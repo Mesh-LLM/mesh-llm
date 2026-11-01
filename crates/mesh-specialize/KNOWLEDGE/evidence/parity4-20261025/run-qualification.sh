@@ -55,12 +55,43 @@ phase_selected() {
 }
 
 record() {
-    local id=$1 rc=$2 passed=$3 report=$4
-    local digest=""
+    local id=$1 rc=$2 passed=$3 report=$4 input=${5:-}
+    local digest="" input_digest=""
     if [[ -f $report ]]; then digest=$(sha256sum "$report"); digest=${digest%% *}; fi
+    if [[ -f $input ]]; then input_digest=$(sha256sum "$input"); input_digest=${input_digest%% *}; fi
     jq -nc --arg id "$id" --argjson exit_code "$rc" --argjson passed "$passed" \
-        --arg report "$report" --arg digest "$digest" \
-        '{id:$id,exit_code:$exit_code,passed:$passed,report:$report,report_sha256:$digest}' >> "$OUT/rows.jsonl"
+        --arg report "$report" --arg digest "$digest" --arg input "$input" --arg input_digest "$input_digest" \
+        '{id:$id,exit_code:$exit_code,passed:$passed,report:$report,report_sha256:$digest} +
+         (if $input == "" then {} else {expected_case:$input,expected_case_sha256:$input_digest} end)' >> "$OUT/rows.jsonl"
+}
+
+# Revalidate successful ordinary boundary rows, not EOS/failure or sanitizer rows.
+# Store only witnesses whose report AND exact one-element launch case still match.
+rejection_witnesses() {
+    local id report digest input input_digest actual
+    : > "$OUT/rejection-witnesses.jsonl"
+    while IFS=$'\t' read -r id report digest input input_digest; do
+        selected "$id" || continue
+        grep -Fxq "$id" "$OUT/required-rows.txt" || continue
+        [[ -f $report && -f $input ]] || continue
+        actual=$(sha256sum "$report"); [[ ${actual%% *} == "$digest" ]] || continue
+        actual=$(sha256sum "$input"); [[ ${actual%% *} == "$input_digest" ]] || continue
+        jq -e --arg id "$id" 'length == 1 and
+            (.[0] | ["boundary",.kv,.graph,.path,(.prompt_tokens|tostring),(.depth|tostring)]|join("/")) == $id' \
+            "$input" >/dev/null 2>&1 || continue
+        case_passed "$report" boundary "$input" || continue
+        bash "$here/rejection-validation/check.sh" "$report" "$input" \
+            >> "$OUT/rejection-witness-check.log" 2>&1 || continue
+        jq -nc --arg id "$id" --arg report "$report" --arg digest "$digest" \
+            --arg input "$input" --arg input_digest "$input_digest" \
+            '{id:$id,report:$report,report_sha256:$digest,
+              expected_case:$input,expected_case_sha256:$input_digest}' >> "$OUT/rejection-witnesses.jsonl"
+    done < <(jq -r -s 'group_by(.id)[] | select(length == 1) | .[0] |
+        select((.id|startswith("boundary/")) and .passed == true and .exit_code == 0 and
+            (.report_sha256|test("^[0-9a-f]{64}$")) and
+            (.expected_case|type) == "string" and (.expected_case|length) > 0 and
+            (.expected_case_sha256|type) == "string" and (.expected_case_sha256|test("^[0-9a-f]{64}$"))) |
+        [.id,.report,.report_sha256,.expected_case,.expected_case_sha256]|@tsv' "$OUT/rows.jsonl")
 }
 
 aggregate() {
@@ -80,7 +111,9 @@ aggregate() {
         actual=$(sha256sum "$report"); actual=${actual%% *}
         [[ "$actual" == "$expected" ]] || contract_ok=false
     done < <(jq -r 'select(.passed == true)|[.id,.report,.report_sha256]|@tsv' "$OUT/rows.jsonl")
+    rejection_witnesses
     jq -n --rawfile expected "$OUT/required-rows.txt" --slurpfile rows "$OUT/rows.jsonl" \
+        --slurpfile witnesses "$OUT/rejection-witnesses.jsonl" --arg selection "${ROW_IDS:-}" \
         --argjson contract_ok "$contract_ok" --argjson rc "$1" --arg error "${PRECHECK_ERROR:-}" '
         ($expected | split("\n") | map(select(length > 0))) as $ids |
         [$ids[] as $id | ($rows | map(select(.id == $id))) as $found |
@@ -88,8 +121,14 @@ aggregate() {
           else {id:$id,passed:false,exit_code:null,report:null,
                 reason: (if ($found|length)==0 then "unrun" else "duplicate" end)} end] as $actual |
         {schema:"parity4-qualification-v1", required_ids:$ids, rows:$actual,
-         complete: ($contract_ok and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
-         all_passed: ($contract_ok and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
+         complete: ($contract_ok and $selection == "" and ($witnesses|length)>0 and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
+         all_passed: ($contract_ok and $selection == "" and ($witnesses|length)>0 and ($ids|length)>0 and ($actual|all(.passed == true and .exit_code == 0 and (.report_sha256|length)==64)) and $rc == 0),
+         observed_rejection:($witnesses|length>0),rejection_witnesses:$witnesses,
+         partial_selection:($selection != ""),
+         rejection_limitation:(if $selection != "" then
+             "partial ROW_IDS selection: witnesses cover selected rows only; no full qualification"
+             elif ($witnesses|length)==0 then "no validated full-depth rejection witness in successful ordinary boundary rows"
+             else "" end),
          evidence_and_inventory_valid:$contract_ok,
          failed_ids:[$actual[]|select(.passed != true or .exit_code != 0)|.id],
          unrun_ids:[$actual[]|select(.reason == "unrun")|.id],
@@ -150,6 +189,49 @@ require_file() {
     [[ $1 == /* && -f $1 && -r $1 ]] || { PRECHECK_ERROR="missing_required_input: $1"; exit 2; }
 }
 
+# Freeze reviewed data, never a shell file or inherited MESH_SPECIALIZE_* values.
+freeze_candidate_selectors() {
+    local source=${CANDIDATE_SELECTORS:-} digest='' pair
+    CANDIDATE_ENV=()
+    if [[ -n $source ]]; then
+        require_file "$source"
+        cp "$source" "$OUT/candidate-selectors.input.json"
+        jq -e -s 'length == 1 and (.[0] | type == "object" and
+            all(to_entries[]; .key == "MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED" and
+                (.value == "on" or .value == "off")))' \
+            "$OUT/candidate-selectors.input.json" >/dev/null || {
+            PRECHECK_ERROR="CANDIDATE_SELECTORS must be one allowlisted JSON selector object (attention prefill sliced: on|off)"; exit 2;
+        }
+        jq -S . "$OUT/candidate-selectors.input.json" > "$OUT/candidate-selectors.json"
+        digest=$(sha256sum "$OUT/candidate-selectors.input.json"); digest=${digest%% *}
+    else
+        printf '{}\n' > "$OUT/candidate-selectors.json"
+    fi
+    while IFS= read -r pair; do CANDIDATE_ENV+=("$pair"); done < <(
+        jq -r 'to_entries[]|"\(.key)=\(.value)"' "$OUT/candidate-selectors.json")
+    readonly -a CANDIDATE_ENV
+    jq -n --arg source "$source" --arg digest "$digest" \
+        --slurpfile selectors "$OUT/candidate-selectors.json" \
+        '{schema:"parity4-candidate-selectors-v1",source:(if $source=="" then "absent" else $source end),
+          input_sha256:$digest,selectors:$selectors[0],
+          absent_selectors:"binary defaults; external MESH_SPECIALIZE_* cleared",
+          application:"operator, sanitizer, interleaving, boundary, eos, failure, stack-sanitizer, quality candidate and generation candidate launches only"}' \
+        > "$OUT/candidate-selector-provenance.json"
+}
+
+clear_specialize_environment() {
+    local key
+    for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
+}
+
+candidate_launch() {
+    case $1 in
+        operator/*|sanitizer/*|interleaving/*|boundary/*|eos/*|failure/*|stack-sanitizer/*) return 0;;
+        quality/*/*/on|quality/*/*/repeat|quality/*/*/on-decode|quality/*/*/repeat-decode|generation/*/*/on) return 0;;
+        *) return 1;;
+    esac
+}
+
 precheck_control() {
     require_file "$CONTROL"
     # JSON only: do not execute an unreviewed shell environment file.
@@ -191,6 +273,9 @@ precheck_quality() {
 run_command() {
     local id=$1; shift
     local stem=${id//\//__}
+    if candidate_launch "$id" && [[ ${CANDIDATE_ENV+set} == set && ${#CANDIDATE_ENV[@]} -gt 0 ]]; then
+        set -- env "${CANDIDATE_ENV[@]}" "$@"
+    fi
     printf '%q ' "$@" > "$OUT/$stem.command"
     printf '\n' >> "$OUT/$stem.command"
     COMMAND_RC=0
@@ -347,7 +432,7 @@ boundary_cases() {
                 ordinary_ids:.run.continuation.ordinary_ids,
                 speculative_ids:.run.continuation.speculative_ids}' "$report" > "${report%.json}.compact.json"
         fi
-        record "$id" "$COMMAND_RC" "$passed" "$report"
+        record "$id" "$COMMAND_RC" "$passed" "$report" "$input"
         index=$((index + 1))
     done < "$ids"
 }
@@ -563,6 +648,8 @@ stack_racecheck_union() {
 # bundle.sha256 (xtask and probes.ptx hashes) that must equal this run's.
 reused_family_ok() {
     local dir=$1 tag=$2
+    # Legacy reuse receipts identify only the bundle, not explicit candidate selectors.
+    [[ ${CANDIDATE_ENV+set} != set || ${#CANDIDATE_ENV[@]} == 0 ]] || return 1
     [[ -f $dir/$tag.done && -s $dir/$tag.coverage && -f $dir/out-$tag/case-0000.json ]] || return 1
     grep -q 'RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)' "$dir/$tag.log" || return 1
     [[ -f $dir/bundle.sha256 ]] || return 1
@@ -635,6 +722,8 @@ main() {
     for key in jq timeout sha256sum flock docker systemctl nvidia-smi python3; do
         command -v "$key" >/dev/null || { PRECHECK_ERROR="missing_required_input: command $key"; exit 2; }
     done
+    freeze_candidate_selectors
+    require_file "$here/rejection-validation/check.sh"
     for key in "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt"; do require_file "$key"; done
     [[ -x $X ]] || { PRECHECK_ERROR="missing_required_input: executable xtask"; exit 2; }
     if phase_selected sanitizer || phase_selected stack-sanitizer; then
@@ -647,8 +736,25 @@ main() {
         require_file "$ROOT/inputs/story-128.txt"
         require_file "$ROOT/inputs/pg19-512.txt"
     fi
-    sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" \
-        "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt" > "$OUT/inputs.sha256"
+    sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" "$here/rejection-validation/check.sh" \
+        "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt" \
+        "$OUT/candidate-selectors.json" "$OUT/candidate-selector-provenance.json" > "$OUT/inputs.sha256"
+    if [[ -n ${CANDIDATE_SELECTORS:-} ]]; then
+        sha256sum "$OUT/candidate-selectors.input.json" >> "$OUT/inputs.sha256"
+    fi
+    # edge_cases reads the short-EOS manifest even in a bounded selection.
+    require_file "$ROOT/inputs/short-eos-fixtures/manifest.json"
+    require_file "$ROOT/inputs/short-eos-fixtures/ok.txt"
+    sha256sum "$ROOT/inputs/short-eos-fixtures/manifest.json" \
+        "$ROOT/inputs/short-eos-fixtures/ok.txt" >> "$OUT/inputs.sha256"
+    if phase_selected stack-sanitizer; then
+        for kv in bf16 fp8; do
+            key=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
+            require_file "$key"
+            sha256sum "$key" >> "$OUT/inputs.sha256"
+        done
+        sha256sum "$here/racecheck-family-coverage.json" >> "$OUT/inputs.sha256"
+    fi
     if phase_selected quality; then
         sha256sum "$CONTROL" "$STREAMS" "$COMPARATOR" "$here/score-dispatch.jq" >> "$OUT/inputs.sha256"
         for kv in bf16 fp8; do for window in 512 4096 8192; do
@@ -672,7 +778,7 @@ main() {
         nvidia-smi -i 0 --query-compute-apps=pid,process_name,used_gpu_memory --format=csv,noheader;
         PRECHECK_ERROR="GPU requires >=30000 MiB free"; exit 2;
     }
-    for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
+    clear_specialize_environment
     export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_STREAM_MAX_ROWS=2048
     env | LC_ALL=C sort | grep -E '^(MESH_SPECIALIZE_|CUDA_VISIBLE_DEVICES=)' > "$OUT/environment.txt"
     while read -r op; do

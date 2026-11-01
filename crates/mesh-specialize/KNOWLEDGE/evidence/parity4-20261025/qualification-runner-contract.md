@@ -38,6 +38,50 @@ This supported comparison does not imply exact FP8 verify exists.
 
 ## Candidate application and quality
 
+`CANDIDATE_SELECTORS=/absolute/path/selectors.json` supplies one JSON object.
+The only admitted key is `MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED`, with the
+string value `on` or `off`. For example:
+
+```json
+{"MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED":"on"}
+```
+
+Absent input or `{}` preserves the existing binary defaults. Unknown keys,
+runner-owned selectors such as KV dtype or execution mode, nonstring values,
+unknown values, malformed JSON, and multiple JSON documents fail precheck.
+The runner copies and validates the input before acquiring the GPU lock or
+observing services. It records the original bytes in
+`candidate-selectors.input.json`, the sorted resolved explicit overrides in
+`candidate-selectors.json`, and their source path and input SHA-256 in
+`candidate-selector-provenance.json`. These artifacts are included in
+`inputs.sha256`. Unspecified selectors remain binary defaults identified by the
+hashed executable; the runner does not claim to resolve those defaults itself.
+The launch array is readonly, so later source-file changes cannot alter it.
+
+The runner still clears all inherited `MESH_SPECIALIZE_*` values. It applies
+the frozen overrides as command-local environment assignments to operators,
+operator sanitizers, interleaving, boundaries, EOS/failure cases, stack
+sanitizers (including family coverage runs), quality `on`/`repeat` and decode
+candidate arms, and generation `on`. Every such assignment is preserved in
+the launch's `.command` artifact. Candidate overrides are never exported into
+the shared runner environment, exact-control arms, or comparison processes.
+`environment.txt` remains the sanitized common environment, not the candidate
+launch environment. Legacy per-family racecheck reuse identifies only a bundle,
+not its selectors, so any nonempty explicit candidate disables that reuse.
+
+`inputs.sha256` also includes the consumed short-EOS manifest and prompt,
+the selected racecheck family lists, and `racecheck-family-coverage.json` when
+stack sanitizers are selected. These hashes record provenance; they do not
+establish that old family coverage includes a newly selected kernel. A new
+attention candidate still needs independently reviewed family coverage and
+actual dispatch evidence before safety certification.
+
+Run `bash qualification-selector-contract-tests.sh` with Bash 4 or newer and
+GNU `timeout`, `jq`, and `sha256sum` on PATH. It runs CPU process/environment
+fixtures through the real command logger and actual quality/generation command
+builders, verifies frozen selection and control isolation, rejects invalid
+inputs, and checks the 406-row count. It is not device qualification.
+
 `BOUNDARY_TARGET_ARITHMETIC=on` explicitly selects the default-off canonical
 target for real head-boundary, edge/failure, and affected-stack sanitizer
 commands. Absent or `off`
@@ -62,6 +106,35 @@ completed FP8 verify 49,148-target run. It tests admission behavior only.
 `run-exact-control-smoke.sh` launches actual control scoring over 17-token
 prefixes in four domains. It tests selectors and dispatch for both KV types.
 It is not a full-corpus quality or long-context qualification.
+
+## Observed full-depth rejection
+
+An otherwise passing inventory cannot qualify without at least one observed
+full-depth rejection among successful ordinary non-EOS boundary rows. This
+adds no inventory IDs and does not require every case to reject.
+
+`boundary_cases()` records the exact one-element case path and SHA-256 with
+each row's report path and SHA-256. `aggregate()` calls
+`rejection_witnesses()` after its existing report rehash checks. Each candidate
+must be a unique required, selected boundary ID with `passed=true` and process
+exit 0. Its case fields must encode that same inventory ID. Aggregation
+rehashes both files, replays the unchanged ordinary boundary predicate, and
+runs `bash rejection-validation/check.sh REPORT EXPECTED_SINGLE_CASE_JSON`.
+The checker is itself included in `inputs.sha256`.
+
+The resulting `rejection-witnesses.jsonl` and `qualification.json` preserve
+validated report/case paths and hashes. `observed_rejection` is true only when
+at least one checker invocation succeeds. Both `complete` and `all_passed`
+require this witness in addition to every existing gate. Missing, all-accepted,
+tail-only, failed-process, and mutated evidence cannot supply the witness.
+`finish()` turns an otherwise zero exit into failure when qualification is
+incomplete, including when no witness exists.
+
+Any nonempty `ROW_IDS` selection reports `partial_selection=true`, explains
+that witnesses cover selected rows only in `rejection_limitation`, and cannot
+produce full qualification. It may report a validated selected-row witness;
+that is not evidence for unrun rows. The reducer tests use synthetic round and
+cursor fixtures to test these rules, not to claim native rejection execution.
 
 ## Reducer and native jq correction
 
