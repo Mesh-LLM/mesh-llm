@@ -274,3 +274,13 @@ pair faster. Settled prefill 19.00 -> 18.40 ms (32), 19.69 -> 19.65 (64), 19.49 
 EXACT). The 64-row case uses the t64 down tile and t64/w16 routes differently, hence the smaller gain. This confirms
 the bandwidth framing: the first change aimed at bytes in flight rather than instructions moved prefill 4 %. Sanitizers
 pending.
+
+Remaining `cp.async.ca` sites (audit after a124d96902): none stream a weight operand on a default path.
+- `fp8_a16_head_mma.rs:88` (`copy_ca_fill`): BF16 activation rows, reused across every vocabulary tile, so L1
+  allocation is useful; weights there are not staged through cp.async.
+- `native_mtp_q8_projection/staging.rs`: weights and scales already `.cg` (`copy::<false>`); `.ca` only for the reused
+  activation (`copy::<true>`) and size-0 zero fill.
+- `a16_verify/extra_ptx.rs` `copy_ca4`, `nvfp4_prefill_{tiled,wide}.rs`, `nvfp4_a4_prefill/staging.rs` `copy::<4>`:
+  4-byte scale copies; `cp.async.cg` requires 16-byte copies, and NInfer keeps these `.ca` too.
+- `memory.rs`: probe kernel selecting `.ca` / `.cg` by mode.
+So the cache-policy lever is used up; a124d96902 was the only operand-streaming site on `.ca`.
