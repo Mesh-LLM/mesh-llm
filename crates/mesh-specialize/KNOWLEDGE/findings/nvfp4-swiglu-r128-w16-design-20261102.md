@@ -218,3 +218,7 @@ main loop's 27 IADD + 9 LEA (NInfer 0 + 1) therefore come from something other t
 per-fragment row offsets (`rb + 16`, `cb + 8c + 32k`) materialised as separate address registers instead of being
 folded into `ldmatrix` immediates. Correction: the earlier "t32 72 -> 64 registers" for this change compared against an
 older tree; the parent is already 64.
+
+This duplicated an idea already tested and rejected: 1709df81c2 "take the r128 chunk XOR from the lane" (A/B neutral,
+reverted 5bdc8052da). The SASS comparison explains that earlier neutral result too. Check the negative-evidence list
+(`nvfp4-small-r128-20261102.md`, c548707835 / 34649bdc1c) before proposing an addressing change.
