@@ -41,6 +41,14 @@ const SWIGLU_W16_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_W16";
 const SWIGLU_T128_W16: &str = "nvfp4_a4_swiglu_prefill_t128w16";
 /// Threads of the 16-warp SwiGLU tile.
 pub(super) const SWIGLU_W16_THREADS: u32 = 512;
+/// Opt-in candidate (`off` default): run the 128-token SwiGLU tile as
+/// `nvfp4_a4_swiglu_prefill_t128ldm`, which loads code operands with one
+/// `ldmatrix.x4`/`x2` per fragment instead of scalar `ld.shared.b32` words. ncu at 106
+/// rows: the scalar t128 tile executes 49.2 M instructions per launch against NInfer's
+/// 20.2 M (findings/nvfp4-swiglu-t128-w16-20261101.md). Same grid, block, shared window
+/// and per-element arithmetic.
+const SWIGLU_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_LDM";
+const SWIGLU_T128_LDM: &str = "nvfp4_a4_swiglu_prefill_t128ldm";
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
 const SMALL_LINEAR_ADD: [&str; 2] = [
@@ -144,6 +152,28 @@ fn swiglu_w16_enabled() -> Result<bool> {
     }
 }
 
+fn swiglu_ldm_enabled() -> Result<bool> {
+    static LDM: OnceLock<Result<bool, String>> = OnceLock::new();
+    match LDM.get_or_init(|| match std::env::var(SWIGLU_LDM_ENV) {
+        Ok(value) => parse_swiglu_ldm(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_swiglu_ldm(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_swiglu_ldm(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SWIGLU_LDM_ENV} must be on or off"),
+    }
+}
+
 fn parse_swiglu_w16(value: Option<&str>) -> Result<bool> {
     match value {
         None | Some("off") => Ok(false),
@@ -200,6 +230,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) swiglu_small: Option<usize>,
     /// 512-thread form of the 128-token SwiGLU tile, when its switch is on.
     pub(super) swiglu_w16: Option<Function<'m, 'ctx>>,
+    /// `ldmatrix`-operand form of the 128-token SwiGLU tile, when its switch is on.
+    pub(super) swiglu_ldm: Option<Function<'m, 'ctx>>,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -240,6 +272,7 @@ pub(super) fn resolve<'m, 'ctx>(
         down_t32: down_t32_enabled()?,
         swiglu_small: swiglu_small_tile()?,
         swiglu_w16: load(swiglu && swiglu_w16_enabled()?, SWIGLU_T128_W16)?,
+        swiglu_ldm: load(swiglu && swiglu_ldm_enabled()?, SWIGLU_T128_LDM)?,
     })
 }
 
@@ -306,6 +339,14 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn swiglu_ldm_defaults_off() {
+        assert!(!super::parse_swiglu_ldm(None).unwrap());
+        assert!(!super::parse_swiglu_ldm(Some("off")).unwrap());
+        assert!(super::parse_swiglu_ldm(Some("on")).unwrap());
+        assert!(super::parse_swiglu_ldm(Some("1")).is_err());
     }
 
     #[test]

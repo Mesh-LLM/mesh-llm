@@ -9,7 +9,7 @@
 // tile, changing only the CTA/warp partition and not the per-element arithmetic.
 // Gate/up weight scales are read in NInfer's native M128x4 swizzled layout.
 use crate::nvfp4_a4_prefill::{
-    accumulate_for, activation_for, staging as base, token_row,
+    accumulate_for, accumulate_ldm_for, activation_for, activation_ldm_for, staging as base, token_row,
     SHARED_BYTES_T128 as PREFILL_T128, ZERO,
 };
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
@@ -61,6 +61,19 @@ macro_rules! row {
         columns!(update, $acc, a, $base, $cn, $lane, $half, $r);
     };
 }
+// `ldmatrix` forms: `$rb`/`$cb` are the warp's first token row and W row without the
+// `lane / 4` term, so each lane's operands equal the scalar macros' for `rm`/`cn`.
+macro_rules! update_ldm {
+    ($acc:ident, $a:ident, $base:ident, $cb:ident, $lane:ident, $half:ident, $r:literal, $c:literal) => {
+        $acc[$r][$c] = accumulate_ldm_for::<TOKENS>($a, [$base, $cb + $c * 8, $lane, $half], $acc[$r][$c]);
+    };
+}
+macro_rules! row_ldm {
+    ($acc:ident, $base:ident, $rb:ident, $cb:ident, $lane:ident, $half:ident, $r:literal) => {
+        let a = activation_ldm_for::<TOKENS>($base, [$rb + $r * 16, $lane, $half]);
+        columns!(update_ldm, $acc, a, $base, $cb, $lane, $half, $r);
+    };
+}
 // Fragment c (columns 0..4) is gate, fragment c + 4 the up rows of the same channels.
 macro_rules! stage {
     ($acc:ident, $epilogue:ident, $rm:ident, $cn:ident, $r:literal, $c:literal) => {
@@ -81,6 +94,18 @@ macro_rules! stage {
 /// uniform CTA call, admitted K, a `3 * stage_bytes(TOKENS)` shared window.
 #[inline(always)]
 unsafe fn run<const TOKENS: u32, const ROWS: usize>(
+    inputs: staging::Inputs, epilogue: epilogue::Epilogue, args: [u32; 2],
+) {
+    // SAFETY: Forwarded contract.
+    unsafe { run_with::<TOKENS, ROWS, false>(inputs, epilogue, args) };
+}
+
+/// `run` with `ldmatrix` code operands when `LDM` (same words, scales, MMAs and K order).
+///
+/// # Safety
+/// As `run`.
+#[inline(always)]
+unsafe fn run_with<const TOKENS: u32, const ROWS: usize, const LDM: bool>(
     inputs: staging::Inputs, epilogue: epilogue::Epilogue, [thread, shared]: [u32; 2],
 ) {
     const { assert!(ROWS as u32 * 64 == TOKENS) };
@@ -89,6 +114,8 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
     let warp = thread / 32;
     let rm = token_row::<TOKENS>(thread);
     let cn = (warp % 2) * 64 + lane / 4;
+    let rb = (warp / 2) * (TOKENS / 4);
+    let cb = (warp % 2) * 64;
     let mut acc = [[ZERO; 8]; ROWS];
     // SAFETY: k >= 384 gives at least three K128 tiles; slots have no readers.
     unsafe {
@@ -100,11 +127,20 @@ unsafe fn run<const TOKENS: u32, const ROWS: usize>(
         base::wait();
         let stage_base = shared + (tile % 3) * stage_bytes;
         for half in 0..2 {
-            row!(acc, stage_base, rm, cn, lane, half, 0);
-            row!(acc, stage_base, rm, cn, lane, half, 1);
-            if ROWS > 2 {
-                row!(acc, stage_base, rm, cn, lane, half, 2);
-                row!(acc, stage_base, rm, cn, lane, half, 3);
+            if LDM {
+                row_ldm!(acc, stage_base, rb, cb, lane, half, 0);
+                row_ldm!(acc, stage_base, rb, cb, lane, half, 1);
+                if ROWS > 2 {
+                    row_ldm!(acc, stage_base, rb, cb, lane, half, 2);
+                    row_ldm!(acc, stage_base, rb, cb, lane, half, 3);
+                }
+            } else {
+                row!(acc, stage_base, rm, cn, lane, half, 0);
+                row!(acc, stage_base, rm, cn, lane, half, 1);
+                if ROWS > 2 {
+                    row!(acc, stage_base, rm, cn, lane, half, 2);
+                    row!(acc, stage_base, rm, cn, lane, half, 3);
+                }
             }
         }
         base::barrier();
@@ -267,4 +303,30 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128w16(
         shape: [m, n], origin: [inputs.row, inputs.channel] };
     // SAFETY: The guards above and the contract cover every `run_w16` requirement.
     unsafe { run_w16(inputs, epilogue, [thread, shared]) };
+}
+
+/// `nvfp4_a4_swiglu_prefill_t128` with `ldmatrix.x4`/`x2` code operands (one instruction
+/// per fragment instead of four or two scalar loads plus their swizzle arithmetic):
+/// identical arguments, grid, block, shared window and per-element results.
+///
+/// # Safety
+/// As `nvfp4_a4_swiglu_prefill_t128`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128ldm(
+    a: *const u8, sa: *const u8, gate_w: *const u8, gate_sw: *const u8,
+    up_w: *const u8, up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    let (thread, tile_n, tile_m, shared) = base::coordinates();
+    // Uniform across the CTA, so no thread skips a later barrier.
+    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384
+        || tile_n * 64 >= n || tile_m * 128 >= m {
+        return;
+    }
+    let inputs = staging::Inputs { a, sa, w: [gate_w, up_w], sw: [gate_sw, up_sw], m, k,
+        row: tile_m * 128, channel: tile_n * 64 };
+    let epilogue = epilogue::Epilogue { shared, factor: global_factor, out,
+        shape: [m, n], origin: [inputs.row, inputs.channel] };
+    // SAFETY: The guards above and the contract cover every `run_with` requirement.
+    unsafe { run_with::<128, 2, true>(inputs, epilogue, [thread, shared]) };
 }

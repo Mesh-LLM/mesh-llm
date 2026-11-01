@@ -8,6 +8,7 @@
 // NInfer's native M128x4 swizzled layout. Preserve the runtime quantizer and raw FP32
 // output. Constant-index accumulator expansion deliberately avoids runtime array indexing.
 use super::nvfp4_linear::{mma_nvfp4, store_scaled_output};
+use crate::nvfp4_a4_swiglu_tma::ptx::{ldmatrix_x2, ldmatrix_x4};
 use core::arch::asm;
 #[path = "nvfp4_a4_prefill/staging.rs"]
 pub(crate) mod staging;
@@ -74,6 +75,60 @@ pub(crate) fn accumulate_for<const TOKENS: u32>(
     mma_nvfp4(a.codes[0], a.codes[1], a.codes[2], a.codes[3],
         word(code_address(weights, column, byte)),
         word(code_address(weights, column, byte + 16)), a.scale, scale, acc)
+}
+
+/// `activation_for` through one `ldmatrix.x4`. `row_base` is the fragment's first tile
+/// row without the `lane / 4` term (a multiple of 8). Matrix `i = lane >> 3` supplies
+/// rows `row_base + (lane & 7) + 8 * (i & 1)` at byte `half * 32 + 16 * (i >> 1)`, so
+/// lane `l` receives word `l & 3` of row `row_base + l / 4` (+8) at those bytes:
+/// exactly `codes[i]` of `activation_for` for `row = row_base + lane / 4`. The cp.async
+/// XOR keeps each 16-byte chunk contiguous, so every row address is 16-byte aligned.
+/// Scales are the same `ld.shared.b32` words. Call with the warp converged.
+#[inline(always)]
+pub(crate) fn activation_ldm_for<const TOKENS: u32>(
+    base: u32,
+    [row_base, lane, half]: [u32; 3],
+) -> Fragment {
+    let matrix = lane >> 3;
+    let source = row_base + (lane & 7) + ((matrix & 1) << 3);
+    let codes = ldmatrix_x4(code_address(base, source, half * 32 + (matrix >> 1) * 16));
+    let row = row_base + lane / 4;
+    let scales = base + staging::activation_scale_offset(TOKENS);
+    let scale = match lane & 3 {
+        0 => word(scales + row * 8 + half * 4),
+        1 => word(scales + (row + 8) * 8 + half * 4),
+        _ => 0,
+    };
+    Fragment { codes, scale }
+}
+
+/// `accumulate_for` with the weight words from one `ldmatrix.x2`: matrix
+/// `i = (lane >> 3) & 1` holds rows `column_base + (lane & 7)` at byte
+/// `half * 32 + 16 * i`, so lane `l` receives the two words `accumulate_for` reads for
+/// `column = column_base + l / 4`. Lanes 16..32 pass valid ignored addresses. The scale
+/// word and the MMA are unchanged. Call with the warp converged.
+#[inline(always)]
+pub(crate) fn accumulate_ldm_for<const TOKENS: u32>(
+    a: Fragment,
+    [address, column_base, lane, half]: [u32; 4],
+    acc: Acc,
+) -> Acc {
+    let weights = address + staging::weight_code_offset(TOKENS);
+    let matrix = (lane >> 3) & 1;
+    let [b0, b1] = ldmatrix_x2(code_address(
+        weights,
+        column_base + (lane & 7),
+        half * 32 + matrix * 16,
+    ));
+    let column = column_base + lane / 4;
+    let scale = if lane & 3 == 0 {
+        word(address + staging::weight_scale_offset(TOKENS) + column * 8 + half * 4)
+    } else {
+        0
+    };
+    mma_nvfp4(
+        a.codes[0], a.codes[1], a.codes[2], a.codes[3], b0, b1, a.scale, scale, acc,
+    )
 }
 
 /// CTA-local token row of this lane's first fragment row (four warps along tokens).

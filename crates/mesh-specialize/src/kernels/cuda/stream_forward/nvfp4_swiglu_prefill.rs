@@ -154,12 +154,13 @@ impl Enqueue<'_, '_, '_, '_> {
         let (function, tile_tokens, shared_bytes) = match (small, tile.select(&tile.swiglu, rows)) {
             (Some(small), _) => small,
             (None, Some(t128)) => {
-                let function = match &tile.swiglu_w16 {
-                    Some(w16) => {
+                let function = match (&tile.swiglu_ldm, &tile.swiglu_w16) {
+                    (Some(ldm), _) => ldm,
+                    (None, Some(w16)) => {
                         threads = super::nvfp4_a4_tile::SWIGLU_W16_THREADS;
                         w16
                     }
-                    None => t128,
+                    (None, None) => t128,
                 };
                 (function, 128, super::nvfp4_a4_tile::SHARED_BYTES_T128)
             }
