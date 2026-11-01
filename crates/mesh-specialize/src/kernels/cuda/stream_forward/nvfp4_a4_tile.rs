@@ -57,10 +57,12 @@ const SMALL_LINEAR_ADD: [&str; 2] = [
     "nvfp4_a4_linear_add_prefill_t64",
 ];
 const SMALL_SWIGLU: [&str; 2] = ["nvfp4_a4_swiglu_prefill_t32", "nvfp4_a4_swiglu_prefill_t64"];
-/// Opt-in candidate (`off` default): load the `ldmatrix` forms of the four M32/M64 entries
-/// (column-outer operands, branch-free scales, 64B-swizzled staging), as the promoted
-/// t128ldm SwiGLU tile. Covers every small-tile route, including the 65..255-row down
-/// route. Same grids, shared windows and per-token arithmetic.
+/// Default `on` (`off` is the control): load the `ldmatrix` forms of the four M32/M64
+/// entries (column-outer operands, branch-free scales, 64B-swizzled staging), as the
+/// promoted t128ldm SwiGLU tile. Covers every small-tile route, including the
+/// 65..255-row down route. Token-identical; BF16 prefill 0.953/0.943/0.958/0.950 at
+/// 32/64/106/192 rows (findings/nvfp4-small-ldm-20261102.md). Same grids, shared windows
+/// and per-token arithmetic.
 const SMALL_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_LDM";
 const SMALL_LINEAR_ADD_LDM: [&str; 2] = [
     "nvfp4_a4_linear_add_prefill_t32ldm",
@@ -182,8 +184,8 @@ fn small_ldm_enabled() -> Result<bool> {
 
 fn parse_small_ldm(value: Option<&str>) -> Result<bool> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        None | Some("on") => Ok(true),
         _ => bail!("{SMALL_LDM_ENV} must be on or off"),
     }
 }
@@ -383,8 +385,8 @@ mod tests {
     }
 
     #[test]
-    fn small_ldm_defaults_off() {
-        assert!(!super::parse_small_ldm(None).unwrap());
+    fn small_ldm_defaults_on() {
+        assert!(super::parse_small_ldm(None).unwrap());
         assert!(!super::parse_small_ldm(Some("off")).unwrap());
         assert!(super::parse_small_ldm(Some("on")).unwrap());
         assert!(super::parse_small_ldm(Some("1")).is_err());
