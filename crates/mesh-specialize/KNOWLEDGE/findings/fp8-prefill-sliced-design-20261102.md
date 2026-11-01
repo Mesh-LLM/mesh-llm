@@ -158,3 +158,9 @@ ninfer_code, no target losing more than 2 nats, and NLL vs NInfer -0.40 % (bette
 only (compare_scores.py: "Top-1 agreement and KL are reported, never gated"); the failed run had 12.47 with +51.9 %
 NLL, so the KL figure is a single-position outlier, not a systematic shift. Remaining: repeat arm (determinism) and
 the 16 / 24-row chunk sizes.
+
+Two-slice routing (765998ddf4): (6144, 5120) at 17..24 rows now runs `<16,4,2>` as 16-token slices with row-offset
+planes, NInfer's n5120_k6144.cu:16-21 schedule. Timing (`inputs/sliced-time-ab.sh`) and sanitizers
+(`inputs/sliced-san.sh`) retargeted to this bundle before either started (their d88ee568db directories held only
+prompt files and were removed). The NLL gate in flight (d88ee568db) does not exercise the new route; it needs a 24-row
+NLL check on 765998ddf4 before promotion.
