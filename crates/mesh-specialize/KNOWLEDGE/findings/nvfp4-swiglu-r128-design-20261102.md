@@ -157,3 +157,5 @@ KV, 3 alternating pairs, last of 3 repetitions, `MESH_SPECIALIZE_NVFP4_SWIGLU_T1
 off in both arms at that revision): prefill 0.9752 (0.9745-0.9767) at 106 rows, 0.9838 (0.9824-0.9839) at 192 rows,
 IDs 6/6, every pair faster. Smaller than the down-tile gain; the 184-register body (capped at 168) is the first
 suspect. Sanitizers: `inputs/swiglu-r128-san.sh` (106 rows, `kns=swiglu_prefill_t128ldm_r128`).
+Sanitizers (`inputs/swiglu-r128-san.sh`, `swiglu-r128-san-e0919db8a6`, `kns=swiglu_prefill_t128ldm_r128`, 106 rows):
+memcheck 0, synccheck 0, racecheck 0 hazards, 112 launches. FP8 KV A/B: `inputs/swiglu-r128-fp8.sh`.
