@@ -58,6 +58,15 @@ use super::fp8_prefill_triple::ENV as TRIPLE_ENV;
 #[cfg(test)]
 use super::fp8_prefill_triple::parse as parse_triple;
 const TRIPLE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_triple";
+/// Opt-in producer-warp form of the mxf8 `t64r128` single, pair and triple entries
+/// (NInfer `fp8_a8_tma_mma` with `kProducerThreads = 32`): bit-identical, 288 threads.
+const T64_MAINLOOP_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_T64_MAINLOOP";
+const PRODUCER_KERNELS: [&str; 3] = [
+    "fp8_a8_prefill_tma_mxf8_producer",
+    "fp8_a8_prefill_tma_mxf8_pair_producer",
+    "fp8_a8_prefill_tma_mxf8_triple_producer",
+];
+const PRODUCER_THREADS: u32 = 288;
 const LARGE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE";
 const LARGE_ROWS_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS";
 const LARGE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_t128r256";
@@ -142,6 +151,15 @@ fn parse_pair(value: Option<&str>) -> Result<bool> {
         Some("off") => Ok(false),
         None | Some("on") => Ok(true),
         Some(other) => bail!("{PAIR_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+/// `off` (default) keeps the 256-thread `t64r128` entries; `on` loads their producer-warp forms.
+fn parse_t64_mainloop(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{T64_MAINLOOP_ENV} must be on or off, got {other:?}"),
     }
 }
 
@@ -360,15 +378,25 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             2 => (S2_KERNEL, S2_SHARED),
             _ => (mma.kernel(name), shared),
         };
+        let pair_supported = mma != Mma::Legacy && tile == 0 && stages == 3;
+        let producer = parse_t64_mainloop(std::env::var(T64_MAINLOOP_ENV).ok().as_deref())?;
+        if producer && !pair_supported {
+            bail!("{T64_MAINLOOP_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
+        }
+        let [name, pair_kernel, triple_kernel] = if producer {
+            PRODUCER_KERNELS
+        } else {
+            [name, PAIR_KERNEL, TRIPLE_KERNEL]
+        };
+        let threads = if producer { PRODUCER_THREADS } else { threads };
         let function = module.function(name)?;
         function.set_max_dynamic_shared(shared)?;
         let pair_env = std::env::var(PAIR_ENV).ok();
-        let pair_supported = mma != Mma::Legacy && tile == 0 && stages == 3;
         if pair_env.as_deref() == Some("on") && !pair_supported {
             bail!("{PAIR_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
         }
         let pair = if parse_pair(pair_env.as_deref())? && pair_supported {
-            let pair = module.function(PAIR_KERNEL)?;
+            let pair = module.function(pair_kernel)?;
             pair.set_max_dynamic_shared(shared)?;
             Some(pair)
         } else {
@@ -379,7 +407,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             bail!("{TRIPLE_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
         }
         let triple = if triple_on {
-            let triple = module.function(TRIPLE_KERNEL)?;
+            let triple = module.function(triple_kernel)?;
             triple.set_max_dynamic_shared(shared)?;
             Some(triple)
         } else {
@@ -554,6 +582,14 @@ mod tests {
         assert!(super::parse_pair(None).unwrap());
         assert!(!super::parse_pair(Some("off")).unwrap());
         assert!(super::parse_pair(Some("1")).is_err());
+    }
+
+    #[test]
+    fn t64_mainloop_defaults_off_and_rejects_junk() {
+        assert!(!super::parse_t64_mainloop(None).unwrap());
+        assert!(!super::parse_t64_mainloop(Some("off")).unwrap());
+        assert!(super::parse_t64_mainloop(Some("on")).unwrap());
+        assert!(super::parse_t64_mainloop(Some("1")).is_err());
     }
 
     #[test]

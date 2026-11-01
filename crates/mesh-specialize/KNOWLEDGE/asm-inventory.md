@@ -1509,6 +1509,18 @@ Reference: NInfer 2c94555b `fp8_a8_tma_mma.cuh:138-206`, `fp8_a8_mma_common.cuh:
 bitwise against `fp8_gemm_tail_partial`/`_reduce` and `fp8_a8_prefill_tma_mxf8_t128r256[_pair]`.
 Check: `fp8-prefill-mainloop-check`. Finding: [fp8-prefill-mainloop-20261030](findings/fp8-prefill-mainloop-20261030.md).
 
+## Producer-warp FP8 t64r128 tiles (opt-in, 2026-11-02)
+
+`kernels/nvptx/fp8_a8_prefill_tma_producer.rs` (child of `fp8_a8_prefill_tma`): entries
+`fp8_a8_prefill_tma_mxf8_producer`, `_pair_producer` and `_triple_producer` (288 threads). No new
+inline asm: TMA, mbarrier, `ldmatrix`, `mma_mxf8` and `bar.sync 1, 256` reuse `ptx::*`,
+`instructions.rs` and the parent's `issue`/`full`/`empty`. Thread 256 issues every tile after its
+`empty` wait; consumers wait `full` only. Launch bounds `.maxntid 288` / `.maxnreg 168` come from
+`src/kernels/ptx_launch_bounds/fp8_mainloop.rs` (`KERNELS`). Opt-in
+`MESH_SPECIALIZE_FP8_PREFILL_T64_MAINLOOP=on`. Reference: NInfer 2c94555b `fp8_a8_tma_mma.cuh` producer branch;
+bitwise against `fp8_a8_prefill_tma_mxf8[_pair|_triple]`. Finding:
+[fp8-prefill-t64-mainloop-20261102](findings/fp8-prefill-t64-mainloop-20261102.md).
+
 ## Fused prefill attention preparation, 2026-10-24
 
 Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding

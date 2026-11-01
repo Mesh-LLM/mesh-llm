@@ -4,7 +4,7 @@ use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
 pub const TRANSFORM_VERSION: &str =
-    "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop-nvfp4ws2-v1";
+    "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop2-nvfp4ws2-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///

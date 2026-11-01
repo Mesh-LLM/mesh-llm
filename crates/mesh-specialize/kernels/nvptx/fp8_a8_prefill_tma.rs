@@ -14,6 +14,8 @@ use crate::fp8_a8_prefill::instructions::{Layout, mma, mma_mxf8};
 use crate::nvfp4_a4_swiglu_tma::ptx;
 #[path = "fp8_a8_prefill/epilogue.rs"]
 mod epilogue;
+#[path = "fp8_a8_prefill_tma_producer.rs"]
+mod producer;
 
 /// 64 tokens x 128 K bytes.
 const STAGE_A: u32 = 64 * 128;

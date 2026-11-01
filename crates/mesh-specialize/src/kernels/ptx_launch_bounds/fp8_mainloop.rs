@@ -1,8 +1,15 @@
-//! Pure launch bounds for the producer-warp FP8 128x256 mainloop entry.
+//! Pure launch bounds for the producer-warp FP8 mainloop entries (128x256 tail and t64r128).
 
 use anyhow::{Result, anyhow, ensure};
 
-pub(crate) const KERNEL: &str = "fp8_gemm_tail_partial_producer";
+pub(crate) const KERNEL: &str = KERNELS[0];
+/// Every producer-warp FP8 entry; each gets the same 288-thread / 168-register header.
+pub(crate) const KERNELS: [&str; 4] = [
+    "fp8_gemm_tail_partial_producer",
+    "fp8_a8_prefill_tma_mxf8_producer",
+    "fp8_a8_prefill_tma_mxf8_pair_producer",
+    "fp8_a8_prefill_tma_mxf8_triple_producer",
+];
 /// Eight consumer warps plus one producer warp.
 pub(crate) const THREADS: u32 = 288;
 /// Nine warps put three on one SM sub-partition (16,384 registers): 3 * 32 * 168 fits, 176
@@ -10,18 +17,28 @@ pub(crate) const THREADS: u32 = 288;
 pub(crate) const MAX_REGISTERS: u32 = 168;
 
 pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
-    let Some(start) = ptx.find(&format!(".entry {KERNEL}(")) else {
+    let mut result = std::borrow::Cow::Borrowed(ptx);
+    for kernel in KERNELS {
+        if let std::borrow::Cow::Owned(bounded) = entry_bounds(&result, kernel)? {
+            result = std::borrow::Cow::Owned(bounded);
+        }
+    }
+    Ok(result)
+}
+
+fn entry_bounds<'a>(ptx: &'a str, kernel: &str) -> Result<std::borrow::Cow<'a, str>> {
+    let Some(start) = ptx.find(&format!(".entry {kernel}(")) else {
         return Ok(ptx.into());
     };
     let end = start
         + ptx[start..]
             .find(')')
-            .ok_or_else(|| anyhow!("unterminated {KERNEL} PTX entry"))?
+            .ok_or_else(|| anyhow!("unterminated {kernel} PTX entry"))?
         + 1;
     let body = end
         + ptx[end..]
             .find('{')
-            .ok_or_else(|| anyhow!("missing {KERNEL} PTX body"))?;
+            .ok_or_else(|| anyhow!("missing {kernel} PTX body"))?;
     let directives = format!("\n.maxntid {THREADS}, 1, 1\n.maxnreg {MAX_REGISTERS}\n");
     // Compiler comments (`// @name`) may follow the parameter list.
     let header = ptx[end..body]
@@ -33,7 +50,7 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
     if !header.is_empty() {
         ensure!(
             header == directives.trim(),
-            "unexpected launch bounds for {KERNEL}"
+            "unexpected launch bounds for {kernel}"
         );
         return Ok(ptx.into());
     }
@@ -63,5 +80,19 @@ mod tests {
             launch_bounds(".entry y() {}").unwrap(),
             std::borrow::Cow::Borrowed(_)
         ));
+    }
+
+    #[test]
+    fn t64_producer_entries_get_bounds() {
+        // Given: the 128x256 producer and the t64r128 pair producer in one module.
+        let raw = ".entry fp8_gemm_tail_partial_producer(\n.param .u64 a\n)\n{ ret; }\n.entry fp8_a8_prefill_tma_mxf8_pair_producer(\n.param .u64 b\n)\n{ ret; }";
+        // When: bounds are applied.
+        let bounded = launch_bounds(raw).unwrap().into_owned();
+        // Then: both entries carry the header, and the transform is idempotent.
+        assert_eq!(
+            bounded.matches(".maxntid 288, 1, 1\n.maxnreg 168").count(),
+            2
+        );
+        assert_eq!(launch_bounds(&bounded).unwrap(), bounded);
     }
 }

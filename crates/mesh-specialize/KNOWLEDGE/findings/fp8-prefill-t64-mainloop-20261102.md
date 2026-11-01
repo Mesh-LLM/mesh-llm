@@ -90,3 +90,15 @@ No change. Dynamic shared stays `shared_bytes(3) = 74,816` (`fp8_a8_prefill_tma.
 5. **No measurable gain at 106 tokens.** These launches are 40 K tiles long and 63 us total; the gap may be wave quantisation and launch overhead rather than the refill stall. Verify: `fp8ml-run.sh`-style A/B, `MESH_SPECIALIZE_FP8_PREFILL_T64_MAINLOOP=on` vs `off`, 7 alternating pairs at a 106-token prompt, per-launch nsys for the qkv+z pair (target 63.1 -> ~58 us) and the 192-CTA projections (60.1 -> ~52 us); IDs 7/7.
 6. **M-tail correctness for the 42-row second token tile.** Unchanged code, but the check must include m = 106, 65 and 1 explicitly.
 7. **File and clippy limits.** `fp8_a8_prefill_tma.rs` is 434 lines; the new file keeps it under 1,000 and `run` under the argument limit via `Input`/`Matrix` structs. `fp8_prefill_tma.rs` is 683 lines; the switch adds ~40.
+
+## Implementation (2026-11-02)
+
+`kernels/nvptx/fp8_a8_prefill_tma_producer.rs` (child of `fp8_a8_prefill_tma`): entries `fp8_a8_prefill_tma_mxf8_producer`,
+`_pair_producer`, `_triple_producer`; host switch `MESH_SPECIALIZE_FP8_PREFILL_T64_MAINLOOP=on` (default off) in
+`stream_forward/fp8_prefill_tma.rs`; launch bounds via `ptx_launch_bounds/fp8_mainloop.rs::KERNELS` (transform version
+`fp8mainloop2`). Deviation from the design: matrix selection is branch-only (`owns` chained with `or_else`) instead of
+a slice walk, because the slice form put a 3-entry array in local memory (triple entry: 120-byte stack frame).
+
+ptxas 13.4 (`inputs/ptx-regs.sh`): single 79, pair 79, triple 79 registers uncapped (96 at the 168 cap), 0 stack,
+0 spill; the 256-thread entries are 78-80. NVPTX warnings unchanged (7). Gates on Carrack: clippy -D warnings,
+1884 tests; fmt fixed per its diff (one assert line). Operator check, sanitizers and A/B pending.
