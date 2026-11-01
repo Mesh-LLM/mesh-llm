@@ -9,14 +9,16 @@
 // tile, changing only the CTA/warp partition and not the per-element arithmetic.
 // Gate/up weight scales are read in NInfer's native M128x4 swizzled layout.
 use crate::nvfp4_a4_prefill::{
-    accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for, staging as base, token_row,
-    weight_ldm_for,
+    accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for,
+    activation_ldm_r128_for, staging as base, token_row, weight_ldm_for, weight_ldm_r128_layout_for,
     SHARED_BYTES_T128 as PREFILL_T128, ZERO,
 };
 #[path = "nvfp4_a4_swiglu/epilogue.rs"]
 mod epilogue;
 #[path = "nvfp4_a4_swiglu/staging.rs"]
 mod staging;
+#[path = "nvfp4_a4_swiglu/staging_r128.rs"]
+mod staging_r128;
 
 /// Dynamic shared bytes: three 27,648-byte stages (82,944); the epilogue tile
 /// (256 x 72 BF16 = 36,864) aliases them after the last MMA read.
@@ -28,6 +30,12 @@ const _: () = assert!(SHARED_BYTES <= 99 * 1024 && 256 * 72 * 2 <= SHARED_BYTES)
 pub const SHARED_BYTES_T128: u32 = PREFILL_T128;
 const _: () = assert!(SHARED_BYTES_T128 == 3 * base::stage_bytes(128)
     && 128 * 72 * 2 <= SHARED_BYTES_T128 && SHARED_BYTES_T128 <= 99 * 1024);
+
+/// Dynamic shared bytes of the 128-token r128 entry: two NInfer-layout K256 stages
+/// (`Nvfp4A4MmaSchedule<128, 128, 256, ..>` `kStagingBytes`).
+pub const SHARED_BYTES_T128_R128: u32 = 2 * base::r128_stage_bytes(128);
+const _: () = assert!(SHARED_BYTES_T128_R128 == 73_728
+    && 128 * 72 * 2 <= SHARED_BYTES_T128_R128 && SHARED_BYTES_T128_R128 <= 99 * 1024);
 
 // Each expansion names literal indices, so LLVM need not materialize a local
 // accumulator array. JIT register/spill qualification remains the parent's gate.
@@ -87,6 +95,30 @@ macro_rules! half_ldm {
         } else { (a0, a1) };
         let a = [a0, a1, a2, a3];
         columns!(column_ldm, $acc, a, $base, $cb, $lane, $half);
+    };
+}
+// r128 twins of `column_ldm`/`half_ldm`: K64 index `$k64` (0..4) in place of the half.
+macro_rules! column_r128 {
+    ($acc:ident, $a:ident, $base:ident, $cb:ident, $lane:ident, $k64:ident, $c:literal) => {
+        let w = weight_ldm_r128_layout_for::<TOKENS, false>($base, [$cb + $c * 8, $lane, $k64]);
+        $acc[0][$c] = accumulate_loaded_for($a[0], w, $acc[0][$c]);
+        $acc[1][$c] = accumulate_loaded_for($a[1], w, $acc[1][$c]);
+        if ROWS > 2 {
+            $acc[2][$c] = accumulate_loaded_for($a[2], w, $acc[2][$c]);
+            $acc[3][$c] = accumulate_loaded_for($a[3], w, $acc[3][$c]);
+        }
+    };
+}
+macro_rules! k64_r128 {
+    ($acc:ident, $base:ident, $rb:ident, $cb:ident, $lane:ident, $k64:ident) => {
+        let a0 = activation_ldm_r128_for::<TOKENS>($base, [$rb, $lane, $k64]);
+        let a1 = activation_ldm_r128_for::<TOKENS>($base, [$rb + 16, $lane, $k64]);
+        let (a2, a3) = if ROWS > 2 {
+            (activation_ldm_r128_for::<TOKENS>($base, [$rb + 32, $lane, $k64]),
+                activation_ldm_r128_for::<TOKENS>($base, [$rb + 48, $lane, $k64]))
+        } else { (a0, a1) };
+        let a = [a0, a1, a2, a3];
+        columns!(column_r128, $acc, a, $base, $cb, $lane, $k64);
     };
 }
 // Fragment c (columns 0..4) is gate, fragment c + 4 the up rows of the same channels.
@@ -177,6 +209,59 @@ unsafe fn run_with<const TOKENS: u32, const ROWS: usize, const LDM: bool>(
             unsafe { issue_stage::<LDM>(inputs, TOKENS, [tile + 3, thread, stage_base]) };
         } else {
             // Keep three groups in flight, including empty tail groups.
+            base::commit();
+        }
+    }
+    base::drain();
+    let token = rm;
+    let channel = (warp % 2) * 32 + (lane & 3) * 2;
+    channels!(stage, acc, epilogue, token, channel, 0);
+    channels!(stage, acc, epilogue, token, channel, 1);
+    if ROWS > 2 {
+        channels!(stage, acc, epilogue, token, channel, 2);
+        channels!(stage, acc, epilogue, token, channel, 3);
+    }
+    base::barrier();
+    // SAFETY: The barrier publishes every staged pair; entry contract covers `out`.
+    unsafe { epilogue.finish::<TOKENS>(thread) };
+}
+
+/// `run_with::<TOKENS, ROWS, true>` over NInfer-layout K256 stages (`staging::issue_r128`):
+/// two stages, four K64 steps per stage; global K64 `4 * tile + k64` ascending is the same
+/// per-accumulator order as `2 * tile + half`, so results are unchanged.
+///
+/// # Safety
+/// As `run`, with `k % 256 == 0 && k >= 512` and a `2 * r128_stage_bytes(TOKENS)` window.
+#[inline(always)]
+unsafe fn run_r128<const TOKENS: u32, const ROWS: usize>(
+    inputs: staging::Inputs, epilogue: epilogue::Epilogue, [thread, shared]: [u32; 2],
+) {
+    const { assert!(ROWS as u32 * 64 == TOKENS) };
+    let stage_bytes = base::r128_stage_bytes(TOKENS);
+    let tiles = inputs.k / 256;
+    let lane = thread & 31;
+    let warp = thread / 32;
+    let rm = token_row::<TOKENS>(thread);
+    let rb = (warp / 2) * (TOKENS / 4);
+    let cb = (warp % 2) * 64;
+    let mut acc = [[ZERO; 8]; ROWS];
+    // SAFETY: k >= 512 gives at least two K256 tiles; slots have no readers.
+    unsafe {
+        staging_r128::issue_r128(inputs, TOKENS, [0, thread, shared]);
+        staging_r128::issue_r128(inputs, TOKENS, [1, thread, shared + stage_bytes]);
+    }
+    for tile in 0..tiles {
+        base::wait_by::<1>();
+        let stage_base = shared + (tile % 2) * stage_bytes;
+        for k64 in 0..4 {
+            k64_r128!(acc, stage_base, rb, cb, lane, k64);
+        }
+        base::barrier();
+        if tile + 2 < tiles {
+            // SAFETY: All readers retired; refill only the just-consumed slot.
+            unsafe { staging_r128::issue_r128(inputs, TOKENS, [tile + 2, thread, stage_base]) };
+        } else {
+            // Keep two groups in flight, including empty tail groups.
             base::commit();
         }
     }
@@ -357,4 +442,31 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128ldm(
         shape: [m, n], origin: [inputs.row, inputs.channel] };
     // SAFETY: The guards above and the contract cover every `run_with` requirement.
     unsafe { run_with::<128, 2, true>(inputs, epilogue, [thread, shared]) };
+}
+
+/// `nvfp4_a4_swiglu_prefill_t128ldm` in NInfer's `nvfp4_a4_mma` K256 shared layout for a paired
+/// `RowPolicy` (`Nvfp4A4MmaSchedule<128, 128, 256, 4, 2, 2, 1>`, two stages): identical
+/// operands, MMAs, per-accumulator K64 order and epilogue, hence identical results.
+///
+/// # Safety
+/// As `nvfp4_a4_swiglu_prefill_t128ldm`, with dynamic shared 73,728 bytes
+/// (`SHARED_BYTES_T128_R128`), `k % 256 == 0 && k >= 512`, and `sa` 16-byte aligned.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128ldm_r128(
+    a: *const u8, sa: *const u8, gate_w: *const u8, gate_sw: *const u8,
+    up_w: *const u8, up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    let (thread, tile_n, tile_m, shared) = base::coordinates();
+    // Uniform across the CTA, so no thread skips a later barrier.
+    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 512
+        || tile_n * 64 >= n || tile_m * 128 >= m {
+        return;
+    }
+    let inputs = staging::Inputs { a, sa, w: [gate_w, up_w], sw: [gate_sw, up_sw], m, k,
+        row: tile_m * 128, channel: tile_n * 64 };
+    let epilogue = epilogue::Epilogue { shared, factor: global_factor, out,
+        shape: [m, n], origin: [inputs.row, inputs.channel] };
+    // SAFETY: The guards above and the contract cover every `run_r128` requirement.
+    unsafe { run_r128::<128, 2>(inputs, epilogue, [thread, shared]) };
 }

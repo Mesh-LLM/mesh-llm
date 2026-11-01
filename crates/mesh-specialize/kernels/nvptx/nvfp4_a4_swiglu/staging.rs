@@ -30,7 +30,7 @@ pub(super) struct Inputs {
 /// are gate channels `channel + 32*w + 0..32`; rows `64*w + 32..64` are the up rows
 /// of the same channels (NInfer `SwiGluTokenMajorMmaRows::weight_row`).
 #[inline(always)]
-fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
+pub(super) fn weight_row(local: u32, channel_base: u32) -> (bool, u32) {
     let within = local % 64;
     (within >= 32, channel_base + (local / 64) * 32 + within % 32)
 }

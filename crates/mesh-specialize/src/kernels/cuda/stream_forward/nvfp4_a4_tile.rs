@@ -50,6 +50,12 @@ pub(super) const SWIGLU_W16_THREADS: u32 = 512;
 /// per-element arithmetic.
 const SWIGLU_LDM_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_LDM";
 const SWIGLU_T128_LDM: &str = "nvfp4_a4_swiglu_prefill_t128ldm";
+/// Opt-in candidate (`off` default, requires `SWIGLU_LDM_ENV`): load the t128 gate/up slot as
+/// `nvfp4_a4_swiglu_prefill_t128ldm_r128`, NInfer's `nvfp4_a4_mma` K256 layout for a paired
+/// `RowPolicy` (two stages, 73,728 B). Same grid, operands and per-element arithmetic.
+const SWIGLU_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128";
+const SWIGLU_T128_LDM_R128: &str = "nvfp4_a4_swiglu_prefill_t128ldm_r128";
+const SHARED_T128_R128: u32 = 73_728;
 const SMALL_TOKENS: [usize; 2] = [32, 64];
 const SMALL_SHARED: [u32; 2] = [34_560, 41_472];
 const SMALL_LINEAR_ADD: [&str; 2] = [
@@ -266,6 +272,28 @@ fn swiglu_ldm_enabled() -> Result<bool> {
     }
 }
 
+fn swiglu_r128_enabled() -> Result<bool> {
+    static SWIGLU_R128: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SWIGLU_R128.get_or_init(|| match std::env::var(SWIGLU_R128_ENV) {
+        Ok(value) => parse_swiglu_r128(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_swiglu_r128(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_swiglu_r128(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SWIGLU_R128_ENV} must be on or off"),
+    }
+}
+
 fn parse_swiglu_ldm(value: Option<&str>) -> Result<bool> {
     match value {
         Some("off") => Ok(false),
@@ -334,6 +362,8 @@ pub(super) struct Kernels<'m, 'ctx> {
     pub(super) swiglu_w16: Option<Function<'m, 'ctx>>,
     /// `ldmatrix`-operand form of the 128-token SwiGLU tile, when its switch is on.
     pub(super) swiglu_ldm: Option<Function<'m, 'ctx>>,
+    /// Dynamic shared bytes of `swiglu_ldm` (73,728 for the r128 form, else 55,296).
+    pub(super) swiglu_ldm_shared: u32,
 }
 
 pub(super) fn resolve<'m, 'ctx>(
@@ -341,13 +371,21 @@ pub(super) fn resolve<'m, 'ctx>(
     [prefill, linear_add, swiglu]: [bool; 3],
 ) -> Result<Kernels<'m, 'ctx>> {
     let tile = current()?;
-    let load = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
-        if !enabled || tile == Tile::T256 {
-            return Ok(None);
-        }
-        let function = get(name)?;
-        function.set_max_dynamic_shared(SHARED_BYTES_T128)?;
-        Ok(Some(function))
+    let load_with =
+        |enabled: bool, name: &str, shared: u32| -> Result<Option<Function<'m, 'ctx>>> {
+            if !enabled || tile == Tile::T256 {
+                return Ok(None);
+            }
+            let function = get(name)?;
+            function.set_max_dynamic_shared(shared)?;
+            Ok(Some(function))
+        };
+    let load = |enabled: bool, name: &str| load_with(enabled, name, SHARED_BYTES_T128);
+    let swiglu_r128 = swiglu && swiglu_ldm_enabled()? && swiglu_r128_enabled()?;
+    let (swiglu_ldm_name, swiglu_ldm_shared) = if swiglu_r128 {
+        (SWIGLU_T128_LDM_R128, SHARED_T128_R128)
+    } else {
+        (SWIGLU_T128_LDM, SHARED_BYTES_T128)
     };
     let small = small_enabled()?;
     let small_ldm = small_ldm_enabled()?;
@@ -394,7 +432,12 @@ pub(super) fn resolve<'m, 'ctx>(
         down_t32: down_t32_enabled()?,
         swiglu_small: swiglu_small_tile()?,
         swiglu_w16: load(swiglu && swiglu_w16_enabled()?, SWIGLU_T128_W16)?,
-        swiglu_ldm: load(swiglu && swiglu_ldm_enabled()?, SWIGLU_T128_LDM)?,
+        swiglu_ldm: load_with(
+            swiglu && swiglu_ldm_enabled()?,
+            swiglu_ldm_name,
+            swiglu_ldm_shared,
+        )?,
+        swiglu_ldm_shared,
     })
 }
 
@@ -491,6 +534,14 @@ mod tests {
         assert!(!super::parse_small_ldm(Some("off")).unwrap());
         assert!(super::parse_small_ldm(Some("on")).unwrap());
         assert!(super::parse_small_ldm(Some("1")).is_err());
+    }
+
+    #[test]
+    fn swiglu_r128_defaults_off() {
+        assert!(!super::parse_swiglu_r128(None).unwrap());
+        assert!(!super::parse_swiglu_r128(Some("off")).unwrap());
+        assert!(super::parse_swiglu_r128(Some("on")).unwrap());
+        assert!(super::parse_swiglu_r128(Some("1")).is_err());
     }
 
     #[test]

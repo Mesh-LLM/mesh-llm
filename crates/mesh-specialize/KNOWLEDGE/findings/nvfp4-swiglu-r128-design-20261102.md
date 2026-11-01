@@ -140,3 +140,12 @@ macro_rules! k64_r128 {
 11. `KNOWLEDGE/asm-inventory.md:477` area: new row (no new PTX opcodes: `cp.async` 16/4 B, `ldmatrix.x4/x2`, `ld.shared.b32`, `mma_nvfp4`, `cp.async.wait_group 1`; reference NInfer 2c94555b `nvfp4_a4_mma.cuh` :140-160 and :257-260 for the paired scale path). New finding `nvfp4-swiglu-r128-<date>.md` with the 106-row ncu (`inputs/gateup106-ncu-*.sh` pattern) and A/B at 106/192/512 rows.
 
 Registers (B): t128ldm is 136 (nvfp4-swiglu-t128-w16-20261101.md:51-56). Live set per K64 is unchanged (2 A fragments, 1 W fragment, 64 accumulators), so expect ~136, must stay <= 168 (0 spill). Anything above 128 is already 1 CTA/SM by registers (256 x 136 = 34,816 of 65,536), and 73,728 B shared also gives 1 CTA/SM, so occupancy is unchanged either way.
+
+## Implementation (2026-11-02)
+
+Implemented as designed with one change: `issue_r128` lives in `nvfp4_a4_swiglu/staging_r128.rs` (a gate/up-only
+module) because `nvfp4_a4_small` also includes `nvfp4_a4_swiglu/staging.rs` and would warn about dead code. Host
+switch `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128=on` (default off); `Kernels::swiglu_ldm_shared` carries 73,728 B to the
+launch. ptxas 13.4: 184 registers uncapped (t128ldm: 130), 168 at the cap with 0 spill; at >= 130 registers the
+tile already runs one CTA per SM, so the cap does not change occupancy. If the A/B is short of the target, the first
+register lever is computing the per-K64 B swizzle term once outside the column loop.

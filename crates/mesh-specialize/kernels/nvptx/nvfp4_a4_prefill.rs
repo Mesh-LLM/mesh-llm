@@ -174,14 +174,28 @@ pub(crate) fn activation_ldm_r128_for<const TOKENS: u32>(
 /// `b_row_offset`, `b_column_byte` and `sfb_row` lane mapping.
 #[inline(always)]
 pub(crate) fn weight_ldm_r128_for<const TOKENS: u32>(
+    address: u32, args: [u32; 3],
+) -> WeightFragment {
+    weight_ldm_r128_layout_for::<TOKENS, true>(address, args)
+}
+
+/// `weight_ldm_r128_for` with the scale word read from the staged layout: NInfer's M128x4
+/// quartile order (`QUARTILES`, contiguous rows) or row-major `[row][k64]` words (paired
+/// gate/up rows, NInfer's non-contiguous `RowPolicy` branch).
+#[inline(always)]
+pub(crate) fn weight_ldm_r128_layout_for<const TOKENS: u32, const QUARTILES: bool>(
     address: u32, [column_base, lane, k64]: [u32; 3],
 ) -> WeightFragment {
     let weights = address + staging::r128_weight_code_offset(TOKENS);
     let matrix = (lane >> 3) & 1;
     let codes = ldmatrix_x2(code_address_r128(weights, column_base + (lane & 7), k64 * 32 + matrix * 16));
     let column = column_base + lane / 4;
-    let scale = word(address + staging::r128_weight_scale_offset(TOKENS)
-        + staging::weight_scale_quartile_offset(column, k64));
+    let slot = if QUARTILES {
+        staging::weight_scale_quartile_offset(column, k64)
+    } else {
+        column * 16 + k64 * 4
+    };
+    let scale = word(address + staging::r128_weight_scale_offset(TOKENS) + slot);
     WeightFragment { codes, scale }
 }
 
