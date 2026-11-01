@@ -149,11 +149,14 @@ unsafe fn consume<const MXF8: bool, const STAGES: u32>(
     }
     // The epilogue tile aliases the stages: every warp finishes reading first. All
     // issued TMA loads were waited on by every thread, so none is still in flight.
+    // Loaded before the barrier so the global reads overlap it.
+    // SAFETY: The entry contract covers the row and weight scales of this tile.
+    let scales = unsafe { output.scales() };
     ptx::sync_consumers();
     macro_rules! store {
         ($index:literal, $token:literal, $row:literal) => {
             // SAFETY: Each lane owns distinct accumulator coordinates; M tails are guarded.
-            unsafe { output.stage::<$token, $row>(accumulators[$index]) };
+            unsafe { output.stage::<$token, $row>(&scales, accumulators[$index]) };
         };
     }
     store!(0, 0, 0);

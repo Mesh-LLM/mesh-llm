@@ -101,10 +101,12 @@ pub unsafe extern "ptx-kernel" fn fp8_a8_prefill_ninfer(
         row_scales, weight_scales, out, unrounded, m, n, shared,
         token_begin, row_begin, lane, warp_token: warp / 4, warp_row: warp % 4,
     };
+    // SAFETY: The entry contract covers the row and weight scales of this tile.
+    let scales = unsafe { output.scales() };
     macro_rules! store {
         ($index:literal, $token:literal, $row:literal) => {
             // SAFETY: Each lane owns distinct accumulator coordinates; M tails are guarded.
-            unsafe { output.stage::<$token, $row>(accumulators[$index]) };
+            unsafe { output.stage::<$token, $row>(&scales, accumulators[$index]) };
         };
     }
     store!(0, 0, 0);

@@ -112,11 +112,14 @@ unsafe fn consume(work: Work, output: &epilogue::Output, thread: u32) {
     }
     // Every issued tile was waited on by every consumer, so no TMA write is in flight when
     // the epilogue tile reuses stage 0; named barrier 1 counts the 256 consumers only.
+    // Loaded before the barrier so the global reads overlap it.
+    // SAFETY: The entry contract covers the row and weight scales of this tile.
+    let scales = unsafe { output.scales() };
     ptx::sync_consumers();
     macro_rules! store {
         ($index:literal, $token:literal, $row:literal) => {
             // SAFETY: Each lane owns distinct accumulator coordinates; M tails are guarded.
-            unsafe { output.stage::<$token, $row>(accumulators[$index]) };
+            unsafe { output.stage::<$token, $row>(&scales, accumulators[$index]) };
         };
     }
     store!(0, 0, 0);

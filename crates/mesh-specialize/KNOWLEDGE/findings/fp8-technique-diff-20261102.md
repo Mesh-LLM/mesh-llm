@@ -53,3 +53,11 @@ MMA instruction is identical in both families (A8: `kind::mxf8f6f4.block_scale.s
 6. Native `cvt.rn.bf16x2.e4m3x2` in `widen_pair` (needs PTX 9.2 target; unverified on our toolchain). EXACT.
 7. Skip the FP32 plane in sliced-K when the host has no reader (null-pointer guard as in the A8 epilogue). EXACT.
 8. Suspend-time hint on `try_wait.parity`. EXACT; small.
+
+## Delta 2 implemented (2026-11-02)
+
+`fp8_a8_prefill/epilogue.rs`: `Output::scales()` loads each lane's four activation scales and four `bf16x2` weight-scale
+words once per tile (before the epilogue barrier); `stage`/`pair` take them. Same values and `mul.rn` order, so
+bit-identical. Applies to `fp8_a8_prefill_ninfer`, the t64r128 TMA single/pair/triple and their producer forms.
+ptxas 13.4: 78-80 registers, 0 spill (unchanged). Gates: fmt, clippy -D warnings, 1885 tests. A/B: cross-bundle
+against 35dd277ecc.
