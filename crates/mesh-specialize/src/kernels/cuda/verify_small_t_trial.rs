@@ -302,7 +302,8 @@ fn check(context: &Context, module: &Module<'_>, case: &Case) -> Result<Value> {
             let expected =
                 reference::nvfp4_projection(&matrix.projection(&activations, case.shape))?;
             let scalars = [dims[0], dims[1], dims[2], DOWN_ALPHA.to_bits()];
-            let inputs: [&[u8]; 3] = [&input, &matrix.codes, &matrix.scales];
+            let scales = matrix.swizzled_scales([n, k]);
+            let inputs: [&[u8]; 3] = [&input, &matrix.codes, &scales];
             let planes = launch_with(&inputs, true, &scalars)?;
             judge_plain(case, &expected, &planes)
         }
@@ -314,7 +315,9 @@ fn check(context: &Context, module: &Module<'_>, case: &Case) -> Result<Value> {
             let up_dots = reference::nvfp4_projection(&up.projection(&activations, case.shape))?;
             let alphas = [GATE_ALPHA.to_bits(), UP_ALPHA.to_bits()];
             let scalars = [dims[0], dims[1], dims[2], alphas[0], alphas[1]];
-            let inputs: [&[u8]; 5] = [&input, &gate.codes, &gate.scales, &up.codes, &up.scales];
+            let (gate_scales, up_scales) =
+                (gate.swizzled_scales([n, k]), up.swizzled_scales([n, k]));
+            let inputs: [&[u8]; 5] = [&input, &gate.codes, &gate_scales, &up.codes, &up_scales];
             let planes = launch_with(&inputs, false, &scalars)?;
             judge_swiglu(case, [&gate_dots, &up_dots], &planes)
         }

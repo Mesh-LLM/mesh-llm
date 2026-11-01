@@ -74,6 +74,21 @@ impl Stream {
 }
 
 impl Nvfp4Matrix {
+    /// The device upload form of `scales`: NInfer's M128x4 swizzled plane over whole 128-row
+    /// tiles (the layout the NVFP4 kernels read since b4736da12a); `scales` stays row-major
+    /// for the reference.
+    pub(in crate::kernels::cuda) fn swizzled_scales(&self, [n, k]: [usize; 2]) -> Vec<u8> {
+        let groups = k / 16;
+        let mut swizzled = vec![0; n.div_ceil(128) * 128 * groups];
+        for row in 0..n {
+            for group in 0..groups {
+                swizzled[crate::nvfp4_linear_reference::swizzled_scale_offset(row, group, k)] =
+                    self.scales[row * groups + group];
+            }
+        }
+        swizzled
+    }
+
     pub(in crate::kernels::cuda) fn projection<'a>(
         &'a self,
         input: &'a [u16],
