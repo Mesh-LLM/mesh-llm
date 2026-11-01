@@ -204,3 +204,16 @@ MMA and causal conv (`gdn_gating_ninfer.rs:31`, `conv_prefill.rs:15`), fused qua
 linear-add prefill (`nvfp4_swiglu_prefill.rs:27`, `nvfp4_linear_add_prefill.rs:21`). Below 9 the verify/decode
 kernels run. A 9-token prompt is the smallest size each prefill kernel admits, so a kernel with a large fixed cost or
 a tile sized for many rows is the likely culprit.
+
+## Sanitizers: synccheck failure and fix
+
+`inputs/sliced-san.sh` on 765998ddf4 (`sliced-san-765998ddf4`, FP8 KV, sliced on): memcheck and racecheck clean at 9
+and 16 tokens; **synccheck rc 3** (11 708 errors at 9 tokens, 26 748 at 16), first at `fp8_a16_sliced_t16_w8s2+0x1960`,
+"Barrier error detected. Divergent thread(s) in block", thread (96,0,0). SASS: `reduce`'s single `bar.sync` after the
+odd/even-warp branch was tail-duplicated by LLVM, so odd warps waited at 0x1960 and even warps at 0x1980; `bar.sync`
+(= `barrier.sync.aligned`) requires one PC per barrier. The run was stopped after 16 tokens (superseded); coverage at
+9 tokens showed `fp8_a16_sliced_t16_w8s2=144`. The oracle and NLL gates passed because the GPU tolerated it, but it is
+undefined behaviour and blocked promotion.
+
+Fix 8a5fe4dc3f: `reduce`'s four barriers use non-aligned `barrier.sync 0` (`barrier_any_pc`); main-loop barriers stay
+aligned. Registers unchanged (48 / 64 / 56 / 56 / 84), 0 spill. Rerun: `inputs/sliced-san2.sh` (`sliced-san2-8a5fe4dc3f`).
