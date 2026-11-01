@@ -149,3 +149,11 @@ switch `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128=on` (default off); `Kernels::swig
 launch. ptxas 13.4: 184 registers uncapped (t128ldm: 130), 168 at the cap with 0 spill; at >= 130 registers the
 tile already runs one CTA per SM, so the cap does not change occupancy. If the A/B is short of the target, the first
 register lever is computing the per-K64 B swizzle term once outside the column loop.
+
+## A/B (e0919db8a6)
+
+`inputs/swiglu-r128-ab.sh` (REV=e0919db8a6), evidence `/data/parity4-evidence-20261025/swiglu-r128-e0919db8a6`, BF16
+KV, 3 alternating pairs, last of 3 repetitions, `MESH_SPECIALIZE_NVFP4_SWIGLU_T128_R128=on` vs `off` (down-tile r128
+off in both arms at that revision): prefill 0.9752 (0.9745-0.9767) at 106 rows, 0.9838 (0.9824-0.9839) at 192 rows,
+IDs 6/6, every pair faster. Smaller than the down-tile gain; the 184-register body (capped at 168) is the first
+suspect. Sanitizers: `inputs/swiglu-r128-san.sh` (106 rows, `kns=swiglu_prefill_t128ldm_r128`).
