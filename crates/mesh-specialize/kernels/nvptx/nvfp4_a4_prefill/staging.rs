@@ -135,6 +135,24 @@ pub(crate) unsafe fn copy<const BYTES: u32>(destination: u32, source: *const u8,
     }
 }
 
+/// `copy::<16>` through `cp.async.cg` (L2 only, no L1 allocation): NInfer's default `Cache::cg` for
+/// the streamed 16-byte code chunks (`pipeline.cuh:32-36`, `Nvfp4A4MmaSchedule<.., WeightCache =
+/// Cache::cg, ActivationCache = Cache::cg>`). Same bytes and zero fill as `copy::<16>`.
+///
+/// # Safety
+/// As `copy::<16>`.
+#[inline(always)]
+pub(crate) unsafe fn copy_cg16(destination: u32, source: *const u8, valid: bool) {
+    let size = if valid { 16 } else { 0 };
+    // SAFETY: Forwarded `copy` contract.
+    unsafe {
+        asm!("cvta.to.global.u64 {global}, {source};",
+            "cp.async.cg.shared.global [{destination}], [{global}], 16, {size};",
+            global = out(reg64) _, source = in(reg64) source as u64,
+            destination = in(reg32) destination, size = in(reg32) size, options(nostack));
+    }
+}
+
 /// Stage the eight K16 weight scales of `row` for K128 tile `tile` from NInfer's
 /// M128x4 swizzled plane as two 4-byte copies (groups `tile*8..+4`, `tile*8+4..+8`)
 /// into the row-major eight-byte shared slot at `destination`.
@@ -289,7 +307,7 @@ pub(crate) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
         // this 16B chunk.
         let source = unsafe { p.a.add(global_row.min(p.m - 1) as usize * row_bytes + column) };
         // SAFETY: The XOR permutes each row's eight aligned, uniquely owned chunks.
-        unsafe { copy::<16>(base + row * 128 + swizzle, source, valid) };
+        unsafe { copy_cg16(base + row * 128 + swizzle, source, valid) };
         row += 32;
     }
     let weights = base + r128_weight_code_offset(tokens);
@@ -298,7 +316,7 @@ pub(crate) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u
     let mut row = first;
     while row < 128 {
         // SAFETY: Admitted full N/K tiles bound this 16B chunk; weight rows own disjoint chunks.
-        unsafe { copy::<16>(weights + row * 128 + swizzle, source, true) };
+        unsafe { copy_cg16(weights + row * 128 + swizzle, source, true) };
         // SAFETY: The next visited row (or one past the last) stays inside the admitted N tile.
         source = unsafe { source.add(32 * row_bytes) };
         row += 32;

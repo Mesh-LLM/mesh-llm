@@ -4,7 +4,7 @@
 // gate/up SwiGLU tile; kept out of `staging.rs` because `nvfp4_a4_small` includes that file too.
 use super::staging::{Inputs, weight_row};
 use crate::nvfp4_a4_prefill::staging::{
-    commit, copy, r128_activation_scale_offset, r128_weight_code_offset, r128_weight_scale_offset,
+    commit, copy, copy_cg16, r128_activation_scale_offset, r128_weight_code_offset, r128_weight_scale_offset,
 };
 use crate::nvfp4_linear::swizzled_scale_offset;
 
@@ -52,7 +52,7 @@ pub(super) unsafe fn issue_r128_by<const THREADS: u32>(
             p.a
         };
         // SAFETY: The XOR permutes each row's eight aligned, uniquely owned chunks.
-        unsafe { copy::<16>(base + row * 128 + swizzle, source, valid) };
+        unsafe { copy_cg16(base + row * 128 + swizzle, source, valid) };
         row += THREADS / 8;
     }
     let weights = base + r128_weight_code_offset(tokens);
@@ -63,7 +63,7 @@ pub(super) unsafe fn issue_r128_by<const THREADS: u32>(
         // SAFETY: Admitted full N/K tiles bound this 16B chunk.
         let source = unsafe { codes.add(channel as usize * row_bytes + column) };
         // SAFETY: As above; weight rows own disjoint chunks.
-        unsafe { copy::<16>(weights + row * 128 + swizzle, source, true) };
+        unsafe { copy_cg16(weights + row * 128 + swizzle, source, true) };
         row += THREADS / 8;
     }
     if thread < tokens {
