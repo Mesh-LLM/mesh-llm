@@ -29,7 +29,8 @@ pub(crate) const fn weight_scale_offset(tokens: u32) -> u32 {
     tokens * 72 + 8192
 }
 
-/// Offset, inside the weight-scale region of an SW64 stage, of the K64-half `half` scale word
+/// Offset, inside a weight-scale region in NInfer's M128x4 quartile order, of the K64-index `half`
+/// (K64 half of a K128 stage, or K64 index 0..4 of an r128 K256 stage) scale word
 /// of CTA-local weight row `column` (0..128): NInfer's M128x4 quartile layout.
 pub(crate) const fn weight_scale_quartile_offset(column: u32, half: u32) -> u32 {
     (half * 32 + column % 32) * 16 + (column / 32) * 4
@@ -41,6 +42,27 @@ pub(crate) const fn stage_bytes(tokens: u32) -> u32 {
 }
 
 pub(crate) const STAGE_BYTES: u32 = stage_bytes(256);
+
+/// r128 (NInfer `nvfp4_a4_mma` K256) stage: `tokens` A rows and 128 W rows of 128 code bytes,
+/// then `tokens` x 4 activation-scale words, then 4 K64 x 32 x 16 bytes of quartile W scales.
+pub(crate) const fn r128_weight_code_offset(tokens: u32) -> u32 {
+    tokens * 128
+}
+
+/// Byte offset of the r128 activation scales (`a_scale4[token][k64]`).
+pub(crate) const fn r128_activation_scale_offset(tokens: u32) -> u32 {
+    tokens * 128 + 16_384
+}
+
+/// Byte offset of the r128 weight scales (M128x4 quartile order per K64).
+pub(crate) const fn r128_weight_scale_offset(tokens: u32) -> u32 {
+    tokens * 144 + 16_384
+}
+
+/// Bytes of one r128 stage (23,040 for 32 tokens, NInfer `kStagingBytes / kStages`).
+pub(crate) const fn r128_stage_bytes(tokens: u32) -> u32 {
+    tokens * 144 + 18_432
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Inputs {
@@ -237,4 +259,59 @@ unsafe fn stage_k128<const SW64: bool>(p: Inputs, tokens: u32, [tile, thread, ba
         }
         task += 256;
     }
+}
+
+/// Publish K256 tile `tile` into the r128 stage at `base` (NInfer `nvfp4_a4_mma.cuh`
+/// `stage_nvfp4_a4_activation` / `stage_nvfp4_a4_weight` for `Nvfp4A4MmaSchedule<_, 128, 256, ..>`):
+/// 128-byte code rows with chunk XOR `row & 7`, one 16-byte activation-scale copy per row and
+/// 16-byte quartile weight-scale copies, then one commit group.
+///
+/// # Safety
+/// As `issue`, for one K256 tile (`tile < k / 256`), with `sa` and its row stride 16-byte aligned
+/// and an `r128_stage_bytes(tokens)` window at `base`.
+#[inline(always)]
+pub(crate) unsafe fn issue_r128(p: Inputs, tokens: u32, [tile, thread, base]: [u32; 3]) {
+    let activation_chunks = tokens * 8;
+    let mut task = thread;
+    while task < activation_chunks + 1024 {
+        let activation = task < activation_chunks;
+        let local = if activation { task } else { task - activation_chunks };
+        let row = local / 8;
+        let segment = local % 8;
+        let global_row = if activation { p.row + row } else { p.column + row };
+        let valid = !activation || global_row < p.m;
+        let source_base = if activation { p.a } else { p.w };
+        let source = if valid {
+            // SAFETY: Admitted full N/K tiles and the M guard bound this 16B chunk.
+            unsafe { source_base.add((global_row * (p.k / 2) + tile * 128 + segment * 16) as usize) }
+        } else { source_base };
+        let destination = base + if activation { 0 } else { r128_weight_code_offset(tokens) }
+            + row * 128 + (segment ^ (row & 7)) * 16;
+        // SAFETY: The XOR permutes each row's eight aligned, uniquely owned chunks.
+        unsafe { copy::<16>(destination, source, valid) };
+        task += 256;
+    }
+    let mut task = thread;
+    while task < tokens + 128 {
+        if task < tokens {
+            let global_row = p.row + task;
+            let valid = global_row < p.m;
+            let source = if valid {
+                // SAFETY: A 16-byte-aligned row stride (k % 256 == 0) and tile give an aligned span.
+                unsafe { p.sa.add((global_row * (p.k / 16) + tile * 16) as usize) }
+            } else { p.sa };
+            // SAFETY: Each producer owns one disjoint aligned 16-byte slot.
+            unsafe { copy::<16>(base + r128_activation_scale_offset(tokens) + task * 16, source, valid) };
+        } else {
+            let t = task - tokens;
+            let (k64, row_mod32) = (t / 32, t % 32);
+            let source = ((p.column / 128) * (p.k / 64) + tile * 4 + k64) * 512 + row_mod32 * 16;
+            let destination = base + r128_weight_scale_offset(tokens) + (k64 * 32 + row_mod32) * 16;
+            // SAFETY: `p.column` is a multiple of 128 inside admitted N: the 16 bytes are the four
+            // quartiles of one row-mod-32 in this K64 block; each task owns its slot.
+            unsafe { copy::<16>(destination, p.sw.add(source as usize), true) };
+        }
+        task += 256;
+    }
+    commit();
 }

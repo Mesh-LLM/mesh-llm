@@ -76,6 +76,13 @@ const SMALL_LINEAR_ADD_LDM: [&str; 2] = [
 const SMALL_K256_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_K256";
 const LINEAR_ADD_T32_K256: &str = "nvfp4_a4_linear_add_prefill_t32ldm_k256";
 const SHARED_T32_K256: u32 = 46_080;
+/// Opt-in candidate (`off` default, requires the ldm small tiles, takes precedence over
+/// `SMALL_K256_ENV`): load the t32 linear-add slot as `nvfp4_a4_linear_add_prefill_t32ldm_r128`,
+/// NInfer's `nvfp4_a4_mma` K256 layout (128-byte code rows, chunk XOR `row & 7`, 16-byte scale
+/// copies, two stages). Same grid and per-element arithmetic; 46,080 B dynamic shared.
+const SMALL_R128_ENV: &str = "MESH_SPECIALIZE_NVFP4_SMALL_R128";
+const LINEAR_ADD_T32_R128: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
+const SHARED_T32_R128: u32 = 46_080;
 const SMALL_SWIGLU_LDM: [&str; 2] = [
     "nvfp4_a4_swiglu_prefill_t32ldm",
     "nvfp4_a4_swiglu_prefill_t64ldm",
@@ -173,6 +180,28 @@ fn swiglu_w16_enabled() -> Result<bool> {
     }) {
         Ok(enabled) => Ok(*enabled),
         Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn small_r128_enabled() -> Result<bool> {
+    static SMALL_R128: OnceLock<Result<bool, String>> = OnceLock::new();
+    match SMALL_R128.get_or_init(|| match std::env::var(SMALL_R128_ENV) {
+        Ok(value) => parse_small_r128(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_small_r128(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(enabled) => Ok(*enabled),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+fn parse_small_r128(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        _ => bail!("{SMALL_R128_ENV} must be on or off"),
     }
 }
 
@@ -324,7 +353,12 @@ pub(super) fn resolve<'m, 'ctx>(
     } else {
         (SMALL_LINEAR_ADD, SMALL_SWIGLU)
     };
-    let (linear_add_names, linear_add_shared) = if small_ldm && small_k256_enabled()? {
+    let (linear_add_names, linear_add_shared) = if small_ldm && small_r128_enabled()? {
+        (
+            [LINEAR_ADD_T32_R128, SMALL_LINEAR_ADD_LDM[1]],
+            [SHARED_T32_R128, SMALL_SHARED[1]],
+        )
+    } else if small_ldm && small_k256_enabled()? {
         (
             [LINEAR_ADD_T32_K256, SMALL_LINEAR_ADD_LDM[1]],
             [SHARED_T32_K256, SMALL_SHARED[1]],
@@ -430,6 +464,14 @@ mod tests {
         assert!(!super::parse_down_t32(Some("off")).unwrap());
         assert!(super::parse_down_t32(Some("on")).unwrap());
         assert!(super::parse_down_t32(Some("1")).is_err());
+    }
+
+    #[test]
+    fn small_r128_defaults_off() {
+        assert!(!super::parse_small_r128(None).unwrap());
+        assert!(!super::parse_small_r128(Some("off")).unwrap());
+        assert!(super::parse_small_r128(Some("on")).unwrap());
+        assert!(super::parse_small_r128(Some("1")).is_err());
     }
 
     #[test]

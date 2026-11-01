@@ -44,6 +44,14 @@ pub(crate) fn code_address_sw64(base: u32, row: u32, byte: u32) -> u32 {
     base + row * 64 + (((byte / 16) ^ ((row >> 1) & 3)) * 16) + byte % 16
 }
 
+/// `code_address` for r128 stages: 128-byte code rows, chunk XOR `row & 7` (NInfer
+/// `nvfp4_a4_swizzled_byte`, nvfp4_a4_mma.cuh); the eight rows of one `ldmatrix` matrix land in
+/// eight distinct 16-byte bank slots.
+#[inline(always)]
+pub(crate) fn code_address_r128(base: u32, row: u32, byte: u32) -> u32 {
+    base + row * 128 + (((byte / 16) ^ (row & 7)) * 16) + byte % 16
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Fragment {
     codes: [u32; 4],
@@ -145,6 +153,35 @@ pub(crate) fn weight_ldm_layout_for<const TOKENS: u32, const QUARTILES: bool>(
         column * 8 + half * 4
     };
     let scale = word(address + staging::weight_scale_offset(TOKENS) + slot);
+    WeightFragment { codes, scale }
+}
+
+/// `activation_ldm_for` for an r128 stage and K64 index `k64` (0..4): NInfer's `a_row_offset`,
+/// `a_column_byte` and `sfa_row` lane mapping; same words as the K128 forms for the same K64 block.
+#[inline(always)]
+pub(crate) fn activation_ldm_r128_for<const TOKENS: u32>(
+    base: u32, [row_base, lane, k64]: [u32; 3],
+) -> Fragment {
+    let matrix = lane >> 3;
+    let source = row_base + (lane & 7) + ((matrix & 1) << 3);
+    let codes = ldmatrix_x4(code_address_r128(base, source, k64 * 32 + (matrix >> 1) * 16));
+    let scale_row = row_base + lane / 4 + ((lane & 1) << 3);
+    let scale = word(base + staging::r128_activation_scale_offset(TOKENS) + scale_row * 16 + k64 * 4);
+    Fragment { codes, scale }
+}
+
+/// `weight_ldm_layout_for::<_, true>` for an r128 stage and K64 index `k64` (0..4): NInfer's
+/// `b_row_offset`, `b_column_byte` and `sfb_row` lane mapping.
+#[inline(always)]
+pub(crate) fn weight_ldm_r128_for<const TOKENS: u32>(
+    address: u32, [column_base, lane, k64]: [u32; 3],
+) -> WeightFragment {
+    let weights = address + staging::r128_weight_code_offset(TOKENS);
+    let matrix = (lane >> 3) & 1;
+    let codes = ldmatrix_x2(code_address_r128(weights, column_base + (lane & 7), k64 * 32 + matrix * 16));
+    let column = column_base + lane / 4;
+    let scale = word(address + staging::r128_weight_scale_offset(TOKENS)
+        + staging::weight_scale_quartile_offset(column, k64));
     WeightFragment { codes, scale }
 }
 

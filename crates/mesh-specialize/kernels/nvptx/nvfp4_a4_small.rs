@@ -12,7 +12,8 @@
 // token's result is bit-identical. The SwiGLU form gives each warp 16 gate and the 16
 // matching up rows so the existing gate/up epilogue pairing is unchanged.
 use crate::nvfp4_a4_prefill::{
-    accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for, staging,
+    accumulate_for, accumulate_loaded_for, activation_for, activation_ldm_for,
+    activation_ldm_r128_for, staging, weight_ldm_r128_for,
     weight_ldm_layout_for, Acc, ZERO,
 };
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
@@ -30,6 +31,9 @@ const _: () = assert!(SHARED_BYTES_T32 == 34_560 && SHARED_BYTES_T64 == 41_472);
 /// Dynamic shared bytes of the 32-token K256 entry: two stages of two K128 sub-stages.
 pub const SHARED_BYTES_T32_K256: u32 = 2 * 2 * staging::stage_bytes(32);
 const _: () = assert!(SHARED_BYTES_T32_K256 == 46_080 && 32 * 136 * 2 <= SHARED_BYTES_T32_K256);
+/// Dynamic shared bytes of the 32-token r128 entry: two NInfer-layout K256 stages.
+pub const SHARED_BYTES_T32_R128: u32 = 2 * staging::r128_stage_bytes(32);
+const _: () = assert!(SHARED_BYTES_T32_R128 == 46_080 && 32 * 136 * 2 <= SHARED_BYTES_T32_R128);
 // The epilogue tile (TOKENS x 136 BF16 for linear+add, TOKENS x 72 for SwiGLU)
 // aliases the stages after the last MMA read.
 const _: () = assert!(32 * 136 * 2 <= SHARED_BYTES_T32 && 64 * 136 * 2 <= SHARED_BYTES_T64);
@@ -82,6 +86,19 @@ macro_rules! group_ldm {
         } else {
             weight_ldm_layout_for::<TOKENS, true>($base, args)
         };
+        $acc[0][$g] = accumulate_loaded_for($a[0], w, $acc[0][$g]);
+        if ROWS > 1 {
+            $acc[1][$g] = accumulate_loaded_for($a[1], w, $acc[1][$g]);
+        }
+        if ROWS > 2 {
+            $acc[2][$g] = accumulate_loaded_for($a[2], w, $acc[2][$g]);
+        }
+    };
+}
+// r128 form of `group_ldm` (unpaired linear-add only): one W group per K64 index `$k64`.
+macro_rules! group_r128 {
+    ($acc:ident, $a:ident, $base:ident, $lane:ident, $k64:ident, $wc:ident, $g:literal) => {
+        let w = weight_ldm_r128_for::<TOKENS>($base, [weight_row::<false>([$wc, 0], $g), $lane, $k64]);
         $acc[0][$g] = accumulate_loaded_for($a[0], w, $acc[0][$g]);
         if ROWS > 1 {
             $acc[1][$g] = accumulate_loaded_for($a[1], w, $acc[1][$g]);
@@ -193,6 +210,49 @@ unsafe fn mainloop<
     acc
 }
 
+/// Two-stage K256 mainloop over NInfer-layout r128 stages (`staging::issue_r128`): four K64 steps
+/// per stage, global K64 index `4 * tile + k64` ascending, the same per-accumulator order as
+/// `mainloop` (K128 tile, then half). Ends after `staging::drain`.
+///
+/// # Safety
+/// As `mainloop` with `k % 256 == 0 && k >= 512`, a window of two `r128_stage_bytes(TOKENS)`
+/// stages, and `issue([tile, thread, base])` publishing K256 tile `tile` via `issue_r128`.
+#[inline(always)]
+unsafe fn mainloop_r128<const TOKENS: u32, const ROWS: usize>(
+    issue: impl Fn([u32; 3]), [k, thread, shared]: [u32; 3],
+) -> [[Acc; 4]; ROWS] {
+    const { assert!(ROWS as u32 * 32 == TOKENS) };
+    let stage = staging::r128_stage_bytes(TOKENS);
+    let tiles = k / 256;
+    let lane = thread & 31;
+    let [rm, wc] = position::<ROWS>(thread);
+    let rb = rm - lane / 4;
+    let mut acc = [[ZERO; 4]; ROWS];
+    issue([0, thread, shared]);
+    issue([1, thread, shared + stage]);
+    for tile in 0..tiles {
+        staging::wait_by::<1>();
+        let base = shared + (tile % 2) * stage;
+        for k64 in 0..4 {
+            let a0 = activation_ldm_r128_for::<TOKENS>(base, [rb, lane, k64]);
+            let a1 = if ROWS > 1 { activation_ldm_r128_for::<TOKENS>(base, [rb + 16, lane, k64]) } else { a0 };
+            let a2 = if ROWS > 2 { activation_ldm_r128_for::<TOKENS>(base, [rb + 32, lane, k64]) } else { a0 };
+            let a = [a0, a1, a2];
+            groups!(group_r128, acc, a, base, lane, k64, wc);
+        }
+        staging::barrier();
+        if tile + 2 < tiles {
+            // All readers retired; refill only the just-consumed slot.
+            issue([tile + 2, thread, base]);
+        } else {
+            // Keep two groups in flight, including empty tail groups.
+            staging::commit();
+        }
+    }
+    staging::drain();
+    acc
+}
+
 #[derive(Clone, Copy)]
 struct LinearAdd {
     a: *const u8,
@@ -214,6 +274,7 @@ struct LinearAdd {
 #[inline(always)]
 unsafe fn linear_add<
     const TOKENS: u32, const ROWS: usize, const LDM: bool, const STAGES: u32, const K_TILES: u32,
+    const R128: bool,
 >(p: LinearAdd) {
     let (thread, tile_n, tile_m, shared) = staging::coordinates();
     let [m, n, k] = p.shape;
@@ -222,7 +283,7 @@ unsafe fn linear_add<
         || tile_n * 128 >= n || tile_m * TOKENS >= m {
         return;
     }
-    const { assert!(LDM || K_TILES == 1) };
+    const { assert!((LDM || K_TILES == 1) && (!R128 || (LDM && STAGES == 2 && K_TILES == 2))) };
     let inputs = staging::Inputs { a: p.a, w: p.w, sa: p.sa, sw: p.sw, m, k,
         row: tile_m * TOKENS, column: tile_n * 128 };
     let epilogue = linear_add_epilogue::Epilogue { shared, factor: p.factor,
@@ -232,7 +293,9 @@ unsafe fn linear_add<
         // SAFETY: `mainloop` calls this only for tile < k / 128 into slots without
         // readers; admitted full N/K tiles and the M guard bound every copy.
         unsafe {
-            if LDM {
+            if R128 {
+                staging::issue_r128(inputs, TOKENS, slot)
+            } else if LDM {
                 staging::issue_sw64_tiles::<K_TILES>(inputs, TOKENS, slot)
             } else {
                 staging::issue(inputs, TOKENS, slot)
@@ -240,7 +303,14 @@ unsafe fn linear_add<
         }
     };
     // SAFETY: The guards above and the entry contract cover every `mainloop` requirement.
-    let acc = unsafe { mainloop::<TOKENS, ROWS, false, LDM, STAGES, K_TILES>(issue, [k, thread, shared]) };
+    // SAFETY: The guards above and the entry contract cover every mainloop requirement.
+    let acc = unsafe {
+        if R128 {
+            mainloop_r128::<TOKENS, ROWS>(issue, [k, thread, shared])
+        } else {
+            mainloop::<TOKENS, ROWS, false, LDM, STAGES, K_TILES>(issue, [k, thread, shared])
+        }
+    };
     let [token, wc] = position::<ROWS>(thread);
     let column = wc * 32 + (thread & 3) * 2;
     groups!(fuse, acc, epilogue, token, column, 0);
@@ -269,7 +339,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, false, 3, 1>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, false, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -287,7 +357,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<64, 2, false, 3, 1>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<64, 2, false, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -401,7 +471,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, true, 3, 1>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, true, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -416,7 +486,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64ldm(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<64, 2, true, 3, 1>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<64, 2, true, 3, 1, false>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
 
@@ -465,6 +535,25 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_k256(
     m: u32, n: u32, k: u32, global_factor: f32,
 ) {
     // SAFETY: The entry contract above is `linear_add`'s contract.
-    unsafe { linear_add::<32, 1, true, 2, 2>(LinearAdd { a, w, sa, sw, residual, out,
+    unsafe { linear_add::<32, 1, true, 2, 2, false>(LinearAdd { a, w, sa, sw, residual, out,
+        shape: [m, n, k], factor: global_factor }) };
+}
+
+/// `nvfp4_a4_linear_add_prefill_t32ldm` in NInfer's `nvfp4_a4_mma` shared layout for
+/// `Nvfp4A4MmaSchedule<32, 128, 256, 2, 4, 2, 1>`: K256 stages of 128-byte code rows (chunk XOR
+/// `row & 7`), 16-byte activation- and weight-scale copies, two stages. Identical per-accumulator
+/// K64 order, operands and epilogue, hence identical results.
+///
+/// # Safety
+/// As `nvfp4_a4_linear_add_prefill_t32ldm`, with dynamic shared 46,080 bytes
+/// (`SHARED_BYTES_T32_R128`), `k % 256 == 0 && k >= 512`, and `sa` 16-byte aligned.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_r128(
+    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+    residual: *const u16, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+) {
+    // SAFETY: The entry contract above is `linear_add`'s contract.
+    unsafe { linear_add::<32, 1, true, 2, 2, true>(LinearAdd { a, w, sa, sw, residual, out,
         shape: [m, n, k], factor: global_factor }) };
 }
