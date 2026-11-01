@@ -93,6 +93,8 @@ pub(super) struct Functions<'m, 'ctx> {
     /// Opt-in small-token (2..=5 row) NInfer A16 sliced-K projections; handles resolve
     /// only under `MESH_SPECIALIZE_VERIFY_SCHEDULE=ninfer`.
     pub(super) verify: Verify<'m, 'ctx>,
+    /// Opt-in 6..24-row FP8 prefill projections on NInfer's A16 sliced-K instances.
+    pub(super) fp8_prefill_sliced: Option<super::fp8_prefill_sliced::Kernels<'m, 'ctx>>,
     pub(super) bf16_linear_decode: Function<'m, 'ctx>,
     pub(super) causal_conv4: Function<'m, 'ctx>,
     pub(super) gdn_qk_norm: Function<'m, 'ctx>,
@@ -676,6 +678,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_prefill_compatible,
             fp8_a8_prefill_selected: Cell::new(0),
             verify,
+            fp8_prefill_sliced: super::fp8_prefill_sliced::Kernels::resolve(module)?,
             bf16_linear_decode: get("bf16_linear_decode")?,
             causal_conv4: get(decode_codegen::selected_symbol("causal_conv4_bf16")?)?,
             gdn_qk_norm: get("gdn_qk_norm")?,

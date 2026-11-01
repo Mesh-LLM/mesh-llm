@@ -1512,6 +1512,18 @@ Reference: NInfer 2c94555b `fp8_a8_tma_mma.cuh:138-206`, `fp8_a8_mma_common.cuh:
 bitwise against `fp8_gemm_tail_partial`/`_reduce` and `fp8_a8_prefill_tma_mxf8_t128r256[_pair]`.
 Check: `fp8-prefill-mainloop-check`. Finding: [fp8-prefill-mainloop-20261030](findings/fp8-prefill-mainloop-20261030.md).
 
+## FP8 sliced-K prefill instances (opt-in, 2026-11-02)
+
+`kernels/nvptx/a16_verify/fp8_sliced.rs`: entries `fp8_a16_sliced_t8_w4s1`, `_t16_w4s1`, `_t16_w8s2`, `_t16_w4s2`,
+`_t32_w8s1` (NInfer `Fp8SlicedInstance<T,W,S>`). Generic over warps W, stages S (1 or 2) and token fragments F
+(`kBlockTokens = 8F`); one dynamic shared window `fp8_sliced_shared` (new `.extern .shared` symbol). No new inline asm:
+`cp.async` 16 B (`ptx::copy_cg`, `copy_ca_fill`), `cp.async.wait_group 1/0`, `ldmatrix.x2`, `mma.sync m16n8k16 bf16`,
+FP8->BF16 widen, `shfl`, BF16/FP32 stores reuse `fp8_a16_head_mma/ptx.rs` and `a16_verify/extra_ptx.rs`. Host
+`stream_forward/fp8_prefill_sliced.rs`, opt-in `MESH_SPECIALIZE_FP8_PREFILL_SLICED=on`. ptxas 13.4: 48 / 64 / 56 / 56 /
+84 registers, 0 spill. Reference: NInfer 2c94555b `fp8_a16_sliced_k_mma.cuh`, `shapes/n14336_k5120.cu:16-18`,
+`n34816_k5120.cu:17-19`, `n5120_k6144.cu:16-21`, `n5120_k17408.cu:20-25`; oracle `fp8_linear_exact4` / FP64 (CHANGED:
+NLL gate). Design: [fp8-prefill-sliced-design-20261102](findings/fp8-prefill-sliced-design-20261102.md).
+
 ## Producer-warp FP8 t64r128 tiles (opt-in, 2026-11-02)
 
 `kernels/nvptx/fp8_a8_prefill_tma_producer.rs` (child of `fp8_a8_prefill_tma`): entries

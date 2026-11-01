@@ -468,6 +468,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         if self.verify_fp8(w, input, s, rows)? {
             return Ok(());
         }
+        if self.fp8_prefill_sliced(w, input, s, rows)? {
+            return Ok(());
+        }
         if self.fp8_a16_projection(w, input, s, rows)? {
             return Ok(());
         }

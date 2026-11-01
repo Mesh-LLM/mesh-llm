@@ -108,3 +108,15 @@ Measured today: `fp8_a16_small_t_w16s1` 40 regs, `w8s2` 48 regs, 0 spill (`KNOWL
 12. `ops.rs:471` - insert the call. Leave `fp8_schedule` (`:83-93`) untouched.
 13. `verify_gdn_projection.rs:36-42` - either leave (rows==5 verify override) or let the new module own the 6..10 GDN rows; do not widen the verify override.
 14. KNOWLEDGE: `asm-inventory.md:1281-1286` rows for each entry; new finding under `KNOWLEDGE/findings/` with ptxas counts, oracle trial, score runs at forward rows 9/16/24, nsys 9-token comparison; update `prefill-small-rows-fp8-20261102.md` status and `fp8-technique-diff-20261102.md` delta 4.
+
+## Implementation (2026-11-02)
+
+Device `kernels/nvptx/a16_verify/fp8_sliced.rs`: one generic `run::<W, S, F>` (warps, stages 1|2, token fragments) and
+five entries `fp8_a16_sliced_t8_w4s1`, `_t16_w4s1`, `_t16_w8s2`, `_t16_w4s2`, `_t32_w8s1`; one dynamic shared window
+sized to NInfer `kStagingBytes`. ptxas 13.4: 48 / 64 / 56 / 56 / 84 registers, 0 spill; NVPTX warnings unchanged.
+Host `stream_forward/fp8_prefill_sliced.rs`: opt-in `MESH_SPECIALIZE_FP8_PREFILL_SLICED=on`; `select` routes
+12288|1024 x 5120 at 6..11 rows, 17408 x 5120 at 6..8, 5120 x 6144 at 6..16, 5120 x 17408 at 9..16 / 17..24;
+called in `fp8_projection_with_input` after `verify_fp8` (reads BF16 input; no quantization); per-kernel selection
+counters in the execution report. Deviation: the 17..24-row 5120 x 6144 case (NInfer `<16,4,2>` over two 16-token
+slices) is not routed; `_t16_w4s2` is built but unused until a token-offset argument exists. Gates: fmt, clippy
+-D warnings, 1890 tests. Pending: operator oracle check, NLL gate at forward rows 9/16/24, 9-token timing.

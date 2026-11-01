@@ -68,6 +68,10 @@ impl StreamForward<'_, '_, '_> {
             "verify_logits_enabled": self.verify_logits.is_some(),
         });
         report["pdl"] = crate::kernels::pdl::report(self.module.pdl_verify_applied());
+        report["fp8_prefill_sliced"] = self.kernels.fp8_prefill_sliced.as_ref().map_or(
+            serde_json::Value::Null,
+            super::fp8_prefill_sliced::Kernels::report,
+        );
         report["prefill_chunk_head"] = json!({
             "mode": head_schedule::chunk_head()
                 .map_or("invalid", head_schedule::ChunkHead::name),

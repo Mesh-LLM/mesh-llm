@@ -35,6 +35,7 @@ mod fp8_a16;
 mod fp8_gemm_tail;
 mod fp8_prefill_pair;
 mod fp8_prefill_schedule;
+mod fp8_prefill_sliced;
 mod fp8_prefill_tma;
 mod fp8_prefill_triple;
 mod fp8_residual_schedule;

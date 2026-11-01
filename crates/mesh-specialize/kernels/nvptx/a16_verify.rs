@@ -21,6 +21,7 @@ mod down_add;
 mod down_add_v2;
 mod extra_ptx;
 mod fp8;
+mod fp8_sliced;
 mod fp8_swiglu;
 mod fp8_t16;
 mod fp8_w4v16;
