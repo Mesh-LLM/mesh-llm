@@ -224,3 +224,8 @@ predicated forward branch's range. Validated on the known-bad parent (765998ddf4
 `fp8_a16_small_t_w8s2`, `nvfp4_a16_small_t_w4s2`, `nvfp4_swiglu_small_t_w8s2` (5 barriers each) and the eight
 `fp8_a16_simt_*` entries (0 or 2). Their shared `common::reduce` uses `store_odd_partial_barrier`, which keeps one
 barrier PC; only the sliced kernel's hand-written `reduce` let LLVM duplicate it.
+
+Two-slice route NLL (765998ddf4, `inputs/sliced-nll4.sh`, `sliced-nll4-765998ddf4/r24-comparison.json`, 24-row
+forwards): PASS, NLL -0.012 % vs control, -0.40 % vs NInfer, no target losing >2 nats, repeat scores bit-identical. The
+barrier fix (8a5fe4dc3f) changes only synchronisation, so this and the d88ee568db NLL results carry over. Last gate:
+sanitizers on 8a5fe4dc3f (`inputs/sliced-san2.sh`).
