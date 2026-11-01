@@ -66,3 +66,6 @@ Delta 2 A/B (ff7738d81e vs 35dd277ecc, cross-bundle, `inputs/fp8ep-ab.sh`, `fp8e
 projections, 3 pairs, last of 3 repetitions): prefill 0.9886 (0.9883-0.9889) at 106 rows, 0.9899 (0.9886-0.9913) at
 192 rows, 0.9994 (0.9990-0.9995) at 512 rows; IDs 9/9, every pair faster. At 106 rows 20.63 -> 20.39 ms. The 512-row
 cell is mostly the 128x256 large tile, whose epilogue (`tiles.rs`) is not changed yet.
+Delta 2 sanitizers (`inputs/fp8ep-san.sh`, `fp8ep-san-ff7738d81e`, 106 rows, `kns=fp8_a8_prefill_tma_mxf8`): memcheck 0,
+synccheck 0, racecheck 0 hazards; launches checked: `fp8_a8_prefill_tma_mxf8` 176, `_pair` 128 (the triple entry is not
+on the default path). Delta 2 is complete.
