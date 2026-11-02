@@ -397,4 +397,62 @@ done
     run_command() { printf 'unexpected non-stack launch\n' >&2; exit 1; }
     stack_safety bf16 auto racecheck
 )
+# Partition precedence and startup inventory use the execution resolver.
+(
+    OUT=$racecheck_suite
+    here="$OUT/family-routing"
+    mkdir "$here"
+    for suffix in BF16_OFF BF16_AUTO FP8_OFF FP8_AUTO; do
+        printf '%s\n' "$suffix" > "$here/$suffix"
+        name=RACECHECK_FAMILIES_$suffix
+        printf -v "$name" '%s' "$here/$suffix"
+        export "${name?}"
+    done
+    printf 'global\n' > "$here/global"
+    printf 'bf16 default\n' > "$here/racecheck-families-bf16.txt"
+    printf 'fp8 default\n' > "$here/racecheck-families-fp8.txt"
+    RACECHECK_FAMILIES=$here/global
+    for kv in bf16 fp8; do for graph in off auto; do
+        suffix="${kv^^}_${graph^^}"
+        [[ $(racecheck_families_path "$kv" "$graph") == "$here/$suffix" ]]
+    done; done
+    unset RACECHECK_FAMILIES_BF16_OFF
+    [[ $(racecheck_families_path bf16 off) == "$here/global" ]]
+    unset RACECHECK_FAMILIES
+    [[ $(racecheck_families_path bf16 off) == "$here/racecheck-families-bf16.txt" ]]
+    unset RACECHECK_FAMILIES_FP8_OFF
+    [[ $(racecheck_families_path fp8 off) == "$here/racecheck-families-fp8.txt" ]]
+    export RACECHECK_FAMILIES_BF16_OFF="$here/BF16_OFF" RACECHECK_FAMILIES_FP8_OFF="$here/FP8_OFF"
+    : > "$OUT/inputs.sha256"
+    unset ROW_IDS
+    racecheck_family_inputs
+    [[ $(wc -l < "$OUT/inputs.sha256") -eq 4 ]]
+    for kv in bf16 fp8; do for graph in off auto; do
+        suffix="${kv^^}_${graph^^}" key="${kv}_${graph}"
+        [[ ${RACECHECK_FROZEN_PATHS[$key]} == "$here/$suffix" ]]
+        hash=$(sha256sum "$here/$suffix"); hash=${hash%% *}
+        [[ ${RACECHECK_FROZEN_HASHES[$key]} == "$hash" ]]
+        grep -Fxq "$hash  $here/$suffix" "$OUT/inputs.sha256"
+    done; done
+    # Changed overrides cannot redirect execution, and each frozen digest is checked.
+    record() { printf '%s\n' "$*" > "$OUT/family-record"; }
+    for kv in bf16 fp8; do for graph in off auto; do
+        suffix="${kv^^}_${graph^^}" name=RACECHECK_FAMILIES_${kv^^}_${graph^^}
+        printf -v "$name" '%s' "$here/global"
+        printf 'changed\n' >> "$here/$suffix"
+        stack_racecheck_union "$kv" "$graph"
+        grep -Fq "$here/$suffix" "$OUT/family-record"
+    done; done
+    export RACECHECK_FAMILIES_FP8_AUTO="$here/FP8_AUTO"
+    : > "$OUT/inputs.sha256"
+    RACECHECK_FROZEN_PATHS=() RACECHECK_FROZEN_HASHES=()
+    ROW_IDS=boundary/bf16/off/fresh/1/1
+    RACECHECK_FAMILIES_BF16_OFF=/nonexistent/never-consult
+    racecheck_family_inputs
+    [[ ! -s $OUT/inputs.sha256 && ${#RACECHECK_FROZEN_PATHS[@]} == 0 ]]
+    ROW_IDS=stack-sanitizer/fp8/auto/racecheck
+    racecheck_family_inputs
+    [[ $(wc -l < "$OUT/inputs.sha256") -eq 1 ]]
+    [[ ${RACECHECK_FROZEN_PATHS[fp8_auto]} == "$here/FP8_AUTO" ]]
+)
 printf 'QUALIFICATION_SCRIPT_TESTS_PASS evidence=%s\n' "$racecheck_suite"

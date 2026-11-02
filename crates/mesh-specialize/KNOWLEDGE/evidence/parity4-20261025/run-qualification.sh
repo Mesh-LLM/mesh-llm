@@ -54,6 +54,27 @@ phase_selected() {
     return 1
 }
 
+# Freeze selected family paths and their startup digests for the real run.
+declare -A RACECHECK_FROZEN_PATHS=() RACECHECK_FROZEN_HASHES=()
+racecheck_families_path() {
+    local kv=$1 graph=$2 name="RACECHECK_FAMILIES_${1^^}_${2^^}"
+    printf '%s\n' "${!name:-${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}}"
+}
+
+racecheck_family_inputs() {
+    local kv graph key path hash
+    for kv in bf16 fp8; do for graph in off auto; do
+        selected "stack-sanitizer/$kv/$graph/racecheck" || continue
+        key="${kv}_${graph}"
+        path=$(racecheck_families_path "$kv" "$graph")
+        require_file "$path"
+        hash=$(sha256sum "$path"); hash=${hash%% *}
+        RACECHECK_FROZEN_PATHS[$key]=$path
+        RACECHECK_FROZEN_HASHES[$key]=$hash
+        printf '%s  %s\n' "$hash" "$path" >> "$OUT/inputs.sha256"
+    done; done
+}
+
 record() {
     local id=$1 rc=$2 passed=$3 report=$4 input=${5:-}
     local digest="" input_digest=""
@@ -699,8 +720,16 @@ PY
 stack_racecheck_union() {
     local kv=$1 graph=$2 id="stack-sanitizer/$1/$2/racecheck" passed=true family rc=0
     local cases="$OUT/stack-$kv-$graph-racecheck-cases.json" base="$OUT/${id//\//__}"
-    local families=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
+    local key="${kv}_${graph}" families digest
+    families=${RACECHECK_FROZEN_PATHS[$key]:-$(racecheck_families_path "$kv" "$graph")}
     [[ -s $families ]] || { record "$id" 2 false "$families"; return 0; }
+    if [[ ${RACECHECK_FROZEN_HASHES[$key]+set} ]]; then
+        digest=$(sha256sum "$families"); digest=${digest%% *}
+        [[ $digest == "${RACECHECK_FROZEN_HASHES[$key]}" ]] || {
+            printf 'racecheck family file changed: %s\n' "$families" >&2
+            record "$id" 2 false "$families"; return 0;
+        }
+    fi
     jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
         capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
         stop_tokens:[],failure:"none"}]' > "$cases"
@@ -877,11 +906,7 @@ main() {
     sha256sum "$ROOT/inputs/short-eos-fixtures/manifest.json" \
         "$ROOT/inputs/short-eos-fixtures/ok.txt" >> "$OUT/inputs.sha256"
     if phase_selected stack-sanitizer; then
-        for kv in bf16 fp8; do
-            key=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
-            require_file "$key"
-            sha256sum "$key" >> "$OUT/inputs.sha256"
-        done
+        racecheck_family_inputs
         sha256sum "$here/racecheck-family-coverage.json" >> "$OUT/inputs.sha256"
     fi
     if phase_selected quality; then

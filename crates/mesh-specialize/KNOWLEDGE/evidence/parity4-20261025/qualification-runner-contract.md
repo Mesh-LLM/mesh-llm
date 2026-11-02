@@ -109,6 +109,16 @@ It is not a full-corpus quality or long-context qualification.
 
 ## Current-config stack racecheck admission
 
+Each selected stack racecheck row resolves its family list with this precedence:
+`RACECHECK_FAMILIES_BF16_OFF`, `RACECHECK_FAMILIES_BF16_AUTO`,
+`RACECHECK_FAMILIES_FP8_OFF`, or `RACECHECK_FAMILIES_FP8_AUTO` for that
+partition, then the global `RACECHECK_FAMILIES`, then the existing per-KV
+bundled default. Empty values fall through. At startup the runner freezes the
+selected path and records its SHA-256 in `inputs.sha256` for each selected
+racecheck partition. It rejects a changed file before using it. Partial
+non-racecheck selections do not consult family paths. A list still needs
+independent current trace/SASS review, and zero instrumentation is not admitted.
+
 Each selected stack racecheck row requires three absolute caller-supplied paths:
 `RACECHECK_CONFIG_BF16_AUTO`, `RACECHECK_MANIFEST_BF16_AUTO`, and
 `RACECHECK_RECEIPTS_BF16_AUTO`, with corresponding BF16_OFF, FP8_AUTO, or
