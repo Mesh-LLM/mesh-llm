@@ -26,6 +26,36 @@ pub(super) fn candidate_fp8_add(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::candidate_checks::fp8_add)
 }
 
+fn vector_io_options(args: &[String]) -> DynResult<(&[String], Option<&str>)> {
+    match args {
+        [_, _, _, _, _, _] => Ok((args, None)),
+        [_, _, _, _, _, _, flag, path] if flag == "--control-ptx" && !path.is_empty() => {
+            Ok((&args[..6], Some(path.as_str())))
+        }
+        _ => Err("expected --ptx PATH --device N --output NEW_FILE [--control-ptx PATH]".into()),
+    }
+}
+
+pub(super) fn prefill_attn_vector_io(args: &[String]) -> DynResult<()> {
+    let (args, control_path) = vector_io_options(args)?;
+    let Some(control_path) = control_path else {
+        return run_probe(
+            args,
+            mesh_specialize::kernels::prefill_attn_vector_io_check::run,
+        );
+    };
+    let control = fs::read_to_string(control_path)?;
+    run_probe(args, |ptx, device| {
+        let mut report = mesh_specialize::kernels::prefill_attn_vector_io_check::run_with_control(
+            ptx, &control, device,
+        )
+        .map_err(|error| error.to_string())?;
+        report["control_ptx_path"] = json!(control_path);
+        report["candidate_ptx_path"] = json!(&args[1]);
+        Ok::<_, String>(report)
+    })
+}
+
 fn prompt_shape(
     args: &[String],
 ) -> DynResult<mesh_specialize::kernels::candidate_checks::PromptVShape> {
@@ -267,4 +297,41 @@ pub(super) fn attention_prompt(args: &[String]) -> DynResult<()> {
 
 pub(super) fn native_parameter(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::native_parameter_trial)
+}
+
+#[cfg(test)]
+mod vector_io_tests {
+    use super::vector_io_options;
+
+    fn args(extra: &[&str]) -> Vec<String> {
+        [
+            "--ptx",
+            "candidate.ptx",
+            "--device",
+            "0",
+            "--output",
+            "new.json",
+        ]
+        .into_iter()
+        .chain(extra.iter().copied())
+        .map(str::to_owned)
+        .collect()
+    }
+
+    #[test]
+    fn optional_control_preserves_default_and_rejects_malformed_options() {
+        assert!(vector_io_options(&args(&[])).unwrap().1.is_none());
+        let with_control = args(&["--control-ptx", "old.ptx"]);
+        let (base, path) = vector_io_options(&with_control).unwrap();
+        assert_eq!(base, &with_control[..6]);
+        assert_eq!(path, Some("old.ptx"));
+        for extra in [
+            vec!["--control-ptx"],
+            vec!["--control-ptx", ""],
+            vec!["--unknown", "old.ptx"],
+            vec!["--control-ptx", "old.ptx", "--control-ptx", "other.ptx"],
+        ] {
+            assert!(vector_io_options(&args(&extra)).is_err());
+        }
+    }
 }

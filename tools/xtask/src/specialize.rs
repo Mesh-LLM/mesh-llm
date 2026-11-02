@@ -215,7 +215,7 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v3_check::run)
         }
         [command, rest @ ..] if command == "prefill-attn-vector-io-check" => {
-            probe::run_probe(rest, mesh_specialize::kernels::prefill_attn_vector_io_check::run)
+            probe::prefill_attn_vector_io(rest)
         }
         [command, rest @ ..] if command == "fp8-swiglu-tma-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_swiglu_tma_check::run)
