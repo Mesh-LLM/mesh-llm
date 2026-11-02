@@ -61,4 +61,27 @@ The existing operator fixture used unit scales and raw=null. A separate isolated
 host now preserves those 16 cases and adds 16 signed nonuniform-scale/raw-enabled
 cases. Its 1,941 host tests pass with 0 failures and 1 existing ignored test; fmt,
 check, Clippy and the supported tools build pass. Those host results do not
-replace actual 32-case GPU validation or per-target sanitizer coverage.
+replace per-target sanitizer coverage or matched model timing.
+
+## Fresh GPU operator result
+
+The parent ran the expanded operator fixture on Carrack GPU0 against the frozen
+control PTX and the authenticated packed-load candidate. Both processes exited
+0, and both reports contain all 32 declared cases with no BF16 or raw-FP32 bit
+mismatches, no FP64 tolerance failures, intact guards and untouched disabled or
+inactive raw planes. Each arm compared 327,208,960 raw FP32 values. The real
+driver reports 168 registers, 0 local bytes and a 288-thread limit for both.
+
+```text
+fixture source 52d165cd60a60964020153cee664ae4a9a5ad64d04b2b28495e2987d0ccff897
+control report 6149e493e2c963c6bab6c4909cd4b98fd61d268372df8fad142dacab47867272
+candidate report 0ee3a0365acf7174978e6f7c93105feaecc6fa404aef70472470cc3c64d94280
+collector summary a1f6d113a9b1174fe87b553b0d6ccc39c30afade49b035cfe84c4db4468adc03
+```
+
+The evidence root is `evidence/packed-scale-operator-polaris-20261102-v1` under
+the Carrack parity worktree. Parent receipt hashes and original process exits
+were rechecked; service/GPU/input postchecks passed and the collector's owned
+cache was removed. This was an operator-only invocation. Sanitizers were not
+run, per-target coverage remains pending, and `allqualified` is false. The
+device candidate remains isolated; only the regression fixture is integrated.
